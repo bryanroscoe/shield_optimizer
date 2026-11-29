@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-11-28",
+  "updated_at": "2026-11-29",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1679,6 +1679,54 @@
       "independent_evidence": [
         "https://www.sony.com/electronics/support/televisions-projectors-lcd-tvs-android-/articles/00122502",
         "https://www.sony.co.uk/electronics/support/televisions-projectors-lcd-tvs/articles/00226737"
+      ],
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
+    },
+    "com.sony.dtv.promos": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-11-29",
+      "reconsider_after": "2026-12-29",
+      "reason": "Exact Play identity is My BRAVIA; vendor documentation includes product registration, offers, content and technical support. Pinned profiles vary between My BRAVIA and Freeplay, absent regional builds and factory-disabled units. Exact callers, firmware-specific dependencies, disable/removal effects and full recovery remain unverified; no enforceable optional-only scope.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-11-29.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.sony.dtv.promos",
+        "https://www.sony.com/electronics/support/articles/00229695",
+        "https://static.register.me.sony.com/html/privacy/na/en.html"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 25,
+        "commented_profiles": 0,
+        "note_profiles": 10
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-vh2/debloat.txt#L187",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-vh2/debloat.txt#L20",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-ur3/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-kd-55xf7596/debloat.txt#L20"
+      ],
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
+    },
+    "tv.anoki.acr.anokiacroptin": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-11-29",
+      "reconsider_after": "2026-12-29",
+      "reason": "Vendor ACR policy documents a settings-based opt-out, not this exact package implementation. JVC source explicitly describes consent UI whose disable does not stop native ACR, unlike broader fingerprinting descriptions elsewhere. Consent callers, capture-service separation, persistence/recovery and firmware scope remain unresolved; removing opt-out UI cannot be presented as stopping ACR.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-11-29.md",
+      "primary_evidence": [
+        "https://anoki.ai/privacy-terms/en/privacy-policy",
+        "https://anoki.ai/privacy-terms/en/us-states-privacy"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 25,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/jvc-lt-43km4584/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/philips-r8g-google-tv/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/philips-r8g-google-tv/debloat.txt#L45"
       ],
       "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
     }
