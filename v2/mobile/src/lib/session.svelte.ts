@@ -176,12 +176,15 @@ class Session {
         return result;
       }
       replaced = true;
-      const found = await this.deviceAtEndpoint(host, port);
+      // The backend tidies harmless typos (`192.168.1.8.`) and lists the TV
+      // under the host it actually connected to.
+      const connected = result.host || host;
+      const found = await this.deviceAtEndpoint(connected, port);
       if (generation !== this.connectionGeneration) return { ok: false, message: "Connection attempt canceled." };
       const refusal = found && expectedId ? identityFailure(expectedId, found) : "";
       if (refusal) {
         if (await this.rejectConnection(generation)) {
-          if (this.connectedDevice && this.host === host && this.connectPort === port) {
+          if (this.connectedDevice && this.host === connected && this.connectPort === port) {
             this.setReconnectFailure(refusal, !!normalizeHardwareId(found?.properties?.serial_number));
           }
           return { ok: false, message: refusal };
@@ -193,7 +196,7 @@ class Session {
       // host is published so no render can pair the old name with the new IP.
       this.connectedDevice = null;
       this.clearDeviceData();
-      this.host = host;
+      this.host = connected;
       this.connectPort = port;
       this.connectedDevice = found;
       this.liveness = this.connectedDevice ? "live" : "lost";

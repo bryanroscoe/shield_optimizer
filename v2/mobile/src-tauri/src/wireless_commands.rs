@@ -133,6 +133,21 @@ pub struct WirelessConnectResult {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     identity_mismatch: Option<&'static str>,
+    /// The host as connected, after harmless typos were tidied
+    /// (`192.168.1.8.` is `192.168.1.8`): the transport is listed under it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
+}
+
+/// The host part of the address `normalize_connect_address` makes of
+/// `host:port`, which is what the built-in engine connects to and lists.
+fn connected_host(host: &str, port: u16) -> Option<String> {
+    let target = atv_optimizer_core::commands::devices::normalize_connect_address(&format!(
+        "{}:{port}",
+        host.trim()
+    ))
+    .ok()?;
+    target.rsplit_once(':').map(|(host, _)| host.to_string())
 }
 
 #[tauri::command]
@@ -168,9 +183,11 @@ pub async fn wireless_connect(
             ok: true,
             message,
             identity_mismatch: None,
+            host: connected_host(&host, port),
         },
         Err(error) => WirelessConnectResult {
             ok: false,
+            host: None,
             identity_mismatch: match error {
                 atv_direct_adb::ConnectFailure::IdentityMismatch { changed: true } => {
                     Some("changed")
@@ -246,4 +263,26 @@ pub async fn remote_volume_keys(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::connected_host;
+
+    #[test]
+    fn the_connected_host_is_the_tidied_one() {
+        assert_eq!(
+            connected_host(" 192.168.1.8. ", 5555).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(
+            connected_host("192..168.1.8", 5555).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(
+            connected_host("192.168.1.8", 41541).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(connected_host("not a host", 5555), None);
+    }
 }

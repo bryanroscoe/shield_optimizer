@@ -141,6 +141,9 @@ export interface ConnectResult {
   ok: boolean;
   message: string;
   identity_mismatch?: "changed" | "unverified";
+  /// wireless_connect: the host as connected, after typos like a trailing dot
+  /// were tidied. The TV is listed under this host, not the typed one.
+  host?: string;
 }
 
 export interface OtherPackage {

@@ -205,6 +205,30 @@ test("surrounding whitespace in a manual IP keeps the authenticated TV selected"
   });
 });
 
+test("a tidied manual IP connects and selects the TV under the host the backend used", async (t) => {
+  const page = await createPage(t);
+  await page.evaluate(() => {
+    // The backend connects to 192.0.2.10 and lists the TV under it.
+    window.handlers.wireless_connect = () => {
+      window.activeHost = "192.0.2.10";
+      return { ok: true, message: "Connected.", host: "192.0.2.10" };
+    };
+  });
+  const result = await page.evaluate(async () => {
+    const result = await window.session.connect("192.0.2.10.", 5555);
+    return {
+      ok: result.ok,
+      live: window.session.isConnected,
+      host: window.session.host,
+      serial: window.session.connectedDevice?.serial,
+      savedHost: window.savedDevices.listSavedDevices()[0]?.host,
+    };
+  });
+  assert.deepEqual(result, {
+    ok: true, live: true, host: "192.0.2.10", serial: "192.0.2.10:5555", savedHost: "192.0.2.10",
+  });
+});
+
 test("hardware Back and direct navigation keep Optimize cancellable", async (t) => {
   const page = await open(t, "optimize");
   await page.evaluate(() => {
