@@ -144,6 +144,7 @@
   } from "../lib/unknownDiagnostics";
   import { api } from "../lib/api";
   import { billing, FREE_RECOVERY_PROMISE, RESTORE_HINT } from "../lib/billing.svelte";
+  import { preferences } from "../lib/preferences.svelte";
   import type { Screen } from "../lib/router.svelte";
   import type { LicenseInfo, RebootMode, RecoveryResult } from "../lib/types";
   import type {
@@ -604,6 +605,24 @@
         {/if}
       </div>
     {/each}
+
+    <div class="more-card" data-testid="settings-card">
+      <span class="card-label">Settings</span>
+      <div class="pref-row">
+        <span class="msr tool-icon">thermostat</span>
+        <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
+        <div class="segmented" role="group" aria-labelledby="temperature-unit-label">
+          {#each ["C", "F"] as const as unit (unit)}
+            <button
+              class="seg"
+              class:active={preferences.temperatureUnit === unit}
+              aria-pressed={preferences.temperatureUnit === unit}
+              onclick={() => preferences.setTemperatureUnit(unit)}>°{unit}</button
+            >
+          {/each}
+        </div>
+      </div>
+    </div>
 
     <!-- Recovery -->
     <div class="more-card">
@@ -1117,6 +1136,47 @@
   .ghost-btn.compact {
     flex: none;
     padding: 0 14px;
+  }
+
+  .pref-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+  }
+  .pref-title {
+    flex: 1;
+  }
+  .segmented {
+    display: flex;
+    margin-left: auto;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--canvas);
+    gap: 3px;
+  }
+  .seg {
+    min-width: 48px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg.active {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .seg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .setting-row {

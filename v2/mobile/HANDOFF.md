@@ -25,6 +25,15 @@ Cross-session agent memory also lives in
 
 ## Status
 
+Authorization diagnostics now distinguish an RSA public-key offer from the TV accepting a
+signature/TLS certificate or accepting a connection after an offer. A bounded app-private
+`adb-auth-history.json` remembers local public-key and verified-TV digests across restarts;
+only fixed continuity/auth/source/result values reach `adb_auth_offer`, `adb_auth_result` and
+`adb_auth_reauthorization` support events while reports are enabled. Recovery and auxiliary
+connection origins are labeled separately. An offer is not proof that a TV displayed a prompt,
+and accepting it is not proof that “Always allow” was selected or persisted. See
+`../telemetry-worker/README.md` authorization diagnostics for interpretation and limits.
+
 Saved-TV reconnects verify a known hardware serial on the candidate socket before it becomes active.
 Manual PIN pairing can finish without a connect port and point the user to discovery or manual connection.
 Support and privacy is available during setup. Public reports include app/platform data and recent

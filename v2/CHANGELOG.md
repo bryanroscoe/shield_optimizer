@@ -141,9 +141,12 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 
 ### Android app
 
+- Connection diagnostics now record when an unchanged ADB key needs authorization again, the previous observed authentication and whether reconnect/recovery or an auxiliary connection triggered it. Key and TV identifiers stay on the phone.
+
 - The phone’s volume buttons control the connected TV while Remote is open and active. They keep their normal phone behavior elsewhere.
 - Extra ADB connections no longer request RSA approval during transfers or remote use; a TV that has forgotten authorization instead asks you to reconnect and approve again.
-- Android: the app no longer opens to a blank screen on phones with an old Android System WebView (such as Android 11 phones still on the WebView they shipped with), and sheets and Remote no longer fail on WebView 88–91. WebView 88 or newer is needed; an older one shows how to update it in Google Play instead.
+- **More › Settings › Temperature** switches every temperature in the app (Home, Devices and Diagnostics, including sensor thresholds and how far a reading is from them) between °C and °F. Celsius stays the default, and the choice is kept on the phone.
+- Android: the app no longer opens to a blank screen on phones with an old Android System WebView (such as Android 11 phones still on the WebView they shipped with), and sheets no longer fail on WebView 88–91. WebView 88 or newer is needed; an older one shows how to update it in Google Play instead.
 
 - Android: **Commands to a TV run side by side**, as on desktop, so screens that load several readings at once (Dashboard, Tweaks, an app's details) no longer wait for each in turn. The app opens up to three extra connections to the TV with the key the TV already allows, and each must report that TV's hardware ID first.
 - Android: Optimize matches desktop. **Select all is gone**, so each removal is chosen by hand; Keep all clears every choice. Restore gains **Re-enable all disabled** and still starts with only the apps we recommend bringing back (the same as desktop). A row set to Uninstall says how that app comes back, and so does the confirmation. After a run changes the TV, Optimize offers **Save this setup as a snapshot**. Uninstall confirmations in the app sheet carry the same per-app detail, and the sheet gains **Back up APK**, which saves the APK into the app's private storage on the phone, listed on Backups. The Snapshots help no longer suggests copying a setup to another TV.
