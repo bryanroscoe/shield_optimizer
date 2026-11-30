@@ -605,3 +605,36 @@ npm run dev         # wrangler dev on a local D1; run `npm run migrate:local` fi
 
 For local admin calls, put `ADMIN_TOKEN="some-local-token-16+chars"` in `.dev.vars` (gitignored).
 Local state lives in `.wrangler/` (gitignored).
+
+### Authorization diagnostics
+
+Mobile `adb_auth_offer` is emitted when the client actually writes an RSA public-key offer
+after the TV refused its signatures. It does not prove a dialog appeared or a person clicked.
+`adb_auth_reauthorization` records offers, rejection/failure and key changes; routine successes
+use `adb_auth_result` and are deduplicated. The normal support-ID lookup prints `diag.auth`.
+
+- `key=same`, `prior=public_key`, `target=verified`, `public_key_offered=true` on a completed
+  connection means the same locally remembered key/verified TV needed an offer again after a
+  previous connection was accepted following an offer. It cannot say whether Always allow was
+  selected, the TV persisted it, or authorization later expired/revoked.
+- `prior=signature` or `tls` is stronger evidence of earlier key trust. `key=changed` with
+  `key_file=created` identifies local identity replacement/recreation. `first_observed` means
+  this diagnostics version has no key baseline, not that the app or key is new.
+- An offer-stage or failed handshake can have `target=expected`: prior authentication belongs
+  to the expected saved TV, whose identity this new socket has not yet verified. Never infer
+  it is the same TV from its address. `mismatch` and `unverified` remain distinct.
+- `origin=recovery` distinguishes automatic lost-link redial from new/saved connections.
+  `transfer`, `service`, `bound_shell`, `install`, `extra_command` identify quiet auxiliary
+  rejections. `auth=not_required` means the TV accepted CNXN without authenticating the key.
+- `history_available=false` means continuity cannot be trusted. Only local digests enter the
+  bounded app-private history file; no digest, hardware id, address, path or key enters `auth`.
+
+`public_key_offers` counts repeated key offers inside one handshake; only its first offer
+emits a separate event, and the completed result carries the final count. This distinguishes
+multiple AUTH rounds in one attempt from later reconnects.
+
+Auth diagnostics have a separate bounded pool from empty-read/scan diagnostics: 30 per process,
+10 per reason; routine successful states are deduplicated. Existing queue/server limits and
+opt-out still apply. Attempt numbers reset on process start. Local debug observations use the
+same fixed fields and existing log rotation. Older clients have no such evidence; do not infer
+absence of a re-prompt from their successful-connect events. No database migration is needed.

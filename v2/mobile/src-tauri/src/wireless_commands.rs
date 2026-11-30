@@ -143,16 +143,24 @@ pub async fn wireless_connect(
     port: u16,
     request_id: u64,
     expected_hardware_id: Option<String>,
+    recovery: Option<bool>,
 ) -> Result<WirelessConnectResult, String> {
     state.wireless.begin_request(request_id)?;
     app_state.drop_all_remote_sessions().await;
     let result = state
         .wireless
-        .connect_saved(
+        .connect_saved_with_origin(
             host.trim(),
             port,
             request_id,
             expected_hardware_id.as_deref(),
+            if recovery == Some(true) {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::Recovery
+            } else if expected_hardware_id.is_some() {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::SavedConnect
+            } else {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::Connect
+            },
         )
         .await;
     Ok(match result {

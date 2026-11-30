@@ -291,10 +291,6 @@ pub fn run() {
             let entitlement = billing.effective();
             tracing::info!(?entitlement, "startup entitlement");
 
-            let wireless = Arc::new(
-                WirelessAdb::new(data_dir.join("adb_key"))
-                    .with_parallel_commands(atv_direct_adb::PARALLEL_COMMANDS),
-            );
             // Anonymous reports: a complete no-op unless this build was compiled
             // with ATVOPT_TELEMETRY_URL, and the user can turn them off in More.
             let telemetry = Telemetry::new(
@@ -306,6 +302,17 @@ pub fn run() {
             telemetry.set_adb_facts(adb_diag(AdbSource::Builtin, None, None));
             telemetry.start();
 
+            let auth_reports = telemetry.clone();
+            let wireless = Arc::new(
+                WirelessAdb::new(data_dir.join("adb_key"))
+                    .with_parallel_commands(atv_direct_adb::PARALLEL_COMMANDS)
+                    .with_auth_diagnostics(data_dir.join("adb-auth-history.json"), move |auth| {
+                        use atv_optimizer_core::engine::telemetry_diag::Diag;
+                        let reason = auth.reason();
+                        let once = auth.routine_key();
+                        auth_reports.record_diagnostic(reason, None, once.as_deref(), Diag { auth: Some(auth), ..Default::default() });
+                    }),
+            );
             let state = AppState::new(wireless.clone(), app_lists, data_dir)
                 .with_known_names(loader::load_known_names())
                 .with_entitlement(entitlement)

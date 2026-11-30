@@ -141,6 +141,8 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 
 ### Android app
 
+- Connection diagnostics now record when an unchanged ADB key needs authorization again, the previous observed authentication and whether reconnect/recovery or an auxiliary connection triggered it. Key and TV identifiers stay on the phone.
+
 - The phone’s volume buttons control the connected TV while Remote is open and active. They keep their normal phone behavior elsewhere.
 - Extra ADB connections no longer request RSA approval during transfers or remote use; a TV that has forgotten authorization instead asks you to reconnect and approve again.
 

@@ -122,8 +122,8 @@ export const api = {
   wirelessDiscover: () => call<DiscoveryResult>("wireless_discover"),
   wirelessPair: (host: string, port: number, code: string) =>
     call<ConnectResult>("wireless_pair", { host, port, code }),
-  wirelessConnect: (host: string, port: number, requestId: number, expectedHardwareId?: string) =>
-    call<ConnectResult>("wireless_connect", { host, port, requestId, ...(expectedHardwareId ? { expectedHardwareId } : {}) }),
+  wirelessConnect: (host: string, port: number, requestId: number, expectedHardwareId?: string, recovery = false) =>
+    call<ConnectResult>("wireless_connect", { host, port, requestId, ...(expectedHardwareId ? { expectedHardwareId } : {}), ...(recovery ? { recovery: true } : {}) }),
   wirelessDisconnect: (requestId: number) => call<ConnectResult>("wireless_disconnect", { requestId }),
   wirelessCancelConnect: (requestId: number, canceledRequestId: number) =>
     call<void>("wireless_cancel_connect", { requestId, canceledRequestId }),

@@ -93,6 +93,7 @@ impl WirelessAdb {
         )?;
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         run_worker(operation, control, move |control| {
             let mut device = ADBTcpDevice::new_with_required_keys_and_control(
                 address, &key, &preferred, &control,
@@ -100,7 +101,13 @@ impl WirelessAdb {
             .map_err(|e| {
                 AdbError::Transport(format!(
                     "Could not start APK installation: {}",
-                    crate::dedicated_error(&e)
+                    crate::audit_dedicated_error(
+                        audit.as_ref(),
+                        crate::AuthOrigin::Install,
+                        &key,
+                        &expected_hardware_id,
+                        &e
+                    )
                 ))
             })?;
             let probe = BoundedShellControl::new(control.remaining()?.min(Duration::from_secs(5)))?;

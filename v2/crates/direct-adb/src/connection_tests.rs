@@ -1141,10 +1141,15 @@ const OFFER_OR_CONNECT_DEADLINE: Duration = Duration::from_secs(15);
 #[tokio::test]
 async fn an_approval_request_offers_the_key_and_waits_for_allow_within_its_budget() {
     let key = fixture_key();
-    let driver = Arc::new(WirelessAdb::with_existing_key(
-        key.path().into(),
-        Leases::new(),
-    ));
+    let audit_dir = tempfile::tempdir().unwrap();
+    let observations = Arc::new(Mutex::new(Vec::new()));
+    let observed = observations.clone();
+    let driver = Arc::new(
+        WirelessAdb::with_existing_key(key.path().into(), Leases::new())
+            .with_auth_diagnostics(audit_dir.path().join("history"), move |diag| {
+                lock_recovering(&observed).push(diag)
+            }),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (offered_tx, offered_rx) = tokio::sync::oneshot::channel();
@@ -1209,6 +1214,18 @@ async fn an_approval_request_offers_the_key_and_waits_for_allow_within_its_budge
         .unwrap();
     assert!(!driver.awaiting_authorization());
     assert!(driver.info().is_some());
+    let rows = lock_recovering(&observations);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0].stage,
+        atv_optimizer_core::engine::telemetry_diag::AuthStage::Offer
+    );
+    assert_eq!(
+        rows[1].auth,
+        atv_optimizer_core::engine::telemetry_diag::AuthOutcome::PublicKey
+    );
+    assert!(rows[1].public_key_offered);
+    drop(rows);
     drop(driver);
     peer.join().unwrap();
 }
@@ -1858,4 +1875,56 @@ async fn an_extra_connection_that_dies_leaves_the_tv_connected() {
         "the main connection was kept"
     );
     tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_real_reauthorization_exchange_keeps_same_key_and_tv_history_after_restart() {
+    use atv_optimizer_core::engine::telemetry_diag::{
+        AuthKeyContinuity, AuthOrigin, AuthPrior, AuthTarget,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let key = fixture_key();
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    for iteration in 0..2 {
+        let sink = reports.clone();
+        let driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new())
+            .with_auth_diagnostics(dir.path().join("history"), move |diag| {
+                lock_recovering(&sink).push(diag)
+            });
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(receive(&mut socket).0, b"CNXN");
+            refuse_every_signature(&mut socket, 1);
+            assert_eq!(receive(&mut socket).1, 3);
+            send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+            serve_shell(
+                &mut socket,
+                "getprop ro.serialno",
+                &[(1, b"fixture-tv\n"), (3, &[0])],
+            );
+        });
+        driver.begin_request(1).unwrap();
+        driver
+            .connect_saved_with_origin(
+                "127.0.0.1",
+                port,
+                1,
+                Some("fixture-tv"),
+                AuthOrigin::Recovery,
+            )
+            .await
+            .unwrap();
+        peer.join().unwrap();
+        let rows = lock_recovering(&reports);
+        let final_row = rows.last().unwrap();
+        assert_eq!(final_row.target, AuthTarget::Verified);
+        assert!(final_row.public_key_offered);
+        if iteration == 1 {
+            assert_eq!(final_row.key, AuthKeyContinuity::Same);
+            assert_eq!(final_row.prior, AuthPrior::PublicKey);
+            assert_eq!(final_row.origin, AuthOrigin::Recovery);
+        }
+    }
 }

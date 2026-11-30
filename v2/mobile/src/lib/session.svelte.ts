@@ -413,7 +413,7 @@ class Session {
       const lostSerial = this.serial;
       const lostId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
       try {
-        const result = await api.wirelessConnect(this.host, this.connectPort, generation, lostId);
+        const result = await api.wirelessConnect(this.host, this.connectPort, generation, lostId, true);
         if (generation !== this.connectionGeneration) return false;
         if (result.identity_mismatch) {
           this.setReconnectFailure(result.message, result.identity_mismatch === "changed");
