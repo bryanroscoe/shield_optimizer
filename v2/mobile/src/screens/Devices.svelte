@@ -2,6 +2,8 @@
   import HelpSheet from "../components/HelpSheet.svelte";
   import { onMount } from "svelte";
   import { session } from "../lib/session.svelte";
+  import { preferences } from "../lib/preferences.svelte";
+  import { formatTemperature } from "../lib/healthPresentation";
   import { api } from "../lib/api";
   import {
     forgetSavedDevice,
@@ -62,7 +64,7 @@
     health?.ram?.free_mb != null ? `${(health.ram.free_mb / 1024).toFixed(1)} GB free` : "—",
   );
   const temp = $derived(
-    health?.temperature_c != null ? `${Math.round(health.temperature_c)} °C` : "—",
+    health?.temperature_c != null ? formatTemperature(health.temperature_c, preferences.temperatureUnit, { whole: true }) : "—",
   );
   const storageUsed = $derived(
     health?.storage?.used_percent != null ? `${health.storage.used_percent}% used` : "—",

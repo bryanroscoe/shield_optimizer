@@ -1,7 +1,7 @@
 import type { RamInfo, StorageInfo } from './types';
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 // Temperature presentation is shared with the desktop Health tile.
-export { metricNumber, temperatureContext } from '../../../shared/health';
+export { metricNumber, temperatureContext, formatTemperature, type TemperatureUnit } from '../../../shared/health';
 
 export function memoryUsage(ram: Partial<RamInfo> | null | undefined) {
   const total = ram?.total_mb;
