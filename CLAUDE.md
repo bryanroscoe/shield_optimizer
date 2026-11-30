@@ -21,7 +21,7 @@ Before touching v2, skim `v2/HANDOFF.md` — it carries the current roadmap, the
 - **[`docs/ARCHIVE-INDEX.md`](docs/ARCHIVE-INDEX.md)** lists the historical docs removed from the
   repo, each with the commit that last held it.
 
-### What is in flight right now (2026-11-24)
+### What is in flight right now (2026-11-30)
 
 `v2-2.5.1` (2026-11-20) is the latest desktop release: a hotfix cut from `release/2.5.x` that makes
 confirmations work in the installed app and fixes in-app AppImage updates (#365), with nothing else
@@ -39,6 +39,13 @@ that section (Android-only ones under its Android app group), not under `## Unre
 tagging: the whole of `docs/DEVICE-TEST-SCRIPT.md` on hardware (N1–N18 and S1–S10 are new for
 2.6.0) and `npm run e2e`, set the section's date to the tag day, then
 `cd v2 && ./release.sh --minor`. Snapshot schema is 4 (#353), which 2.5.1 and earlier refuse.
+
+**Next Android release: 0.1.7, prepared and waiting for Bryan to tag it.** The last Android tag is
+`mobile-v0.1.6` (2026-11-24, versionCode 1006). The version files on `main` say 0.1.7. Its derived
+versionCode, 1007, is already used by `mobile-internal` builds (Play's highest was 1018 on
+2026-11-30), so the tag run takes the next free code. Its changes are the Android-relevant entries
+of `## v2-2.6.0`; CI sets no Play "What's new" text. To release: tag the merged commit
+`mobile-v0.1.7` and push the tag (`v2/mobile/RELEASE.md`).
 
 Shipped in 2.5.0 or live on the server side:
 
