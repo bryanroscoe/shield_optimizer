@@ -293,10 +293,15 @@ pub fn run() {
 
             // Anonymous reports: a complete no-op unless this build was compiled
             // with ATVOPT_TELEMETRY_URL, and the user can turn them off in More.
-            let telemetry = Telemetry::new(
-                TelemetryConfig::for_build(AppKind::Mobile, env!("CARGO_PKG_VERSION")),
-                &data_dir,
-            );
+            // A Google Play pre-launch / Firebase Test Lab device sends nothing at
+            // all: its crawler never meets a TV and types at random.
+            let mut telemetry_config =
+                TelemetryConfig::for_build(AppKind::Mobile, env!("CARGO_PKG_VERSION"));
+            if tauri_plugin_atv_adb::AdbExt::adb(app).is_test_lab() {
+                tracing::info!("Firebase Test Lab device: anonymous reports are off");
+                telemetry_config.base_url = None;
+            }
+            let telemetry = Telemetry::new(telemetry_config, &data_dir);
             install_panic_hook(telemetry.clone());
             // No adb binary or server on the phone: the in-process client.
             telemetry.set_adb_facts(adb_diag(AdbSource::Builtin, None, None));

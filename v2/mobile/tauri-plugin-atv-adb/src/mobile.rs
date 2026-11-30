@@ -72,6 +72,15 @@ impl<R: Runtime> Adb<R> {
         Ok(())
     }
 
+    /// Whether this phone is a Google Play pre-launch / Firebase Test Lab device
+    /// (`Settings.System` `firebase.test.lab` is `true`). Unreadable reads as no.
+    pub fn is_test_lab(&self) -> bool {
+        self.0
+            .run_mobile_plugin::<TestLabResponse>("isTestLab", ())
+            .map(|r| r.test_lab)
+            .unwrap_or(false)
+    }
+
     pub fn discover(&self, timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         let res: DiscoverResponse = self
             .0

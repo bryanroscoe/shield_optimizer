@@ -79,6 +79,13 @@ pub(crate) struct DiscoverPayload {
 
 #[cfg(mobile)]
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TestLabResponse {
+    pub test_lab: bool,
+}
+
+#[cfg(mobile)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct DiscoverResponse {
     pub devices: Vec<DiscoveredAdbDevice>,
 }

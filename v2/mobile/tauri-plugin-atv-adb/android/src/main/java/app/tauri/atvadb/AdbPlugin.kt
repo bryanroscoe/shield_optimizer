@@ -90,6 +90,19 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // Google Play's pre-launch report and Firebase Test Lab run the app on lab
+  // devices with this flag set. Their crawler taps and types at random, so
+  // the app sends nothing from them.
+  @Command
+  fun isTestLab(invoke: Invoke) {
+    val flag = try {
+      android.provider.Settings.System.getString(activity.contentResolver, "firebase.test.lab")
+    } catch (error: Exception) {
+      null
+    }
+    invoke.resolve(JSObject().put("testLab", flag == "true"))
+  }
+
   @Command
   fun remoteVolumeKeys(invoke: Invoke) {
     val args = invoke.parseArgs(RemoteVolumeKeysArgs::class.java)
