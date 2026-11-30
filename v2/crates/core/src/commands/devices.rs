@@ -372,13 +372,26 @@ fn resolve_profile(transports: &[Device], devices: Vec<Device>, serial: &str) ->
 pub async fn connect_device(
     state: State<'_, AppState>,
     address: String,
-) -> Result<ConnectResult, String> {
+) -> Result<AddressConnectResult, String> {
     let result = connect_device_impl(state.inner(), &address).await;
     match &result {
         Ok(r) => tracing::info!(%address, ok = r.ok, "connect finished"),
         Err(e) => tracing::info!(%address, ok = false, error = %e, "connect finished"),
     }
-    result
+    result.map(|result| AddressConnectResult {
+        result,
+        target: normalize_connect_address(&address).ok(),
+    })
+}
+
+/// `connect_device`'s answer plus the address it dialled, after harmless
+/// typos were tidied (`192.168.1.8.` is `192.168.1.8:5555`): the TV's row is
+/// listed under that, not under what was typed.
+#[derive(Serialize)]
+pub struct AddressConnectResult {
+    #[serde(flatten)]
+    pub result: ConnectResult,
+    pub target: Option<String>,
 }
 
 /// What Add by IP says when the built-in engine reached a TV that has not
@@ -529,7 +542,7 @@ pub async fn disconnect_device_impl(
     };
     let out = match adb.raw(&["disconnect", serial]).await {
         Ok(out) => out,
-        Err(e) if e.to_string().contains("no such device") => {
+        Err(e) if no_such_device(&e.to_string(), serial) => {
             tracing::info!(%serial, ok = true, "disconnect finished: already gone");
             return Ok(already_gone);
         }
@@ -538,7 +551,7 @@ pub async fn disconnect_device_impl(
             return Err(format!("adb disconnect: {e}"));
         }
     };
-    if out.combined().contains("no such device") {
+    if no_such_device(&out.combined(), serial) {
         tracing::info!(%serial, ok = true, "disconnect finished: already gone");
         return Ok(already_gone);
     }
@@ -550,6 +563,17 @@ pub async fn disconnect_device_impl(
         } else {
             out.stdout
         },
+    })
+}
+
+/// adb's "no such device '<serial>'" about exactly this serial. adb rewrites
+/// a serial it doesn't read as an address (a USB `ABC123` becomes
+/// `ABC123:5555`), so a quote naming anything else is a real failure.
+fn no_such_device(text: &str, serial: &str) -> bool {
+    text.lines().any(|line| {
+        line.split_once("no such device '")
+            .and_then(|(_, rest)| rest.rsplit_once('\''))
+            .is_some_and(|(quoted, _)| quoted == serial)
     })
 }
 
@@ -1361,11 +1385,20 @@ pub fn validate_pairing_pin(pin: &str) -> Result<(), String> {
 }
 
 fn normalize_pairing_address(address: &str) -> Result<String, String> {
-    if !address.trim().contains(':') {
+    let address = address.trim();
+    if is_mac_address(address) {
+        return Err(MAC_ADDRESS_HINT.to_string());
+    }
+    let bracketed_port = address.ends_with(']') && !address.starts_with('[');
+    if !address.contains(':') && !bracketed_port {
         return Err("pairing address must include the port shown on the TV".to_string());
     }
     normalize_connect_address(address)
 }
+
+const MAC_ADDRESS_HINT: &str =
+    "That's the TV's MAC (hardware) address. Enter its IP address, shown in the TV's Network \
+     settings.";
 
 /// Validate and normalize an endpoint for `adb connect` / `adb pair`.
 ///
@@ -1386,11 +1419,7 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         return Err("address is empty".to_string());
     }
     if is_mac_address(address) {
-        return Err(
-            "That's the TV's MAC (hardware) address. Enter its IP address, shown in \
-                    the TV's Network settings."
-                .to_string(),
-        );
+        return Err(MAC_ADDRESS_HINT.to_string());
     }
     // `192.168.1.8[5555]`: the port typed in brackets instead of after a colon.
     let bracket_port;
@@ -1425,6 +1454,10 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         }
     };
 
+    // The phone sends `host:port`, so a MAC typed as the host arrives here.
+    if is_mac_address(&host) {
+        return Err(MAC_ADDRESS_HINT.to_string());
+    }
     let host = tidy_ipv4_typos(host);
     if host.is_empty() {
         return Err("address is missing a host".to_string());
@@ -3116,6 +3149,18 @@ mod tests {
             let err = normalize_connect_address(mac).unwrap_err();
             assert!(err.contains("MAC (hardware) address"), "{mac}: {err}");
         }
+        // The phone app sends the host with its port.
+        for with_port in ["a4:5e:60:c1:22:9b:5555", "A4-5E-60-C1-22-9B:41541"] {
+            let err = normalize_connect_address(with_port).unwrap_err();
+            assert!(err.contains("MAC (hardware) address"), "{with_port}: {err}");
+        }
+        // Pairing checks for a MAC before asking for a port.
+        let err = normalize_pairing_address("A4-5E-60-C1-22-9B").unwrap_err();
+        assert!(err.contains("MAC (hardware) address"), "{err}");
+        assert_eq!(
+            normalize_pairing_address("192.168.1.8[37199]").unwrap(),
+            "192.168.1.8:37199"
+        );
         // Not MACs: wrong group count, mixed separators, non-hex letters.
         for other in ["a4:5e:60:c1:22", "a4:5e-60:c1:22:9b", "zz:5e:60:c1:22:9b"] {
             let err = normalize_connect_address(other).unwrap_err();
@@ -3178,6 +3223,21 @@ mod tests {
         assert!(disconnect_device_impl(&state, "192.168.42.9:5555")
             .await
             .is_err());
+
+        // A USB serial: adb quotes its own rewrite, so this is not "gone".
+        let state = state_with(
+            MockAdb::default().on_raw_err("disconnect", "error: no such device 'ABC123:5555'"),
+        );
+        let err = disconnect_device_impl(&state, "ABC123")
+            .await
+            .err()
+            .expect("a real failure, not already gone");
+        assert!(err.contains("no such device"), "{err}");
+        let state = state_with(
+            MockAdb::default().on_raw("disconnect", "error: no such device 'ABC123:5555'"),
+        );
+        let r = disconnect_device_impl(&state, "ABC123").await.unwrap();
+        assert_ne!(r.message, "Already disconnected.");
     }
 
     #[test]

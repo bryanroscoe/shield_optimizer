@@ -752,9 +752,12 @@ impl WirelessAdb {
         port: u16,
         code: &str,
     ) -> Result<Paired, String> {
-        let addr: SocketAddr = format!("{host}:{port}")
+        // The same checks and tidying as connecting: a MAC typed as the host
+        // gets its hint, and `192.168.1.8.` pairs with `192.168.1.8`.
+        let target = normalize_connect_address(&format!("{host}:{port}"))?;
+        let addr: SocketAddr = target
             .parse()
-            .map_err(|e| format!("invalid pairing address {host}:{port}: {e}"))?;
+            .map_err(|e| format!("invalid pairing address {target}: {e}"))?;
         let code = normalize_pairing_code(code)?;
         let key_path = self.key_path.clone();
         let preferred = self.preferred_keys.clone();
