@@ -56,6 +56,11 @@ pub enum AdbError {
     Timeout { seconds: u64 },
     #[error("adb process failed (exit code {code:?}): {stderr}")]
     NonZeroExit { code: Option<i32>, stderr: String },
+    #[error(
+        "adb was stopped by signal {signal} before it finished. On a Mac, macOS may have \
+         blocked it: switch to Settings › ADB › ADB engine › Built-in."
+    )]
+    KilledBySignal { signal: i32 },
     #[error("device {serial} is in state '{state}', not 'device'")]
     DeviceNotReady { serial: String, state: String },
     #[error("transport error: {0}")]

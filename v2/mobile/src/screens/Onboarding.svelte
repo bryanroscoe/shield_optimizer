@@ -630,7 +630,7 @@
       <div class="manual">
         <label>
           TV IP address
-          <input class="mono" value={manualHost} oninput={(event) => setManualHost(event.currentTarget.value)} placeholder="192.168.1.42" inputmode="decimal" />
+          <input class="mono" value={manualHost} oninput={(event) => setManualHost(event.currentTarget.value)} placeholder="192.168.1.42" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </label>
         <div class="grid2">
           <label>

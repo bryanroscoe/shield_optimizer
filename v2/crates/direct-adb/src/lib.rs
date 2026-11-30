@@ -752,9 +752,12 @@ impl WirelessAdb {
         port: u16,
         code: &str,
     ) -> Result<Paired, String> {
-        let addr: SocketAddr = format!("{host}:{port}")
+        // The same checks and tidying as connecting: a MAC typed as the host
+        // gets its hint, and `192.168.1.8.` pairs with `192.168.1.8`.
+        let target = normalize_connect_address(&format!("{host}:{port}"))?;
+        let addr: SocketAddr = target
             .parse()
-            .map_err(|e| format!("invalid pairing address {host}:{port}: {e}"))?;
+            .map_err(|e| format!("invalid pairing address {target}: {e}"))?;
         let code = normalize_pairing_code(code)?;
         let key_path = self.key_path.clone();
         let preferred = self.preferred_keys.clone();
@@ -928,10 +931,18 @@ impl WirelessAdb {
         lock_recovering(&self.requests)
             .check(request_id)
             .map_err(ConnectFailure::Failed)?;
-        normalize_connect_address(&format!("{host}:{port}")).map_err(ConnectFailure::Failed)?;
-        let addr: SocketAddr = format!("{host}:{port}").parse().map_err(|e| {
-            ConnectFailure::Failed(format!("invalid device address {host}:{port}: {e}"))
-        })?;
+        // Connect to the tidied address (`192.168.1.8.` typed on the phone is
+        // `192.168.1.8`), and name the transport by it.
+        let target =
+            normalize_connect_address(&format!("{host}:{port}")).map_err(ConnectFailure::Failed)?;
+        let tidied_host = target
+            .rsplit_once(':')
+            .map_or(host, |(tidied, _)| tidied)
+            .to_string();
+        let host = tidied_host.as_str();
+        let addr: SocketAddr = target
+            .parse()
+            .map_err(|e| ConnectFailure::Failed(format!("invalid device address {target}: {e}")))?;
         let key_path = self.key_path.clone();
         let preferred = self.preferred_keys.clone();
         let allow_key_creation = self.allow_key_creation;

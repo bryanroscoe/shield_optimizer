@@ -144,6 +144,9 @@ export interface CurrentLauncher {
 export interface ConnectResult {
   ok: boolean;
   message: string;
+  /// connect_device: the address dialled, after typos like a trailing dot
+  /// were tidied. The TV's row is listed under this, not the typed address.
+  target?: string | null;
 }
 
 export interface RepromptResult {

@@ -353,13 +353,18 @@
     if (key) savedDialWork.dialledFor.delete(key);
     try {
       const r = await api.connectDevice(address);
+      // The backend tidies harmless typos (`192.168.1.8.`); the row is listed
+      // under the address it actually dialled.
+      const target = r.target ?? connectKey(address);
+      const dialled = normalizeAddress(target);
+      if (dialled) savedDialWork.dialledFor.delete(dialled);
       if (r.ok) {
         connectMessage = r.message.trim();
         connectAddress = "";
         failedConnectAddress = "";
         pairNextStep = false;
         await refresh();
-        await announceConnected(connectKey(address));
+        await announceConnected(target);
       } else {
         failedConnectAddress = address;
         await showConnectFailure(address, r.message);

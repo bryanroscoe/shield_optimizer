@@ -309,7 +309,26 @@ impl SubprocessAdb {
         if !output.status.success() {
             warn!(args = ?safe_args, ?exit_code, %stderr, "adb exited nonzero");
         }
+        // The session recording above already holds this run.
+        if let Some(signal) = killed_by_signal(&output.status) {
+            return Err(AdbError::KilledBySignal { signal });
+        }
         process_output(stdout, stderr, exit_code)
+    }
+}
+
+/// The signal that ended adb, when one did (Unix). macOS kills a binary it
+/// refuses to run with SIGKILL, which otherwise reads as "exit code None".
+fn killed_by_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
     }
 }
 
@@ -762,6 +781,10 @@ impl AdbDriver for SubprocessAdb {
             ));
         }
 
+        if let Some(signal) = killed_by_signal(&output.status) {
+            warn!(args = ?safe_args, signal, "adb was stopped by a signal");
+            return Err(AdbError::KilledBySignal { signal });
+        }
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
             warn!(args = ?safe_args, code = ?output.status.code(), %stderr, "adb exited nonzero");
@@ -1328,6 +1351,27 @@ mod tests {
         assert_eq!(result.stderr, "err");
         assert_eq!(result.exit_code, Some(7));
         assert_eq!(result.termination, ShellTermination::Completed);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_adb_stopped_by_a_signal_says_so() {
+        let driver = SubprocessAdb::new(PathBuf::from("/bin/sh"));
+        let err = driver.raw(&["-c", "kill -9 $$"]).await.unwrap_err();
+        assert!(
+            matches!(err, AdbError::KilledBySignal { signal: 9 }),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(
+            text.contains("signal 9") && text.contains("Built-in"),
+            "{text}"
+        );
+        let err = driver.raw_bytes(&["-c", "kill -9 $$"]).await.unwrap_err();
+        assert!(
+            matches!(err, AdbError::KilledBySignal { signal: 9 }),
+            "{err}"
+        );
     }
 
     #[cfg(unix)]

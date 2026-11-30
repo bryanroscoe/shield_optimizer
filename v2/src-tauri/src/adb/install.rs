@@ -38,6 +38,11 @@ pub enum InstallError {
     Zip(#[from] zip::result::ZipError),
     #[error("Google platform-tools archive did not contain the expected adb binary")]
     MissingAdb,
+    #[error(
+        "the downloaded Google platform-tools adb didn't run ({0}), so it wasn't installed and \
+         the existing adb was kept."
+    )]
+    AdbWontRun(String),
     #[error("could not resolve the install directory")]
     NoInstallDir,
     #[error("Google platform-tools download is larger than {limit} bytes; refusing it")]
@@ -131,6 +136,81 @@ async fn download_capped(url: &str, limit: u64) -> Result<Vec<u8>, InstallError>
 /// working install, and never leaves an `adb` without its libraries where
 /// discovery would pick it up.
 fn install_archive<R: Read + Seek>(reader: R, root: &Path) -> Result<PathBuf, InstallError> {
+    install_archive_checked(reader, root, |adb| adb_runs(adb, ADB_CHECK_TIMEOUT))
+}
+
+/// "Text file busy" on Linux and macOS.
+const ETXTBSY: i32 = 26;
+
+/// How long `adb version` gets. One still running then is let through with a
+/// warning: Windows Defender's first scan of a new exe can take this long.
+const ADB_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Run `<adb> version`, which neither starts nor touches a server. Refused
+/// only when it can't start, is killed by a signal (macOS Gatekeeper sends
+/// SIGKILL) or exits nonzero; one that is merely slow is accepted.
+fn adb_runs(adb: &Path, timeout: std::time::Duration) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(adb);
+    cmd.arg("version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    // The file was just written: another thread's fork can still hold it
+    // open for a moment ("Text file busy"), so that alone is retried.
+    let mut attempts = 0;
+    let mut child = loop {
+        match cmd.spawn() {
+            Ok(child) => break child,
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) && attempts < 10 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("couldn't start it: {e}")),
+        }
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            tracing::warn!(
+                seconds = timeout.as_secs_f32(),
+                "the new adb didn't answer `adb version` in time; installing it anyway"
+            );
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    };
+    if status.success() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return Err(format!(
+                "`adb version` was stopped by signal {signal}. On a Mac, macOS may have \
+                 blocked it: use Settings › ADB › ADB engine › Built-in instead"
+            ));
+        }
+    }
+    Err(format!("`adb version` exited with {status}"))
+}
+
+fn install_archive_checked<R: Read + Seek>(
+    reader: R,
+    root: &Path,
+    check: impl Fn(&Path) -> Result<(), String>,
+) -> Result<PathBuf, InstallError> {
     let parent = root.parent().ok_or(InstallError::NoInstallDir)?;
     std::fs::create_dir_all(parent)?;
     remove_leftovers(parent);
@@ -145,11 +225,11 @@ fn install_archive<R: Read + Seek>(reader: R, root: &Path) -> Result<PathBuf, In
     let staging = parent.join(format!("{STAGING_PREFIX}{stamp}"));
     std::fs::create_dir(&staging)?;
     let staged = extract_zip_to(reader, &staging).and_then(|adb| {
-        if usable_adb(&adb) {
-            Ok(adb)
-        } else {
-            Err(InstallError::MissingAdb)
+        if !usable_adb(&adb) {
+            return Err(InstallError::MissingAdb);
         }
+        check(&adb).map_err(InstallError::AdbWontRun)?;
+        Ok(adb)
     });
     let staged = match staged {
         Ok(adb) => adb,
@@ -394,6 +474,58 @@ mod tests {
         assert!(!escape.exists(), "zip-slip protection failed");
     }
 
+    /// The archives below hold stand-in bytes, not a runnable adb.
+    fn install_unchecked<R: Read + Seek>(reader: R, root: &Path) -> Result<PathBuf, InstallError> {
+        install_archive_checked(reader, root, |_| Ok(()))
+    }
+
+    #[test]
+    fn an_adb_that_will_not_run_is_refused_and_the_old_one_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("platform-tools");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(adb_exe()), b"old adb").unwrap();
+        let refused = install_archive_checked(
+            archive(&[(&format!("platform-tools/{}", adb_exe()), b"new adb", 0o755)]),
+            &root,
+            |_| Err("`adb version` was stopped by signal 9".into()),
+        );
+        let err = refused.unwrap_err();
+        assert!(matches!(err, InstallError::AdbWontRun(_)));
+        assert!(err.to_string().contains("signal 9"), "{err}");
+        assert!(err.to_string().contains("existing adb was kept"), "{err}");
+        assert_eq!(std::fs::read(root.join(adb_exe())).unwrap(), b"old adb");
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_adb_check_runs_the_binary_and_reads_how_it_ended() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let script = |name: &str, body: &str| {
+            let path = temp.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let enough = std::time::Duration::from_secs(5);
+        let ok = adb_runs(
+            &script("ok", "echo 'Android Debug Bridge version 1.0.41'"),
+            enough,
+        );
+        assert!(ok.is_ok(), "{ok:?}");
+        let killed = adb_runs(&script("killed", "kill -9 $$"), enough).unwrap_err();
+        assert!(killed.contains("signal 9"), "{killed}");
+        let failed = adb_runs(&script("failed", "exit 3"), enough).unwrap_err();
+        let short = std::time::Duration::from_millis(300);
+        assert!(failed.contains("exited"), "{failed}");
+        // Slow is not broken: a first-run antivirus scan can hold it up.
+        assert!(adb_runs(&script("slow", "sleep 5"), short).is_ok());
+        assert!(killed.contains("Built-in"), "{killed}");
+        assert!(!failed.contains("macOS"), "{failed}");
+    }
+
     fn archive(entries: &[(&str, &[u8], u32)]) -> std::io::Cursor<Vec<u8>> {
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::<u8>::new()));
         for (name, body, mode) in entries {
@@ -454,7 +586,7 @@ mod tests {
     fn a_fresh_install_lands_in_place_with_its_libraries() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("platform-tools");
-        let adb = install_archive(
+        let adb = install_unchecked(
             archive(&[
                 (&format!("platform-tools/{}", adb_exe()), b"adb", 0o755),
                 ("platform-tools/AdbWinApi.dll", b"dll", 0o644),
@@ -478,13 +610,14 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(adb_exe()), b"old adb").unwrap();
 
-        let no_adb = install_archive(archive(&[("platform-tools/README", b"x", 0o644)]), &root);
+        let no_adb = install_unchecked(archive(&[("platform-tools/README", b"x", 0o644)]), &root);
         assert!(matches!(no_adb, Err(InstallError::MissingAdb)));
-        let truncated = install_archive(std::io::Cursor::new(b"PK\x03\x04 short".to_vec()), &root);
+        let truncated =
+            install_unchecked(std::io::Cursor::new(b"PK\x03\x04 short".to_vec()), &root);
         assert!(truncated.is_err());
         #[cfg(unix)]
         {
-            let not_executable = install_archive(
+            let not_executable = install_unchecked(
                 archive(&[(&format!("platform-tools/{}", adb_exe()), b"adb", 0o644)]),
                 &root,
             );
@@ -504,7 +637,7 @@ mod tests {
         std::fs::create_dir(temp.path().join(format!("{STAGING_PREFIX}1-2"))).unwrap();
         std::fs::create_dir(temp.path().join("unrelated")).unwrap();
 
-        install_archive(
+        install_unchecked(
             archive(&[(&format!("platform-tools/{}", adb_exe()), b"new adb", 0o755)]),
             &root,
         )

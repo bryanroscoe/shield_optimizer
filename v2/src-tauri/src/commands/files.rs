@@ -48,16 +48,19 @@ pub async fn list_dir(
     // /storage/self/primary), and `ls -lA` on a bare symlink lists the link
     // line instead of the directory contents. The slash forces dereference.
     let slashed = format!("{}/", path.trim_end_matches('/'));
+    // With the shell protocol, `ls` on a missing or unreadable folder exits
+    // nonzero, so the same answers arrive as an error.
     let out = adb
         .shell(&serial, &format!("ls -lA {}", quote_path(&slashed)))
         .await
-        .map_err(|e| format!("ls: {e}"))?;
-    let combined = out.combined();
-    if combined.contains("No such file or directory") {
-        return Err(format!("No such directory: {path}"));
-    }
-    if combined.contains("Permission denied") && out.stdout.trim().is_empty() {
-        return Err(format!("Permission denied: {path}"));
+        .map_err(|e| {
+            let text = e.to_string();
+            friendly_ls_error(&path, &text).unwrap_or_else(|| format!("ls: {text}"))
+        })?;
+    if out.stdout.trim().is_empty() || out.combined().contains("No such file or directory") {
+        if let Some(friendly) = friendly_ls_error(&path, &out.combined()) {
+            return Err(friendly);
+        }
     }
     let mut entries = parse_ls_output(&out.stdout);
     entries.sort_by(|a, b| {
@@ -66,6 +69,17 @@ pub async fn list_dir(
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(entries)
+}
+
+/// The Files tab's wording for a folder `ls` couldn't list.
+fn friendly_ls_error(path: &str, text: &str) -> Option<String> {
+    if text.contains("No such file or directory") {
+        Some(format!("No such directory: {path}"))
+    } else if text.contains("Permission denied") {
+        Some(format!("Permission denied: {path}"))
+    } else {
+        None
+    }
 }
 
 #[derive(Serialize)]
@@ -309,6 +323,23 @@ pub async fn find_files(
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn ls_failures_read_the_same_as_an_error_or_as_output() {
+        // The shell protocol turns these into a nonzero exit (an error).
+        let missing =
+            "adb process failed (exit code Some(1)): ls: /sdcard/Nope/: No such file or directory";
+        assert_eq!(
+            friendly_ls_error("/sdcard/Nope", missing).as_deref(),
+            Some("No such directory: /sdcard/Nope")
+        );
+        let denied = "adb process failed (exit code Some(1)): ls: /data/: Permission denied";
+        assert_eq!(
+            friendly_ls_error("/data", denied).as_deref(),
+            Some("Permission denied: /data")
+        );
+        assert_eq!(friendly_ls_error("/sdcard", "error: closed"), None);
+    }
 
     #[test]
     fn quotes_single_quotes_in_paths() {

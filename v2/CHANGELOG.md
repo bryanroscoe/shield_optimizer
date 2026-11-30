@@ -140,6 +140,13 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 - Desktop and Android: a Health report that the TV cuts off partway shows the readings that arrived, with the rest as unavailable, instead of failing with a page of raw output. A health error that quoted the TV's display dump is no longer labeled as a protected app.
 - Desktop and Android: uninstalling an app that is already removed for the TV's user marks it removed instead of showing "not installed for 0". When a TV's firmware refuses a removal ("is a core application", "This command is illegal") or won't let ADB turn an app back on, the error says so in plain words. A package manager that briefly doesn't answer ("Failure calling service package: Broken pipe") is asked once more before the app reports a failure.
 - Desktop: a TV that drops the connection while the device list reads its details ("error: closed") is asked once more before its row is left without details. That error, and "device still authorizing", now get the connection and approval codes in error details and reports.
+- Desktop and Android: typing the TV's MAC address where its IP belongs, to connect or to pair, says so and points to the TV's Network settings. Harmless typos in an IP address are fixed instead of refused, and the TV is then listed under the corrected address: a trailing dot (`192.168.1.8.`), a doubled dot (`192..168.1.8`, only when four valid numbers remain) and a port in brackets (`192.168.1.8[5555]`).
+- Desktop: Settings › ADB checks that a downloaded Google platform-tools adb actually runs before it replaces the current one. If it can't start, exits with an error or is stopped by the system, the old adb stays; when it was stopped (on a Mac, macOS may block it) the error suggests the built-in engine. One that is only slow to answer, as on a first antivirus scan, is still installed. When macOS or anything else stops adb with a signal, the error now says so and suggests Settings › ADB › ADB engine › Built-in, instead of "exit code None".
+- Desktop: Remote under Google platform-tools on Windows no longer fails to copy its helper to the TV when the app's install path was handed over in Windows' long `\\?\` form.
+- Desktop: Files shows "No such directory" and "Permission denied" for a folder the TV can't list, instead of a raw adb error.
+- Desktop: Disconnect on a network TV that adb already dropped says "Already disconnected." instead of an error.
+- Desktop: installing an APK over a copy signed with a different key says "The installed copy is signed differently." and that uninstalling it first removes that app's data.
+- Anonymous reports: unauthorized and offline TVs in the device list are no longer reported as TVs with no details; only a connected TV that returns no details is.
 - Anonymous reports: a launcher switch that stops to ask before disabling the stock launcher is no longer reported as a failed launcher change, and every failed launcher change now carries its reason and a code.
 - Anonymous reports: the report server keeps raw reports for 30 days instead of 90, and its privacy policy and Android's More › Privacy help say so. Per-model totals are kept longer, as before.
 
@@ -172,6 +179,7 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 - APK backups are capped at 2 GiB.
 - Switching the phone to a right-to-left language no longer drops the TV session.
 - Back closes the top dialog or sheet before leaving the screen.
+- Google Play pre-launch and Firebase Test Lab devices send no anonymous reports at all, and the TV IP address field no longer autocompletes, capitalizes or spell-checks what you type.
 
 ## v2-2.5.1 — 2026-11-20
 

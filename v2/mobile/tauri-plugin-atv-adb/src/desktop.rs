@@ -20,6 +20,11 @@ impl<R: Runtime> Adb<R> {
         Ok(())
     }
 
+    /// Test Lab devices are Android phones; a host build is never one.
+    pub fn is_test_lab(&self) -> bool {
+        false
+    }
+
     pub fn discover(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         Ok(Vec::new())
     }
