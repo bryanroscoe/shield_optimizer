@@ -304,6 +304,8 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
         },
       };
     }
+    case "remote_volume_keys":
+      return null;
     case "read_debug_log":
       return "INFO atv_optimizer: wireless_connect 192.168.1.42:5555 ok\nINFO atv_optimizer: list_devices 1 device";
     case "plugin:opener|open_url":

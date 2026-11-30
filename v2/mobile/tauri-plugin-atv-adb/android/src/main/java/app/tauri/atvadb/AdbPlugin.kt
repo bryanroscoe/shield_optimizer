@@ -27,6 +27,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 @InvokeArg
+internal class RemoteVolumeKeysArgs {
+  var enabled: Boolean = false
+  lateinit var owner: String
+}
+
+@InvokeArg
 internal class DiscoverArgs {
   var timeoutMs: Long = 3_000
 }
@@ -72,6 +78,26 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
   private val pendingSave = SaveOwnership<Invoke, SaveCopyArgs>()
   // The same for the open-document picker.
   @Volatile private var pendingPick: Pair<Invoke, PickDocumentsArgs>? = null
+
+  @Command
+  fun watchVolumeKeys(invoke: Invoke) {
+    val args = invoke.parseArgs(WatchNetworkArgs::class.java)
+    activity.runOnUiThread {
+      RemoteVolumeKeys.watch { owner, key, repeat ->
+        args.channel.send(JSObject().put("owner", owner).put("key", key).put("repeat", repeat))
+      }
+      invoke.resolve()
+    }
+  }
+
+  @Command
+  fun remoteVolumeKeys(invoke: Invoke) {
+    val args = invoke.parseArgs(RemoteVolumeKeysArgs::class.java)
+    activity.runOnUiThread {
+      RemoteVolumeKeys.configure(args.enabled, args.owner)
+      invoke.resolve()
+    }
+  }
 
   @Command
   fun discover(invoke: Invoke) = scope.launch {

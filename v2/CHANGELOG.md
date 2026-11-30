@@ -141,6 +141,9 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 
 ### Android app
 
+- The phone’s volume buttons control the connected TV while Remote is open and active. They keep their normal phone behavior elsewhere.
+- Extra ADB connections no longer request RSA approval during transfers or remote use; a TV that has forgotten authorization instead asks you to reconnect and approve again.
+
 - Android: **Commands to a TV run side by side**, as on desktop, so screens that load several readings at once (Dashboard, Tweaks, an app's details) no longer wait for each in turn. The app opens up to three extra connections to the TV with the key the TV already allows, and each must report that TV's hardware ID first.
 - Android: Optimize matches desktop. **Select all is gone**, so each removal is chosen by hand; Keep all clears every choice. Restore gains **Re-enable all disabled** and still starts with only the apps we recommend bringing back (the same as desktop). A row set to Uninstall says how that app comes back, and so does the confirmation. After a run changes the TV, Optimize offers **Save this setup as a snapshot**. Uninstall confirmations in the app sheet carry the same per-app detail, and the sheet gains **Back up APK**, which saves the APK into the app's private storage on the phone, listed on Backups. The Snapshots help no longer suggests copying a setup to another TV.
 - Android: Optimize rows no longer print a paragraph under every app. Each row shows its name, safety tier, action and its choice, and **If you remove it** unfurls what the app does and what removing it costs. A Caution app the plan selects, or a Caution or Unknown app you choose to remove, unfurls on its own, and the Apply confirmation still names every removal with its reason. Routine notes on other screens moved behind their help buttons.

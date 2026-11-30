@@ -415,7 +415,7 @@ impl WirelessAdb {
             operations,
             key_path,
             preferred_keys: PreferredKeys::none(),
-            dedicated_auth: ConnectAuth::OfferPublicKey,
+            dedicated_auth: ConnectAuth::SignaturesOnly,
             conn: Arc::new(Mutex::new(None)),
             identity: Arc::new(Mutex::new(None)),
             lifecycle: tokio::sync::Mutex::new(()),
@@ -454,7 +454,8 @@ impl WirelessAdb {
     /// (downloads, installs, bounded shells, Remote and screen services)
     /// this way. With [`ConnectAuth::SignaturesOnly`] a TV that no longer
     /// allows the keys fails them with [`NO_LONGER_ALLOWED`] and shows
-    /// nothing. The default offers the public key, as the main connect does.
+    /// nothing. This is the default; only explicit connection requests should
+    /// offer a key for approval.
     #[must_use]
     pub fn with_dedicated_connections(mut self, auth: ConnectAuth) -> Self {
         self.dedicated_auth = auth;
@@ -1523,7 +1524,7 @@ pub type SharedWirelessAdb = Arc<WirelessAdb>;
 
 /// Why a dedicated connection failed when the TV refused every key and no
 /// public key may be offered on it.
-pub const NO_LONGER_ALLOWED: &str = "This TV no longer allows this computer. In Devices, use Request approval on its row, then tick \u{201c}Always allow from this computer\u{201d} on the TV and choose Allow.";
+pub const NO_LONGER_ALLOWED: &str = "This TV no longer allows this app. Request approval again, then tick \u{201c}Always allow from this computer\u{201d} on the TV and choose Allow.";
 
 /// The message for a dedicated connection's failure: [`NO_LONGER_ALLOWED`]
 /// when the TV refused every key, otherwise the error itself.
@@ -2061,7 +2062,7 @@ mod tests {
     #[test]
     fn a_dedicated_connection_the_tv_no_longer_allows_says_how_to_fix_it() {
         let message = super::dedicated_error(&RustADBError::KeyNotAllowed);
-        assert!(message.contains("no longer allows this computer"));
+        assert!(message.contains("no longer allows this app"));
         assert!(message.contains("Request approval"));
         assert!(message.contains("Always allow from this computer"));
         assert_eq!(

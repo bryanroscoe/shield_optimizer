@@ -4,6 +4,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import app.tauri.atvadb.RemoteVolumeKeys
 import android.view.View
 import android.view.WindowInsetsController
 import android.webkit.WebView
@@ -13,6 +15,16 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (RemoteVolumeKeys.dispatch(event, hasWindowFocus())) return true
+    return super.dispatchKeyEvent(event)
+  }
+
+  override fun onPause() {
+    RemoteVolumeKeys.clear()
+    super.onPause()
+  }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)

@@ -227,3 +227,15 @@ pub async fn find_remote(
 ) -> Result<ConnectResult, String> {
     atv_optimizer_core::commands::input::find_remote(state, serial).await
 }
+
+#[tauri::command]
+pub async fn remote_volume_keys(
+    app: tauri::AppHandle,
+    enabled: bool,
+    owner: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || app.adb().remote_volume_keys(enabled, owner))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
