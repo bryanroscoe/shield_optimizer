@@ -14,7 +14,10 @@ pub mod storage;
 pub mod upload;
 
 pub use batch::{batch_command, split_batch, BATCH_SEPARATOR};
-pub use batch::{checked_batch_command, parse_checked_batch, BATCH_STATUS};
+pub use batch::{
+    batch_commands, checked_batch_command, checked_batch_commands, parse_checked_batch,
+    shell_batch, shell_checked_batch, BATCH_STATUS, MAX_BATCH_COMMAND_BYTES,
+};
 pub use driver::{
     AdbByteStream, AdbDeviceBinding, AdbDriver, AdbError, AdbOutput, AdbOwnedService, AdbResult,
     AdbServiceCancellation, ApprovalRequestOutcome, BoundedShellOutput, NativeAdvertisement,

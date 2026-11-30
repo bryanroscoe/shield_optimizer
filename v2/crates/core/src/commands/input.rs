@@ -470,12 +470,9 @@ pub async fn list_launchable_apps_impl(
     serial: &str,
 ) -> Result<Vec<LaunchableApp>, String> {
     let adb = state.adb_snapshot().await;
-    let cmd = crate::adb::checked_batch_command(&[
-        &launch_query(LEANBACK_LAUNCHER),
-        &launch_query(LAUNCHER),
-    ]);
-    let out = adb
-        .shell(serial, &cmd)
+    let (tv_query, phone_query) = (launch_query(LEANBACK_LAUNCHER), launch_query(LAUNCHER));
+    let cmd = [tv_query.as_str(), phone_query.as_str()];
+    let out = crate::adb::shell_checked_batch(&*adb, serial, &cmd)
         .await
         .map_err(|e| format!("Couldn't list the TV's apps: {e}"))?;
     // The TV query is required: a TV that can't answer it (Android 8 has no
@@ -541,11 +538,7 @@ pub(crate) async fn launch_app_impl(
         .await?;
     // Open the named launch activity, as a launcher does. An implicit start of
     // the package would also need CATEGORY_DEFAULT, and could show a chooser.
-    let read = adb
-        .shell(
-            serial,
-            &crate::adb::checked_batch_command(&[&tv_query, &phone_query]),
-        )
+    let read = crate::adb::shell_checked_batch(&*adb, serial, &[&tv_query, &phone_query])
         .await
         .map_err(|e| format!("Couldn't read {package}'s launch activity: {e}"))?;
     let sections = crate::adb::parse_checked_batch(&read.stdout, 2, &[])

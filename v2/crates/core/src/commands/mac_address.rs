@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use tauri::State;
 
-use crate::adb::{batch_command, split_batch};
+use crate::adb::{shell_batch, split_batch};
 
 use super::devices::verified_hardware_id;
 use super::AppState;
@@ -49,8 +49,7 @@ pub async fn device_mac_address_impl(
     host: Option<&str>,
 ) -> DeviceMacAddress {
     let adb = state.adb_snapshot().await;
-    let command = format!("{}; true", batch_command(&MAC_READS));
-    match adb.shell(serial, &command).await {
+    match shell_batch(&*adb, serial, &MAC_READS).await {
         Ok(out) => mac_from_sections(&split_batch(&out.stdout, MAC_READS.len()), host),
         Err(_) => DeviceMacAddress {
             hardware_id: None,

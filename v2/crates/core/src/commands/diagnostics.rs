@@ -40,9 +40,10 @@ pub fn tail_lines(text: &str, lines: usize) -> Vec<String> {
 /// Read from the package lists because a disabled one never answers the HOME
 /// query; `None` when they could not be read.
 async fn setup_helper_states(adb: &dyn AdbDriver, serial: &str) -> Option<Vec<(String, bool)>> {
-    let cmd =
-        crate::adb::checked_batch_command(&[super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES]);
-    let out = adb.shell(serial, &cmd).await.ok()?;
+    let cmd = [super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES];
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmd)
+        .await
+        .ok()?;
     let sections = crate::adb::parse_checked_batch(&out.stdout, 2, &[0, 1]).ok()?;
     setup_helper_states_from(&sections[0], &sections[1])
 }

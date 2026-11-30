@@ -11,6 +11,117 @@
 pub const BATCH_SEPARATOR: &str = "__SHIELDOPT_SEP__";
 pub const BATCH_STATUS: &str = "__SHIELDOPT_STATUS__";
 
+/// Longest command one batched shell call may carry. Older adb host servers
+/// and older `adbd` builds refuse a service request over 1024 bytes ("service
+/// name too long", "bad service name length (1878)"), and the request is the
+/// command plus its prefix (`shell:`, or `shell,v2,raw:` on the built-in
+/// engine) and a terminator. 960 leaves room for both. A batch longer than this
+/// is split into several shell calls by [`shell_checked_batch`] and
+/// [`shell_batch`], whose output reads exactly like one call's.
+pub const MAX_BATCH_COMMAND_BYTES: usize = 960;
+
+/// Group `cmds`, in order, into the fewest runs whose `build` fits
+/// [`MAX_BATCH_COMMAND_BYTES`]. A single command too long on its own still gets
+/// a run of its own: splitting it would change what it does.
+fn chunk_commands<'a>(cmds: &[&'a str], build: impl Fn(&[&str]) -> String) -> Vec<Vec<&'a str>> {
+    let mut chunks: Vec<Vec<&'a str>> = Vec::new();
+    let mut current: Vec<&'a str> = Vec::new();
+    for cmd in cmds {
+        current.push(cmd);
+        if current.len() > 1 && build(&current).len() > MAX_BATCH_COMMAND_BYTES {
+            current.pop();
+            chunks.push(std::mem::take(&mut current));
+            current.push(cmd);
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+/// [`checked_batch_command`] split into shell commands that each fit
+/// [`MAX_BATCH_COMMAND_BYTES`] (unless one read alone is longer).
+pub fn checked_batch_commands(cmds: &[&str]) -> Vec<String> {
+    chunk_commands(cmds, checked_batch_command)
+        .iter()
+        .map(|chunk| checked_batch_command(chunk))
+        .collect()
+}
+
+/// [`batch_command`] plus a trailing `true`, split the same way. The `true`
+/// makes each call's exit status say only that the shell ran: a batch
+/// otherwise reports its last read's status, which is an answer (`pm
+/// has-feature` exits 1 for "no"), not a failure of the batch.
+pub fn batch_commands(cmds: &[&str]) -> Vec<String> {
+    let build = |chunk: &[&str]| format!("{}; true", batch_command(chunk));
+    chunk_commands(cmds, build)
+        .iter()
+        .map(|chunk| build(chunk))
+        .collect()
+}
+
+/// Run `calls` in order and join their stdout with [`BATCH_SEPARATOR`], so
+/// the result parses exactly like the output of one batched call. Stops at
+/// the first call that fails, which fails the whole read as one call would.
+async fn run_joined(
+    adb: &dyn super::AdbDriver,
+    serial: &str,
+    calls: &[String],
+) -> super::AdbResult<super::AdbOutput> {
+    let mut joined = super::AdbOutput {
+        stdout: String::new(),
+        stderr: String::new(),
+        exit_code: Some(0),
+    };
+    for (i, call) in calls.iter().enumerate() {
+        let out = adb.shell(serial, call).await?;
+        if i > 0 {
+            joined.stdout.push('\n');
+            joined.stdout.push_str(BATCH_SEPARATOR);
+            joined.stdout.push('\n');
+            if !out.stderr.is_empty() && !joined.stderr.is_empty() {
+                joined.stderr.push('\n');
+            }
+        }
+        joined.stdout.push_str(&out.stdout);
+        joined.stderr.push_str(&out.stderr);
+        joined.exit_code = out.exit_code;
+    }
+    Ok(joined)
+}
+
+/// Run `cmds` as a checked batch ([`checked_batch_command`]), in as many
+/// shell calls as [`MAX_BATCH_COMMAND_BYTES`] needs. The stdout parses with
+/// [`parse_checked_batch`] the same as one call's. A batch that fits is one
+/// call with exactly the command [`checked_batch_command`] builds.
+pub async fn shell_checked_batch(
+    adb: &dyn super::AdbDriver,
+    serial: &str,
+    cmds: &[&str],
+) -> super::AdbResult<super::AdbOutput> {
+    match checked_batch_commands(cmds).as_slice() {
+        [] => adb.shell(serial, "").await,
+        [one] => adb.shell(serial, one).await,
+        calls => run_joined(adb, serial, calls).await,
+    }
+}
+
+/// Run `cmds` as an unchecked batch ([`batch_commands`]: each call ends in
+/// `true`), in as many shell calls as [`MAX_BATCH_COMMAND_BYTES`] needs. The
+/// stdout splits with [`split_batch`] the same as one call's.
+pub async fn shell_batch(
+    adb: &dyn super::AdbDriver,
+    serial: &str,
+    cmds: &[&str],
+) -> super::AdbResult<super::AdbOutput> {
+    match batch_commands(cmds).as_slice() {
+        [] => adb.shell(serial, "").await,
+        [one] => adb.shell(serial, one).await,
+        calls => run_joined(adb, serial, calls).await,
+    }
+}
+
 pub fn checked_batch_command(cmds: &[&str]) -> String {
     cmds.iter()
         .map(|cmd| format!("({cmd}) 2>/dev/null; printf '\\n{BATCH_STATUS}%s\\n' $?"))
@@ -148,6 +259,132 @@ mod tests {
             parse_checked_batch(&stdout, 3, &[0, 2]).unwrap(),
             ["packages", "", "memory"]
         );
+    }
+
+    /// The tweaks read: the batch that older adb refused at 1878 bytes.
+    const SETTINGS_READS: [&str; 15] = [
+        "settings get global hdmi_control_enabled",
+        "settings get global hdmi_control_auto_wakeup_enabled",
+        "settings get global hdmi_control_auto_device_off_enabled",
+        "settings get global hdmi_system_audio_control_enabled",
+        "settings get secure match_content_frame_rate",
+        "settings get secure long_press_timeout",
+        "settings get global window_animation_scale",
+        "settings get global transition_animation_scale",
+        "settings get global animator_duration_scale",
+        "settings get global background_process_limit",
+        "settings get global encoded_surround_output",
+        "settings get global encoded_surround_output_enabled_formats",
+        "settings get secure screensaver_components",
+        "settings get secure screensaver_enabled",
+        "dumpsys activity settings | grep max_cached_processes",
+    ];
+
+    #[test]
+    fn long_batches_split_into_calls_that_old_adb_accepts() {
+        assert!(checked_batch_command(&SETTINGS_READS).len() > 1024);
+        for calls in [
+            checked_batch_commands(&SETTINGS_READS),
+            batch_commands(&SETTINGS_READS),
+        ] {
+            assert!(calls.len() > 1, "{calls:?}");
+            for call in &calls {
+                // The request adb sends: prefix, command and terminator.
+                assert!(format!("shell,v2,raw:{call}\0").len() <= 1000, "{call}");
+            }
+        }
+        // Every read lands in exactly one call, in order.
+        let calls = checked_batch_commands(&SETTINGS_READS);
+        let mut seen = Vec::new();
+        for call in &calls {
+            for cmd in SETTINGS_READS {
+                if call.contains(&format!("({cmd})")) {
+                    seen.push(cmd);
+                }
+            }
+        }
+        assert_eq!(seen, SETTINGS_READS);
+    }
+
+    #[test]
+    fn short_batches_stay_one_identical_call() {
+        let cmds = ["wm size", "wm density"];
+        assert_eq!(
+            checked_batch_commands(&cmds),
+            [checked_batch_command(&cmds)]
+        );
+        assert_eq!(
+            batch_commands(&cmds),
+            [format!("{}; true", batch_command(&cmds))]
+        );
+        assert!(checked_batch_commands(&[]).is_empty());
+    }
+
+    #[test]
+    fn one_read_longer_than_the_limit_keeps_its_own_call() {
+        let long = format!("echo {}", "x".repeat(MAX_BATCH_COMMAND_BYTES));
+        let calls = checked_batch_commands(&["echo a", &long, "echo b"]);
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert!(calls[1].contains(&long));
+    }
+
+    #[cfg(unix)]
+    struct LocalShell(std::sync::Mutex<Vec<String>>);
+
+    #[cfg(unix)]
+    #[async_trait::async_trait]
+    impl crate::adb::AdbDriver for LocalShell {
+        async fn raw(&self, _args: &[&str]) -> crate::adb::AdbResult<crate::adb::AdbOutput> {
+            unreachable!("batches only use shell")
+        }
+        async fn shell(
+            &self,
+            _serial: &str,
+            command: &str,
+        ) -> crate::adb::AdbResult<crate::adb::AdbOutput> {
+            self.0.lock().unwrap().push(command.to_string());
+            let out = std::process::Command::new("sh")
+                .args(["-c", command])
+                .output()
+                .unwrap();
+            crate::adb::driver::process_output(
+                String::from_utf8(out.stdout).unwrap(),
+                String::from_utf8(out.stderr).unwrap(),
+                out.status.code(),
+            )
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn split_batches_read_back_like_one_call() {
+        let cmds: Vec<String> = (0..40).map(|i| format!("printf 'read {i:02}'")).collect();
+        let cmds: Vec<&str> = cmds.iter().map(String::as_str).collect();
+        let shell = LocalShell(Default::default());
+
+        let checked = shell_checked_batch(&shell, "serial", &cmds).await.unwrap();
+        let calls = shell.0.lock().unwrap().len();
+        assert!(calls > 1, "40 reads must not fit one call");
+        let required: Vec<usize> = (0..cmds.len()).collect();
+        let sections = parse_checked_batch(&checked.stdout, cmds.len(), &required).unwrap();
+        let expected: Vec<String> = (0..40).map(|i| format!("read {i:02}")).collect();
+        assert_eq!(sections, expected);
+
+        shell.0.lock().unwrap().clear();
+        let plain = shell_batch(&shell, "serial", &cmds).await.unwrap();
+        assert!(shell.0.lock().unwrap().len() > 1);
+        assert_eq!(split_batch(&plain.stdout, cmds.len()), expected);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_call_fails_the_whole_split_read() {
+        let mut cmds: Vec<String> = (0..40).map(|i| format!("printf 'read {i:02}'")).collect();
+        // The last call's shell dies, the way a dropped transport ends one.
+        cmds.push("kill -9 $$".to_string());
+        let cmds: Vec<&str> = cmds.iter().map(String::as_str).collect();
+        let shell = LocalShell(Default::default());
+        assert!(shell_checked_batch(&shell, "serial", &cmds).await.is_err());
     }
 
     #[test]
