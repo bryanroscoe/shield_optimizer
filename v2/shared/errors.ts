@@ -24,6 +24,7 @@ export type ErrorCode =
   | "unreachable"
   | "protected_package"
   | "permission_denied"
+  | "launcher_not_switched"
   | "package_not_found"
   | "storage_full"
   | "pm_failure"
@@ -46,8 +47,9 @@ const RULES: ReadonlyArray<readonly [RegExp, ErrorCode]> = [
   [/the app is quitting/i, "app_quitting"],
   // Before the network shapes: a bind failure can say "address in use".
   [/mdns\b.*(failed to bind|address already in use|address in use|EADDRINUSE)|mdns daemon unavailable/i, "mdns_unavailable"],
-  [/Connection to the TV was lost/i, "connection_lost"],
-  [/in state 'unauthorized'|\bunauthori[sz]ed\b/i, "device_unauthorized"],
+  // adb's own "error: closed": the server or TV dropped the call mid-way.
+  [/Connection to the TV was lost|\berror: closed\b|closed the connection before/i, "connection_lost"],
+  [/in state 'unauthorized'|\bunauthori[sz]ed\b|still authori[sz]ing/i, "device_unauthorized"],
   [/in state 'offline'|device offline|\boffline\b/i, "device_offline"],
   [/Not connected to a device|no devices\/emulators found|device .* not found/i, "not_connected"],
   [/wrong password|incorrect (pin|code|password)|bad (pin|code)|code (didn't|didn’t|did not) match/i, "wrong_pin"],
@@ -61,12 +63,19 @@ const RULES: ReadonlyArray<readonly [RegExp, ErrorCode]> = [
     /no route to host|network is unreachable|host is (down|unreachable)|protocol fault|couldn't read status|could not connect|cannot connect|failed to connect|unable to connect|no such host|nodename nor servname|name or service not known/i,
     "unreachable",
   ],
-  [/^Refusing to|last enabled home|keeps? a home screen|protected/i, "protected_package"],
+  // Anchored phrases only: a device dump that happens to say "protected"
+  // (dumpsys display does) is not a refusal.
+  [
+    /^Refusing to|last enabled home|keeps? a home screen|\bprotected (package|system path)\b|\(protected: /i,
+    "protected_package",
+  ],
+  // The TV's firmware, not this app, refused (vendor pm builds say so).
+  [/is a core application|This command is illegal/i, "permission_denied"],
   [/Permission Denial|SecurityException|permission denied|not allowed/i, "permission_denied"],
   [/Unknown package|not installed for|package .* not found|NameNotFoundException/i, "package_not_found"],
   [/No space left|INSUFFICIENT_STORAGE/i, "storage_full"],
   [/ADB operation unsupported/i, "unsupported"],
-  [/Failure \[|^Failure\b|\bFailure:/, "pm_failure"],
+  [/Failure \[|^Failure\b|\bFailure:|Failure calling service/, "pm_failure"],
 ];
 
 const PLAIN: Record<ErrorCode, string> = {
@@ -87,6 +96,7 @@ const PLAIN: Record<ErrorCode, string> = {
   unreachable: "Couldn't reach the TV. Check its IP address and that both are on the same network.",
   protected_package: "The app refused this to keep the TV usable.",
   permission_denied: "The TV refused this change. Some system apps can't be changed over ADB.",
+  launcher_not_switched: "Android didn't switch Home to that app. Press Home on the TV, then refresh.",
   package_not_found: "That app isn't on this TV.",
   storage_full: "The TV is out of storage space.",
   pm_failure: "The TV's package manager reported a failure.",
@@ -109,12 +119,22 @@ export function errorText(raw: unknown): string {
   }
 }
 
-export function classifyError(raw: unknown): ErrorCode {
-  const text = errorText(raw);
+function firstMatch(text: string): ErrorCode | null {
   for (const [pattern, code] of RULES) {
     if (pattern.test(text)) return code;
   }
-  return "unknown";
+  return null;
+}
+
+/// The first line decides when it can: it is the error itself, and what
+/// follows may be a device dump that mentions anything ("offline",
+/// "timeout"). Otherwise the next few lines count (adb can print its daemon
+/// start-up notes before the error), never the body of a long dump.
+const LEAD_LINES = 5;
+
+export function classifyError(raw: unknown): ErrorCode {
+  const lines = errorText(raw).trimStart().split("\n");
+  return firstMatch(lines[0] ?? "") ?? firstMatch(lines.slice(0, LEAD_LINES).join("\n")) ?? "unknown";
 }
 
 export interface PresentedError {
