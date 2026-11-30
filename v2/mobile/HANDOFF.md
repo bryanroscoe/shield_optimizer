@@ -272,6 +272,23 @@ deferred.
   `configChanges`); `MainActivity` passes the new font scale to the WebView's text zoom. Neither
   must a switch to a right-to-left language (`locale|layoutDirection`): recreating the activity
   dropped the TV session.
+- **Oldest WebView.** The app needs Android System WebView 88 (`src/lib/webview-support.json`, also
+  the Vite build target): Svelte's scoped styles use `:where()`, so older WebViews drop most component
+  rules. Builtins newer than that are shimmed in `src/lib/webview-compat.ts` (`.at`,
+  `crypto.randomUUID`), and `npm run build` fails when the bundle calls another one
+  (`scripts/check-webview-compat.mjs`). Below 88 a plain ES5 script in `index.html` shows an update
+  message, reports `unsupported_webview`, and `main.ts` never mounts the app. Before this, Android 11
+  phones on their stock WebView 83 opened to a blank screen (`replaceAll` in Svelte's first render).
+  `color-mix()` needs WebView 111. Its values use `var()`, so older engines accept them when parsing,
+  then reset the property to its initial value when computing styles (transparent toasts, missing
+  backgrounds and borders). `scripts/color-mix-fallback.mjs` (a PostCSS plugin in `vite.config.ts`)
+  follows each such rule with an `@supports not (color: color-mix(…))` copy holding the same color
+  precomputed from the static `:root` tokens. The build fails if a mix can't be computed or a token is
+  redefined, and the bundle check fails if a `color-mix()` lacks its fallback. `.screen` falls back
+  to `100vh` where `dvh` (108) is missing. Known cosmetic gaps below each version: `accent-color`
+  (93; checkboxes and radios use the system accent), `:has()` (105; focus scrolling ignores the tab
+  bar), `@container` (105; the tip jar stays two columns) and `overflow-x: clip` (90; onboarding can
+  pan sideways on 88–89).
 - **Reconnect safety.** The session generation is reactive. Launcher, app sheets and file actions
   discard reads, picker intent, polling and continuations when the generation or liveness changes,
   including a reconnect to the same endpoint. Tweaks keys screensaver originals by verified

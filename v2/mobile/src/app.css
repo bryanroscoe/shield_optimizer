@@ -84,6 +84,8 @@ body {
 
 .screen {
   box-sizing: border-box;
+  /* dvh needs WebView 108; older ones keep 100vh. */
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
