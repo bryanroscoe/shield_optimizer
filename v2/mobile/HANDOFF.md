@@ -63,9 +63,11 @@ Console setup and physical/purchase matrix separately; these changes do not clea
 
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
-The [`mobile-v0.1.4` run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/44964485346)
-verified and submitted versionCode `1004` from `e94ecc0` to Internal and Closed testing. The fixes
-listed above are later source changes and need their own candidate. Play `0.1.1` / `1001`
+The latest Android tag is `mobile-v0.1.6`: its
+[run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/45415357183) verified and
+submitted versionCode `1006` from `a07745e` to Internal and Closed testing on 2026-11-24. `main`
+now says 0.1.7, prepared and waiting for Bryan to tag `mobile-v0.1.7`; the tag run takes the next
+free versionCode, since `mobile-internal` builds have used codes up to 1018. Play `0.1.1` / `1001`
 (binary source `33a215d`) was installed from Google Play on
 a Pixel 10 Pro running Android 17 on 2026-11-05. Native startup and discovery of four LAN
 endpoints passed. Phone-to-TV authorization, connected features and Play billing acceptance
@@ -272,6 +274,23 @@ deferred.
   `configChanges`); `MainActivity` passes the new font scale to the WebView's text zoom. Neither
   must a switch to a right-to-left language (`locale|layoutDirection`): recreating the activity
   dropped the TV session.
+- **Oldest WebView.** The app needs Android System WebView 88 (`src/lib/webview-support.json`, also
+  the Vite build target): Svelte's scoped styles use `:where()`, so older WebViews drop most component
+  rules. Builtins newer than that are shimmed in `src/lib/webview-compat.ts` (`.at`,
+  `crypto.randomUUID`), and `npm run build` fails when the bundle calls another one
+  (`scripts/check-webview-compat.mjs`). Below 88 a plain ES5 script in `index.html` shows an update
+  message, reports `unsupported_webview`, and `main.ts` never mounts the app. Before this, Android 11
+  phones on their stock WebView 83 opened to a blank screen (`replaceAll` in Svelte's first render).
+  `color-mix()` needs WebView 111. Its values use `var()`, so older engines accept them when parsing,
+  then reset the property to its initial value when computing styles (transparent toasts, missing
+  backgrounds and borders). `scripts/color-mix-fallback.mjs` (a PostCSS plugin in `vite.config.ts`)
+  follows each such rule with an `@supports not (color: color-mix(…))` copy holding the same color
+  precomputed from the static `:root` tokens. The build fails if a mix can't be computed or a token is
+  redefined, and the bundle check fails if a `color-mix()` lacks its fallback. `.screen` falls back
+  to `100vh` where `dvh` (108) is missing. Known cosmetic gaps below each version: `accent-color`
+  (93; checkboxes and radios use the system accent), `:has()` (105; focus scrolling ignores the tab
+  bar), `@container` (105; the tip jar stays two columns) and `overflow-x: clip` (90; onboarding can
+  pan sideways on 88–89).
 - **Reconnect safety.** The session generation is reactive. Launcher, app sheets and file actions
   discard reads, picker intent, polling and continuations when the generation or liveness changes,
   including a reconnect to the same endpoint. Tweaks keys screensaver originals by verified
