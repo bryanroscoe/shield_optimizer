@@ -137,6 +137,11 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 - Desktop: deleting a file, changing display scaling and copying an app to another TV act only on the TV the confirmation asked about. If the app moves to a different TV while the question is open, nothing happens (#369).
 - Desktop: a confirmation that never gets an answer counts as Cancel after ten minutes. Before, it blocked every later confirmation until the app restarted (#369).
 - Desktop and Android: anonymous reports are much smaller (#367). A TV that returns no app usage, storage or memory figures is reported once a day as a known state, not as an error each time App List opens. On desktop, an error repeated the same day no longer attaches a log excerpt, scans that find nothing and TVs that haven't allowed the connection no longer attach one, and repeated error reports stop at 30 a day.
+- Desktop and Android: Tweaks, snapshot save and restore, and other screens that read many settings at once work with older adb and TVs that refuse a command over 1024 bytes ("bad service name length", "service name too long"). Long reads are now split into several shorter ones.
+- Desktop and Android: a Health report that the TV cuts off partway shows the readings that arrived, with the rest as unavailable, instead of failing with a page of raw output. A health error that quoted the TV's display dump is no longer labeled as a protected app.
+- Desktop and Android: uninstalling an app that is already removed for the TV's user marks it removed instead of showing "not installed for 0". When a TV's firmware refuses a removal ("is a core application", "This command is illegal") or won't let ADB turn an app back on, the error says so in plain words. A package manager that briefly doesn't answer ("Failure calling service package: Broken pipe") is asked once more before the app reports a failure.
+- Desktop: a TV that drops the connection while the device list reads its details ("error: closed") is asked once more before its row is left without details. That error, and "device still authorizing", now get the connection and approval codes in error details and reports.
+- Anonymous reports: a launcher switch that stops to ask before disabling the stock launcher is no longer reported as a failed launcher change, and every failed launcher change now carries its reason and a code.
 - Anonymous reports: the report server keeps raw reports for 30 days instead of 90, and its privacy policy and Android's More › Privacy help say so. Per-model totals are kept longer, as before.
 
 ### Android app
@@ -162,6 +167,7 @@ ATV Optimizer now connects to your TVs with its own built-in ADB instead of Goog
 - Android: APK backups are capped at 2 GiB.
 - Android: switching the phone to a right-to-left language no longer drops the TV session.
 - Android: Back closes the top dialog or sheet before leaving the screen.
+- Android: the shared fixes above for long settings reads, cut-off Health reports, already-removed and firmware-refused apps, and launcher reports apply to the Android app too.
 
 ## v2-2.5.1 — 2026-11-20
 
