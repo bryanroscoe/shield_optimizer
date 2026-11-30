@@ -981,6 +981,15 @@
         "src/lib/api.ts",
         "src/main.ts"
       ]
+    },
+    {
+      "command": "remote_volume_keys",
+      "api": "remoteVolumeKeys",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/remote-volume.ts"
+      ]
     }
   ]
 }

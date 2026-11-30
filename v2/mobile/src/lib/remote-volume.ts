@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { api } from "./api";
 import { listen } from "@tauri-apps/api/event";
 import { hasOpenModal } from "./modal";
 
@@ -25,7 +25,7 @@ export function startRemoteVolume(connected: () => boolean, send: (key: string, 
       await listener;
       const enabled = eligible();
       if (!enabled && !wasEnabled) return;
-      await invoke("remote_volume_keys", { enabled, owner });
+      await api.remoteVolumeKeys(enabled, owner);
       wasEnabled = enabled;
     }).catch(() => { wasEnabled = false; }).finally(() => {
       pending = false;
@@ -42,6 +42,6 @@ export function startRemoteVolume(connected: () => boolean, send: (key: string, 
     clearInterval(timer);
     for (const event of events) window.removeEventListener(event, update, true);
     // Even if a renewal is in flight, cleanup must follow it.
-    updates = updates.catch(() => {}).then(() => invoke("remote_volume_keys", { enabled: false, owner })).catch(() => {});
+    updates = updates.catch(() => {}).then(() => api.remoteVolumeKeys(false, owner)).catch(() => {});
   };
 }

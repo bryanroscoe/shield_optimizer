@@ -192,6 +192,10 @@ export const api = {
   rebootDevice: (serial: string, mode: RebootMode) =>
     call<RebootResult>("reboot_device", { serial, mode }),
 
+  // Native lease renewals are plumbing, not user actions or debug-log entries.
+  remoteVolumeKeys: (enabled: boolean, owner: string) =>
+    invoke<void>("remote_volume_keys", { enabled, owner }),
+
   // ---- Remote input ----
   sendKey: (serial: string, key: string, forceShell = false) =>
     call<SendTextResult>("send_key", { serial, key, forceShell }),
