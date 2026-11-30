@@ -63,9 +63,11 @@ Console setup and physical/purchase matrix separately; these changes do not clea
 
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
-The [`mobile-v0.1.4` run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/44964485346)
-verified and submitted versionCode `1004` from `e94ecc0` to Internal and Closed testing. The fixes
-listed above are later source changes and need their own candidate. Play `0.1.1` / `1001`
+The latest Android tag is `mobile-v0.1.6`: its
+[run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/45415357183) verified and
+submitted versionCode `1006` from `a07745e` to Internal and Closed testing on 2026-11-24. `main`
+now says 0.1.7, prepared and waiting for Bryan to tag `mobile-v0.1.7`; the tag run takes the next
+free versionCode, since `mobile-internal` builds have used codes up to 1018. Play `0.1.1` / `1001`
 (binary source `33a215d`) was installed from Google Play on
 a Pixel 10 Pro running Android 17 on 2026-11-05. Native startup and discovery of four LAN
 endpoints passed. Phone-to-TV authorization, connected features and Play billing acceptance
