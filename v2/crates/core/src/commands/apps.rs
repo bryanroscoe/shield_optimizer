@@ -2098,12 +2098,11 @@ mod tests {
             .await
             .unwrap();
         assert!(result.ok, "{}", result.message);
-        let issued = log.lock().unwrap();
-        assert_eq!(
-            issued.iter().filter(|c| c.contains("pm uninstall")).count(),
-            2
-        );
-        drop(issued);
+        let uninstalls = |log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| {
+            let issued = log.lock().unwrap();
+            issued.iter().filter(|c| c.contains("pm uninstall")).count()
+        };
+        assert_eq!(uninstalls(&log), 2);
 
         // Still failing after the retry: a failed result that says why, not
         // the old "protected system app" guess.
@@ -2122,11 +2121,7 @@ mod tests {
             "{}",
             result.message
         );
-        let issued = log.lock().unwrap();
-        assert_eq!(
-            issued.iter().filter(|c| c.contains("pm uninstall")).count(),
-            2
-        );
+        assert_eq!(uninstalls(&log), 2);
     }
 
     #[tokio::test]

@@ -246,7 +246,7 @@ async fn read_display_scaling(
     serial: &str,
 ) -> Result<CurrentDisplayScaling, String> {
     let cmd = ["wm size", "wm density"];
-    let out = crate::adb::shell_checked_batch(&*adb, serial, &cmd)
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("wm: {e}"))?;
     let sections =
@@ -477,7 +477,7 @@ async fn read_private_dns(
         "settings get global private_dns_mode",
         "settings get global private_dns_specifier",
     ];
-    let out = crate::adb::shell_checked_batch(&*adb, serial, &cmd)
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("settings get: {e}"))?;
     let sections = crate::adb::parse_checked_batch(&out.stdout, 2, &[0, 1])?;
