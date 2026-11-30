@@ -59,6 +59,10 @@ pub fn decode_install_error(text: &str) -> Option<String> {
             "Installed version is newer than this APK. Uninstall the device's copy first, or use a newer APK.",
         ),
         (
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE",
+            "The installed copy is signed differently. Uninstalling it first lets this APK install, but removes that app's data.",
+        ),
+        (
             "INSTALL_FAILED_ALREADY_EXISTS",
             "That version is already installed.",
         ),
@@ -198,6 +202,18 @@ mod tests {
         assert!(decode_install_error("INSTALL_FAILED_NO_MATCHING_ABIS")
             .unwrap()
             .contains("architecture"));
+        let incompatible = decode_install_error(
+            "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.x signatures do not match newer version; ignoring!]",
+        )
+        .unwrap();
+        assert!(
+            incompatible.contains("signed differently"),
+            "{incompatible}"
+        );
+        assert!(
+            incompatible.contains("removes that app's data"),
+            "{incompatible}"
+        );
         assert!(decode_install_error("Success").is_none());
     }
 

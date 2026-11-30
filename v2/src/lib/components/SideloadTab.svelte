@@ -225,6 +225,7 @@
     if (m) {
       if (m[0].includes("ALREADY_EXISTS")) return "Already installed (same version).";
       if (m[0].includes("VERSION_DOWNGRADE")) return "A newer version is already installed.";
+      if (m[0].includes("UPDATE_INCOMPATIBLE")) return "The installed copy is signed differently.";
       if (m[0].includes("NO_MATCHING_ABIS")) return "Wrong CPU architecture for this TV.";
       if (m[0].includes("OLDER_SDK")) return "Needs a newer Android version than this TV.";
       return `Install failed (${m[0]}).`;
