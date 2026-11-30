@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 import { startViteServer } from "./helpers/vite-harness.mjs";
-import { minimumChromium, unsupportedBuiltins } from "../scripts/check-webview-compat.mjs";
+import postcss from "postcss";
+import { colorMixWithoutFallback, minimumChromium, unsupportedBuiltins } from "../scripts/check-webview-compat.mjs";
+import { colorMixFallback, mix, readTokens } from "../scripts/color-mix-fallback.mjs";
 
 // Phones on Android 11 with the WebView they shipped with (83) crashed at
 // startup on Svelte's `.replaceAll`, and WebView 85-91 threw on `.at` in every
@@ -137,6 +139,81 @@ test("the bundle check flags builtins above the minimum unless they are shimmed"
     unsupportedBuiltins("x.findLast(f);structuredClone(v);Object.groupBy(l,k)", 88).map((f) => f.name),
     ["Array.prototype.findLast", "structuredClone", "Object.groupBy/Map.groupBy"],
   );
+});
+
+test("the bundle check covers regex flags, Array.with, Intl and showPicker", () => {
+  const code = [
+    'const r=new RegExp("a(?<x>b)","d")',
+    'const s=new RegExp("[\\p{L}--[a-z]]","v")',
+    "l.with(0,1)",
+    'Intl.supportedValuesOf("currency")',
+    "f.formatRange(1,2)",
+    "i.showPicker()",
+  ].join(";");
+  assert.deepEqual(unsupportedBuiltins(code, 88).map((f) => f.name).sort(), [
+    "Array.prototype.with",
+    "HTMLInputElement.prototype.showPicker",
+    "Intl.NumberFormat.prototype.formatRange",
+    "Intl.supportedValuesOf",
+    "RegExp d flag",
+    "RegExp v flag",
+  ]);
+  assert.deepEqual(unsupportedBuiltins('new RegExp(`(^|[^A-Za-z0-9])${b}`,"gi");x.get(k,"g")', 88), [], "ordinary flags");
+});
+
+const TOKENS = readTokens(await readFile(new URL("../src/app.css", import.meta.url), "utf8"));
+const fallbackCss = async (css) =>
+  (await postcss([colorMixFallback({ tokens: TOKENS })]).process(css, { from: undefined })).css;
+
+test("color-mix() fallbacks match what a current engine computes", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const cases = [
+    "color-mix(in srgb, var(--accent) 12%, transparent)",
+    "color-mix(in srgb, var(--danger) 30%, var(--surface))",
+    "color-mix(in srgb, var(--teal), var(--canvas))",
+    "color-mix(in srgb, var(--amber) 40%, var(--line) 30%)",
+    "color-mix(in srgb, transparent 80%, var(--text))",
+  ];
+  for (const expression of cases) {
+    const expected = await page.evaluate(
+      ([expression, tokens]) => {
+        const el = document.createElement("div");
+        for (const [name, [r, g, b, a]] of Object.entries(tokens)) el.style.setProperty(name, `rgba(${r}, ${g}, ${b}, ${a})`);
+        el.style.color = expression;
+        document.body.append(el);
+        const value = getComputedStyle(el).color;
+        const m = /color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)|rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(value);
+        return m[1] !== undefined
+          ? [m[1] * 255, m[2] * 255, m[3] * 255, m[4] === undefined ? 1 : Number(m[4])]
+          : [Number(m[5]), Number(m[6]), Number(m[7]), m[8] === undefined ? 1 : Number(m[8])];
+      },
+      [expression, TOKENS],
+    );
+    const [, r, g, b, a] = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(mix(expression, TOKENS)).map(Number);
+    for (const [i, got] of [r, g, b].entries()) assert.ok(Math.abs(got - expected[i]) <= 1, `${expression}: channel ${i} ${got} vs ${expected[i]}`);
+    assert.ok(Math.abs(a - expected[3]) < 0.002, `${expression}: alpha ${a} vs ${expected[3]}`);
+  }
+});
+
+test("each color-mix() rule is followed by a same-selector fallback that only engines without it apply", async () => {
+  const css = await fallbackCss(
+    ".toast.success.svelte-x{color:var(--text);background:color-mix(in srgb, var(--teal) 14%, var(--surface));" +
+      "border:1px solid color-mix(in srgb, var(--teal) 30%, transparent)}" +
+      "@media (min-width: 600px){.error{box-shadow:0 0 0 1px color-mix(in srgb, var(--danger) 20%, transparent) !important}}",
+  );
+  assert.match(
+    css,
+    /\.toast\.success\.svelte-x\{[^}]*\}@supports not \(color: color-mix\(in srgb, red, red\)\) ?\{\s*\.toast\.success\.svelte-x\{background:rgba\(26, 51, 49, 1\);border:1px solid rgba\(53, 214, 165, 0\.3\)\}\s*\}/,
+  );
+  assert.match(css, /@media \(min-width: 600px\)\{\.error\{[^}]*\}@supports not [^{]*\{\s*\.error\{box-shadow:0 0 0 1px rgba\(251, 107, 95, 0\.2\) !important\}/);
+  assert.equal(colorMixWithoutFallback(css), 0);
+  assert.equal(colorMixWithoutFallback(".a{background:color-mix(in srgb, var(--teal) 14%, transparent)}"), 1);
+});
+
+test("a color-mix() the build can't precompute, or a redefined token, fails the build", async () => {
+  await assert.rejects(fallbackCss(".a{background:color-mix(in srgb, var(--local-tone) 14%, transparent)}"), /Can't compute a fallback/);
+  await assert.rejects(fallbackCss(".a{--accent:red}"), /--accent is redefined outside :root/);
 });
 
 test("every production build runs the bundle check", async () => {

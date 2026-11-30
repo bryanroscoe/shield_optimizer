@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, type Plugin } from "vite";
 import mobileTsconfig from "./tsconfig.json";
 import webviewSupport from "./src/lib/webview-support.json";
+import { colorMixFallback, readTokens } from "./scripts/color-mix-fallback.mjs";
 
 /// Fills the old-WebView check in index.html from webview-support.json.
 function webviewSupportHtml(): Plugin {
@@ -22,6 +24,12 @@ export default defineConfig({
   // A string bypasses per-file tsconfig discovery for shared desktop fixtures,
   // which must not require generated desktop SvelteKit files in a mobile build.
   esbuild: { tsconfigRaw: JSON.stringify({ compilerOptions: mobileTsconfig.compilerOptions }) },
+  css: {
+    postcss: {
+      // WebViews before color-mix() (111) get the same colors, precomputed.
+      plugins: [colorMixFallback({ tokens: readTokens(readFileSync(new URL("./src/app.css", import.meta.url), "utf8")) })],
+    },
+  },
   clearScreen: false,
   build: {
     outDir: "build",
