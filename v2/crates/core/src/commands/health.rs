@@ -416,7 +416,16 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
         // What came back may be adb's own complaint ("error: closed") rather
         // than any section: with nothing readable, the failure stands.
         if !report.has_readings() {
-            return Err(format!("{error}: {}", batched.trim()));
+            // Its first line says what went wrong; the rest may be a dump.
+            let first: String = batched
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(200)
+                .collect();
+            return Err(format!("{error}: {first}"));
         }
         tracing::warn!(serial, %error, "health report: showing the sections that arrived");
     }
@@ -689,6 +698,16 @@ mod tests {
             .err()
             .expect("an error");
         assert!(err.contains("error: closed"), "{err}");
+
+        // An unreadable dump is cut to its first line, not quoted whole.
+        let dump = format!("{}\n  mOnlyCode=false\n  mSafeMode=false", "D".repeat(500));
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, &dump));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(!err.contains("mOnlyCode"), "{err}");
+        assert!(err.len() < 300, "{err}");
     }
 
     #[tokio::test]
