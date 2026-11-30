@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-11-29",
+  "updated_at": "2026-11-30",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1727,6 +1727,56 @@
         "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/jvc-lt-43km4584/debloat.txt#L23",
         "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/philips-r8g-google-tv/debloat.txt#L27",
         "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/philips-r8g-google-tv/debloat.txt#L45"
+      ],
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
+    },
+    "com.tcl.exhibit": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-11-30",
+      "reconsider_after": "2026-12-30",
+      "reason": "Pinned profiles conflict between retail demo and T-Exhibit ambient picture mode. TCL documents art features and a settings-based Store/Home switch but does not bind these to exact package components, callers, disable/removal effects or recovery. Optional-only firmware scope is not established or enforceable.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-11-30.md",
+      "primary_evidence": [
+        "https://tcl.helpjuice.com/en_US/nxtframe-televisions/t-exhibition-turning-your-tcl-tv-into-a-work-of-art",
+        "https://support.tcl.com/en_CA/how-to-switch-your-tcl-google-tv-from-store-mode-to-home-mode"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 24,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-55q6cx1/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-65c7k-google-tv/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-55a300w/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-75p8k/debloat.txt#L86"
+      ],
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
+    },
+    "com.tcl.t_solo": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-11-30",
+      "reconsider_after": "2026-12-30",
+      "reason": "Bluetooth listen-alone descriptions conflict with promotional-service labels and firmware-specific input dependencies. Pinned BeyondTV4 AR05 and G03 AR09 notes retain this package due to TV_INPUT_HARDWARE; other firmware disables it or only hides its tile. Vendor audio/pairing instructions do not establish exact callers, disable effects, full recovery or enforceable scope.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-11-30.md",
+      "primary_evidence": [
+        "https://support.tcl.com/en_CA/us-headphones-setup-configuration/tcl-google-tv-audio-settings",
+        "https://support.tcl.com/en_US/can-i-connect-bluetooth-devices-to-google-tv"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 24,
+        "commented_profiles": 10,
+        "note_profiles": 12
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-beyondtv4-uk/debloat.txt#L8-L12",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-g03-google-tv/debloat.txt#L125-L127",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-g03-google-tv/debloat.txt#L232",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-65c7k-google-tv/debloat.txt#L25-L26",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-32l5a/debloat.txt#L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-55c7k-uk/debloat.txt#L78"
       ],
       "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
     }
