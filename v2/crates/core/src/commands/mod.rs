@@ -181,6 +181,41 @@ pub mod test_support {
             });
             self
         }
+        /// Like `on_shell_seq`, where an `Err` is a typed `AdbError` carrying
+        /// that message — so a test can say "fails once, then works".
+        pub fn on_shell_results(mut self, needle: &str, responses: &[Result<&str, &str>]) -> Self {
+            self.shell_rules.push(Rule {
+                needle: needle.into(),
+                replies: responses
+                    .iter()
+                    .map(|r| match r {
+                        Ok(out) => Reply::Ok((*out).into()),
+                        Err(msg) => Reply::Err((*msg).into()),
+                    })
+                    .collect(),
+                cursor: AtomicUsize::new(0),
+            });
+            self
+        }
+        /// Answer a checked batch of `cmds`, however many shell calls
+        /// [`crate::adb::shell_checked_batch`] splits it into: `sections[i]`
+        /// is read `i`'s output and exit status.
+        pub fn on_checked_reads(mut self, cmds: &[&str], sections: &[(&str, i32)]) -> Self {
+            use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+            assert_eq!(cmds.len(), sections.len());
+            let mut next = sections.iter();
+            for call in crate::adb::checked_batch_commands(cmds) {
+                let reads = call.matches(BATCH_STATUS).count();
+                let reply = next
+                    .by_ref()
+                    .take(reads)
+                    .map(|(out, status)| format!("{out}\n{BATCH_STATUS}{status}\n"))
+                    .collect::<Vec<_>>()
+                    .join(&format!("\n{BATCH_SEPARATOR}\n"));
+                self = self.on_shell(&call, &reply);
+            }
+            self
+        }
         /// Return `stdout` for any `raw` whose joined args contain `needle`.
         pub fn on_raw(mut self, needle: &str, stdout: &str) -> Self {
             self.raw_rules

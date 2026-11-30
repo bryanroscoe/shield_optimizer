@@ -7,8 +7,8 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    batch_command, instance_serial, pair_output_guid, parse_device_list, parse_mdns_services,
-    split_batch, AdbDriver, MdnsService, MDNS_SERVICE_CONNECT,
+    instance_serial, pair_output_guid, parse_device_list, parse_mdns_services, split_batch,
+    AdbDriver, MdnsService, MDNS_SERVICE_CONNECT,
 };
 use crate::engine::cast_name::serial_lookup_target;
 use crate::engine::telemetry_diag::{device_diag, lacks_details, Diag, DiagReason};
@@ -1435,12 +1435,18 @@ fn is_mdns_instance(host: &str) -> bool {
 /// version. Sections cannot drift, and a read that produces nothing degrades
 /// to an empty value instead of corrupting its neighbours.
 async fn harvest_properties(adb: &dyn AdbDriver, serial: &str) -> Result<DeviceProperties, String> {
-    let cmd = property_batch_command();
-
-    let out = adb
-        .shell(serial, &cmd)
-        .await
-        .map_err(|e| format!("device profile: {e}"))?;
+    // The last read is `pm has-feature`, which exits 1 to say "no": an answer,
+    // not a failure. `shell_batch` ends each call in `true`, so a TV that
+    // answered every question isn't refused by the driver's nonzero-exit check.
+    let mut read = crate::adb::shell_batch(adb, serial, &PROPERTY_READS).await;
+    // adb's "error: closed": the transport dropped the call, usually as the
+    // TV wakes or the adb server reconnects. Ask once more before the row is
+    // left without details.
+    if matches!(&read, Err(e) if transport_closed(&e.to_string())) {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        read = crate::adb::shell_batch(adb, serial, &PROPERTY_READS).await;
+    }
+    let out = read.map_err(|e| format!("device profile: {e}"))?;
     // Sections that did not print degrade to empty values on their own, so
     // the only real failure is a shell that produced nothing at all.
     if out.stdout.trim().is_empty() {
@@ -1456,6 +1462,12 @@ async fn harvest_properties(adb: &dyn AdbDriver, serial: &str) -> Result<DeviceP
     )))
 }
 
+/// adb's report that the server or device dropped the connection mid-call.
+fn transport_closed(error: &str) -> bool {
+    error.lines().any(|line| line.trim() == "error: closed")
+        || error.trim_end().ends_with("error: closed")
+}
+
 /// This device's type from one property read, without profiling every
 /// connected device the way `device_profile_impl` does.
 pub(crate) async fn device_type_for(
@@ -1465,16 +1477,6 @@ pub(crate) async fn device_type_for(
     harvest_properties(adb, serial)
         .await
         .map(|props| detect_device_type(&props))
-}
-
-/// A batch reports only its LAST command's exit code, and the last read is
-/// `pm has-feature`, which exits 1 to say "no" — an answer, not a failure. The
-/// desktop driver turns any nonzero exit into an error before stdout is
-/// looked at, so without it a phone that answered every question would be
-/// refused. The trailing `true` makes the batch's status say only that the
-/// shell ran.
-fn property_batch_command() -> String {
-    format!("{}; true", batch_command(&PROPERTY_READS))
 }
 
 /// The property reads, in the order `properties_from_sections` consumes them.
@@ -1995,9 +1997,11 @@ mod tests {
         // Stand-ins that behave like the real reads: `pm has-feature` prints
         // `false` and exits 1. The real driver rejects any nonzero status, so
         // the batch as a whole must not carry that 1.
+        let calls = crate::adb::batch_commands(&PROPERTY_READS);
+        assert_eq!(calls.len(), 1, "the profile stays one round trip");
         let script = format!(
             "settings() {{ echo x; }}; getprop() {{ echo x; }}; pm() {{ echo false; return 1; }}; {}",
-            property_batch_command()
+            calls[0]
         );
         let out = std::process::Command::new("sh")
             .arg("-c")
@@ -2041,6 +2045,36 @@ mod tests {
         assert_eq!(props.brand, "google");
         assert_eq!(props.model, "Pixel 8");
         assert_eq!(props.serial_number, "58040DLCH005YV");
+    }
+
+    #[tokio::test]
+    async fn a_closed_transport_is_asked_once_more() {
+        let props = batched_props(&["", "NVIDIA", "SHIELD Android TV"]);
+        let mock = MockAdb::default().on_shell_results(
+            "settings get global device_name",
+            &[Err("error: closed"), Ok(props.as_str())],
+        );
+        let log = mock.shell_log();
+        let read = harvest_properties(&mock, "192.168.1.5:5555").await.unwrap();
+        assert_eq!(read.model, "SHIELD Android TV");
+        assert_eq!(log.lock().unwrap().len(), 2);
+
+        // Closed twice: the error stands (the row stays, without details).
+        let mock =
+            MockAdb::default().on_shell_err("settings get global device_name", "error: closed");
+        let log = mock.shell_log();
+        let err = harvest_properties(&mock, "192.168.1.5:5555")
+            .await
+            .unwrap_err();
+        assert!(err.contains("error: closed"), "{err}");
+        assert_eq!(log.lock().unwrap().len(), 2);
+
+        // Any other failure is not retried.
+        let mock = MockAdb::default()
+            .on_shell_err("settings get global device_name", "error: device offline");
+        let log = mock.shell_log();
+        assert!(harvest_properties(&mock, "192.168.1.5:5555").await.is_err());
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

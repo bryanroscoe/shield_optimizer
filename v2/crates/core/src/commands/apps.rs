@@ -11,10 +11,10 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    checked_batch_command, parse_checked_batch, parse_current_webview_package,
-    parse_default_input_method, parse_disabled_packages_output, parse_diskstats_package_sizes,
-    parse_installed_packages_output, parse_permission_granted, parse_pm_path_apks,
-    parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats, AppStorage, AppUsage,
+    parse_checked_batch, parse_current_webview_package, parse_default_input_method,
+    parse_disabled_packages_output, parse_diskstats_package_sizes, parse_installed_packages_output,
+    parse_permission_granted, parse_pm_path_apks, parse_stat_sizes_total,
+    parse_total_pss_by_process, parse_usage_stats, shell_checked_batch, AppStorage, AppUsage,
 };
 use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
 use crate::engine::{
@@ -116,9 +116,8 @@ pub async fn package_states_impl(
 ) -> Result<HashMap<String, PackageState>, String> {
     let adb = state.adb_snapshot().await;
     // Match the user targeted by typed disable and uninstall actions.
-    let cmd = checked_batch_command(&[super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES]);
-    let out = adb
-        .shell(serial, &cmd)
+    let cmd = [super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES];
+    let out = shell_checked_batch(&*adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 2, &[0, 1])?;
@@ -166,11 +165,7 @@ pub async fn user_installed_packages_impl(
     serial: &str,
 ) -> Result<Vec<String>, String> {
     let adb = state.adb_snapshot().await;
-    let out = adb
-        .shell(
-            serial,
-            &checked_batch_command(&[super::LIST_THIRD_PARTY_PACKAGES]),
-        )
+    let out = shell_checked_batch(&*adb, serial, &[super::LIST_THIRD_PARTY_PACKAGES])
         .await
         .map_err(|e| format!("pm list packages -3: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 1, &[0])
@@ -266,15 +261,18 @@ async fn list_packages_impl(
 
     // Third-party classification is optional; installed and disabled state
     // must both be known before exposing app actions.
-    let cmd = checked_batch_command(&[
+    let cmd = [
         super::LIST_PACKAGES,
         super::LIST_THIRD_PARTY_PACKAGES,
         super::LIST_DISABLED_PACKAGES,
-    ]);
-    let batched = timeout(Duration::from_secs(15), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "pm list packages timed out".to_string())?
-        .map_err(|e| format!("pm list packages: {e}"))?;
+    ];
+    let batched = timeout(
+        Duration::from_secs(15),
+        shell_checked_batch(&*adb, serial, &cmd),
+    )
+    .await
+    .map_err(|_| "pm list packages timed out".to_string())?
+    .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&batched.stdout, 3, &[0, 2])?;
 
     let all_pkgs = parse_installed_packages_output(&sections[0]);
@@ -555,7 +553,8 @@ pub(crate) async fn disable_package_impl(
         serial,
         &format!("pm disable-user --user 0 {package}"),
     )
-    .await;
+    .await
+    .map(with_refusal_hint);
     if !pairs_helper {
         return outcome;
     }
@@ -645,11 +644,11 @@ pub(crate) async fn read_active_roles(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> ActiveRoles {
-    let cmd = checked_batch_command(&[
+    let cmd = [
         "settings --user 0 get secure default_input_method",
         "dumpsys webviewupdate",
-    ]);
-    let Ok(out) = adb.shell(serial, &cmd).await else {
+    ];
+    let Ok(out) = shell_checked_batch(adb, serial, &cmd).await else {
         return ActiveRoles::default();
     };
     // No required sections: a failed subcommand reads as an empty section,
@@ -761,7 +760,7 @@ pub async fn enable_package_impl(
     if let Some(rejection) = reject_invalid_package(package) {
         return Ok(rejection);
     }
-    let mut result = run(state, serial, &format!("pm enable {package}")).await?;
+    let mut result = with_refusal_hint(run(state, serial, &format!("pm enable {package}")).await?);
     // App List and Optimize Restore bring a disabled stock launcher back
     // through here, so its paired setup helper (Setup Wraith) follows (#158).
     if result.ok
@@ -985,11 +984,11 @@ pub async fn get_app_op_impl(
 /// `Get-UninstallErrorReason` (§16.6). Returns `None` when nothing matches
 /// so the caller can fall back to the raw output.
 pub fn decode_uninstall_error(stdout: &str) -> Option<&'static str> {
+    if let Some(hint) = decode_pm_refusal(stdout) {
+        return Some(hint);
+    }
     if stdout.contains("Broken pipe") {
         return Some("Protected system app — cannot be removed. Try Disable instead.");
-    }
-    if stdout.contains("not installed for") {
-        return Some("App not installed for this user.");
     }
     if stdout.contains("DELETE_FAILED_INTERNAL_ERROR") {
         return Some("Internal error — the app may be running. Reboot the device and retry.");
@@ -1002,6 +1001,39 @@ pub fn decode_uninstall_error(stdout: &str) -> Option<&'static str> {
     }
     None
 }
+
+/// Refusals a TV's own firmware or package manager gives to `pm uninstall`,
+/// `pm disable-user` and `pm enable`, in plain words. `None` for anything else.
+pub fn decode_pm_refusal(output: &str) -> Option<&'static str> {
+    // Some vendor builds (TCL, Xiaomi) protect their own apps this way.
+    if output.contains("is a core application") {
+        return Some("This TV's firmware marks this app as a core app and refuses to remove it.");
+    }
+    if output.contains("This command is illegal") {
+        return Some("This TV's firmware refuses this change for this app.");
+    }
+    // Android lets ADB re-enable only what a user disabled. A package the
+    // system or the TV maker disabled stays off.
+    if output.contains("Shell cannot change component state") {
+        return Some(
+            "Android doesn't let ADB re-enable this app: it was turned off by the TV's system, not by a user.",
+        );
+    }
+    None
+}
+
+/// A failed result with [`decode_pm_refusal`]'s explanation appended.
+fn with_refusal_hint(mut result: ActionResult) -> ActionResult {
+    if !result.ok {
+        if let Some(hint) = decode_pm_refusal(&result.message) {
+            result.message = format!("{}\n→ {hint}", result.message.trim());
+        }
+    }
+    result
+}
+
+/// `cmd` couldn't reach the package manager service; a moment later it can.
+const PACKAGE_SERVICE_FAILED: &str = "Failure calling service package";
 
 /// `uninstall_package` — `pm uninstall --user 0 <pkg>`. Semi-reversible via
 /// `cmd package install-existing` (if the APK is still on /system) or the
@@ -1043,6 +1075,15 @@ pub(crate) async fn uninstall_package_impl(
         return Ok(refusal);
     }
     let mut result = run(state, serial, &format!("pm uninstall --user 0 {package}")).await?;
+    // Already gone for user 0: what was asked for is true, so the app list
+    // marks it removed instead of showing an error.
+    if !result.ok && result.message.contains("not installed for") {
+        return Ok(ActionResult {
+            ok: true,
+            message: format!("{package} was already removed for this user."),
+            partial: false,
+        });
+    }
     if !result.ok {
         if let Some(hint) = decode_uninstall_error(&result.message) {
             result.message = format!("{}\n→ {hint}", result.message.trim());
@@ -1101,12 +1142,87 @@ pub async fn open_play_store(
     .await
 }
 
+/// A nonzero exit whose text is the TV's own answer (`pm` / `cmd` print
+/// `Failure [...]`, an Exception or a vendor `Warning!`), rather than adb
+/// failing to reach it ("error: closed", a lost connection).
+fn device_reply(text: &str) -> bool {
+    let text = text.trim();
+    !text.starts_with("error:")
+        && (text.contains("Failure")
+            || text.contains("Exception")
+            || text.contains("Warning!")
+            || text.starts_with("Error"))
+}
+
+/// The TV's system, not one app, is in trouble: `system_server` died
+/// (DeadObject/DeadSystem) or the package service still can't be reached.
+fn system_unhealthy(text: &str) -> bool {
+    text.contains("DeadObjectException")
+        || text.contains("DeadSystemException")
+        || text.contains(PACKAGE_SERVICE_FAILED)
+        || text.contains("Can't find service: package")
+}
+
+fn unhealthy_hint(cmd: &str, detail: &str) -> &'static str {
+    if !detail.contains(PACKAGE_SERVICE_FAILED) {
+        return "The TV's system stopped responding. Check the TV before changing more apps.";
+    }
+    // v1 read this Broken pipe as a protected app; it can be either.
+    if cmd.starts_with("pm uninstall") {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app: try Disable instead."
+    } else {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app."
+    }
+}
+
 async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, String> {
     let adb = state.adb_snapshot().await;
-    let out = adb
-        .shell(serial, cmd)
-        .await
-        .map_err(|e| format!("{cmd}: {e}"))?;
+    let mut reply = adb.shell(serial, cmd).await;
+    let transient = |reply: &crate::adb::AdbResult<crate::adb::AdbOutput>| match reply {
+        Ok(out) => out.combined().contains(PACKAGE_SERVICE_FAILED),
+        Err(crate::adb::AdbError::NonZeroExit { stderr, .. }) => {
+            stderr.contains(PACKAGE_SERVICE_FAILED)
+        }
+        Err(_) => false,
+    };
+    // The package service call failed before doing anything; one retry
+    // usually reaches it. `pm` writes are idempotent, so this is safe.
+    if transient(&reply) {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        reply = adb.shell(serial, cmd).await;
+    }
+    // With the shell protocol a `pm` failure is a nonzero exit; it is still
+    // the TV's answer, and reads like the same failure printed with exit 0.
+    // Optimize stops further removals only when a call fails outright, so a
+    // TV whose system is in trouble must stay an error, never a result.
+    let unhealthy = match &reply {
+        Ok(out) => system_unhealthy(&out.combined()),
+        Err(crate::adb::AdbError::NonZeroExit { stderr, .. }) => system_unhealthy(stderr),
+        Err(_) => false,
+    };
+    if unhealthy {
+        let detail = match &reply {
+            Ok(out) => super::verification::failure_text(out),
+            Err(e) => e.to_string(),
+        };
+        return Err(format!(
+            "{cmd}: {detail}\n→ {}",
+            unhealthy_hint(cmd, &detail)
+        ));
+    }
+    let out = match reply {
+        Ok(out) => out,
+        Err(crate::adb::AdbError::NonZeroExit { code, stderr }) if device_reply(&stderr) => {
+            crate::adb::AdbOutput {
+                stdout: String::new(),
+                stderr,
+                exit_code: code,
+            }
+        }
+        Err(e) => return Err(format!("{cmd}: {e}")),
+    };
     let ok = super::verification::succeeded(&out);
     let output = out.combined();
     let message = if ok {
@@ -1131,6 +1247,7 @@ async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adb::checked_batch_command;
 
     #[tokio::test]
     async fn reinstall_targets_the_profile_shown_in_app_list() {
@@ -1907,14 +2024,160 @@ mod tests {
     }
 
     #[test]
-    fn decodes_not_installed_for_user() {
-        let out = "Failure [not installed for 0]";
-        assert!(decode_uninstall_error(out).is_some());
-    }
-
-    #[test]
     fn unrecognized_returns_none() {
         assert!(decode_uninstall_error("Something totally weird").is_none());
+    }
+
+    const SIDELOAD: &str = "com.example.sideload";
+
+    #[tokio::test]
+    async fn uninstalling_an_app_already_removed_for_the_user_succeeds() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        // With the shell protocol `pm` exits 1 (an error from the driver);
+        // without it, exit 0 and the failure is in the text. Both mean the
+        // app is already gone for user 0.
+        for mock in [
+            MockAdb::default().on_shell_err("pm uninstall", "Failure [not installed for 0]"),
+            MockAdb::default().on_shell("pm uninstall", "Failure [not installed for 0]"),
+        ] {
+            let state = state_with(mock);
+            let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+                .await
+                .unwrap();
+            assert!(result.ok, "{}", result.message);
+            assert!(
+                result.message.contains("already removed"),
+                "{}",
+                result.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn firmware_refusals_are_failed_results_with_a_reason() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let core = format!(
+            "Warning! {SIDELOAD} is a core application in the system, it can not be uninstalled!"
+        );
+        let state = state_with(MockAdb::default().on_shell_err("pm uninstall", &core));
+        let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("core application"),
+            "{}",
+            result.message
+        );
+        assert!(result.message.contains("firmware"), "{}", result.message);
+
+        let state = state_with(
+            MockAdb::default().on_shell_err("pm disable-user", "Warning! This command is illegal!"),
+        );
+        let result = disable_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("firmware refuses"),
+            "{}",
+            result.message
+        );
+
+        let state = state_with(MockAdb::default().on_shell_err(
+            "pm enable",
+            "java.lang.SecurityException: Shell cannot change component state for null to 1",
+        ));
+        let result = enable_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("turned off by the TV's system"),
+            "{}",
+            result.message
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_is_still_an_error_not_a_device_answer() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let state = state_with(MockAdb::default().on_shell_err("pm uninstall", "error: closed"));
+        let err = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("error: closed"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_package_service_is_retried_once() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let mock = MockAdb::default().on_shell_seq(
+            "pm uninstall",
+            &[
+                "cmd: Failure calling service package: Broken pipe (32)",
+                "Success",
+            ],
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(result.ok, "{}", result.message);
+        let uninstalls = |log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| {
+            let issued = log.lock().unwrap();
+            issued.iter().filter(|c| c.contains("pm uninstall")).count()
+        };
+        assert_eq!(uninstalls(&log), 2);
+
+        // Still failing after the retry: an error, so Optimize stops removing
+        // more apps, that names both possible causes.
+        let mock = MockAdb::default().on_shell_err(
+            "pm uninstall",
+            "cmd: Failure calling service package: Broken pipe (32)",
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let err = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("Broken pipe"), "{err}");
+        assert!(err.contains("stopped responding"), "{err}");
+        assert!(err.contains("try Disable instead"), "{err}");
+        assert_eq!(uninstalls(&log), 2);
+    }
+
+    #[tokio::test]
+    async fn a_dying_system_stays_an_error_so_optimize_stops() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        for (verb, needle) in [
+            ("disable", "pm disable-user"),
+            ("uninstall", "pm uninstall"),
+        ] {
+            for text in [
+                "Exception occurred while executing 'disable-user':\nandroid.os.DeadObjectException",
+                "java.lang.RuntimeException: android.os.DeadSystemException",
+                "cmd: Failure calling service package: Broken pipe (32)",
+            ] {
+                // As a nonzero exit (shell protocol) and as exit 0 text.
+                for mock in [
+                    MockAdb::default().on_shell_err(needle, text),
+                    MockAdb::default().on_shell(needle, text),
+                ] {
+                    let state = state_with(mock);
+                    let outcome = if verb == "disable" {
+                        disable_package_impl(&state, "serial", SIDELOAD).await
+                    } else {
+                        uninstall_package_impl(&state, "serial", SIDELOAD).await
+                    };
+                    let err = outcome.err().expect("an error, not a result");
+                    assert!(err.contains("stopped responding"), "{verb}: {err}");
+                }
+            }
+        }
     }
 
     #[tokio::test]

@@ -59,7 +59,27 @@ pub struct TweaksState {
 pub const BASIC_DAYDREAM_COMPONENT: &str =
     "com.android.dreams.basic/com.android.dreams.basic.BasicDream";
 
-/// `get_tweaks` — batch-fetch all Tweaks-relevant settings in one shell call.
+/// Every Tweaks setting, read together; the cached-limit read comes last.
+const TWEAK_READS: [&str; 15] = [
+    "settings get global hdmi_control_enabled",
+    "settings get global hdmi_control_auto_wakeup_enabled",
+    "settings get global hdmi_control_auto_device_off_enabled",
+    "settings get global hdmi_system_audio_control_enabled",
+    "settings get secure match_content_frame_rate",
+    "settings get secure long_press_timeout",
+    "settings get global window_animation_scale",
+    "settings get global transition_animation_scale",
+    "settings get global animator_duration_scale",
+    "settings get global background_process_limit",
+    "settings get global encoded_surround_output",
+    "settings get global encoded_surround_output_enabled_formats",
+    "settings get secure screensaver_components",
+    "settings get secure screensaver_enabled",
+    CACHED_LIMIT_READ,
+];
+
+/// `get_tweaks` — batch-fetch all Tweaks-relevant settings (split into
+/// shorter shell calls when one would be too long for older adb).
 #[tauri::command]
 pub async fn get_tweaks(state: State<'_, AppState>, serial: String) -> Result<TweaksState, String> {
     let adb = state.adb_snapshot().await;
@@ -70,26 +90,8 @@ pub(crate) async fn get_tweaks_for(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<TweaksState, String> {
-    let commands = [
-        "settings get global hdmi_control_enabled",
-        "settings get global hdmi_control_auto_wakeup_enabled",
-        "settings get global hdmi_control_auto_device_off_enabled",
-        "settings get global hdmi_system_audio_control_enabled",
-        "settings get secure match_content_frame_rate",
-        "settings get secure long_press_timeout",
-        "settings get global window_animation_scale",
-        "settings get global transition_animation_scale",
-        "settings get global animator_duration_scale",
-        "settings get global background_process_limit",
-        "settings get global encoded_surround_output",
-        "settings get global encoded_surround_output_enabled_formats",
-        "settings get secure screensaver_components",
-        "settings get secure screensaver_enabled",
-        CACHED_LIMIT_READ,
-    ];
-    let cmd = crate::adb::checked_batch_command(&commands);
-    let out = adb
-        .shell(serial, &cmd)
+    let commands = TWEAK_READS;
+    let out = crate::adb::shell_checked_batch(adb, serial, &commands)
         .await
         .map_err(|e| format!("settings get: {e}"))?;
     // The cached-limit read is optional: a device that hides it still gets its
@@ -243,9 +245,8 @@ async fn read_display_scaling(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<CurrentDisplayScaling, String> {
-    let cmd = crate::adb::checked_batch_command(&["wm size", "wm density"]);
-    let out = adb
-        .shell(serial, &cmd)
+    let cmd = ["wm size", "wm density"];
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("wm: {e}"))?;
     let sections =
@@ -472,12 +473,11 @@ async fn read_private_dns(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<PrivateDnsState, String> {
-    let cmd = crate::adb::checked_batch_command(&[
+    let cmd = [
         "settings get global private_dns_mode",
         "settings get global private_dns_specifier",
-    ]);
-    let out = adb
-        .shell(serial, &cmd)
+    ];
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("settings get: {e}"))?;
     let sections = crate::adb::parse_checked_batch(&out.stdout, 2, &[0, 1])?;
@@ -888,6 +888,10 @@ mod tests {
         }
     }
 
+    fn ok_reads<'a>(values: &[&'a str]) -> Vec<(&'a str, i32)> {
+        values.iter().map(|value| (*value, 0)).collect()
+    }
+
     fn settings_output(values: &[&str]) -> String {
         values
             .iter()
@@ -898,7 +902,7 @@ mod tests {
 
     #[tokio::test]
     async fn tweaks_preserve_empty_values_without_shifting_audio_settings() {
-        let output = settings_output(&[
+        let output = ok_reads(&[
             "",
             "1",
             "0",
@@ -915,8 +919,11 @@ mod tests {
             "1",
             "  CUR_MAX_CACHED_PROCESSES=32",
         ]);
-        let adb = MockAdb::default().on_shell("settings get", &output);
+        let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &output);
+        let log = adb.shell_log();
         let tweaks = get_tweaks_for(&adb, "serial").await.unwrap();
+        // Fifteen reads are too long for one call on older adb.
+        assert!(log.lock().unwrap().len() > 1);
         assert_eq!(tweaks.background_process_limit, None);
         assert_eq!(tweaks.cached_process_limit, Some(32));
         assert_eq!(tweaks.hdmi_control_enabled.as_deref(), Some(""));
@@ -939,10 +946,12 @@ mod tests {
 
     #[tokio::test]
     async fn tweaks_reject_failed_or_truncated_readback() {
-        let output = settings_output(&["null"; 15]);
-        let failed = output.replacen(&format!("{BATCH_STATUS}0"), &format!("{BATCH_STATUS}1"), 1);
+        let mut failed = ok_reads(&["null"; 15]);
+        failed[0].1 = 1;
+        let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &failed);
+        assert!(get_tweaks_for(&adb, "serial").await.is_err());
         let truncated = settings_output(&["null"; 14]);
-        for output in [failed, truncated, "null\n".into()] {
+        for output in [truncated, "null\n".into()] {
             let adb = MockAdb::default().on_shell("settings get", &output);
             assert!(get_tweaks_for(&adb, "serial").await.is_err());
         }
@@ -952,14 +961,9 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreadable_cached_limit_is_unknown_not_fatal() {
-        let mut values = vec!["null"; 14];
-        values.push("");
-        let output = settings_output(&values);
-        let failed_last = {
-            let at = output.rfind(&format!("{BATCH_STATUS}0")).unwrap();
-            format!("{}{BATCH_STATUS}1\n", &output[..at])
-        };
-        let adb = MockAdb::default().on_shell("settings get", &failed_last);
+        let mut reads = ok_reads(&["null"; 14]);
+        reads.push(("", 1));
+        let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &reads);
         let tweaks = get_tweaks_for(&adb, "serial").await.unwrap();
         assert_eq!(tweaks.cached_process_limit, None);
     }

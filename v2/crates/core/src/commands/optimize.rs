@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::adb::{
-    checked_batch_command, parse_checked_batch, parse_disabled_packages_output,
-    parse_installed_packages_output, parse_total_pss_by_process,
+    parse_checked_batch, parse_disabled_packages_output, parse_installed_packages_output,
+    parse_total_pss_by_process,
 };
 use crate::engine::{compute_plan, OptimizeInputs, OptimizeMode, OptimizePlan};
 use crate::license::Feature;
@@ -53,14 +53,13 @@ pub async fn prepare_optimize_impl(
     // One round-trip: the mobile transport serializes concurrent shells behind
     // a single connection, so four separate reads would cost four Wi-Fi RTTs
     // for no concurrency.
-    let cmd = checked_batch_command(&[
+    let cmd = [
         super::LIST_PACKAGES,
         super::LIST_DISABLED_PACKAGES,
         "dumpsys meminfo",
         super::LIST_THIRD_PARTY_PACKAGES,
-    ]);
-    let out = adb
-        .shell(serial, &cmd)
+    ];
+    let out = crate::adb::shell_checked_batch(&*adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 4, &[0, 1])?;

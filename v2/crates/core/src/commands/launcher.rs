@@ -52,14 +52,13 @@ pub async fn list_launchers_impl(
     // Separate reads would buy no concurrency on the mobile transport, which
     // serializes every shell behind one connection.
     let adb = state.adb_snapshot().await;
-    let cmd = crate::adb::checked_batch_command(&[
+    let cmd = [
         super::LIST_PACKAGES,
         super::LIST_DISABLED_PACKAGES,
         HOME_HANDLER_QUERY,
         HARDWARE_ID_READ,
-    ]);
-    let out = adb
-        .shell(serial, &cmd)
+    ];
+    let out = crate::adb::shell_checked_batch(&*adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = crate::adb::parse_checked_batch(&out.stdout, 4, &[0, 1])?;

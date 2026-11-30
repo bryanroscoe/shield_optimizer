@@ -4,10 +4,11 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    batch_command, kb_to_mb, package_for_process, parse_active_audio_device, parse_display_mode,
+    kb_to_mb, package_for_process, parse_active_audio_device, parse_display_mode,
     parse_display_modes, parse_hardware_properties_reading, parse_meminfo_summary, parse_net_dev,
     parse_proc_stat, parse_pss_by_process, parse_storage_info, parse_thermal_reading,
-    parse_thermal_status, split_batch, DisplayMode, RamInfo, StorageInfo, TemperatureReading,
+    parse_thermal_status, shell_batch, split_batch, AdbError, DisplayMode, RamInfo, StorageInfo,
+    TemperatureReading,
 };
 use crate::engine::media::{
     build_capabilities, parse_media_codecs, surround_mode, MediaCapabilities,
@@ -88,19 +89,22 @@ async fn media_report_for(state: &AppState, serial: &str) -> Result<MediaCapabil
     use tokio::time::timeout;
 
     let adb = state.adb_snapshot().await;
-    let cmd = crate::adb::batch::checked_batch_command(&[
+    let cmd = [
         "dumpsys display",
         MEDIA_CODECS_GLOB,
         "settings get global encoded_surround_output",
         "settings get global encoded_surround_output_enabled_formats",
         "settings get secure match_content_frame_rate",
-    ]);
+    ];
 
-    let batched = timeout(Duration::from_secs(30), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "Playback report timed out after 30 seconds.".to_string())?
-        .map_err(|e| format!("media report: {e}"))?
-        .stdout;
+    let batched = timeout(
+        Duration::from_secs(30),
+        crate::adb::shell_checked_batch(&*adb, serial, &cmd),
+    )
+    .await
+    .map_err(|_| "Playback report timed out after 30 seconds.".to_string())?
+    .map_err(|e| format!("media report: {e}"))?
+    .stdout;
 
     let sections = crate::adb::batch::parse_checked_batch(&batched, 5, &[2, 3, 4])?;
 
@@ -159,6 +163,8 @@ async fn resource_sample_for(state: &AppState, serial: &str) -> Result<ResourceS
     use tokio::time::timeout;
 
     let adb = state.adb_snapshot().await;
+    // One call so the two samples are one second apart; seven short reads
+    // fit [`crate::adb::MAX_BATCH_COMMAND_BYTES`] with room to spare.
     let cmd = crate::adb::checked_batch_command(&[
         "cat /proc/uptime",
         "cat /proc/stat",
@@ -276,6 +282,20 @@ pub async fn report_all(state: State<'_, AppState>) -> Result<Vec<DeviceReport>,
     Ok(out)
 }
 
+/// Every Health read, in one round trip: the mobile transport serializes
+/// everything behind one connection, so separate reads would buy no
+/// concurrency and cost 6-7 × Wi-Fi RTT. `/proc/meminfo` is tiny, so it rides
+/// along unconditionally and serves as the RAM fallback.
+const HEALTH_READS: [&str; 7] = [
+    "dumpsys display",
+    "dumpsys meminfo",
+    "dumpsys thermalservice",
+    "df -h /data",
+    "dumpsys audio",
+    "dumpsys hardware_properties",
+    "cat /proc/meminfo",
+];
+
 /// Shared implementation for `health_report` and `report_all`. Takes
 /// `&AppState` so both callers avoid juggling Tauri's State lifetime.
 async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthReport, String> {
@@ -284,28 +304,31 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
 
     let adb = state.adb_snapshot().await;
 
-    // One round-trip for the whole report: the mobile transport serializes
-    // everything behind one connection, so separate reads would buy no
-    // concurrency and cost 6-7 × Wi-Fi RTT. `/proc/meminfo` is tiny, so it
-    // rides along unconditionally and serves as the RAM fallback without an
-    // extra round-trip.
-    let cmd = batch_command(&[
-        "dumpsys display",
-        "dumpsys meminfo",
-        "dumpsys thermalservice",
-        "df -h /data",
-        "dumpsys audio",
-        "dumpsys hardware_properties",
-        "cat /proc/meminfo",
-    ]);
+    let read = timeout(
+        Duration::from_secs(30),
+        shell_batch(&*adb, serial, &HEALTH_READS),
+    )
+    .await
+    .map_err(|_| "Health report timed out after 30 seconds.".to_string())?;
+    // A shell that ends early (some TVs drop the stream partway, and adb then
+    // exits 255) still sent the sections it finished. Those are shown and the
+    // rest read as unavailable, rather than failing the whole report.
+    let (batched, partial_failure) = match read {
+        Ok(out) => (out.stdout, None),
+        Err(AdbError::NonZeroExit { code, stderr }) if stderr.trim().is_empty() => {
+            return Err(format!(
+                "The TV closed the connection before sending the health report (exit code \
+                 {code:?}). Retry the report."
+            ));
+        }
+        Err(AdbError::NonZeroExit { code, stderr }) => {
+            let error = format!("health report: adb process failed (exit code {code:?})");
+            (stderr, Some(error))
+        }
+        Err(e) => return Err(format!("health report: {e}")),
+    };
 
-    let batched = timeout(Duration::from_secs(30), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "Health report timed out after 30 seconds.".to_string())?
-        .map_err(|e| format!("health report: {e}"))?
-        .stdout;
-
-    let sections = split_batch(&batched, 7);
+    let sections = split_batch(&batched, HEALTH_READS.len());
     if sections.iter().all(|section| section.trim().is_empty()) {
         return Err("The TV returned no health data. Retry the report.".into());
     }
@@ -379,7 +402,7 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
         })
         .collect();
 
-    Ok(HealthReport {
+    let report = HealthReport {
         display,
         ram,
         storage,
@@ -388,7 +411,38 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
         thermal_status,
         audio_device,
         top_memory,
-    })
+    };
+    if let Some(error) = partial_failure {
+        // What came back may be adb's own complaint ("error: closed") rather
+        // than any section: with nothing readable, the failure stands.
+        if !report.has_readings() {
+            // Its first line says what went wrong; the rest may be a dump.
+            let first: String = batched
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(200)
+                .collect();
+            return Err(format!("{error}: {first}"));
+        }
+        tracing::warn!(serial, %error, "health report: showing the sections that arrived");
+    }
+    Ok(report)
+}
+
+impl HealthReport {
+    fn has_readings(&self) -> bool {
+        self.display.resolution.is_some()
+            || self.display.refresh_hz.is_some()
+            || self.ram.total_mb.is_some()
+            || self.storage.total.is_some()
+            || self.temperature_c.is_some()
+            || self.thermal_status.is_some()
+            || self.audio_device.is_some()
+            || !self.top_memory.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -611,6 +665,49 @@ mod tests {
         assert_eq!(report.display.resolution, None);
         assert_eq!(report.ram.total_mb, Some(3000));
         assert_eq!(report.storage.used_percent, Some(78));
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_ends_early_still_shows_the_sections_that_arrived() {
+        // Seen on TVs: adb exits 255 partway through, after the display and
+        // meminfo sections. The report shows those; the rest is unavailable.
+        let partial = batched(&["", MEMINFO, THERMAL]);
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, &partial));
+        let report = health_report_for(&state, "serial")
+            .await
+            .unwrap_or_else(|e| panic!("report: {e}"));
+        assert_eq!(report.ram.total_mb, Some(3000));
+        assert_eq!(report.temperature_c, Some(42.0));
+        assert_eq!(report.storage.used_percent, None);
+        assert_eq!(report.audio_device, None);
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_ends_with_nothing_readable_is_still_an_error() {
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, ""));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("closed the connection"), "{err}");
+
+        // adb's own complaint is not a section of the report.
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, "error: closed"));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("error: closed"), "{err}");
+
+        // An unreadable dump is cut to its first line, not quoted whole.
+        let dump = format!("{}\n  mOnlyCode=false\n  mSafeMode=false", "D".repeat(500));
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, &dump));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(!err.contains("mOnlyCode"), "{err}");
+        assert!(err.len() < 300, "{err}");
     }
 
     #[tokio::test]

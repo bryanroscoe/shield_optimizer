@@ -112,9 +112,21 @@ export interface Outcome {
   message?: string;
 }
 
+/// Launcher switches answer in `SetLauncherResult`, whose reason is
+/// `last_error` rather than `message`.
+const LAUNCHER_SWITCHES = new Set(["set_default_launcher", "disable_stock_launcher"]);
+
+/// Calls that try to hand Home to an app. Their failure with no known shape
+/// means Android didn't switch Home; other launcher-screen calls (disabling
+/// a launcher or the setup helper) keep `unknown`.
+const HOME_SWITCHES = new Set([...LAUNCHER_SWITCHES, "set_home_any"]);
+
 /// Did a command that resolved actually succeed? Several report failure in
-/// their result (`{ ok: false, message }`) rather than by rejecting.
-export function resolvedOutcome(command: string, value: unknown): Outcome {
+/// their result (`{ ok: false, message }`) rather than by rejecting. `null`
+/// means the call didn't finish an action: a launcher switch that stopped to
+/// ask before disabling the stock launcher (`stock_takeover_available`) is a
+/// question to the user, and the confirmed retry reports the outcome.
+export function resolvedOutcome(command: string, value: unknown): Outcome | null {
   if (value && typeof value === "object") {
     const v = value as Record<string, unknown>;
     if (command === "apply_snapshot") {
@@ -126,9 +138,22 @@ export function resolvedOutcome(command: string, value: unknown): Outcome {
         ? { ok: false, code: "partial_failure", message: `${failed} item(s) failed to apply` }
         : { ok: true };
     }
+    if (LAUNCHER_SWITCHES.has(command) && v.ok === false) {
+      if (v.stock_takeover_available === true) return null;
+      const message = typeof v.last_error === "string" && v.last_error ? v.last_error : undefined;
+      const code = classifyError(message ?? "");
+      // Every launcher failure carries a code, even one whose wording isn't
+      // a known shape: Android simply didn't hand Home over.
+      return { ok: false, code: code === "unknown" ? "launcher_not_switched" : code, message };
+    }
     if (v.ok === false || v.success === false) {
       const message = typeof v.message === "string" ? v.message : undefined;
-      return { ok: false, code: classifyError(message ?? ""), message };
+      const code = classifyError(message ?? "");
+      return {
+        ok: false,
+        code: code === "unknown" && HOME_SWITCHES.has(command) ? "launcher_not_switched" : code,
+        message,
+      };
     }
   }
   return { ok: true };
@@ -151,10 +176,11 @@ export function observeCall(
   const action = ACTION_COMMANDS[command];
   const serial = serialOf(args);
   if (action) {
-    const outcome: Outcome =
+    const outcome: Outcome | null =
       error !== undefined
         ? { ok: false, code: classifyError(error), message: errorText(error) }
         : resolvedOutcome(command, value);
+    if (outcome === null) return;
     if (!outcome.ok && QUIET_CODES.has(outcome.code ?? "")) return;
     fire(send, "telemetry_action", {
       action,

@@ -6,8 +6,8 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    checked_batch_command, parse_checked_batch, parse_disabled_packages_output,
-    parse_installed_packages_output,
+    parse_checked_batch, parse_disabled_packages_output, parse_installed_packages_output,
+    shell_checked_batch,
 };
 use crate::engine::snapshot::{
     absent_catalog_packages, compute_apply_plan_with_roles, is_tracked_setting,
@@ -39,10 +39,9 @@ async fn current_settings_map(
         .iter()
         .map(|(ns, key)| format!("settings get {ns} {key}"))
         .collect::<Vec<_>>();
-    let cmd = checked_batch_command(&commands.iter().map(String::as_str).collect::<Vec<_>>());
+    let cmd = commands.iter().map(String::as_str).collect::<Vec<_>>();
     let mut map = std::collections::BTreeMap::new();
-    let out = adb
-        .shell(serial, &cmd)
+    let out = shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("read snapshot settings: {e}"))?;
     let required = (0..keys.len()).collect::<Vec<_>>();
@@ -72,9 +71,8 @@ async fn restore_reads(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<RestoreReads, String> {
-    let cmd = checked_batch_command(&[LIST_PACKAGES, LIST_DISABLED_PACKAGES, HOME_HANDLER_QUERY]);
-    let out = adb
-        .shell(serial, &cmd)
+    let cmd = [LIST_PACKAGES, LIST_DISABLED_PACKAGES, HOME_HANDLER_QUERY];
+    let out = shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 3, &[0, 1])?;
@@ -105,11 +103,7 @@ async fn read_saved_package_lists(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<SavedPackageLists, String> {
-    let out = adb
-        .shell(
-            serial,
-            &checked_batch_command(&[LIST_PACKAGES, LIST_DISABLED_PACKAGES]),
-        )
+    let out = shell_checked_batch(adb, serial, &[LIST_PACKAGES, LIST_DISABLED_PACKAGES])
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 2, &[0, 1])
@@ -1206,13 +1200,17 @@ mod tests {
         // tracked_setting_keys order: window/transition/animator scale,
         // 4x hdmi, match_content_frame_rate, long_press_timeout, encoded
         // surround (2), screensaver_components, screensaver_enabled.
-        let mock = MockAdb::default().on_shell(
-            "settings get",
-            &batched(&[
-                "0.5", "0.5", "0.5", "1", "null", "0", "1", "2", "400", "null", "", "null", "null",
-            ]),
+        let values = [
+            "0.5", "0.5", "0.5", "1", "null", "0", "1", "2", "400", "null", "", "null", "null",
+        ];
+        let mock = MockAdb::default().on_checked_reads(
+            &setting_reads(),
+            &values.iter().map(|v| (*v, 0)).collect::<Vec<_>>(),
         );
+        let log = mock.shell_log();
         let map = current_settings_map(&mock, "serial").await.unwrap();
+        // Thirteen reads are too long for one call on older adb.
+        assert!(log.lock().unwrap().len() > 1);
         assert_eq!(
             map.get("global.window_animation_scale").map(String::as_str),
             Some("0.5")
@@ -1240,17 +1238,23 @@ mod tests {
         );
     }
 
+    fn setting_reads() -> Vec<&'static str> {
+        super::tracked_setting_keys()
+            .iter()
+            .map(|(ns, key)| &*format!("settings get {ns} {key}").leak())
+            .collect()
+    }
+
     #[tokio::test]
     async fn settings_capture_rejects_failed_and_truncated_reads() {
-        let complete = batched(&vec!["null"; super::tracked_setting_keys().len()]);
-        let status = crate::adb::batch::BATCH_STATUS;
-        for output in [
-            complete.replacen(&format!("{status}0"), &format!("{status}1"), 1),
-            "null\n".into(),
-        ] {
-            let mock = MockAdb::default().on_shell("settings get", &output);
-            assert!(current_settings_map(&mock, "serial").await.is_err());
-        }
+        let reads = setting_reads();
+        let mut sections = vec![("null", 0); reads.len()];
+        // The last read, in the last of the split calls, fails.
+        sections.last_mut().unwrap().1 = 1;
+        let mock = MockAdb::default().on_checked_reads(&reads, &sections);
+        assert!(current_settings_map(&mock, "serial").await.is_err());
+        let mock = MockAdb::default().on_shell("settings get", "null\n");
+        assert!(current_settings_map(&mock, "serial").await.is_err());
         let mock = MockAdb::default().on_shell_err("settings get", "offline");
         assert!(current_settings_map(&mock, "serial").await.is_err());
     }
@@ -1403,9 +1407,9 @@ mod tests {
                     &home_list(home),
                 ]),
             )
-            .on_shell(
-                "settings get",
-                &batched(&vec!["null"; super::tracked_setting_keys().len()]),
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
             )
             .on_shell("query-activities", fresh_home)
             .on_shell("(pm list packages -d --user 0 ", readback)
@@ -1600,9 +1604,9 @@ mod tests {
                 "(pm list packages -d --user 0)",
                 &batched(&[&package_list(&[SETTINGS]), ""]),
             )
-            .on_shell(
-                "settings get",
-                &batched(&vec!["null"; super::tracked_setting_keys().len()]),
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
             )
             .on_shell("getprop ro.build.version.release", "11")
     }
