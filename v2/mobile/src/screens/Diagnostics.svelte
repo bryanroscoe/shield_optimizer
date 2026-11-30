@@ -19,7 +19,8 @@
   import Toast from "../components/Toast.svelte";
   import DiagnosticReports from "../components/DiagnosticReports.svelte";
   import { type MediaCapabilities } from "../../../shared/media";
-  import { memoryUsage, storageUsage, temperatureContext, metricNumber } from "../lib/healthPresentation";
+  import { memoryUsage, storageUsage, temperatureContext, metricNumber, formatTemperature } from "../lib/healthPresentation";
+  import { preferences } from "../lib/preferences.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
 
   let { navigate, back }: {
@@ -291,7 +292,7 @@
   // Both capacity bars represent USED space, with neutral color (not severity).
   const memory = $derived(memoryUsage(health?.ram));
   const storagePercent = $derived(storageUsage(health?.storage));
-  const thermal = $derived(temperatureContext(health));
+  const thermal = $derived(temperatureContext(health, preferences.temperatureUnit));
   /// The status sentence stays on the card when it asks the person to act (the
   /// device or the selected sensor reports throttling) or points at the limits
   /// shown under it; otherwise it is routine and sits behind help.
@@ -430,7 +431,7 @@
           {#if thermal.source}<span class="mono card-value">{thermal.source}</span>{/if}
         </div>
         {#if thermal.value != null}
-          <div class="temp-readout"><span class="mono temp-value">{metricNumber(thermal.value)} °C</span></div>
+          <div class="temp-readout"><span class="mono temp-value">{formatTemperature(thermal.value, preferences.temperatureUnit)}</span></div>
         {:else}
           <p class="metric-detail">Temperature unavailable</p>
         {/if}
@@ -445,13 +446,13 @@
         {/if}
         {#if statusHelpInline}<p class="temp-note">{thermal.statusHelp}</p>{/if}
         {#if thermal.value != null && thermal.throttle != null}
-          <p class="metric-detail">Reported sensor threshold: <strong>{metricNumber(thermal.throttle)} °C</strong></p>
+          <p class="metric-detail">Reported sensor threshold: <strong>{formatTemperature(thermal.throttle, preferences.temperatureUnit)}</strong></p>
           <p class="metric-detail" class:threshold-exceeded={thermal.value != null && thermal.value >= thermal.throttle}>{thermal.comparison}</p>
           <p class="temp-note">{thermal.thresholdHelp}</p>
         {:else if thermal.value != null}
           <p class="metric-detail">Matching sensor threshold not reported</p>
         {/if}
-        {#if thermal.shutdown != null}<p class="metric-detail">Reported shutdown point: {metricNumber(thermal.shutdown)} °C</p>{/if}
+        {#if thermal.shutdown != null}<p class="metric-detail">Reported shutdown point: {formatTemperature(thermal.shutdown, preferences.temperatureUnit)}</p>{/if}
         {#if !statusHelpInline}
           <HelpSheet title="About temperature readings"><p>{thermal.statusHelp}</p></HelpSheet>
         {/if}

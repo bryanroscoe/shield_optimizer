@@ -24,6 +24,18 @@ export interface ThermalReport {
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 export const metricNumber = (value: number) => String(Math.round(value * 10) / 10);
 
+/** Display unit for temperatures. TVs always report Celsius; Celsius is the default. */
+export type TemperatureUnit = 'C' | 'F';
+const inUnit = (celsius: number, unit: TemperatureUnit) => (unit === 'F' ? celsius * 9 / 5 + 32 : celsius);
+/** A reported temperature in the chosen unit, to one decimal place unless `whole`. */
+export function formatTemperature(celsius: number, unit: TemperatureUnit = 'C', { whole = false, space = true } = {}) {
+  const value = inUnit(celsius, unit);
+  return `${whole ? Math.round(value) : metricNumber(value)}${space ? ' ' : ''}°${unit}`;
+}
+/** A difference between two temperatures: a Fahrenheit degree is 5/9 of a Celsius one, with no offset. */
+export const formatTemperatureDifference = (celsius: number, unit: TemperatureUnit = 'C') =>
+  `${metricNumber(unit === 'F' ? celsius * 9 / 5 : celsius)}°${unit}`;
+
 const statusNames = ['No throttling reported', 'Light throttling', 'Moderate throttling', 'Severe throttling', 'Critical thermal status', 'Emergency thermal status', 'Shutdown thermal status'];
 const statusHelp = [
   'No thermal throttling is reported in this snapshot; this is not a temperature safety rating.',
@@ -36,7 +48,7 @@ const statusHelp = [
 ];
 const validStatus = (value: unknown): value is number => finite(value) && Number.isInteger(value) && value >= 0 && value <= 6;
 
-export function temperatureContext(report: ThermalReport | null | undefined) {
+export function temperatureContext(report: ThermalReport | null | undefined, unit: TemperatureUnit = 'C') {
   const value = finite(report?.temperature_c) ? report.temperature_c : null;
   const candidate = report?.temperature_reading;
   // Never attach another value's sensor/threshold context to a legacy scalar.
@@ -60,7 +72,7 @@ export function temperatureContext(report: ThermalReport | null | undefined) {
   if (value != null && throttle != null) {
     const difference = value - throttle;
     comparison = difference === 0 ? 'At reported sensor threshold'
-      : `${metricNumber(Math.abs(difference))}°C ${difference > 0 ? 'above' : 'below'} reported sensor threshold`;
+      : `${formatTemperatureDifference(Math.abs(difference), unit)} ${difference > 0 ? 'above' : 'below'} reported sensor threshold`;
   }
   return {
     value, sensor, source, throttle, shutdown, comparison, cached,

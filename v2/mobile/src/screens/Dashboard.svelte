@@ -2,6 +2,8 @@
   import { onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { preferences } from "../lib/preferences.svelte";
+  import { formatTemperature } from "../lib/healthPresentation";
   import { router } from "../lib/router.svelte";
   import { currentTarget, sameTv, targetState, type TvTarget } from "../lib/tvTarget";
   import { listSavedDevices, savedDeviceIsLiveConnection, savedDeviceKey } from "../lib/savedDevices";
@@ -92,7 +94,7 @@
   );
   const tempText = $derived(
     session.health?.temperature_c != null
-      ? `${Math.round(session.health.temperature_c)}°C`
+      ? formatTemperature(session.health.temperature_c, preferences.temperatureUnit, { whole: true, space: false })
       : "—",
   );
 
