@@ -244,6 +244,7 @@ impl Lanes<ADBTcpDevice> {
         key: &Path,
         preferred: &PreferredKeys,
         budget: Duration,
+        audit: Option<&Arc<crate::auth_audit::Audit>>,
     ) -> Acquired {
         if !self.enabled() {
             return Acquired::Unavailable;
@@ -274,7 +275,7 @@ impl Lanes<ADBTcpDevice> {
                     return Acquired::Busy;
                 }
                 Take::Open(owner) => {
-                    return match open(&owner, key, preferred, OPEN_LIMIT) {
+                    return match open(&owner, key, preferred, OPEN_LIMIT, audit) {
                         Ok(device) => {
                             tracing::info!(serial = %serial, "opened an extra connection to the TV");
                             Acquired::Lane(request_id, Box::new(device))
@@ -351,6 +352,7 @@ fn open(
     key: &Path,
     preferred: &PreferredKeys,
     budget: Duration,
+    audit: Option<&Arc<crate::auth_audit::Audit>>,
 ) -> Result<ADBTcpDevice, String> {
     let control = BoundedShellControl::new(budget).map_err(|error| error.to_string())?;
     let _cancel = crate::bounded_shell::CancelOnDrop(control.clone());
@@ -361,7 +363,15 @@ fn open(
         true,
         control.clone(),
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| {
+        crate::audit_dedicated_error(
+            audit,
+            crate::AuthOrigin::ExtraCommand,
+            key,
+            &owner.hardware_id,
+            &error,
+        )
+    })?;
     let remaining = control.remaining().map_err(|error| error.to_string())?;
     let reported = query_hardware_id(&mut device, remaining).map_err(|error| error.to_string())?;
     if reported.as_deref() != Some(owner.hardware_id.as_str()) {

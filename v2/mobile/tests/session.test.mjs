@@ -557,6 +557,7 @@ test("a phone network change probes the TV within seconds, not on the heartbeat"
   const commands = await page.evaluate(() => window.calls.map((c) => c.command));
   assert.equal(commands.filter((c) => c === "wireless_status").length, 1);
   assert.equal(commands.filter((c) => c === "wireless_connect").length, 1, "the one silent redial");
+  assert.equal(await page.evaluate(() => window.calls.find(c => c.command === "wireless_connect").args.recovery), true, "automatic redial is labeled as recovery for auth diagnostics");
   assert.ok(elapsed >= 900, `waited for the network to settle (${elapsed} ms)`);
 });
 

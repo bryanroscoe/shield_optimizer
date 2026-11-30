@@ -317,6 +317,7 @@ struct Inner {
     devices: HashMap<String, TelemetryDevice>,
     limiter: ErrorLimiter,
     diagnostics: DiagnosticLimiter,
+    auth_diagnostics: DiagnosticLimiter,
     /// Every transport serial, hardware id and TV name seen this session,
     /// scrubbed from messages and log excerpts by exact match. In memory only.
     identifiers: HashSet<String>,
@@ -403,6 +404,7 @@ impl Telemetry {
                 devices: HashMap::new(),
                 limiter: ErrorLimiter::default(),
                 diagnostics: DiagnosticLimiter::default(),
+                auth_diagnostics: DiagnosticLimiter::default(),
                 identifiers: HashSet::new(),
                 adb_facts: None,
                 generation: 0,
@@ -816,7 +818,12 @@ impl Telemetry {
                 return;
             }
         }
-        if !inner.diagnostics.allow(reason, once_key) {
+        let limiter = if reason.is_auth() {
+            &mut inner.auth_diagnostics
+        } else {
+            &mut inner.diagnostics
+        };
+        if !limiter.allow(reason, once_key) {
             return;
         }
         let mut daily_key = None;
@@ -2126,6 +2133,42 @@ mod tests {
 
         hub.set_enabled(false).unwrap();
         hub.record_diagnostic(DiagReason::DiscoverEmpty, None, None, Diag::default());
+        assert!(hub.queued().is_empty());
+    }
+
+    #[test]
+    fn ordinary_diagnostics_cannot_hide_auth_reports_and_opt_out_still_applies() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = Telemetry::new(config(Some("https://t.example")), dir.path());
+        for reason in [
+            DiagReason::ScanEmpty,
+            DiagReason::DiscoverEmpty,
+            DiagReason::DeviceDetailsEmpty,
+        ] {
+            for _ in 0..20 {
+                hub.record_diagnostic(reason, None, None, Diag::default());
+            }
+        }
+        let count = hub.queued().len();
+        hub.record_diagnostic(DiagReason::AdbAuthOffer, None, None, Diag::default());
+        hub.record_diagnostic(
+            DiagReason::AdbAuthReauthorization,
+            None,
+            None,
+            Diag::default(),
+        );
+        assert_eq!(hub.queued().len(), count + 2);
+        for _ in 0..20 {
+            hub.record_diagnostic(
+                DiagReason::AdbAuthResult,
+                None,
+                Some("routine"),
+                Diag::default(),
+            );
+        }
+        assert_eq!(hub.queued().len(), count + 3);
+        hub.set_enabled(false).unwrap();
+        hub.record_diagnostic(DiagReason::AdbAuthOffer, None, None, Diag::default());
         assert!(hub.queued().is_empty());
     }
 

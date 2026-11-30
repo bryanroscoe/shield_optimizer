@@ -98,6 +98,7 @@ impl WirelessAdb {
         let control = BoundedShellControl::new(remaining)?;
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         let service = service.to_owned();
         open_worker(operation, control, move |control| {
             let stream = open_bound_service_with_keys(
@@ -105,7 +106,13 @@ impl WirelessAdb {
             )
             .map_err(|error| match error {
                 BoundServiceError::BeforeOpen(error) => {
-                    AdbError::Transport(crate::dedicated_error(&error))
+                    AdbError::Transport(crate::audit_dedicated_error(
+                        audit.as_ref(),
+                        crate::AuthOrigin::Service,
+                        &key,
+                        &expected,
+                        &error,
+                    ))
                 }
                 BoundServiceError::Rejected(_) => AdbError::ServiceRejected {
                     operation: "device service OPEN",

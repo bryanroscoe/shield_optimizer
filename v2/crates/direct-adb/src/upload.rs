@@ -143,13 +143,22 @@ impl WirelessAdb {
         )?;
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         let local = local.to_owned();
         let target = target.to_owned();
         crate::bounded_shell::run_worker(operation, control, move |control| {
             let mut device = ADBTcpDevice::new_with_required_keys_and_control(
                 address, &key, &preferred, &control,
             )
-            .map_err(|error| AdbError::Transport(dedicated_error(&error)))?;
+            .map_err(|error| {
+                AdbError::Transport(crate::audit_dedicated_error(
+                    audit.as_ref(),
+                    crate::AuthOrigin::Transfer,
+                    &key,
+                    &expected,
+                    &error,
+                ))
+            })?;
             let probe = BoundedShellControl::new(control.remaining()?.min(Duration::from_secs(5)))?;
             device
                 .verify_hardware_binding_bounded(&expected, probe)

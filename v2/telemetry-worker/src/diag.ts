@@ -41,6 +41,22 @@ export const PROP_KEYS = [
 ] as const;
 
 export const DIAG_SPEC: Spec = {
+  auth: {
+    origin: { t: "enum", values: ["connect", "saved_connect", "recovery", "transfer", "bound_shell", "service", "install", "extra_command"] },
+    stage: { t: "enum", values: ["offer", "complete"] },
+    key: { t: "enum", values: ["first_observed", "same", "changed", "unavailable"] },
+    key_file: { t: "enum", values: ["existing", "created", "unavailable"] },
+    prior: { t: "enum", values: ["unknown", "none", "signature", "public_key", "tls", "not_required"] },
+    target: { t: "enum", values: ["unspecified", "expected", "verified", "mismatch", "unverified"] },
+    auth: { t: "enum", values: ["pending", "signature", "public_key", "tls", "rejected", "failed", "not_required"] },
+    connection: { t: "enum", values: ["pending", "connected", "failed", "cancelled", "identity_mismatch"] },
+    failure: { t: "enum", values: ["none", "key_rejected", "tls_rejected", "timeout", "connection_closed", "other"] },
+    public_key_offered: { t: "bool" },
+    public_key_offers: count,
+    history_available: { t: "bool" },
+    attempt: count,
+    ms,
+  },
   adb: {
     source: { t: "enum", values: ["bundled", "sdk", "system", "custom", "builtin", "none", "unknown"] },
     version: { t: "version" },
