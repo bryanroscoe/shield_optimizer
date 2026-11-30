@@ -253,6 +253,7 @@ test('temperatures convert to Fahrenheit on request; differences scale without t
   assert.equal(present.formatTemperature(41.6, 'F', { whole: true, space: false }), '107°F');
   assert.equal(present.temperatureContext(health(), 'F').comparison, '106.2°F below reported sensor threshold');
   assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) }), 'F').comparison, '19.8°F above reported sensor threshold');
+  for (const unit of ['C', 'F']) assert.equal(present.temperatureContext(health({ temperature_c: 89.02, temperature_reading: reading(89.02) }), unit).comparison, 'At reported sensor threshold');
   // Values stay in Celsius; only the words change.
   assert.equal(present.temperatureContext(health(), 'F').throttle, 89);
 });

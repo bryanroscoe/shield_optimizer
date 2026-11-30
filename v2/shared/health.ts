@@ -71,8 +71,10 @@ export function temperatureContext(report: ThermalReport | null | undefined, uni
   let comparison: string | null = null;
   if (value != null && throttle != null) {
     const difference = value - throttle;
-    comparison = difference === 0 ? 'At reported sensor threshold'
-      : `${formatTemperatureDifference(Math.abs(difference), unit)} ${difference > 0 ? 'above' : 'below'} reported sensor threshold`;
+    // Decide "at" on the shown number, so a gap that rounds to 0 never reads "0° above".
+    const gap = formatTemperatureDifference(Math.abs(difference), unit);
+    comparison = Number.parseFloat(gap) === 0 ? 'At reported sensor threshold'
+      : `${gap} ${difference > 0 ? 'above' : 'below'} reported sensor threshold`;
   }
   return {
     value, sensor, source, throttle, shutdown, comparison, cached,
