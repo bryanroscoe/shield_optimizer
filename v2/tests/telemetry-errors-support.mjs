@@ -216,6 +216,8 @@ try {
       message: "Android didn't accept com.x as Home; it doesn't declare a Home screen",
     });
     observeCall(send, "set_default_launcher", { serial: "s1" }, { ...stuck, last_error: "Couldn't enable com.x: Connection to the TV was lost" });
+    // Disabling a launcher isn't a Home switch, so its unknown stays unknown.
+    observeCall(send, "disable_launcher", { serial: "s1" }, { ok: false, message: "something new" });
     await flush();
     assert.deepEqual(
       sent.map((s) => [s.args.action, s.args.errorCode, s.args.message]),
@@ -224,6 +226,7 @@ try {
         ["launcher", "launcher_not_switched", null],
         ["launcher", "launcher_not_switched", "Android didn't accept com.x as Home; it doesn't declare a Home screen"],
         ["launcher", "connection_lost", "Couldn't enable com.x: Connection to the TV was lost"],
+        ["launcher", "unknown", "something new"],
       ],
     );
     sent.length = 0;

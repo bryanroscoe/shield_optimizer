@@ -116,6 +116,11 @@ export interface Outcome {
 /// `last_error` rather than `message`.
 const LAUNCHER_SWITCHES = new Set(["set_default_launcher", "disable_stock_launcher"]);
 
+/// Calls that try to hand Home to an app. Their failure with no known shape
+/// means Android didn't switch Home; other launcher-screen calls (disabling
+/// a launcher or the setup helper) keep `unknown`.
+const HOME_SWITCHES = new Set([...LAUNCHER_SWITCHES, "set_home_any"]);
+
 /// Did a command that resolved actually succeed? Several report failure in
 /// their result (`{ ok: false, message }`) rather than by rejecting. `null`
 /// means the call didn't finish an action: a launcher switch that stopped to
@@ -146,7 +151,7 @@ export function resolvedOutcome(command: string, value: unknown): Outcome | null
       const code = classifyError(message ?? "");
       return {
         ok: false,
-        code: code === "unknown" && ACTION_COMMANDS[command] === "launcher" ? "launcher_not_switched" : code,
+        code: code === "unknown" && HOME_SWITCHES.has(command) ? "launcher_not_switched" : code,
         message,
       };
     }
