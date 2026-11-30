@@ -990,9 +990,6 @@ pub fn decode_uninstall_error(stdout: &str) -> Option<&'static str> {
     if stdout.contains("Broken pipe") {
         return Some("Protected system app — cannot be removed. Try Disable instead.");
     }
-    if stdout.contains("not installed for") {
-        return Some("App not installed for this user.");
-    }
     if stdout.contains("DELETE_FAILED_INTERNAL_ERROR") {
         return Some("Internal error — the app may be running. Reboot the device and retry.");
     }
@@ -1021,9 +1018,6 @@ pub fn decode_pm_refusal(output: &str) -> Option<&'static str> {
         return Some(
             "Android doesn't let ADB re-enable this app: it was turned off by the TV's system, not by a user.",
         );
-    }
-    if output.contains(PACKAGE_SERVICE_FAILED) {
-        return Some("The TV's package manager stopped responding. Try again in a moment.");
     }
     None
 }
@@ -1160,6 +1154,29 @@ fn device_reply(text: &str) -> bool {
             || text.starts_with("Error"))
 }
 
+/// The TV's system, not one app, is in trouble: `system_server` died
+/// (DeadObject/DeadSystem) or the package service still can't be reached.
+fn system_unhealthy(text: &str) -> bool {
+    text.contains("DeadObjectException")
+        || text.contains("DeadSystemException")
+        || text.contains(PACKAGE_SERVICE_FAILED)
+        || text.contains("Can't find service: package")
+}
+
+fn unhealthy_hint(cmd: &str, detail: &str) -> &'static str {
+    if !detail.contains(PACKAGE_SERVICE_FAILED) {
+        return "The TV's system stopped responding. Check the TV before changing more apps.";
+    }
+    // v1 read this Broken pipe as a protected app; it can be either.
+    if cmd.starts_with("pm uninstall") {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app: try Disable instead."
+    } else {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app."
+    }
+}
+
 async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, String> {
     let adb = state.adb_snapshot().await;
     let mut reply = adb.shell(serial, cmd).await;
@@ -1178,6 +1195,23 @@ async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, 
     }
     // With the shell protocol a `pm` failure is a nonzero exit; it is still
     // the TV's answer, and reads like the same failure printed with exit 0.
+    // Optimize stops further removals only when a call fails outright, so a
+    // TV whose system is in trouble must stay an error, never a result.
+    let unhealthy = match &reply {
+        Ok(out) => system_unhealthy(&out.combined()),
+        Err(crate::adb::AdbError::NonZeroExit { stderr, .. }) => system_unhealthy(stderr),
+        Err(_) => false,
+    };
+    if unhealthy {
+        let detail = match &reply {
+            Ok(out) => super::verification::failure_text(out),
+            Err(e) => e.to_string(),
+        };
+        return Err(format!(
+            "{cmd}: {detail}\n→ {}",
+            unhealthy_hint(cmd, &detail)
+        ));
+    }
     let out = match reply {
         Ok(out) => out,
         Err(crate::adb::AdbError::NonZeroExit { code, stderr }) if device_reply(&stderr) => {
@@ -1990,12 +2024,6 @@ mod tests {
     }
 
     #[test]
-    fn decodes_not_installed_for_user() {
-        let out = "Failure [not installed for 0]";
-        assert!(decode_uninstall_error(out).is_some());
-    }
-
-    #[test]
     fn unrecognized_returns_none() {
         assert!(decode_uninstall_error("Something totally weird").is_none());
     }
@@ -2104,24 +2132,52 @@ mod tests {
         };
         assert_eq!(uninstalls(&log), 2);
 
-        // Still failing after the retry: a failed result that says why, not
-        // the old "protected system app" guess.
-        let mock = MockAdb::default().on_shell(
+        // Still failing after the retry: an error, so Optimize stops removing
+        // more apps, that names both possible causes.
+        let mock = MockAdb::default().on_shell_err(
             "pm uninstall",
             "cmd: Failure calling service package: Broken pipe (32)",
         );
         let log = mock.shell_log();
         let state = state_with(mock);
-        let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+        let err = uninstall_package_impl(&state, "serial", SIDELOAD)
             .await
-            .unwrap();
-        assert!(!result.ok);
-        assert!(
-            result.message.contains("stopped responding"),
-            "{}",
-            result.message
-        );
+            .err()
+            .expect("an error");
+        assert!(err.contains("Broken pipe"), "{err}");
+        assert!(err.contains("stopped responding"), "{err}");
+        assert!(err.contains("try Disable instead"), "{err}");
         assert_eq!(uninstalls(&log), 2);
+    }
+
+    #[tokio::test]
+    async fn a_dying_system_stays_an_error_so_optimize_stops() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        for (verb, needle) in [
+            ("disable", "pm disable-user"),
+            ("uninstall", "pm uninstall"),
+        ] {
+            for text in [
+                "Exception occurred while executing 'disable-user':\nandroid.os.DeadObjectException",
+                "java.lang.RuntimeException: android.os.DeadSystemException",
+                "cmd: Failure calling service package: Broken pipe (32)",
+            ] {
+                // As a nonzero exit (shell protocol) and as exit 0 text.
+                for mock in [
+                    MockAdb::default().on_shell_err(needle, text),
+                    MockAdb::default().on_shell(needle, text),
+                ] {
+                    let state = state_with(mock);
+                    let outcome = if verb == "disable" {
+                        disable_package_impl(&state, "serial", SIDELOAD).await
+                    } else {
+                        uninstall_package_impl(&state, "serial", SIDELOAD).await
+                    };
+                    let err = outcome.err().expect("an error, not a result");
+                    assert!(err.contains("stopped responding"), "{verb}: {err}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
