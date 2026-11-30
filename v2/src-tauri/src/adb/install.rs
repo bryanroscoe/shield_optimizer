@@ -40,8 +40,7 @@ pub enum InstallError {
     MissingAdb,
     #[error(
         "the downloaded Google platform-tools adb didn't run ({0}), so it wasn't installed and \
-         the existing adb was kept. On a Mac, macOS may have blocked it: use Settings › ADB › \
-         ADB engine › Built-in instead."
+         the existing adb was kept."
     )]
     AdbWontRun(String),
     #[error("could not resolve the install directory")]
@@ -143,11 +142,13 @@ fn install_archive<R: Read + Seek>(reader: R, root: &Path) -> Result<PathBuf, In
 /// "Text file busy" on Linux and macOS.
 const ETXTBSY: i32 = 26;
 
-/// How long the new adb gets to answer `adb version` before it is refused.
-const ADB_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long `adb version` gets. One still running then is let through with a
+/// warning: Windows Defender's first scan of a new exe can take this long.
+const ADB_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// Run `<adb> version`, which neither starts nor touches a server. A binary
-/// the OS refuses to run, or kills (macOS Gatekeeper sends SIGKILL), fails.
+/// Run `<adb> version`, which neither starts nor touches a server. Refused
+/// only when it can't start, is killed by a signal (macOS Gatekeeper sends
+/// SIGKILL) or exits nonzero; one that is merely slow is accepted.
 fn adb_runs(adb: &Path, timeout: std::time::Duration) -> Result<(), String> {
     let mut cmd = std::process::Command::new(adb);
     cmd.arg("version")
@@ -181,10 +182,11 @@ fn adb_runs(adb: &Path, timeout: std::time::Duration) -> Result<(), String> {
         if std::time::Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!(
-                "`adb version` didn't finish within {} seconds",
-                timeout.as_secs_f32()
-            ));
+            tracing::warn!(
+                seconds = timeout.as_secs_f32(),
+                "the new adb didn't answer `adb version` in time; installing it anyway"
+            );
+            return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     };
@@ -195,7 +197,10 @@ fn adb_runs(adb: &Path, timeout: std::time::Duration) -> Result<(), String> {
     {
         use std::os::unix::process::ExitStatusExt;
         if let Some(signal) = status.signal() {
-            return Err(format!("`adb version` was stopped by signal {signal}"));
+            return Err(format!(
+                "`adb version` was stopped by signal {signal}. On a Mac, macOS may have \
+                 blocked it: use Settings › ADB › ADB engine › Built-in instead"
+            ));
         }
     }
     Err(format!("`adb version` exited with {status}"))
@@ -488,7 +493,7 @@ mod tests {
         let err = refused.unwrap_err();
         assert!(matches!(err, InstallError::AdbWontRun(_)));
         assert!(err.to_string().contains("signal 9"), "{err}");
-        assert!(err.to_string().contains("Built-in"), "{err}");
+        assert!(err.to_string().contains("existing adb was kept"), "{err}");
         assert_eq!(std::fs::read(root.join(adb_exe())).unwrap(), b"old adb");
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
     }
@@ -515,8 +520,10 @@ mod tests {
         let failed = adb_runs(&script("failed", "exit 3"), enough).unwrap_err();
         let short = std::time::Duration::from_millis(300);
         assert!(failed.contains("exited"), "{failed}");
-        let hung = adb_runs(&script("hung", "sleep 5"), short).unwrap_err();
-        assert!(hung.contains("didn't finish"), "{hung}");
+        // Slow is not broken: a first-run antivirus scan can hold it up.
+        assert!(adb_runs(&script("slow", "sleep 5"), short).is_ok());
+        assert!(killed.contains("Built-in"), "{killed}");
+        assert!(!failed.contains("macOS"), "{failed}");
     }
 
     fn archive(entries: &[(&str, &[u8], u32)]) -> std::io::Cursor<Vec<u8>> {

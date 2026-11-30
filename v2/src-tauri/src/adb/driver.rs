@@ -309,10 +309,9 @@ impl SubprocessAdb {
         if !output.status.success() {
             warn!(args = ?safe_args, ?exit_code, %stderr, "adb exited nonzero");
         }
+        // The session recording above already holds this run.
         if let Some(signal) = killed_by_signal(&output.status) {
-            let e = AdbError::KilledBySignal { signal };
-            record_failure(args, started, &e, "text");
-            return Err(e);
+            return Err(AdbError::KilledBySignal { signal });
         }
         process_output(stdout, stderr, exit_code)
     }

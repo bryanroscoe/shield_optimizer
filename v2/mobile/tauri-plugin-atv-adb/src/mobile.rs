@@ -76,7 +76,7 @@ impl<R: Runtime> Adb<R> {
     /// (`Settings.System` `firebase.test.lab` is `true`). Unreadable reads as no.
     pub fn is_test_lab(&self) -> bool {
         self.0
-            .run_mobile_plugin::<TestLabResponse>("isTestLab", ())
+            .run_mobile_plugin::<TestLabResponse>("isTestLab", serde_json::json!({}))
             .map(|r| r.test_lab)
             .unwrap_or(false)
     }

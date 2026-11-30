@@ -139,7 +139,6 @@ fn forward_remove_args(serial: &str, port: u16) -> Vec<String> {
     ]
 }
 
-/// `adb -s <serial> push <jar> <device-path>` argument vector.
 /// Windows resource paths can come back as `\\?\C:\...`, which Google's
 /// adb.exe can't open. A drive path means the same without the prefix; any
 /// other verbatim path (UNC, device) is left alone.
@@ -156,6 +155,7 @@ fn without_verbatim_prefix(path: &str) -> &str {
     }
 }
 
+/// `adb -s <serial> push <jar> <device-path>` argument vector.
 fn push_args(serial: &str, local_jar: &str) -> Vec<String> {
     vec![
         "-s".to_string(),
@@ -780,6 +780,9 @@ impl crate::adb::remote_lifecycle::RemoteSessionIo for RemoteInputSession {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
     #[test]
     fn the_jar_path_drops_a_verbatim_drive_prefix_for_adb() {
         assert_eq!(
@@ -795,9 +798,6 @@ mod tests {
             assert_eq!(without_verbatim_prefix(kept), kept);
         }
     }
-
-    use super::*;
-    use pretty_assertions::assert_eq;
 
     #[cfg(not(target_os = "android"))]
     async fn forwarded_fixture() -> (
