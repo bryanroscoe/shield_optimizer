@@ -161,6 +161,9 @@ deferred.
   v2 is missing), synthesized `devices`/`disconnect`/`reboot`, push/pull and
   `install`/`install-multiple` through `raw_transfer`, and dedicated byte-stream services (used by
   the fast remote). `forward`, `connect`, `pair` and `spawn` through `raw` are unsupported.
+- Auxiliary ADB connections (transfers, bounded shells, Remote and screen services) use signatures
+  only. If the TV no longer trusts the key they fail with approval guidance instead of raising
+  surprise TV prompts. Explicit connection requests can still ask for approval.
 - A persistent RSA key is generated in `app_data_dir` (`ensure_adb_key`, PKCS#8 PEM). The first
   connect prompts "Allow debugging" on the TV; later connects are silent.
 - Every read is bounded: 30 s shell inactivity (180 s for installs/clears), a 120 s safety net
@@ -216,6 +219,10 @@ deferred.
   generates the notices (`scripts/gen-notices.sh`); rerun it when adding a crate and keep the GPL
   family out. These licensing conclusions are engineering judgment, not legal advice; have counsel
   confirm them before public sale.
+- **Phone volume keys** control the TV only on the live Remote screen, while focused and without
+  a modal or text input. Native interception expires after 1.6 seconds without a frontend renewal
+  and clears on pause. Presses use the normal bounded queue and session generation checks.
+  Simulated and JVM tests do not establish physical phone/TV acceptance.
 - **Fast remote**: a scrcpy control-only channel over its own authenticated connection, with
   transparent same-request fallback to `adb shell input`. Android keeps the channel through a
   30-second background grace. Details and open gates: `FAST-REMOTE-PLAN.md`.

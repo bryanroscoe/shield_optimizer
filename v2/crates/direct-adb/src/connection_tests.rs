@@ -1274,12 +1274,12 @@ async fn a_canceled_or_closed_approval_request_is_not_approved() {
 
 #[tokio::test]
 async fn a_tv_that_no_longer_allows_the_key_fails_quiet_downloads_with_how_to_fix_it() {
-    // Desktop (signatures only) and the Android app (offers the key).
+    // Default for both apps is quiet; an explicit opt-in remains available.
     for quiet in [true, false] {
         let key = fixture_key();
         let mut driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new());
-        if quiet {
-            driver = driver.with_dedicated_connections(ConnectAuth::SignaturesOnly);
+        if !quiet {
+            driver = driver.with_dedicated_connections(ConnectAuth::OfferPublicKey);
         }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1298,7 +1298,7 @@ async fn a_tv_that_no_longer_allows_the_key_fails_quiet_downloads_with_how_to_fi
                 assert_eq!(
                     receive(&mut transfer).1,
                     3,
-                    "the Android app still offers its key"
+                    "an explicit public-key policy still offers its key"
                 );
             }
         });

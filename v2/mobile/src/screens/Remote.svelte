@@ -9,6 +9,7 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import AppsSheet from "../components/AppsSheet.svelte";
+  import { startRemoteVolume } from "../lib/remote-volume";
   import { modal } from "../lib/modal";
   import type { LaunchableApp } from "../lib/types";
   import { appLabel, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
@@ -92,6 +93,16 @@
       return;
     }
     if (warmedSerial !== serial) void warmChannel(serial);
+  });
+
+  $effect(() => {
+    const generation = session.generation;
+    const serial = session.serial;
+    if (!session.isConnected || session.liveness !== "live") return;
+    return startRemoteVolume(
+      () => session.isConnected && session.liveness === "live" && session.generation === generation && session.serial === serial,
+      sendKey,
+    );
   });
 
   function sendKey(key: string, repeat = false) {
@@ -432,7 +443,7 @@
       </div>
     </div>
     <HelpSheet title="Remote controls">
-      <span class="helper-text">Tap direction to move · hold to repeat · center to select</span>
+      <span class="helper-text">Tap direction to move · hold to repeat · center to select. The phone’s volume buttons control this TV while Remote is open.</span>
     </HelpSheet>
 
     <div class="media-row">

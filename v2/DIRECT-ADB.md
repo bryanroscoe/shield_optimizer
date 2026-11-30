@@ -41,11 +41,10 @@ built-in engine sends it from one place only.
   and its failure messages never mention a prompt.
 - **Dedicated connections are quiet too.** Downloads, installs, bounded shells (Device
   Logs, Expert shell) and the identity-bound services Remote and screen use open their
-  own connections. On desktop they sign only (`WirelessAdb::with_dedicated_connections`,
+  own connections. Both apps sign only by default (`WirelessAdb::with_dedicated_connections`,
   `PreferredKeys::signing_only` in the vendored crate). A TV that no longer allows the
   key there (trust revoked, or Allow chosen without "Always allow" and the session since
-  reconnected) fails the operation with "This TV no longer allows this computer. In
-  Devices, use Request approval on its row, then tick “Always allow from this computer”".
+  reconnected) fails the operation with approval guidance rather than displaying a prompt.
 - **Not allowed yet.** Such an endpoint is listed by `adb devices` as `unauthorized`
   under its exact `host:port`, with the time it last refused. It has no verified hardware
   id, so it is never merged with another row and claims nothing about the device. For 5

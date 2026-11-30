@@ -16,6 +16,10 @@ pub fn init<R: Runtime, C: serde::de::DeserializeOwned>(
 pub struct Adb<R: Runtime>(std::marker::PhantomData<fn() -> R>);
 
 impl<R: Runtime> Adb<R> {
+    pub fn remote_volume_keys(&self, _enabled: bool, _owner: String) -> Result<()> {
+        Ok(())
+    }
+
     pub fn discover(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         Ok(Vec::new())
     }

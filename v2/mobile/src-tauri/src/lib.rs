@@ -335,6 +335,7 @@ pub fn run() {
             wireless_commands::wireless_cancel_connect,
             wireless_commands::wireless_disconnect,
             wireless_commands::wireless_status,
+            wireless_commands::remote_volume_keys,
             wireless_commands::find_remote,
             activate_license,
             get_entitlement,

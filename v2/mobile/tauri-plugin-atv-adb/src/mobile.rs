@@ -20,6 +20,20 @@ pub fn init<R: Runtime, C: serde::de::DeserializeOwned>(
     if let Err(error) = watch_network(app, &handle) {
         eprintln!("atv-adb: network watch unavailable: {error}");
     }
+    let emitter = app.clone();
+    let channel: Channel = Channel::new(move |body| {
+        if let InvokeResponseBody::Json(json) = body {
+            if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&json) {
+                let _ = emitter.emit("remote-volume-key", payload);
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) =
+        handle.run_mobile_plugin::<()>("watchVolumeKeys", WatchNetworkPayload { channel })
+    {
+        eprintln!("atv-adb: volume keys unavailable: {error}");
+    }
     Ok(Adb(handle))
 }
 
@@ -47,6 +61,17 @@ fn watch_network<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>) -> Re
 pub struct Adb<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> Adb<R> {
+    pub fn remote_volume_keys(&self, enabled: bool, owner: String) -> Result<()> {
+        #[derive(serde::Serialize)]
+        struct Payload {
+            enabled: bool,
+            owner: String,
+        }
+        self.0
+            .run_mobile_plugin::<()>("remoteVolumeKeys", Payload { enabled, owner })?;
+        Ok(())
+    }
+
     pub fn discover(&self, timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         let res: DiscoverResponse = self
             .0
