@@ -18,6 +18,20 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
   const context = await browser.newContext({ viewport: { width, height: 860 },
     ...(evidence ? { recordVideo: { dir: evidence, size: { width, height: 860 } } } : {}) });
   const page = await context.newPage();
+  async function stage(text) {
+    if (!evidence) return;
+    await page.evaluate(text => {
+      let banner = document.getElementById('volume-test-evidence');
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'volume-test-evidence';
+        banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#fff4b8;color:#222;padding:8px;font:14px sans-serif;pointer-events:none';
+        document.body.append(banner);
+      }
+      banner.textContent = `SIMULATED: ${text}`;
+    }, text);
+    await page.waitForTimeout(900);
+  }
   try {
     await page.addInitScript(() => { localStorage.clear(); localStorage.setItem('atv.autoConnect.v1', '0'); });
     await page.goto(origin, { waitUntil: 'networkidle' });
@@ -52,10 +66,8 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
     await page.evaluate(() => window.emitVolume('volume_up'));
     await page.waitForFunction(() => window.keyCalls.length === 1);
     assert.equal(await page.evaluate(() => window.keyCalls[0].key), 'volume_up');
-    const help = page.getByRole('button', { name: 'Help: Remote controls' });
-    // HelpSheet gives its control the topic itself as its accessible name.
-    const helpButton = await help.count() ? help : page.getByRole('button', { name: 'Remote controls', exact: true });
-    await helpButton.click();
+    await stage('phone Volume Up event sent to demo TV');
+    await page.getByRole('button', { name: 'Remote controls', exact: true }).click();
     await page.getByText('The phone’s volume buttons control this TV while Remote is open.', { exact: false }).waitFor();
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === false);
     await page.evaluate(() => window.emitVolume('volume_down'));
@@ -64,6 +76,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
       await Promise.all(el.getAnimations().map(a => a.finished));
     });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await stage('help open: volume event ignored');
     if (evidence) await page.screenshot({ path: `${evidence}/remote-volume-help-${width}.png`, animations: 'disabled' });
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === true);
@@ -71,6 +84,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === false);
     await page.evaluate(() => window.emitVolume('volume_down', false, window.oldOwner));
     assert.equal(await page.evaluate(() => window.keyCalls.length), 1);
+    await stage('left Remote: volume event ignored');
     await page.evaluate(() => window.router.reset('remote'));
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === true);
     await page.evaluate(() => {
@@ -79,9 +93,11 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
     });
     await page.waitForFunction(() => window.keyCalls.length === 2);
     assert.equal(await page.evaluate(() => window.keyCalls[1].key), 'volume_down');
+    await stage('old session ignored; new Volume Down event sent');
     await page.evaluate(() => { window.session.liveness = 'lost'; });
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === false);
     await page.evaluate(() => window.emitVolume('volume_up'));
     assert.equal(await page.evaluate(() => window.keyCalls.length), 2);
+    await stage('disconnected: volume event ignored');
   } finally { await context.close(); }
 });
