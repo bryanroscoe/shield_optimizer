@@ -73,8 +73,9 @@ async fn list_transports(state: &AppState, named_only: Option<&str>) -> Result<T
         // For non-authorized devices we can't query properties — we still
         // surface them, an unauthorized one named by the TV at that address
         // when it says, else by the serial.
+        // Unauthorized and offline transports are states the device list
+        // already shows; they aren't reported.
         if e.status != DeviceStatus::Device {
-            report_no_details(state, &e.serial, Some(e.status), e.connection, None, None);
             let name = (e.status == DeviceStatus::Unauthorized)
                 .then(|| serial_lookup_target(&e.serial))
                 .flatten()
@@ -223,9 +224,10 @@ async fn unqueried_names(
     cast_names.names(&hosts).await
 }
 
-/// Report a listed device that told us nothing usable: unauthorized,
-/// offline, a `getprop` that failed, or blank make and model. Once per
-/// transport and state per session; the serial only keys that in memory.
+/// Report a connected device that told us nothing usable: a `getprop` that
+/// failed, or blank make and model. Unauthorized and offline transports are
+/// expected states, not reported. Once per transport and state per session;
+/// the serial only keys that in memory.
 fn report_no_details(
     state: &AppState,
     serial: &str,
@@ -234,7 +236,7 @@ fn report_no_details(
     props: Option<&DeviceProperties>,
     error: Option<&str>,
 ) {
-    if !state.telemetry.is_active() {
+    if status != Some(DeviceStatus::Device) || !state.telemetry.is_active() {
         return;
     }
     let device = device_diag(status, connection, props, error);
@@ -509,17 +511,37 @@ pub async fn disconnect_device(
     state: State<'_, AppState>,
     serial: String,
 ) -> Result<ConnectResult, String> {
+    disconnect_device_impl(state.inner(), &serial).await
+}
+
+pub async fn disconnect_device_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<ConnectResult, String> {
     // A live remote-input session holds an open socket + forward to this
     // device — tear it down before dropping the connection.
-    state.drop_remote_session(&serial).await;
+    state.drop_remote_session(serial).await;
     let adb = state.adb_snapshot().await;
-    let out = match adb.raw(&["disconnect", &serial]).await {
+    // adb's answer when the TV already went away: what was asked for is true.
+    let already_gone = ConnectResult {
+        ok: true,
+        message: "Already disconnected.".to_string(),
+    };
+    let out = match adb.raw(&["disconnect", serial]).await {
         Ok(out) => out,
+        Err(e) if e.to_string().contains("no such device") => {
+            tracing::info!(%serial, ok = true, "disconnect finished: already gone");
+            return Ok(already_gone);
+        }
         Err(e) => {
             tracing::info!(%serial, ok = false, error = %e, "disconnect finished");
             return Err(format!("adb disconnect: {e}"));
         }
     };
+    if out.combined().contains("no such device") {
+        tracing::info!(%serial, ok = true, "disconnect finished: already gone");
+        return Ok(already_gone);
+    }
     tracing::info!(%serial, ok = out.success(), "disconnect finished");
     Ok(ConnectResult {
         ok: out.success(),
@@ -1363,6 +1385,27 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
     if address.is_empty() {
         return Err("address is empty".to_string());
     }
+    if is_mac_address(address) {
+        return Err(
+            "That's the TV's MAC (hardware) address. Enter its IP address, shown in \
+                    the TV's Network settings."
+                .to_string(),
+        );
+    }
+    // `192.168.1.8[5555]`: the port typed in brackets instead of after a colon.
+    let bracket_port;
+    let address = match address.strip_suffix(']').and_then(|a| a.rsplit_once('[')) {
+        Some((host, port))
+            if !host.is_empty()
+                && !host.starts_with('[')
+                && !port.is_empty()
+                && port.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            bracket_port = format!("{host}:{port}");
+            bracket_port.as_str()
+        }
+        _ => address,
+    };
 
     // A bracketed IPv6 literal carries colons of its own, so the port is what
     // follows the closing bracket, not the first colon.
@@ -1382,6 +1425,7 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         }
     };
 
+    let host = tidy_ipv4_typos(host);
     if host.is_empty() {
         return Err("address is missing a host".to_string());
     }
@@ -1397,6 +1441,37 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         Ok(_) => Ok(format!("{host}:{port}")),
         Err(_) => Err(format!("invalid port: {port}")),
     }
+}
+
+/// Six two-character groups joined by `:` or `-`: a MAC address, often typed
+/// where the IP belongs. The letter O counts as a zero, a common mix-up.
+fn is_mac_address(text: &str) -> bool {
+    let groups: Vec<&str> = text.split([':', '-']).collect();
+    groups.len() == 6
+        && (text.contains(':') != text.contains('-'))
+        && groups.iter().all(|g| {
+            g.len() == 2
+                && g.chars()
+                    .all(|c| c.is_ascii_hexdigit() || c == 'o' || c == 'O')
+        })
+}
+
+/// Harmless IPv4 typos: trailing dots (`192.168.1.8.`) and a doubled dot
+/// (`192..168.1.8`), the latter only when exactly four valid octets remain.
+/// Anything else is left for the checks below to reject.
+fn tidy_ipv4_typos(host: String) -> String {
+    let trimmed = host.trim_end_matches('.');
+    if !trimmed.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return trimmed.to_string();
+    }
+    if trimmed.contains("..") {
+        let octets: Vec<&str> = trimmed.split('.').filter(|o| !o.is_empty()).collect();
+        if octets.len() == 4 && octets.iter().all(|o| o.parse::<u8>().is_ok()) {
+            return octets.join(".");
+        }
+        return host;
+    }
+    trimmed.to_string()
 }
 
 fn is_ipv4(host: &str) -> bool {
@@ -3028,6 +3103,81 @@ mod tests {
         assert!(normalize_connect_address("192.168.1").is_err());
         assert!(normalize_connect_address("192.168.1.1.1").is_err());
         assert!(normalize_connect_address("999.999.999.999").is_err());
+    }
+
+    #[test]
+    fn a_mac_address_gets_its_own_hint() {
+        for mac in [
+            "a4:5e:60:c1:22:9b",
+            "A4-5E-60-C1-22-9B",
+            "00:O4:4b:aa:bb:cc",
+            " 00:04:4B:AA:BB:CC ",
+        ] {
+            let err = normalize_connect_address(mac).unwrap_err();
+            assert!(err.contains("MAC (hardware) address"), "{mac}: {err}");
+        }
+        // Not MACs: wrong group count, mixed separators, non-hex letters.
+        for other in ["a4:5e:60:c1:22", "a4:5e-60:c1:22:9b", "zz:5e:60:c1:22:9b"] {
+            let err = normalize_connect_address(other).unwrap_err();
+            assert!(!err.contains("MAC"), "{other}: {err}");
+        }
+    }
+
+    #[test]
+    fn harmless_typos_are_tidied() {
+        for (typed, wanted) in [
+            ("192.168.1.8.", "192.168.1.8:5555"),
+            ("192.168.1.8..", "192.168.1.8:5555"),
+            ("192.168.1.8.:5556", "192.168.1.8:5556"),
+            ("192..168.1.8", "192.168.1.8:5555"),
+            ("192.168..1.8:5556", "192.168.1.8:5556"),
+            ("192.168.1.8[5555]", "192.168.1.8:5555"),
+            ("192.168.1.8[41541]", "192.168.1.8:41541"),
+            ("[fe80::1]:41541", "[fe80::1]:41541"),
+        ] {
+            assert_eq!(normalize_connect_address(typed).unwrap(), wanted, "{typed}");
+        }
+    }
+
+    #[test]
+    fn typos_that_change_the_address_are_still_rejected() {
+        for bad in [
+            // Collapsing would leave three or five octets.
+            "192..168.1",
+            "192.168..1.8.9",
+            "192..168.1.300",
+            ".",
+            "192.168.1.8[]",
+            "192.168.1.8[port]",
+            "192.168.1.8[0]",
+            "[5555]",
+            "192.168.1.8[5555",
+        ] {
+            assert!(
+                normalize_connect_address(bad).is_err(),
+                "{bad} should be rejected"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn disconnecting_a_tv_that_is_already_gone_succeeds() {
+        for mock in [
+            MockAdb::default()
+                .on_raw_err("disconnect", "error: no such device '192.168.42.9:5555'"),
+            MockAdb::default().on_raw("disconnect", "error: no such device '192.168.42.9:5555'"),
+        ] {
+            let state = state_with(mock);
+            let r = disconnect_device_impl(&state, "192.168.42.9:5555")
+                .await
+                .unwrap();
+            assert!(r.ok);
+            assert_eq!(r.message, "Already disconnected.");
+        }
+        let state = state_with(MockAdb::default().on_raw_err("disconnect", "error: closed"));
+        assert!(disconnect_device_impl(&state, "192.168.42.9:5555")
+            .await
+            .is_err());
     }
 
     #[test]
