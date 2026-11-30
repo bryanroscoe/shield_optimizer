@@ -23,29 +23,21 @@ Before touching v2, skim `v2/HANDOFF.md` — it carries the current roadmap, the
 
 ### What is in flight right now (2026-11-30)
 
-`v2-2.5.1` (2026-11-20) is the latest desktop release: a hotfix cut from `release/2.5.x` that makes
-confirmations work in the installed app and fixes in-app AppImage updates (#365), with nothing else
-from `main`. Version files on `main` still say 2.5.0, so cut the next release from `main` with
-`--minor` or `--set` (a bare `--beta` would make `2.5.1-beta.1`, below the published 2.5.1).
-`v2-2.5.0` (2026-11-04) completed the rename to ATV Optimizer
-(identifier `com.atvoptimizer.app`, Homebrew cask `atv-optimizer`) and shipped without the physical
-device script, at Bryan's direction: see `v2/HANDOFF.md` for what is still unverified on hardware.
+`v2-2.6.0` (2026-11-30) is the latest desktop release. It ships built-in Rust ADB as the default
+desktop engine (PR #268), with Settings › ADB › ADB engine switching to Google platform-tools
+([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md)). Snapshot schema is 4 (#353), which 2.5.1 and earlier
+refuse. **It shipped at Bryan's direction without the hands-on part of
+`docs/DEVICE-TEST-SCRIPT.md`**: `npm run e2e` passed locally and in CI, and a backend smoke test on
+two Shields gave evidence for N2, N6, N9, N10 and S10 without the UI; the rest of N1–N18 and S1–S10
+is unverified on hardware, so treat reports in those areas as likely real. New changelog entries go
+under `## Unreleased`. `v2-2.5.0` (2026-11-04) completed the rename to ATV Optimizer (identifier
+`com.atvoptimizer.app`, Homebrew cask `atv-optimizer`).
 
-**Next desktop release: 2.6.0, prepared and waiting for Bryan to tag it.** It ships built-in Rust
-ADB as the default desktop engine (PR #268), with Settings › ADB › ADB engine switching to Google
-platform-tools ([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md)). Its notes are cut as `## v2-2.6.0` in
-`v2/CHANGELOG.md`. **Until `v2-2.6.0` is tagged, an entry for anything merged to `main` goes in
-that section (Android-only ones under its Android app group), not under `## Unreleased`.** Before
-tagging: the whole of `docs/DEVICE-TEST-SCRIPT.md` on hardware (N1–N18 and S1–S10 are new for
-2.6.0) and `npm run e2e`, set the section's date to the tag day, then
-`cd v2 && ./release.sh --minor`. Snapshot schema is 4 (#353), which 2.5.1 and earlier refuse.
-
-**Next Android release: 0.1.7, prepared and waiting for Bryan to tag it.** The last Android tag is
-`mobile-v0.1.6` (2026-11-24, versionCode 1006). The version files on `main` say 0.1.7. Its derived
-versionCode, 1007, is already used by `mobile-internal` builds (Play's highest was 1018 on
-2026-11-30), so the tag run takes the next free code. Its changes are the Android-relevant entries
-of `## v2-2.6.0`; CI sets no Play "What's new" text. To release: tag the merged commit
-`mobile-v0.1.7` and push the tag (`v2/mobile/RELEASE.md`).
+`mobile-v0.1.7` (2026-11-30, versionCode 1021, from `74c147a`) is the latest Android release: completed
+on Internal testing and on the Closed track `alpha`, which reaches testers once Google approves it.
+CI sets no Play "What's new" text; paste it in Play Console if wanted. #442 (repeated "Allow
+debugging?" prompts on a Shield) stays open: 0.1.7 carries the fixes and diagnostics, and the root
+cause is unconfirmed.
 
 Shipped in 2.5.0 or live on the server side:
 

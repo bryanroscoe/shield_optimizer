@@ -3,21 +3,22 @@
 Built-in desktop ADB (PR #268, merged 2026-11-09): see [NATIVE-ADB-HANDOFF.md](NATIVE-ADB-HANDOFF.md)
 for its history and remaining hardware acceptance, and [DIRECT-ADB.md](DIRECT-ADB.md) for how it works.
 
-v2 is a shipping desktop app. Latest **published** version: **2.5.1** (2026-11-20), cut from `release/2.5.x`: 2.5.0 plus the
-confirmations fix and the AppImage update-signature fix, nothing else from `main`. The `v2-2.4.0` tag's build
-failed, so 2.4.0 was never published.
+v2 is a shipping desktop app. Latest **published** version: **2.6.0** (2026-11-30). Before it, 2.5.1
+(2026-11-20) was cut from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage
+update-signature fix. The `v2-2.4.0` tag's build failed, so 2.4.0 was never published.
 
 Installers for macOS/Linux/Windows are built on every `v2-*` tag push via
 `.github/workflows/v2-release.yml`; macOS is also distributed via the Homebrew tap
 (`bryanroscoe/homebrew-shield-optimizer`, cask `atv-optimizer`).
 
-## Unreleased on `main`: 2.6.0
+## 2.6.0 (2026-11-30)
 
-The next release is 2.6.0 (`./release.sh --minor`). Its notes are cut as `## v2-2.6.0` in
-`v2/CHANGELOG.md`, and changes merged before the tag add their entries there (Android-only ones
-under its Android app group). Before tagging: the whole of `../docs/DEVICE-TEST-SCRIPT.md` on
-hardware (N1–N18 and S1–S10 are new for 2.6.0) and `npm run e2e`, and set the section's date to the
-tag day. The changes with consequences for this release:
+**2.6.0 shipped without the hands-on device script, at Bryan's direction (2026-11-30).** `npm run
+e2e` passed locally and on CI, and a backend smoke test of the built-in engine on two Shields
+(no prompts; connect, the parallel Health burst, package lists, a disable and re-enable, file
+round-trips, screenshot and logs) gave evidence for N2, N6, N9, N10 and S10 without the UI. The
+rest of N1–N18 and S1–S10 in `../docs/DEVICE-TEST-SCRIPT.md` is unverified on hardware. New
+changelog entries go under `## Unreleased`. The changes with consequences for this release:
 
 - **Built-in ADB is the default desktop engine** (PR #268, merged 2026-11-09); Settings › ADB ›
   ADB engine switches to platform-tools. See below and `DIRECT-ADB.md`.
@@ -51,12 +52,11 @@ when it can reach a TV that adb can't (`src-tauri/src/adb/server_repair.rs`). Th
 was the desktop default through 2.5.0. PR #268 (merged 2026-11-09) made the built-in Rust ADB (the
 mobile transport, `crates/direct-adb` and vendored `adb_client`) the default engine, with Settings ›
 ADB › ADB engine switching back to platform-tools (Bryan, 2026-11-05). Its handoff is
-`NATIVE-ADB-HANDOFF.md`; 2.6.0, the release that ships it, waits for Bryan's hardware batch,
-`../docs/DEVICE-TEST-SCRIPT.md` N1–N18 and S1–S10. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
+`NATIVE-ADB-HANDOFF.md`; 2.6.0 shipped it on 2026-11-30 without Bryan's hardware batch,
+`../docs/DEVICE-TEST-SCRIPT.md` N1–N18 and S1–S10, which is still open. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
 `server_repair.rs` stays for the platform-tools path and its fallback even once native is the
 default. Reporter #235 has not
-confirmed a fix. Until `v2-2.6.0` is tagged, put a change's entry in the `## v2-2.6.0`
-section of `v2/CHANGELOG.md`, and after it under `## Unreleased`; `tests/notes-seen.mjs` expects
+confirmed a fix. Put a change's entry under `## Unreleased` in `v2/CHANGELOG.md`; `tests/notes-seen.mjs` expects
 that heading to stay. Before tagging, run the physical script in
 [`../docs/DEVICE-TEST-SCRIPT.md`](../docs/DEVICE-TEST-SCRIPT.md) and `npm run e2e`.
 
