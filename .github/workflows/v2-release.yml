@@ -607,7 +607,9 @@ jobs:
   refresh-screenshots:
     needs: [notes, build]
     name: Regenerate gallery GIF
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 can't install
+    # Chromium on (the v2-2.6.0 run failed here).
+    runs-on: ubuntu-24.04
     if: success()
     steps:
       - name: Checkout default branch
