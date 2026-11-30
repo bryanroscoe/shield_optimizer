@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "dev": "vite dev --host 0.0.0.0 --port 1421",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-webview-compat.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview",
     "subset-icons": "python3 scripts/subset-material-symbols.py",

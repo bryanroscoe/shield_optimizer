@@ -263,6 +263,14 @@ deferred.
   `configChanges`); `MainActivity` passes the new font scale to the WebView's text zoom. Neither
   must a switch to a right-to-left language (`locale|layoutDirection`): recreating the activity
   dropped the TV session.
+- **Oldest WebView.** The app needs Android System WebView 88 (`src/lib/webview-support.json`, also
+  the Vite build target): Svelte's scoped styles use `:where()`, so older WebViews drop most component
+  rules. Builtins newer than that are shimmed in `src/lib/webview-compat.ts` (`.at`,
+  `crypto.randomUUID`), and `npm run build` fails when the bundle calls another one
+  (`scripts/check-webview-compat.mjs`). Below 88 a plain ES5 script in `index.html` shows an update
+  message, reports `unsupported_webview`, and `main.ts` never mounts the app. Before this, Android 11
+  phones on their stock WebView 83 opened to a blank screen (`replaceAll` in Svelte's first render).
+  `color-mix()` (WebView 111) is used for tints only and is absent below it.
 - **Reconnect safety.** The session generation is reactive. Launcher, app sheets and file actions
   discard reads, picker intent, polling and continuations when the generation or liveness changes,
   including a reconnect to the same endpoint. Tweaks keys screensaver originals by verified

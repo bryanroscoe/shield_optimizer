@@ -8,6 +8,99 @@
   </head>
   <body>
     <div id="app"></div>
+    <!--
+      Plain ES5 that any WebView runs, before the app bundle. A WebView older than
+      the app supports gets an update message here instead of a blank screen, and
+      src/main.ts does not start the app. The values come from
+      src/lib/webview-support.json; tests/webview-compat.test.mjs covers it.
+    -->
+    <script>
+      (function () {
+        var minimum = __ATV_MIN_WEBVIEW__;
+        var updateUrl = __ATV_WEBVIEW_UPDATE_URL__;
+        var found = /Chrome\/(\d+)/.exec(navigator.userAgent);
+        // No version to read means unknown, and unknown blocks nothing.
+        if (!found || parseInt(found[1], 10) >= minimum) return;
+        var version = parseInt(found[1], 10);
+        var android = /Android (\d+)/.exec(navigator.userAgent);
+        window.__atvOldWebView = { version: version, minimum: minimum };
+
+        function tauriInvoke(command, args) {
+          var internals = window.__TAURI_INTERNALS__;
+          if (!internals || typeof internals.invoke !== "function") return null;
+          try {
+            return internals.invoke(command, args);
+          } catch (e) {
+            return null;
+          }
+        }
+
+        function el(tag, style, text) {
+          var node = document.createElement(tag);
+          node.setAttribute("style", style);
+          if (text) node.appendChild(document.createTextNode(text));
+          return node;
+        }
+
+        var ink = "color:#f2f5f8;font:16px/1.5 system-ui,sans-serif;margin:0 0 12px;";
+        var page = el(
+          "main",
+          "box-sizing:border-box;min-height:100vh;padding:48px 24px;" +
+            "padding-top:max(48px,calc(env(safe-area-inset-top) + 24px));background:#0b0d10;color:#f2f5f8;" +
+            "font-family:system-ui,sans-serif;"
+        );
+        page.setAttribute("role", "alert");
+        page.appendChild(el("h1", "font:700 26px/1.25 system-ui,sans-serif;margin:0 0 16px;", "Update Android System WebView"));
+        page.appendChild(
+          el(
+            "p",
+            ink,
+            "ATV Optimizer needs Android System WebView " + minimum + " or newer to show its screens. " +
+              "This phone has version " + version + "."
+          )
+        );
+        var steps = "Update it in Google Play, then reopen ATV Optimizer.";
+        if (android && parseInt(android[1], 10) < 10) steps += " On this Android version, update Google Chrome too.";
+        page.appendChild(el("p", ink, steps));
+        var button = el(
+          "button",
+          "margin-top:12px;padding:14px 22px;border:0;border-radius:999px;background:#c9f24e;color:#0b0d10;" +
+            "font:600 16px system-ui,sans-serif;",
+          "Open in Google Play"
+        );
+        button.setAttribute("type", "button");
+        var fallback = el("p", "color:#c7cdd6;font:15px/1.5 system-ui,sans-serif;margin:16px 0 0;");
+        button.onclick = function () {
+          var opened = tauriInvoke("plugin:opener|open_url", { url: updateUrl });
+          function showFallback() {
+            fallback.textContent = "Open Google Play and search for Android System WebView.";
+          }
+          if (opened && typeof opened.then === "function") opened.then(null, showFallback);
+          else showFallback();
+        };
+        page.appendChild(button);
+        page.appendChild(fallback);
+        document.getElementById("app").appendChild(page);
+
+        // Anonymous reports, if they are on, count how many phones this stops.
+        // Tauri's bridge can arrive after this script runs, so wait for it.
+        var tries = 0;
+        function report() {
+          var sent = tauriInvoke("telemetry_error", {
+            errorCode: "unsupported_webview",
+            message: "WebView " + version + " is older than the minimum " + minimum,
+            action: "other",
+            serial: null
+          });
+          if (sent) {
+            if (typeof sent.then === "function") sent.then(null, function () {});
+          } else if (++tries < 20) {
+            setTimeout(report, 500);
+          }
+        }
+        report();
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
