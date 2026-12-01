@@ -52,5 +52,31 @@ Before uploading:
 - Keep the Console's $4.99 US one-time Pro product price separate from listing metadata; localized
   prices come from Play. No purchase or product activation is performed by the asset command.
 
+## What's new (release notes)
+
+`whats-new/<version>.txt` is the "What's new" text Play shows for that app version, in en-US:
+`whats-new/0.1.7.txt` for `mobile-v0.1.7`, `whats-new/0.2.0-beta.1.txt` for a pre-release. The
+version is `tauri.conf.json`'s, without the `+internal.N` that internal builds add. Write it for
+the people installing the update, in plain words, from the Android-relevant changelog entries
+since the last `mobile-v*` tag (`git log mobile-v<last>..main`).
+
+`play-publish.py notes-check` validates every file here, and CI runs it on every change to this
+folder (`mobile-release-preflight.yml`). Each file must be:
+
+- UTF-8 plain text with LF line breaks: no HTML tags or entities, no Markdown (`**`, backticks,
+  `[text](link)`, `#` headings), no tabs or invisible characters. Line breaks and `-` or `•`
+  bullets show as typed.
+- At most 500 characters, Play's limit, counted as Unicode characters with an emoji or other
+  character outside the Basic Multilingual Plane counted twice, so a file that passes is within
+  Play's count however it counts them. Blank lines and trailing spaces at the ends are dropped
+  before counting and sending.
+- Finished: `TODO`, `TBD`, `FIXME`, `XXX`, "placeholder", "lorem ipsum", `{{ }}` or a `<word>`
+  placeholder fails the check.
+- Named `<version>.txt`; any other file in this folder fails the check.
+
+`python3 v2/mobile/scripts/play-publish.py notes-check --version 0.1.8` checks one version's file
+and fails when it doesn't exist. How releases use these files, and how to change the text on a
+release already on Play, is in `../RELEASE.md` ("What's new").
+
 The mobile release track is separate from desktop `v2-*` releases. See `../RELEASE.md` and
 `../PLAY-CONSOLE-WALKTHROUGH.md` for artifact and Console gates.

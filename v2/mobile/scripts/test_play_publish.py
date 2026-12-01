@@ -625,5 +625,414 @@ class Listing(unittest.TestCase):
         self.assertEqual(upload[1]['Content-Type'], 'application/octet-stream')
 
 
+
+NOTES = 'New: open TV apps from the Remote.\n\nFixes: blank screen on old WebView.'
+
+
+class WhatsNew(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+
+    def write(self, name, content):
+        path = self.dir / name
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding='utf-8')
+        return path
+
+    def test_plain_text_within_the_limit_passes(self):
+        for text in [NOTES, 'x' * 500, '- Pin up to three.\n- °F in More > Settings.\n• "Allow debugging?" fixed',
+                     'Café: 50% faster & it\'s (much) better; 1 < 2 [beta]', '\u00e9' * 500]:
+            with self.subTest(text=text[:30]):
+                self.assertEqual(play.check_notes(text), [])
+
+    def test_counts_unicode_characters_and_supplementary_ones_twice(self):
+        self.assertEqual(play.notes_length('°F é'), 4)
+        self.assertEqual(play.notes_length('\U0001F4FA'), 2)
+        self.assertEqual(play.check_notes('x' * 499 + '\U0001F4FA'),
+                         ["it is 501 characters, over Play's 500-character limit"])
+        self.assertEqual(play.check_notes('x' * 501), ["it is 501 characters, over Play's 500-character limit"])
+
+    def test_rejects_empty_markup_control_characters_and_placeholders(self):
+        cases = [
+            ('', 'it is empty'), ('   ', 'it is empty'),
+            ('a\tb', 'U+0009'), ('a\rb', 'U+000D'), ('a\u200bb', 'U+200B'), ('\ufeffHello', 'U+FEFF'),
+            ('a <b>bold</b>', 'HTML tag'), ('Fixed <describe the fix>', 'HTML tag or <placeholder>'),
+            ('Tom &amp; Jerry', 'HTML entity'), ('**New**: x', 'Markdown emphasis'), ('Run `adb`', 'backtick'),
+            ('See [docs](https://x.y)', 'Markdown link'), ('# New\nx', 'Markdown heading'),
+            ('TODO: write this', "placeholder ('TODO')"), ('New: tbd', "placeholder ('tbd')"),
+            ('FIXME later', 'FIXME'), ('Fixes: XXX', 'XXX'), ('Lorem ipsum dolor', 'Lorem ipsum'), ('a xxx b', None),
+            ("What's new placeholder", 'placeholder'), ('New in {{version}}', '{{'),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                problems = play.check_notes(text)
+                if expected is None:
+                    self.assertEqual(problems, [])
+                else:
+                    self.assertTrue(any(expected in problem for problem in problems), problems)
+
+    def test_load_prepares_line_endings_and_trailing_space(self):
+        path = self.write('0.1.7.txt', b'\r\nNew: one.  \r\n\r\nFixes: two.\t\r\n\n')
+        self.assertEqual(play.load_notes(path), 'New: one.\n\nFixes: two.')
+
+    def test_load_rejects_non_utf8_missing_and_invalid_files(self):
+        with self.assertRaisesRegex(play.PlayError, 'not UTF-8'):
+            play.load_notes(self.write('0.1.7.txt', b'caf\xe9'))
+        with self.assertRaisesRegex(play.PlayError, 'Cannot read'):
+            play.load_notes(self.dir / 'missing.txt')
+        with self.assertRaisesRegex(play.PlayError, "What's new in .*0.1.8.txt is not valid: it still has a placeholder"):
+            play.load_notes(self.write('0.1.8.txt', 'TODO'))
+
+    def test_find_notes_required_optional_and_invalid(self):
+        self.assertIsNone(play.find_notes('0.1.8', self.dir))
+        with self.assertRaisesRegex(play.PlayError, "No What's new for 0.1.8: write .*0.1.8.txt"):
+            play.find_notes('0.1.8', self.dir, required=True)
+        self.write('0.1.8.txt', 'x' * 501)
+        for required in [False, True]:
+            with self.subTest(required=required), self.assertRaisesRegex(play.PlayError, 'over Play'):
+                play.find_notes('0.1.8', self.dir, required=required)
+        self.write('0.1.8.txt', NOTES + '\n')
+        found = play.find_notes('0.1.8', self.dir, required=True)
+        self.assertEqual(found['text'], NOTES)
+        self.assertEqual(Path(found['path']), (self.dir / '0.1.8.txt').resolve())
+        with self.assertRaisesRegex(play.PlayError, 'not an app version'):
+            play.find_notes('../0.1.8', self.dir)
+
+    def test_check_dir_reports_every_problem(self):
+        self.write('0.1.7.txt', NOTES)
+        self.write('0.2.0-beta.1.txt', NOTES)
+        self.write('0.1.8.txt', '')
+        self.write('v0.1.9.txt', NOTES)
+        self.write('notes.md', NOTES)
+        self.write('.DS_Store', b'\x00')
+        lines, problems = play.check_notes_dir(self.dir)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].endswith(f'0.1.7.txt: {len(NOTES)} of 500 characters'))
+        self.assertEqual(len(problems), 3)
+        self.assertIn('0.1.8.txt is not valid: it is empty', problems[0])
+        self.assertTrue(any('notes.md: only <version>.txt' in p for p in problems))
+        self.assertTrue(any('v0.1.9.txt: only <version>.txt' in p for p in problems))
+        self.assertEqual(play.check_notes_dir(self.dir / 'none'), ([f'{self.dir / "none"}: no What\'s new files'], []))
+
+    def test_committed_whats_new_files_are_valid(self):
+        lines, problems = play.check_notes_dir()
+        self.assertEqual(problems, [])
+        self.assertTrue(any(line.endswith('whats-new/0.1.7.txt: ' + line.rsplit(': ', 1)[1]) for line in lines))
+
+    def config(self, version):
+        path = self.dir / 'tauri.conf.json'
+        path.write_text(json.dumps({'version': version}))
+        return path
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = play.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_version_command_requires_notes_for_a_tag(self):
+        config = self.config('0.1.8')
+        notes_dir = self.dir / 'whats-new'
+        notes_dir.mkdir()
+        base = ['version', '--config', str(config), '--notes-dir', str(notes_dir)]
+        code, out, err = self.run_main(base + ['--tag', 'mobile-v0.1.8', '--notes', 'required'])
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn("No What's new for 0.1.8", err)
+        code, out, _ = self.run_main(base + ['--notes', 'optional'])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['notes_file'], None)
+        code, out, err = self.run_main(base + ['--tag', 'mobile-v0.1.9', '--notes', 'required'])
+        self.assertIn('expected mobile-v0.1.8', err)
+        (notes_dir / '0.1.8.txt').write_text(NOTES)
+        code, out, _ = self.run_main(base + ['--tag', 'mobile-v0.1.8', '--notes', 'required'])
+        self.assertEqual(code, 0)
+        result = json.loads(out)
+        self.assertEqual(Path(result['notes_file']), (notes_dir / '0.1.8.txt').resolve())
+        self.assertEqual(result['notes_characters'], len(NOTES))
+        (notes_dir / '0.1.8.txt').write_text('TODO')
+        code, _, err = self.run_main(base + ['--notes', 'optional'])
+        self.assertEqual(code, 1)
+        self.assertIn('placeholder', err)
+        code, out, _ = self.run_main(['version', '--config', str(config)])
+        self.assertNotIn('notes_file', json.loads(out))
+
+    def test_notes_check_command(self):
+        code, _, err = self.run_main(['notes-check', '--notes-dir', str(self.dir), '--version', '0.1.8'])
+        self.assertEqual(code, 1)
+        self.assertIn("No What's new for 0.1.8", err)
+        self.write('0.1.8.txt', NOTES)
+        code, out, _ = self.run_main(['notes-check', '--notes-dir', str(self.dir), '--version', '0.1.8'])
+        self.assertEqual(code, 0)
+        self.assertIn(f'0.1.8.txt: {len(NOTES)} of 500 characters', out)
+        self.write('0.1.9.txt', '<b>x</b>')
+        code, out, err = self.run_main(['notes-check', '--notes-dir', str(self.dir)])
+        self.assertEqual(code, 1)
+        self.assertIn('0.1.8.txt', out)
+        self.assertIn('0.1.9.txt is not valid', err)
+
+    def test_upload_sets_whats_new_and_reports_it(self):
+        aab = self.write('app.aab', b'bundle')
+        fake = FakePlay(uploaded_code=1003, countries={'alpha': WORLD})
+        result = play.upload(client(fake), aab, 'internal,alpha', 'completed', 1003, '0.1.3 (1003)', NOTES)
+        self.assertEqual(result['release_notes'], {'language': 'en-US', 'characters': len(NOTES)})
+        for body in [json.loads(b) for m, u, _, b in fake.requests if m == 'PUT']:
+            self.assertEqual(body['releases'], [{'name': '0.1.3 (1003)', 'versionCodes': ['1003'], 'status': 'completed',
+                                                 'releaseNotes': [{'language': 'en-US', 'text': NOTES}]}])
+        self.assertIsNone(play.upload(client(FakePlay(uploaded_code=1003)), aab, 'internal', 'draft', 1003, 'x')
+                          ['release_notes'])
+
+    def test_upload_refuses_invalid_notes_before_any_request(self):
+        aab = self.write('app.aab', b'bundle')
+        fake = FakePlay(uploaded_code=1003)
+        with self.assertRaisesRegex(play.PlayError, 'not valid: it is 501 characters.*no Play edit opened'):
+            play.upload(client(fake), aab, 'internal', 'draft', 1003, 'x', 'x' * 501)
+        self.assertEqual(fake.requests, [])
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: self.fail('opened the service account'))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        code, _, err = self.run_main(['upload', '--service-account', 'unused.json', '--aab', str(aab), '--track',
+                                      'internal', '--version-code', '1003', '--release-name', 'x',
+                                      '--notes-file', str(self.write('0.1.3.txt', 'TODO: notes'))])
+        self.assertEqual(code, 1)
+        self.assertIn('placeholder', err)
+
+
+def track(name, *releases):
+    return {'track': name, 'releases': list(releases)}
+
+
+def release(name, codes, status='completed', **fields):
+    return {'name': name, 'versionCodes': [str(c) for c in codes], 'status': status, **fields}
+
+
+class FakeTracks:
+    """Stateful edits over tracks: an edit copies the live tracks, commit applies its copy."""
+
+    def __init__(self, tracks, fail=None):
+        self.live = json.loads(json.dumps(tracks))
+        self.edits, self.requests, self.fail, self.commits, self.opened = {}, [], fail, 0, 0
+
+    def __call__(self, method, url, headers, body, timeout):
+        self.requests.append((method, url, headers, body))
+        if url == play.TOKEN_URL:
+            return 200, json.dumps({'access_token': 'token'}).encode()
+        assert headers['Authorization'] == 'Bearer token'
+        path = url.split('/applications/com.atvoptimizer.mobile/')[1]
+        if self.fail and self.fail(method, path):
+            return 500, json.dumps({'error': {'message': 'backend error'}}).encode()
+        if method == 'POST' and path == 'edits':
+            self.opened += 1
+            edit = f'e{self.opened}'
+            self.edits[edit] = json.loads(json.dumps(self.live))
+            return 200, json.dumps({'id': edit}).encode()
+        parts = path.split('/')
+        edit = parts[1]
+        if ':' in edit:
+            edit, action = edit.split(':')
+            if action == 'commit':
+                self.live = self.edits.pop(edit)
+                self.commits += 1
+            return 200, b'{}'
+        if method == 'DELETE' and len(parts) == 2:
+            self.edits.pop(edit, None)
+            return 204, b''
+        state = self.edits[edit]
+        if parts[2:] == ['tracks'] and method == 'GET':
+            return 200, json.dumps({'tracks': state}).encode()
+        if parts[2] == 'tracks' and method == 'PUT':
+            data = json.loads(body)
+            assert data['track'] == parts[3]
+            state[:] = [t for t in state if t['track'] != parts[3]] + [data]
+            state.sort(key=lambda t: t['track'])
+            return 200, body
+        raise AssertionError(f'unexpected {method} {path}')
+
+    def calls(self):
+        return [(m, u.split('/applications/com.atvoptimizer.mobile/')[-1]) for m, u, _, _ in self.requests
+                if u != play.TOKEN_URL]
+
+    def track(self, name):
+        return next(t for t in self.live if t['track'] == name)
+
+
+TARGETED = dict(userFraction=0.2, countryTargeting={'countries': ['US', 'DE'], 'includeRestOfWorld': False},
+                inAppUpdatePriority=3, futureField={'kept': True},
+                releaseNotes=[{'language': 'de-DE', 'text': 'Neu'}, {'language': 'en-US', 'text': 'Old'}])
+
+
+class SetNotes(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        (self.dir / '0.1.7.txt').write_text(NOTES + '\n')
+
+    def play_tracks(self, **kwargs):
+        return FakeTracks([
+            track('alpha', release('0.1.7 (1021)', [1021], 'inProgress', **TARGETED),
+                  release('0.1.6 (1006)', [1006], 'completed', releaseNotes=[{'language': 'en-US', 'text': 'Six'}])),
+            track('beta', release('0.1.5 (1005)', [1005])),
+            track('internal', release('0.1.7 (1021)', [1021]), release('0.1.7+internal.1022 (1022)', [1022], 'draft')),
+        ], **kwargs)
+
+    def test_sets_only_the_notes_of_matched_releases_and_verifies(self):
+        fake = self.play_tracks()
+        before = json.loads(json.dumps(fake.live))
+        lines, result = play.set_release_notes(client(fake), 'internal,alpha', version='0.1.7', notes_dir=self.dir)
+        self.assertIn('committed on internal, alpha', result)
+        self.assertEqual(fake.commits, 1)
+        writes = [c for c in fake.calls() if c[0] != 'GET']
+        self.assertEqual(writes, [('POST', 'edits'), ('PUT', 'edits/e1/tracks/internal'), ('PUT', 'edits/e1/tracks/alpha'),
+                                  ('POST', 'edits/e1:validate'), ('POST', 'edits/e1:commit'),
+                                  ('POST', 'edits'), ('DELETE', 'edits/e2')])
+        alpha, internal = fake.track('alpha'), fake.track('internal')
+        expected_alpha = json.loads(json.dumps(before[0]))
+        expected_alpha['releases'][0]['releaseNotes'] = [{'language': 'de-DE', 'text': 'Neu'},
+                                                         {'language': 'en-US', 'text': NOTES}]
+        self.assertEqual(alpha, expected_alpha)
+        expected_internal = json.loads(json.dumps(before[2]))
+        expected_internal['releases'][0]['releaseNotes'] = [{'language': 'en-US', 'text': NOTES}]
+        self.assertEqual(internal, expected_internal)
+        self.assertEqual(fake.track('beta'), before[1])
+        report = '\n'.join(lines)
+        self.assertIn("track alpha: '0.1.7 (1021)' [inProgress, versionCodes 1021]: What's new 3 characters -> "
+                      f'{len(NOTES)} characters\n    was: Old', report)
+        self.assertIn("track alpha: kept as it is: '0.1.6 (1006)' [completed, versionCodes 1006]", report)
+        self.assertIn("track internal: kept as it is: '0.1.7+internal.1022 (1022)' [draft, versionCodes 1022]", report)
+        self.assertIn('    Fixes: blank screen on old WebView.', report)
+
+    def test_dry_run_reads_only_and_discards(self):
+        fake = self.play_tracks()
+        before = json.loads(json.dumps(fake.live))
+        lines, result = play.set_release_notes(client(fake), 'internal,alpha', version='0.1.7', notes_dir=self.dir,
+                                               dry_run=True)
+        self.assertEqual(result, 'dry run: nothing was sent to Play')
+        self.assertEqual(fake.calls(), [('POST', 'edits'), ('GET', 'edits/e1/tracks'), ('DELETE', 'edits/e1')])
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertIn("track internal: '0.1.7 (1021)' [completed, versionCodes 1021]: What's new none -> ",
+                      '\n'.join(lines))
+
+    def test_matches_by_version_code_including_internal_builds(self):
+        fake = self.play_tracks()
+        notes = self.dir / 'other.txt'
+        notes.write_text('Internal build notes.')
+        play.set_release_notes(client(fake), 'internal', version_code=1022, notes_file=notes, notes_dir=self.dir)
+        releases = fake.track('internal')['releases']
+        self.assertEqual(releases[1]['releaseNotes'], [{'language': 'en-US', 'text': 'Internal build notes.'}])
+        self.assertNotIn('releaseNotes', releases[0])
+
+    def test_version_from_the_release_name_when_only_a_code_is_given(self):
+        fake = self.play_tracks()
+        play.set_release_notes(client(fake), 'internal,alpha', version_code=1021, notes_dir=self.dir)
+        self.assertEqual(fake.track('internal')['releases'][0]['releaseNotes'], [{'language': 'en-US', 'text': NOTES}])
+        (self.dir / '0.1.7.txt').unlink()
+        fake = self.play_tracks()
+        with self.assertRaisesRegex(play.PlayError, '0.1.7.txt'):
+            play.set_release_notes(client(fake), 'internal', version_code=1022, notes_dir=self.dir)
+        self.assertEqual(fake.commits, 0)
+        fake = FakeTracks([track('internal', release('Internal candidate 1003', [1003]))])
+        with self.assertRaisesRegex(play.PlayError, 'Cannot tell the app version'):
+            play.set_release_notes(client(fake), 'internal', version_code=1003, notes_dir=self.dir)
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_a_track_without_the_code_changes_nothing(self):
+        fake = self.play_tracks()
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, r"Nothing was changed: track beta has no release with versionCode "
+                                                    r"1021 \(it has '0.1.5 \(1005\)' \[completed"):
+            play.set_release_notes(client(fake), 'internal,beta', version='0.1.7', version_code=1021, notes_dir=self.dir)
+        with self.assertRaisesRegex(play.PlayError, 'track qa has no release.*it has no releases'):
+            play.set_release_notes(client(fake), 'qa', version='0.1.7', version_code=1021, notes_dir=self.dir)
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertFalse(any(m == 'PUT' for m, _ in fake.calls()))
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e2'))
+
+    def test_version_alone_needs_one_tag_release(self):
+        for tracks in [[track('internal', release('0.1.7+internal.1022 (1022)', [1022]))],
+                       [track('internal', release('0.1.7 (1021)', [1021])), track('alpha', release('0.1.7 (1023)', [1023]))]]:
+            fake = FakeTracks(tracks)
+            with self.subTest(tracks=tracks), self.assertRaisesRegex(play.PlayError, 'Give --version-code'):
+                play.set_release_notes(client(fake), 'internal,alpha', version='0.1.7', notes_dir=self.dir)
+            self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_same_text_commits_nothing(self):
+        fake = FakeTracks([track('internal', release('0.1.7 (1021)', [1021],
+                                                     releaseNotes=[{'language': 'en-US', 'text': NOTES}]))])
+        lines, result = play.set_release_notes(client(fake), 'internal', version='0.1.7', notes_dir=self.dir)
+        self.assertEqual(result, 'nothing to change')
+        self.assertIn("What's new already this text", '\n'.join(lines))
+        self.assertEqual(fake.commits, 0)
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_refuses_production_bad_input_and_invalid_notes_before_any_request(self):
+        (self.dir / '0.1.8.txt').write_text('TODO')
+        for kwargs, pattern in [(dict(track='internal,production', version='0.1.7'), 'production'),
+                                (dict(track='alpha', version='0.1.9'), 'Cannot read'),
+                                (dict(track='alpha', version='0.1.8'), 'placeholder'),
+                                (dict(track='alpha'), 'Give the app version'),
+                                (dict(track='alpha', version='latest'), 'not an app version'),
+                                (dict(track='alpha', version_code=0), 'outside')]:
+            fake = self.play_tracks()
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(play.PlayError, pattern):
+                play.set_release_notes(client(fake), notes_dir=self.dir, **kwargs)
+            self.assertEqual(fake.requests, [])
+
+    def test_a_failure_discards_the_edit(self):
+        fake = self.play_tracks(fail=lambda method, path: path.endswith(':validate'))
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, 'HTTP 500.*backend error'):
+            play.set_release_notes(client(fake), 'internal,alpha', version='0.1.7', notes_dir=self.dir)
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_commit_transport_error_reports_unknown_outcome(self):
+        fake = self.play_tracks()
+
+        def timeout_on_commit(method, url, headers, body, timeout):
+            if url.endswith(':commit'):
+                raise TimeoutError('timed out')
+            return fake(method, url, headers, body, timeout)
+        with self.assertRaisesRegex(play.PlayError, 'whether Play applied it is unknown.*--dry-run'):
+            play.set_release_notes(play.Play(ACCOUNT, http=timeout_on_commit, sign=lambda k, m: b's', clock=lambda: 1000),
+                                   'internal', version='0.1.7', notes_dir=self.dir)
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_verification_failure_is_reported(self):
+        fake = self.play_tracks()
+
+        def lose_notes_on_commit(method, url, headers, body, timeout):
+            status, payload = fake(method, url, headers, body, timeout)
+            if url.endswith(':commit'):
+                fake.track('alpha')['releases'][0]['releaseNotes'] = []
+            return status, payload
+        with self.assertRaisesRegex(play.VerifyError, "commit succeeded, but .* What's new text on alpha") as caught:
+            play.set_release_notes(play.Play(ACCOUNT, http=lose_notes_on_commit, sign=lambda k, m: b's', clock=lambda: 1000),
+                                   'internal,alpha', version='0.1.7', notes_dir=self.dir)
+        self.assertTrue(caught.exception.lines[0].startswith("What's new en-US from"))
+
+    def test_command_prints_the_plan_and_result(self):
+        fake = self.play_tracks()
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: client(fake))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = play.main(['notes', '--service-account', 'unused.json', '--track', 'internal,alpha',
+                              '--version', '0.1.7', '--notes-dir', str(self.dir), '--dry-run'])
+        self.assertEqual(code, 0)
+        self.assertIn('Notes: dry run: nothing was sent to Play', out.getvalue())
+        self.assertEqual(fake.commits, 0)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = play.main(['notes', '--service-account', 'unused.json', '--track', 'production',
+                              '--version', '0.1.7', '--notes-dir', str(self.dir)])
+        self.assertEqual(code, 1)
+        self.assertIn('does not release to production', err.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

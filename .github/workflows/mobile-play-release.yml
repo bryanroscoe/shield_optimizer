@@ -12,9 +12,15 @@
 #                                     Run workflow on that branch (mode publish) rebuilds it on demand,
 #                                     also Internal testing only and completed
 #   - workflow_dispatch            -> mode `build` (signed + verified, no upload), `publish`
-#                                     (choose track and draft/completed) or `smoke`
+#                                     (choose track and draft/completed), `smoke`, or `notes` /
+#                                     `notes-dry-run`: set (or only preview) "What's new" on a
+#                                     release already on Play, without uploading
 #   - pull_request or main push    -> smoke job for mobile inputs: the full build and
 #                                     verification with throwaway keys; no secrets or upload
+#
+# "What's new" (Play's release notes) comes from v2/mobile/store-listing/whats-new/<version>.txt.
+# A tag run fails before the build, and before any credential is written, when its version has
+# no such file; mobile-internal and manual publish runs use the file when it exists.
 #
 # A tag reaches testers on its own (owner decision, 2026-11-21): Internal testers get it at once,
 # and the closed-test Google Group gets it as soon as Google approves the review, because managed
@@ -44,6 +50,7 @@ on:
       - '.github/workflows/mobile-play-release.yml'
       - '.github/actions/android-release-toolchain/**'
       - 'v2/mobile/**'
+      - '!v2/mobile/store-listing/whats-new/**'
       - 'v2/shared/**'
       - 'v2/crates/core/**'
       - 'v2/vendor/adb_client/**'
@@ -58,6 +65,7 @@ on:
       - '.github/workflows/mobile-play-release.yml'
       - '.github/actions/android-release-toolchain/**'
       - 'v2/mobile/**'
+      - '!v2/mobile/store-listing/whats-new/**'
       - 'v2/shared/**'
       - 'v2/crates/core/**'
       - 'v2/vendor/adb_client/**'
@@ -69,12 +77,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'build = signed and verified, no upload; publish = also upload to Play; smoke = throwaway key, no secrets'
+        description: 'build = signed and verified, no upload; publish = also upload to Play; smoke = throwaway key, no secrets; notes = set What''s new on a release already on Play (notes-dry-run only prints what would change)'
         type: choice
-        options: [build, publish, smoke]
+        options: [build, publish, smoke, notes, notes-dry-run]
         default: build
       track:
-        description: 'Play track(s) for publish, comma-separated: internal, alpha (the default Closed testing track) or a custom closed track id; production is refused (promote in Play Console)'
+        description: 'Play track(s) for publish or notes, comma-separated: internal, alpha (the default Closed testing track) or a custom closed track id; production is refused (promote in Play Console)'
         type: string
         default: internal
       status:
@@ -83,7 +91,11 @@ on:
         options: [draft, completed]
         default: draft
       version_code:
-        description: 'Override the versionCode (blank = tauri.conf.json bundle.android.versionCode, else derived from the version or the next free code on Play)'
+        description: 'build/publish: override the versionCode (blank = tauri.conf.json bundle.android.versionCode, else derived from the version or the next free code on Play). notes: the versionCode of the release to change'
+        type: string
+        default: ''
+      version:
+        description: 'notes only: the app version whose whats-new/<version>.txt to set (blank = from the release name); without version_code, the tag release named "<version> (<code>)"'
         type: string
         default: ''
 
@@ -226,7 +238,7 @@ jobs:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/mobile-internal') ||
-      (github.event_name == 'workflow_dispatch' && inputs.mode != 'smoke')
+      (github.event_name == 'workflow_dispatch' && (inputs.mode == 'build' || inputs.mode == 'publish'))
     name: Release (build, verify, upload when publishing)
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -265,11 +277,17 @@ jobs:
             fi
           done
 
+      # A tag needs its What's new file (store-listing/whats-new/<version>.txt); other runs use it
+      # when it exists. A file that exists must pass validation either way.
       - name: Resolve version
         id: version
         run: |
           args=()
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            args+=(--tag "$GITHUB_REF_NAME" --notes required)
+          else
+            args+=(--notes optional)
+          fi
           if [[ -n "$VERSION_CODE_OVERRIDE" ]]; then args+=(--version-code "$VERSION_CODE_OVERRIDE"); fi
           python3 v2/mobile/scripts/play-publish.py version "${args[@]}" > "$RUNNER_TEMP/version.json"
           cat "$RUNNER_TEMP/version.json"
@@ -277,6 +295,7 @@ jobs:
             echo "version=$(jq -r .version "$RUNNER_TEMP/version.json")"
             echo "code=$(jq -r .version_code "$RUNNER_TEMP/version.json")"
             echo "source=$(jq -r .version_code_source "$RUNNER_TEMP/version.json")"
+            echo "notes=$(jq -r '.notes_file // ""' "$RUNNER_TEMP/version.json")"
           } >> "$GITHUB_OUTPUT"
 
       # Only whether each input is set; no credential value reaches this step.
@@ -441,6 +460,7 @@ jobs:
         if: env.MODE == 'publish'
         env:
           SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          NOTES_FILE: ${{ steps.version.outputs.notes }}
         run: |
           set -o pipefail
           umask 077
@@ -449,13 +469,15 @@ jobs:
           account="$dir/service-account.json"
           trap 'rm -f "$account"' EXIT
           printf '%s' "$SERVICE_ACCOUNT" > "$account"
+          notes=()
+          if [[ -n "$NOTES_FILE" ]]; then notes=(--notes-file "$NOTES_FILE"); fi
           python3 v2/mobile/scripts/play-publish.py upload \
             --service-account "$account" \
             --aab "$OUTPUTS/bundle/universalRelease/app-universal-release.aab" \
             --track "$TRACK" --status "$STATUS" \
             --version-code "${{ steps.play.outputs.code }}" \
             --release-name "${{ steps.play.outputs.name }} (${{ steps.play.outputs.code }})" \
-            | tee "$RUNNER_TEMP/publish.json"
+            "${notes[@]}" | tee "$RUNNER_TEMP/publish.json"
 
       - name: Summary
         if: always()
@@ -481,3 +503,51 @@ jobs:
       - name: Remove release credentials
         if: always()
         run: rm -rf "$RUNNER_TEMP/play"
+
+  # Sets "What's new" on a release already on Play: no build, upload or signing credential. The
+  # text is the checked-out revision's whats-new file, so it runs only from a main revision.
+  notes:
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'notes' || inputs.mode == 'notes-dry-run')
+    name: What's new on a Play release (no upload)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: google-play
+    env:
+      TRACK: ${{ inputs.track }}
+      VERSION: ${{ inputs.version }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      DRY_RUN: ${{ inputs.mode == 'notes-dry-run' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the revision and the What's new files
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::$GITHUB_SHA is not on main. Set What's new only from text merged into main."
+            exit 1
+          fi
+          python3 v2/mobile/scripts/play-publish.py notes-check
+
+      - name: Set What's new on Play
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          args=(--track "$TRACK")
+          if [[ -n "$VERSION" ]]; then args+=(--version "$VERSION"); fi
+          if [[ -n "$VERSION_CODE" ]]; then args+=(--version-code "$VERSION_CODE"); fi
+          if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+          umask 077
+          account="$RUNNER_TEMP/notes-account.json"
+          trap 'rm -f "$account"' EXIT
+          printf '%s' "$SERVICE_ACCOUNT" > "$account"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          python3 v2/mobile/scripts/play-publish.py notes --service-account "$account" "${args[@]}" \
+            > "$RUNNER_TEMP/notes.txt" 2>&1 || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/notes.txt"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

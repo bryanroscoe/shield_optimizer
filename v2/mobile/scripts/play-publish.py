@@ -7,7 +7,12 @@ Subcommands:
   next-code Choose the versionCode a release uploads with, read against Play (see choose_version_code).
   upload    Upload a verified AAB once and release it on one or more tracks (comma-separated),
             as a draft unless told otherwise, in a single edit. Refuses a track whose country
-            list leaves out an EU state.
+            list leaves out an EU state. --notes-file sets the release's "What's new".
+  notes     Set "What's new" on releases already on Play, matched by versionCode, changing
+            nothing else on their tracks (`--dry-run` only reads and prints what would change).
+  notes-check
+            Validate the "What's new" files in v2/mobile/store-listing/whats-new (one version's,
+            which must then exist, or all of them).
   geo-check Read-only: fail when a track or an active one-time product leaves out an EU state.
   listing   Compare the store listing in v2/mobile/store-listing with Play (`listing diff`, read-only),
             or apply only what differs and commit it (`listing publish --confirm PACKAGE`).
@@ -22,6 +27,7 @@ message, which never contains them.
 """
 import argparse
 import base64
+import copy
 import difflib
 import hashlib
 import json
@@ -32,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,6 +51,8 @@ SCOPE = 'https://www.googleapis.com/auth/androidpublisher'
 MAX_VERSION_CODE = 2100000000
 DERIVED = 'derived from version'
 MOBILE_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = MOBILE_DIR.parents[1]
+VERSION_PATTERN = r'(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?'
 EU_COUNTRIES = frozenset('AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split())
 
 
@@ -64,7 +73,7 @@ class VerifyError(PlayError):
 def resolve_version(config_path, tag=None, override=None):
     config = json.loads(Path(config_path).read_text())
     version = config.get('version', '')
-    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?', version)
+    match = re.fullmatch(VERSION_PATTERN, version)
     if not match:
         raise PlayError(f'tauri.conf.json version {version!r} is not semver')
     if tag is not None and tag != f'mobile-v{version}':
@@ -299,6 +308,10 @@ def upload(play, aab, track, status, version_code, release_name, notes=None, exp
     if status not in ['draft', 'completed']:
         raise PlayError('Release status must be draft or completed')
     tracks = parse_tracks(track)
+    if notes is not None:
+        problems = check_notes(notes)
+        if problems:
+            raise PlayError("What's new is not valid: " + '; '.join(problems) + '; no Play edit opened')
     data = Path(aab).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     if expected_sha256 is not None and (not re.fullmatch(r'[0-9a-f]{64}', expected_sha256)
@@ -323,7 +336,7 @@ def upload(play, aab, track, status, version_code, release_name, notes=None, exp
             raise PlayError('Play reports a different SHA-256 for the uploaded bundle')
         release = {'name': release_name, 'versionCodes': [str(version_code)], 'status': status}
         if notes:
-            release['releaseNotes'] = [{'language': 'en-US', 'text': notes}]
+            release['releaseNotes'] = [{'language': NOTES_LANGUAGE, 'text': notes}]
         for name in tracks:
             play.call('PUT', f'edits/{edit}/tracks/{name}', {'track': name, 'releases': [release]})
         play.call('POST', f'edits/{edit}:validate')
@@ -333,7 +346,279 @@ def upload(play, aab, track, status, version_code, release_name, notes=None, exp
         if not committed:
             play.discard_edit(edit)
     return {'package': play.package, 'track': ','.join(tracks), 'status': status, 'version_code': version_code,
-            'release_name': release_name, 'aab_sha256': digest, 'previous_highest_version_code': current}
+            'release_name': release_name, 'aab_sha256': digest, 'previous_highest_version_code': current,
+            'release_notes': {'language': NOTES_LANGUAGE, 'characters': notes_length(notes)} if notes else None}
+
+
+# "What's new" (Play's release notes): one plain-text file per app version, en-US, kept with the
+# store listing as store-listing/whats-new/<version>.txt (store-listing/README.md).
+WHATS_NEW_DIR = MOBILE_DIR / 'store-listing' / 'whats-new'
+NOTES_LANGUAGE = 'en-US'
+NOTES_LIMIT = 500
+NOTES_PLACEHOLDER = re.compile(r'(?i:\b(TODO|TBD|FIXME)\b|lorem ipsum|placeholder)|\bXXX+\b|\{\{|\}\}')
+NOTES_MARKUP = [
+    (re.compile(r'<[A-Za-z/!?][^>]*>'), 'an HTML tag or <placeholder>'),
+    (re.compile(r'&(#\d+|#x[0-9A-Fa-f]+|[A-Za-z]+);'), 'an HTML entity'),
+    (re.compile(r'\*\*|__'), 'Markdown emphasis (** or __)'),
+    (re.compile(r'`'), 'a Markdown backtick'),
+    (re.compile(r'\[[^\]\n]*\]\([^)\n]*\)'), 'a Markdown link'),
+    (re.compile(r'(?m)^#{1,6} '), 'a Markdown heading'),
+]
+
+
+def shown(path):
+    """A path as a person reads it: relative to the repository when it is inside it."""
+    path = Path(path)
+    try:
+        return str(path.resolve().relative_to(REPO_DIR))
+    except ValueError:
+        return str(path)
+
+
+def notes_length(text):
+    """Characters toward Play's 500-character limit.
+
+    Unicode characters (code points), except that one outside the Basic Multilingual Plane, such
+    as an emoji, counts twice, as it does in Java's String.length(). Whichever way Play counts, a
+    text that passes here is within its limit.
+    """
+    return len(text.encode('utf-16-le')) // 2
+
+
+def prepare_notes(raw):
+    """The text as it is sent: LF line endings, no trailing spaces, no blank lines at either end."""
+    return '\n'.join(line.rstrip(' \t') for line in raw.replace('\r\n', '\n').split('\n')).strip('\n ')
+
+
+def check_notes(text):
+    """Every problem with a What's new text, as it will be sent; empty when it is fine."""
+    problems = []
+    if not text.strip():
+        problems.append('it is empty')
+    length = notes_length(text)
+    if length > NOTES_LIMIT:
+        problems.append(f"it is {length} characters, over Play's {NOTES_LIMIT}-character limit")
+    hidden = sorted({f'U+{ord(c):04X}' for c in text
+                     if c != '\n' and unicodedata.category(c) in ('Cc', 'Cf', 'Cs', 'Co', 'Cn')})
+    if hidden:
+        problems.append(f'it has tabs, control or invisible characters ({", ".join(hidden)}); plain text only')
+    for pattern, what in NOTES_MARKUP:
+        found = pattern.search(text)
+        if found:
+            problems.append(f'it has {what} ({found.group(0)[:40]!r}); Play shows plain text only')
+    found = NOTES_PLACEHOLDER.search(text)
+    if found:
+        problems.append(f'it still has a placeholder ({found.group(0)[:40]!r})')
+    return problems
+
+
+def load_notes(path):
+    """Read, prepare and validate a What's new file. Raises PlayError naming every problem."""
+    path = Path(path)
+    try:
+        raw = path.read_bytes().decode('utf-8')
+    except OSError as error:
+        raise PlayError(f'Cannot read {shown(path)}: {error.strerror or error}') from None
+    except UnicodeDecodeError:
+        raise PlayError(f'{shown(path)} is not UTF-8 text') from None
+    text = prepare_notes(raw)
+    problems = check_notes(text)
+    if problems:
+        raise PlayError(f"What's new in {shown(path)} is not valid: " + '; '.join(problems))
+    return text
+
+
+def notes_path(version, notes_dir=WHATS_NEW_DIR):
+    if not re.fullmatch(VERSION_PATTERN, version or ''):
+        raise PlayError(f'{version!r} is not an app version (X.Y.Z or X.Y.Z-pre)')
+    return Path(notes_dir) / f'{version}.txt'
+
+
+def find_notes(version, notes_dir=WHATS_NEW_DIR, required=False):
+    """The version's What's new as {'path', 'text'}, or None when it has none and none is required.
+
+    A file that exists is always validated: an invalid one is an error, never skipped.
+    """
+    path = notes_path(version, notes_dir)
+    if not path.exists():
+        if required:
+            raise PlayError(f"No What's new for {version}: write {shown(path)} (plain text, at most "
+                            f'{NOTES_LIMIT} characters; v2/mobile/store-listing/README.md) and merge it before tagging')
+        return None
+    return {'path': str(path.resolve()), 'text': load_notes(path)}
+
+
+def check_notes_dir(notes_dir=WHATS_NEW_DIR):
+    """(report lines, problems) for every file in the What's new folder."""
+    notes_dir = Path(notes_dir)
+    lines, problems = [], []
+    # Hidden files (.DS_Store and the like) are never committed or sent, so they are not checked.
+    files = sorted(f for f in notes_dir.iterdir() if not f.name.startswith('.')) if notes_dir.is_dir() else []
+    for path in files:
+        version = path.name[:-len('.txt')] if path.name.endswith('.txt') else None
+        if path.is_dir() or version is None or not re.fullmatch(VERSION_PATTERN, version):
+            problems.append(f'{shown(path)}: only <version>.txt files belong here (for example 0.1.8.txt)')
+            continue
+        try:
+            text = load_notes(path)
+        except PlayError as error:
+            problems.append(str(error))
+            continue
+        lines.append(f'{shown(path)}: {notes_length(text)} of {NOTES_LIMIT} characters')
+    if not files:
+        lines.append(f"{shown(notes_dir)}: no What's new files")
+    return lines, problems
+
+
+def release_version(name):
+    """The app version in a release name CI gives, without build metadata, or None.
+
+    Tag releases are named '0.1.7 (1021)' and mobile-internal builds '0.1.8+internal.1030 (1030)'.
+    """
+    match = re.fullmatch(r'(\S+) \((\d+)\)', name or '')
+    if not match:
+        return None
+    version = match.group(1).split('+', 1)[0]
+    return version if re.fullmatch(VERSION_PATTERN, version) else None
+
+
+def current_notes(release):
+    return next((note.get('text', '') for note in release.get('releaseNotes') or []
+                 if note.get('language') == NOTES_LANGUAGE), None)
+
+
+def notes_with(existing, text):
+    """releaseNotes with the en-US entry set to text; every other language is kept as it was."""
+    notes = [dict(note) for note in existing or []]
+    for note in notes:
+        if note.get('language') == NOTES_LANGUAGE:
+            note['text'] = text
+            return notes
+    return notes + [{'language': NOTES_LANGUAGE, 'text': text}]
+
+
+def holds(release, code):
+    return code in [str(c) for c in release.get('versionCodes', [])]
+
+
+def describe_release(release):
+    codes = ', '.join(str(code) for code in release.get('versionCodes', [])) or 'none'
+    return f'{release.get("name") or "(unnamed)"!r} [{release.get("status", "no status")}, versionCodes {codes}]'
+
+
+def set_release_notes(play, track, version=None, version_code=None, notes_file=None,
+                      notes_dir=WHATS_NEW_DIR, dry_run=False):
+    """Set What's new on the releases holding version_code on each track, and nothing else.
+
+    A release is matched by versionCode, which names exactly one build; release names are free
+    text and a mobile-internal build can carry the same version as a tag release. With only
+    `version`, the code is the one in the tag release CI named '<version> (<code>)' on these
+    tracks. The text comes from notes_file, else from the version's whats-new file (`version`, or
+    the version in the matched releases' names).
+
+    Each track is written back exactly as Play returned it, with only the matched releases' en-US
+    releaseNotes changed: status, versionCodes, name, userFraction, countryTargeting,
+    inAppUpdatePriority, other languages and the track's other releases are untouched. Every
+    track must hold the code, or nothing is sent. Any error discards the edit; dry_run always does.
+    """
+    tracks = parse_tracks(track)
+    if version is None and version_code is None:
+        raise PlayError('Give the app version (--version) or the release versionCode (--version-code)')
+    if version_code is not None and not 0 < int(version_code) <= MAX_VERSION_CODE:
+        raise PlayError(f'versionCode {version_code} is outside 1..{MAX_VERSION_CODE}')
+    text, source = None, None
+    if notes_file is not None:
+        text, source = load_notes(notes_file), shown(notes_file)
+    elif version is not None:
+        path = notes_path(version, notes_dir)
+        text, source = load_notes(path), shown(path)
+    edit = play.open_edit()
+    committed = False
+    try:
+        listed = {t.get('track'): t for t in play.call('GET', f'edits/{edit}/tracks').get('tracks', [])}
+        if version_code is None:
+            codes = {str(code) for name in tracks for release in listed.get(name, {}).get('releases', [])
+                     for code in release.get('versionCodes', [])
+                     if release.get('name') == f'{version} ({code})'}
+            if len(codes) != 1:
+                found = 'none' if not codes else ', '.join(sorted(codes))
+                raise PlayError(f"Cannot tell which release is {version}: releases named '{version} (<code>)' on "
+                                f'{", ".join(tracks)} hold versionCodes {found}. Give --version-code')
+            version_code = codes.pop()
+        code = str(int(version_code))
+        targets, missing = {}, []
+        for name in tracks:
+            releases = listed.get(name, {}).get('releases', [])
+            matched = [index for index, release in enumerate(releases) if holds(release, code)]
+            if matched:
+                targets[name] = matched
+            else:
+                held = '; '.join(describe_release(r) for r in releases) or 'no releases'
+                missing.append(f'track {name} has no release with versionCode {code} (it has {held})')
+        if missing:
+            raise PlayError('Nothing was changed: ' + '; '.join(missing))
+        if text is None:
+            versions = {release_version(listed[name]['releases'][index].get('name'))
+                        for name, indexes in targets.items() for index in indexes}
+            if len(versions) != 1 or None in versions:
+                raise PlayError(f'Cannot tell the app version from the names of the releases holding {code}; '
+                                'give --version or --notes-file')
+            path = notes_path(versions.pop(), notes_dir)
+            text, source = load_notes(path), shown(path)
+        lines = [f"What's new {NOTES_LANGUAGE} from {source} ({notes_length(text)} of {NOTES_LIMIT} characters):"]
+        lines += [f'    {line}'.rstrip() for line in text.split('\n')]
+        bodies = {}
+        for name in tracks:
+            body = copy.deepcopy(listed[name])
+            changed = False
+            for index, release in enumerate(body.get('releases', [])):
+                if index not in targets[name]:
+                    lines.append(f'track {name}: kept as it is: {describe_release(release)}')
+                    continue
+                old = current_notes(release)
+                if old == text:
+                    lines.append(f"track {name}: {describe_release(release)}: What's new already this text")
+                    continue
+                before = 'none' if not old else f'{notes_length(old)} characters'
+                lines.append(f"track {name}: {describe_release(release)}: What's new {before} -> "
+                             f'{notes_length(text)} characters')
+                if old:
+                    lines += [f'    was: {line}'.rstrip() for line in old.split('\n')]
+                release['releaseNotes'] = notes_with(release.get('releaseNotes'), text)
+                changed = True
+            if changed:
+                bodies[name] = body
+        if dry_run:
+            return lines, 'dry run: nothing was sent to Play' + ('' if bodies else ' (nothing would change)')
+        if not bodies:
+            return lines, 'nothing to change'
+        for name, body in bodies.items():
+            play.call('PUT', f'edits/{edit}/tracks/{name}', body)
+        play.call('POST', f'edits/{edit}:validate')
+        try:
+            play.call('POST', f'edits/{edit}:commit')
+        except Exception as error:
+            # A timeout or dropped connection can arrive after Play applied the commit.
+            raise PlayError(f'The commit request failed ({error}); whether Play applied it is unknown. '
+                            'Run notes --dry-run to see the live state before trying again') from None
+        committed = True
+    finally:
+        if not committed:
+            play.discard_edit(edit)
+    check = play.open_edit()
+    try:
+        fresh = {t.get('track'): t for t in play.call('GET', f'edits/{check}/tracks').get('tracks', [])}
+    finally:
+        play.discard_edit(check)
+    wrong = []
+    for name in bodies:
+        matched = [r for r in fresh.get(name, {}).get('releases', []) if holds(r, code)]
+        if not matched or any(current_notes(r) != text for r in matched):
+            wrong.append(name)
+    if wrong:
+        raise VerifyError('The commit succeeded, but re-reading Play through a fresh edit shows other '
+                          f"What's new text on {', '.join(wrong)}. Run notes --dry-run to compare again", lines)
+    return lines, f"committed on {', '.join(bodies)}; a fresh edit shows the new text on every matched release"
 
 
 def geo_check(play):
@@ -569,7 +854,15 @@ def main(argv=None):
     version.add_argument('--config', type=Path, default=MOBILE_DIR / 'src-tauri/tauri.conf.json')
     version.add_argument('--tag')
     version.add_argument('--version-code')
-    for name in ['highest', 'next-code', 'upload', 'geo-check']:
+    version.add_argument('--notes', choices=['required', 'optional'],
+                         help="Also find the version's What's new file (required: fail without one) and "
+                              'report it as notes_file; a file that exists must be valid either way')
+    version.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
+    check = commands.add_parser('notes-check', help="Validate What's new files: one version's (which must "
+                                                     'exist), or every file in the folder')
+    check.add_argument('--version')
+    check.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
+    for name in ['highest', 'next-code', 'upload', 'geo-check', 'notes']:
         sub = commands.add_parser(name)
         sub.add_argument('--service-account', type=Path, required=True)
         sub.add_argument('--package', default=PACKAGE)
@@ -587,8 +880,17 @@ def main(argv=None):
     up.add_argument('--status', choices=['draft', 'completed'], default='draft')
     up.add_argument('--version-code', type=int, required=True)
     up.add_argument('--release-name', required=True)
-    up.add_argument('--notes-file', type=Path)
+    up.add_argument('--notes-file', type=Path, help="The release's What's new (validated before any request)")
     up.add_argument('--expected-aab-sha256', help='Reject changed bytes before opening a Play edit')
+    nts = commands.choices['notes']
+    nts.description = set_release_notes.__doc__
+    nts.add_argument('--track', required=True, help='Track id(s), comma-separated; production is refused')
+    nts.add_argument('--version', help="App version: picks whats-new/<version>.txt and, without "
+                                       "--version-code, the tag release named '<version> (<code>)'")
+    nts.add_argument('--version-code', type=int, help='The versionCode of the release(s) to change')
+    nts.add_argument('--notes-file', type=Path, help="Text to set instead of the version's whats-new file")
+    nts.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
+    nts.add_argument('--dry-run', action='store_true', help='Read only: print what would change, commit nothing')
     store = commands.add_parser('listing', help='diff (default, read-only) or publish the store listing')
     store.add_argument('action', nargs='?', choices=['diff', 'publish'], default='diff')
     store.add_argument('--service-account', type=Path, required=True)
@@ -614,8 +916,34 @@ def main(argv=None):
                 print('\n'.join(lines))
                 print(f'Publish: {result}')
             return 0
+        if args.command == 'notes':
+            notes_play = Play.from_file(args.service_account, package=args.package)
+            try:
+                lines, result = set_release_notes(notes_play, args.track, args.version, args.version_code,
+                                                  args.notes_file, args.notes_dir, args.dry_run)
+            except VerifyError as error:
+                print('\n'.join(error.lines))
+                raise
+            print('\n'.join(lines))
+            print(f'Notes: {result}')
+            return 0
+        if args.command == 'notes-check':
+            if args.version:
+                notes = find_notes(args.version, args.notes_dir, required=True)
+                print(f'{shown(notes["path"])}: {notes_length(notes["text"])} of {NOTES_LIMIT} characters')
+                return 0
+            lines, problems = check_notes_dir(args.notes_dir)
+            print('\n'.join(lines))
+            for problem in problems:
+                print(problem, file=sys.stderr)
+            return 1 if problems else 0
         if args.command == 'version':
-            print(json.dumps(resolve_version(args.config, args.tag, args.version_code)))
+            result = resolve_version(args.config, args.tag, args.version_code)
+            if args.notes:
+                notes = find_notes(result['version'], args.notes_dir, required=args.notes == 'required')
+                result['notes_file'] = notes['path'] if notes else None
+                result['notes_characters'] = notes_length(notes['text']) if notes else None
+            print(json.dumps(result))
         elif args.command == 'highest':
             print(highest(Play.from_file(args.service_account, package=args.package)))
         elif args.command == 'next-code':
@@ -630,7 +958,7 @@ def main(argv=None):
                     print(f'EU geo-blocking: {problem}', file=sys.stderr)
                 return 1
         else:
-            notes = args.notes_file.read_text().strip() if args.notes_file else None
+            notes = load_notes(args.notes_file) if args.notes_file else None
             result = upload(Play.from_file(args.service_account, package=args.package), args.aab,
                             args.track, args.status, args.version_code, args.release_name, notes, args.expected_aab_sha256)
             print(json.dumps(result, indent=2))

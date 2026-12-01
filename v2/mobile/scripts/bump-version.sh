@@ -13,7 +13,8 @@
 #
 # This script does NOT commit, tag, or push. Mobile releases are `mobile-vX.Y.Z`
 # tags, built and uploaded by .github/workflows/mobile-play-release.yml; see
-# mobile/RELEASE.md "Automated release (CI)".
+# mobile/RELEASE.md "Automated release (CI)". A tag also needs its Play "What's new"
+# in mobile/store-listing/whats-new/X.Y.Z.txt; this script only reminds you.
 #
 # Android versionCode
 # -------------------
@@ -121,5 +122,13 @@ Next:
   2. If this is a pre-release on a track that already shipped $VERSION_CODE, set
      bundle.android.versionCode in mobile/src-tauri/tauri.conf.json.
   3. mobile/scripts/gen-notices.sh   (refresh third-party notices)
-  4. See mobile/RELEASE.md for the rest of the checklist.
+  4. Before tagging, write Play's "What's new" in
+     mobile/store-listing/whats-new/$VERSION.txt (plain text, at most 500 characters;
+     mobile/store-listing/README.md). The mobile-v$VERSION tag run fails without it. Check it:
+     python3 mobile/scripts/play-publish.py notes-check --version $VERSION
+  5. See mobile/RELEASE.md for the rest of the checklist.
 SUMMARY
+if [[ ! -f "$MOBILE_DIR/store-listing/whats-new/$VERSION.txt" ]]; then
+  echo
+  echo "Reminder: mobile/store-listing/whats-new/$VERSION.txt does not exist yet."
+fi

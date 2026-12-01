@@ -1,0 +1,3 @@
+New: open TV apps from the Remote and pin up to three. Phone volume keys work in Remote. °F option in More > Settings. Debugging setup for 19 TV brands. Optimize prefers Disable to Uninstall, uses CleanYourTV lists for unknown apps and suggests a better home screen. Home and Tweaks load faster.
+
+Fixes: blank screen on old Android System WebView; "Allow debugging?" prompts from file transfers, Remote and Shell; Tweaks and snapshots on some older TVs; lost readings when a TV cuts a report short.

@@ -13,14 +13,16 @@ Push a tag `mobile-vX.Y.Z[-pre]` on a commit that is on `main`:
 
 ```sh
 mobile/scripts/bump-version.sh 0.1.2   # then commit, PR and merge as usual
+# write mobile/store-listing/whats-new/0.1.2.txt (Play's "What's new") and merge it too
 git tag -a mobile-v0.1.2 -m "ATV Optimizer for Android 0.1.2" <merged commit> && git push origin mobile-v0.1.2
 ```
 
 The `release` job of `mobile-play-release.yml` then, in the `google-play` environment:
 
-1. refuses a revision that is not on `main`, the `production` track and a tag that disagrees with
-   `tauri.conf.json`, resolves the versionCode (`bundle.android.versionCode` if set, else derived
-   from the version, see §2) and checks that every secret and variable below is set;
+1. refuses a revision that is not on `main`, the `production` track, a tag that disagrees with
+   `tauri.conf.json` and a tag whose version has no valid [What's new](#whats-new) file, resolves
+   the versionCode (`bundle.android.versionCode` if set, else derived from the version, see §2)
+   and checks that every secret and variable below is set;
 2. installs the Android toolchain and npm dependencies before writing any credential, then checks
    the keystore's certificate against the recorded upload certificate;
 3. asks Play for the highest versionCode it holds across every bundle, APK and track release. A
@@ -35,12 +37,12 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
    `verify-release-apk.py` with the same certificate check;
 6. keeps the AAB, APK, build receipt and verification JSON as a 30-day workflow artifact;
 7. uploads the AAB once with `scripts/play-publish.py` and, in the same Play edit, releases it as
-   **completed** on the **internal** track and on the **alpha** (Closed testing) track. Internal
-   testers get it within minutes. The closed release goes to Google's review and reaches the
-   tester group (`atv-optimizer-testers@googlegroups.com`) as soon as it is approved, because
-   managed publishing is off (owner decision, 2026-11-21). To stop a closed release still in
-   review: Play Console → Publishing overview → **Remove changes**. Pushing the tag is the release
-   decision; merging to `main` is not.
+   **completed**, with the version's What's new, on the **internal** track and on the **alpha**
+   (Closed testing) track. Internal testers get it within minutes. The closed release goes to
+   Google's review and reaches the tester group (`atv-optimizer-testers@googlegroups.com`) as
+   soon as it is approved, because managed publishing is off (owner decision, 2026-11-21). To stop
+   a closed release still in review: Play Console → Publishing overview → **Remove changes**.
+   Pushing the tag is the release decision; merging to `main` is not.
 
 ### Internal builds: the `mobile-internal` branch
 
@@ -65,9 +67,10 @@ advance the branch after merging an Android change.
   `mobile-internal` branch with mode `publish` rebuilds it on demand, also Internal-only and
   completed.
 - versionCode is the next free code on Play, even when `bundle.android.versionCode` is set (a
-  dispatch override is used as given). versionName is `tauri.conf.json`'s version plus that code
-  (`0.1.5+internal.1006`, or the upcoming version once a bump has merged), which is what Play
-  Store and Android's App info show. The app's own About and its reports still say the Cargo
+  dispatch override is used as given). The release carries the What's new of the version it is
+  built as when that file exists, and none otherwise. versionName is `tauri.conf.json`'s version
+  plus that code (`0.1.5+internal.1006`, or the upcoming version once a bump has merged), which is
+  what Play Store and Android's App info show. The app's own About and its reports still say the Cargo
   version.
 - A tag release afterwards takes the next free code too, so internal builds never block it.
   Because codes move, any publish to a track other than Internal testing must carry a version
@@ -82,7 +85,46 @@ and verified, no upload), `publish` (one track or several comma-separated: `inte
 Closed testing track, or a custom closed track id; and `draft` or `completed`) or `smoke`. The `production`
 track is refused (including form-factor ids such as `tv:production`): promote a tested release to
 production in Play Console. A versionCode override is there for re-spinning one version; it must
-still be above everything on Play.
+still be above everything on Play. A manual `publish` uses the version's What's new when the file
+exists. Modes `notes` and `notes-dry-run` change only the What's new of a release already on Play
+(see below).
+
+### What's new
+
+Play's "What's new" text for each version is a file in the repo:
+`v2/mobile/store-listing/whats-new/<version>.txt` (en-US plain text, at most 500 characters; the
+rules are in [`store-listing/README.md`](store-listing/README.md#whats-new-release-notes)). Write
+it before tagging, from the Android-relevant changelog entries since the last `mobile-v*` tag,
+and merge it with the version bump or in its own PR. CI validates every file in that folder on
+each change.
+
+- **A tag needs it.** A `mobile-v*` run whose version has no file, or an invalid one, fails in
+  "Resolve version", before the build and before any credential is written. Delete the tag, merge
+  the file and tag again (the versionCode was never used).
+- `mobile-internal` and manual `publish` runs use the file when it exists and release without
+  What's new when it doesn't.
+- **Changing it on a release already on Play** (a typo, or a release that went out without one):
+  merge the corrected file, then Run workflow on `main` with mode `notes-dry-run` to read what
+  would change, then mode `notes`. Inputs: `track` (for example `internal,alpha`), and `version`
+  (the app version, which picks the file) or `version_code` (the release's versionCode), or both.
+  Nothing is uploaded or rebuilt. The same command runs locally:
+
+  ```bash
+  python3 v2/mobile/scripts/play-publish.py notes --dry-run \
+    --service-account ~/.config/atv-optimizer/play-service-account.json \
+    --track internal,alpha --version 0.1.7
+  # then again without --dry-run
+  ```
+
+  A release is matched by its **versionCode**, never by its name alone: with only `version`, the
+  code is the one in the tag release named `<version> (<code>)` (internal builds, named
+  `<version>+internal.N (N)`, are matched only by `version_code`). Every listed track must hold
+  that code, or nothing is sent. Each track is written back exactly as Play returned it with only
+  the en-US text of the matched releases changed: status, versionCodes, name, rollout fraction,
+  country targeting, update priority, other languages' notes and the track's other releases stay
+  as they were. Any failure discards the edit, and after the commit a fresh edit re-reads the text.
+  `production` is refused. A closed track's change may go through Google's review before testers
+  see it.
 
 The two tracks share one Play edit, so if Play refuses the closed-track part (for example a
 Console edit made during the upload), the whole edit is discarded and Internal gets nothing
