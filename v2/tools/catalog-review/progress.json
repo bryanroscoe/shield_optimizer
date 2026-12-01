@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-11-30",
+  "updated_at": "2026-12-01",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1779,6 +1779,24 @@
         "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/tcl-55c7k-uk/debloat.txt#L78"
       ],
       "independent_review": "Exactly one inherited-model read-only reviewer independently researched identity, purpose, dependencies, disable/removal consequences, recovery and applicability; both agents agree HOLD."
+    },
+    "com.sony.dtv.demosystemsupport": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-12-01",
+      "reconsider_after": "2026-12-31",
+      "reason": "Sony documents turning Demo mode and Picture reset mode off in settings, but does not bind this exact package to isolated optional functionality. Components, callers, disable/uninstall consequences, recovery and enforceable firmware scope remain unresolved.",
+      "evidence": "https://www.sony.com/electronics/support/articles/00050389; https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-vh2/debloat.txt#L175-L178",
+      "independent_review": "Independent reviewer confirmed Sony setting-level documentation is not exact-package removal or recovery evidence."
+    },
+    "com.sonyericsson.idd.agent": {
+      "status": "held",
+      "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
+      "assessed_at": "2026-12-01",
+      "reconsider_after": "2026-12-31",
+      "reason": "Exact TV IDD dependency and recovery scope remain unresolved. Pinned CN firmware reports native IDD daemons remain running after package disable. Later firsthand upstream issue3608 reports disabling this package alone breaks USB Ethernet on BRAVIA_VH2_M_PA Android12 S136 and re-enabling restores it; not independently hardware-verified. No enforceable firmware exclusion supports broader optional coverage.",
+      "evidence": "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-x9000h-cn/debloat.txt#L32-L33; https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-vh2/debloat.txt#L169-L172; https://github.com/Gathin23/cleanyourtv/issues/3608; https://pro-bravia.sony.net/setup/device-settings/classic/",
+      "independent_review": "Independent reviewer confirmed native-daemon caveat and firsthand USB Ethernet report; Sony Google diagnostic-sharing settings do not identify the Sony TV IDD implementation."
     }
   }
 }
