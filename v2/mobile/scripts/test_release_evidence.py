@@ -44,6 +44,16 @@ class Evidence(unittest.TestCase):
         result = evidence.publish_summary('success', self.receipt, 'internal', 'draft', '1003')
         self.assertIn('Uploaded versionCode 1003', result)
         self.assertIn('not a rollout', result)
+        self.assertIn("No What's new text was set.", result)
+
+    def test_success_reports_whats_new(self):
+        self.receipt.write_text(json.dumps({
+            'package': 'com.atvoptimizer.mobile', 'track': 'internal,alpha', 'status': 'completed',
+            'version_code': 1021, 'aab_sha256': 'a' * 64,
+            'release_notes': {'language': 'en-US', 'characters': 498}}))
+        result = evidence.publish_summary('success', self.receipt, 'internal,alpha', 'completed', '1021')
+        self.assertIn("- What's new (en-US): 498 characters.", result)
+        self.assertNotIn('No What', result)
 
     def report(self, counts, content=''):
         (self.root / 'TEST-example.xml').write_text(f'<testsuite {counts}>{content}</testsuite>')
@@ -106,6 +116,51 @@ class WorkflowCoverage(unittest.TestCase):
             self.assertIn('release-evidence.py junit', job)
         self.assertIn('UPLOAD_OUTCOME: ${{ steps.upload.outcome }}', release)
         self.assertIn('release-evidence.py publish', release)
+
+    def test_whats_new_is_required_for_tags_before_any_credential(self):
+        root = Path(__file__).resolve().parents[3]
+        workflow = (root / '.github/workflows/mobile-play-release.yml').read_text()
+        release = workflow.split('  release:\n', 1)[1].split('\n  notes:\n', 1)[0]
+        resolve = release.split('      - name: Resolve version\n', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('args+=(--tag "$GITHUB_REF_NAME" --notes required)', resolve)
+        self.assertIn('args+=(--notes optional)', resolve)
+        self.assertIn('echo "notes=$(jq -r \'.notes_file // ""\' "$RUNNER_TEMP/version.json")"', resolve)
+        position = release.index('      - name: Resolve version\n')
+        for later in ['secrets.', 'uses: ./.github/actions/android-release-toolchain', 'scripts/build-play-release.py']:
+            with self.subTest(later=later):
+                self.assertLess(position, release.index(later))
+        upload = release.split('      - name: Upload to Google Play\n', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('NOTES_FILE: ${{ steps.version.outputs.notes }}', upload)
+        self.assertIn('notes=(--notes-file "$NOTES_FILE")', upload)
+        self.assertIn('"${notes[@]}" | tee "$RUNNER_TEMP/publish.json"', upload)
+        self.assertIn("(inputs.mode == 'build' || inputs.mode == 'publish')", release)
+
+    def test_notes_mode_sets_whats_new_without_building(self):
+        root = Path(__file__).resolve().parents[3]
+        workflow = (root / '.github/workflows/mobile-play-release.yml').read_text()
+        self.assertIn('options: [build, publish, smoke, notes, notes-dry-run]', workflow)
+        notes = workflow.split('\n  notes:\n', 1)[1]
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && "
+                      "(inputs.mode == 'notes' || inputs.mode == 'notes-dry-run')", notes)
+        self.assertIn('environment: google-play', notes)
+        self.assertIn('git merge-base --is-ancestor HEAD FETCH_HEAD', notes)
+        self.assertIn('play-publish.py notes-check', notes)
+        self.assertIn('play-publish.py notes --service-account', notes)
+        self.assertIn("DRY_RUN: ${{ inputs.mode == 'notes-dry-run' }}", notes)
+        self.assertIn('if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi', notes)
+        for absent in ['build-play-release.py', 'play-publish.py upload', 'KEYSTORE']:
+            with self.subTest(absent=absent):
+                self.assertNotIn(absent, notes)
+        smoke = workflow.split('  smoke:\n', 1)[1].split('  release:\n', 1)[0]
+        self.assertNotIn('notes', smoke.split('    steps:', 1)[0])
+
+    def test_whats_new_files_are_checked_in_preflight_and_skip_the_smoke_build(self):
+        root = Path(__file__).resolve().parents[3]
+        preflight = (root / '.github/workflows/mobile-release-preflight.yml').read_text()
+        self.assertEqual(preflight.count("'v2/mobile/store-listing/whats-new/**'"), 2)
+        self.assertIn('play-publish.py notes-check', preflight)
+        workflow = (root / '.github/workflows/mobile-play-release.yml').read_text()
+        self.assertEqual(workflow.count("      - 'v2/mobile/**'\n      - '!v2/mobile/store-listing/whats-new/**'\n"), 2)
 
     def test_mobile_internal_reaches_internal_testing_only(self):
         root = Path(__file__).resolve().parents[3]

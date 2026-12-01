@@ -46,6 +46,11 @@ def publish_summary(outcome, receipt, track, status, version_code):
     summary = f'- Uploaded versionCode {version_code} to track `{track}` as a **{status}** release.'
     if status == 'draft':
         summary += '\n  The draft is not a rollout. Review it in Play Console before publishing.'
+    notes = result.get('release_notes')
+    if notes:
+        summary += f"\n- What's new ({notes['language']}): {int(notes['characters'])} characters."
+    else:
+        summary += "\n- No What's new text was set."
     return summary
 
 
