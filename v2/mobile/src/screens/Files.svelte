@@ -21,7 +21,6 @@
   } from "../lib/appFiles";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import ExportActions from "../components/ExportActions.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import Toast from "../components/Toast.svelte";
 
   let { back }: { back: () => void } = $props();
@@ -465,7 +464,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Files</h3>
     <span style="width:44px"></span>

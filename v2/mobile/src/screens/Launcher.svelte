@@ -14,7 +14,6 @@
     stockDisableMessage,
     takeoverTurnsOffSetupHelper,
   } from "../lib/launcherView";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PaywallSheet from "../components/PaywallSheet.svelte";
   import Toast from "../components/Toast.svelte";
@@ -683,7 +682,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Launcher</h3>
     <button class="iconbtn" onclick={() => load()} disabled={anyBusy || loading} aria-label="Refresh">

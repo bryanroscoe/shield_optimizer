@@ -2,7 +2,9 @@
   // The ONE find-remote control. Rings an Nvidia Shield remote's locator.
   // Only renders for Shield devices (the underlying `am start` is Shield-only
   // and errors on Google TV), uses a consistent `settings_remote` icon, and
-  // confirms with a styled in-app dialog before ringing.
+  // confirms with a styled in-app dialog before ringing. It sits in one place:
+  // the last control in each tab screen's header (Home, Apps, Tweaks, Remote,
+  // More), so it never moves between tabs. Sub-screens leave it out.
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -68,6 +70,11 @@
 {/if}
 
 <style>
+  /* Pinned to the header's right edge even where the header starts its items
+     at the left. */
+  .iconbtn {
+    margin-left: auto;
+  }
   .iconbtn.busy {
     opacity: 0.6;
   }

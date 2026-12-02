@@ -31,7 +31,6 @@
   import AppSheetHost from "../components/AppSheetHost.svelte";
   import ApplyChangeList from "../components/ApplyChangeList.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import PaywallSheet from "../components/PaywallSheet.svelte";
   import { billing } from "../lib/billing.svelte";
   import Toast from "../components/Toast.svelte";
@@ -1009,7 +1008,6 @@
       >
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Optimize</h3>
     <span style="width:44px"></span>

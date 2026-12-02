@@ -1,10 +1,13 @@
 <script lang="ts">
-  // The connected TV's support tier: a badge plus its one-line explanation,
-  // or a prominent banner when the TV isn't supported. Informational only —
-  // it never gates an action. `unknown` says "not verified", nothing more.
+  // The connected TV's support tier: a compact badge, with its explanation
+  // behind a "?" help sheet only when there is something to explain (beta
+  // reports, an unverified model). An unsupported TV keeps a prominent banner
+  // with its reason on screen. Informational only — it never gates an action.
+  // `unknown` says "not verified", nothing more.
   import { TIER_LABEL, supportLine, type SupportInfo } from "../../../shared/support";
+  import HelpSheet from "./HelpSheet.svelte";
 
-  let { support, compact = false }: { support: SupportInfo; compact?: boolean } = $props();
+  let { support }: { support: SupportInfo } = $props();
 
   const line = $derived(supportLine(support));
   const icon = $derived(
@@ -15,6 +18,16 @@
         : support.tier === "unknown"
           ? "help"
           : "check_circle",
+  );
+  // "Fully supported" and a note-less "Supported" say all there is in the badge.
+  const helpTitle = $derived(
+    support.tier === "beta"
+      ? "About beta support"
+      : support.tier === "unknown"
+        ? "About unverified TVs"
+        : support.tier === "supported" && support.note
+          ? "About support"
+          : null,
   );
 </script>
 
@@ -27,11 +40,16 @@
     </div>
   </div>
 {:else}
-  <div class="support-row" class:compact data-tier={support.tier}>
+  <div class="support-row" data-tier={support.tier}>
     <span class={`tier-badge ${support.tier}`}>
       <span class="msr" aria-hidden="true">{icon}</span>{TIER_LABEL[support.tier]}
     </span>
-    {#if !compact}<span class="sr-line">{line}</span>{/if}
+    {#if helpTitle}
+      <HelpSheet title={helpTitle}>
+        <p>{line}</p>
+        <p>The support level is informational. It doesn't change what the app lets you do on this TV.</p>
+      </HelpSheet>
+    {/if}
   </div>
 {/if}
 
@@ -47,6 +65,7 @@
     color: var(--text);
     font-size: 13px;
     line-height: 1.45;
+    margin-bottom: 8px;
   }
   .support-banner > .msr {
     color: var(--danger);
@@ -64,16 +83,10 @@
   .support-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 4px 12px;
     flex-wrap: wrap;
-    font-size: 12.5px;
-    color: var(--text-soft);
-    line-height: 1.4;
-    margin-bottom: 6px;
-  }
-  .sr-line {
-    flex: 1;
-    min-width: 0;
+    min-height: 32px;
+    margin-bottom: 8px;
   }
   .tier-badge {
     display: inline-flex;
@@ -89,6 +102,8 @@
     background: var(--surface-2);
     color: var(--muted);
     flex: none;
+  }
+  .support-banner .tier-badge {
     align-self: flex-start;
   }
   .tier-badge .msr {

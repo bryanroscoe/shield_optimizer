@@ -788,7 +788,7 @@
   {/if}
   {#if step !== "connected"}
     <HelpSheet title="Support and privacy">
-      <SupportReports />
+      <SupportReports reportBug />
     </HelpSheet>
   {/if}
 </div>

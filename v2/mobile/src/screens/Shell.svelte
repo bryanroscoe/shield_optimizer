@@ -1,6 +1,5 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import PaywallSheet from "../components/PaywallSheet.svelte";
   import { tick, untrack } from "svelte";
   import { api } from "../lib/api";
@@ -218,7 +217,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Shell</h3>
     <span style="width:44px"></span>

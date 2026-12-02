@@ -394,7 +394,6 @@
       <span class="device-subtitle">{session.deviceLabel}</span>
     </div>
     <div class="header-actions">
-      <FindRemoteButton />
       {#if queuedWork > 0}
         <span class="queued-badge" aria-live="polite">
           <span class="pdot blink"></span>queued: {queuedWork}
@@ -409,6 +408,7 @@
               : `${latency} ms`}
         </span>
       {/if}
+      <FindRemoteButton />
     </div>
   </div>
 

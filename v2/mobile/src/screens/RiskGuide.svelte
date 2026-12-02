@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Screen } from "../lib/router.svelte";
   import { SAFETY_TIER_LIST } from "../lib/safety";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
 
   let {
     navigate,
@@ -46,7 +45,6 @@
       <button class="iconbtn" onclick={goBack} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Risk guide</h3>
     <span style="width:44px"></span>

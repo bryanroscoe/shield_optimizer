@@ -23,7 +23,7 @@
     </button>
     {#if open}
       <div class="tip-panel" id="{id}-tips">
-        <p class="tip-note">Optional. A tip doesn't unlock anything.</p>
+        <p class="tip-note">Tips go toward continued development and don't unlock anything.</p>
         <div class="tip-buttons">
           {#each tips as tip (tip.product_id)}
             <button
