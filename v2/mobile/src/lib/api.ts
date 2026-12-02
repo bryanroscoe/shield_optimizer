@@ -14,8 +14,9 @@ import type { DeviceLogOptions, DeviceLogResult } from "../../../shared/device-l
 import type { ShellRunResult } from "../../../shared/shell";
 import { observeCall, type Send, type TelemetrySettings } from "../../../shared/telemetry";
 import { logCall, summarizeArgs } from "./log";
-import type { BugReportResult, BugReportSummary, ConnectionStep } from "./bug-report";
+import { SUPPORT_EMAIL, type BugReportResult, type BugReportSummary, type ConnectionStep } from "./bug-report";
 import { connectionGeneration, emitConnectionLost, isConnectionLostError } from "./connectionEvents";
+import type { AppReviewPreview, AppReviewRecord, AppReviewResult } from "./unknownDiagnostics";
 import type {
   ActionResult,
   AppEntry,
@@ -356,6 +357,11 @@ export const api = {
   redactBugNote: (id: number, note: string) => call<string | null>("redact_bug_note", { id, note }),
   /// Uploads summary `id` exactly as prepared, with the description.
   sendBugReport: (id: number, note: string) => call<BugReportResult>("send_bug_report", { id, note }),
+  /// Checks the unreviewed-app records and writes the text Send uploads.
+  prepareAppReview: (records: AppReviewRecord[], truncated: boolean) =>
+    call<AppReviewPreview>("prepare_app_review", { records, truncated }),
+  /// Uploads prepared text `id` exactly as previewed.
+  sendAppReview: (id: number) => call<AppReviewResult>("send_app_review", { id }),
   readDeviceLogs: (serial: string, options: DeviceLogOptions) =>
     call<DeviceLogResult>("read_device_logs", { serial, options }),
   /// Expert shell (Pro). The debug log redacts `command`.
@@ -401,15 +407,18 @@ export const api = {
 
   /// Hand a web link to the phone's browser. Only http(s) is accepted here as
   /// well as in the capability scope, so a catalog or report URL can never
-  /// launch some other scheme handler.
+  /// launch some other scheme handler. The one exception is a mailto: draft
+  /// to the support address (Report a bug › Email).
   openUrl: (url: string) => {
     let protocol = "";
+    let mailbox = "";
     try {
-      protocol = new URL(url).protocol;
+      ({ protocol, pathname: mailbox } = new URL(url));
     } catch {
       // Falls through to the rejection below.
     }
-    if (protocol !== "https:" && protocol !== "http:") {
+    const supportMail = protocol === "mailto:" && mailbox === SUPPORT_EMAIL;
+    if (protocol !== "https:" && protocol !== "http:" && !supportMail) {
       return Promise.reject(new Error("Only web links can be opened."));
     }
     return call<void>("plugin:opener|open_url", { url });

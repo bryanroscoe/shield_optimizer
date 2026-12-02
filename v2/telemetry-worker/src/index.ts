@@ -159,7 +159,7 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
       since = new Date(t).toISOString();
     }
     const kindParam = url.searchParams.get("kind");
-    if (kindParam !== null && kindParam !== "logs" && kindParam !== "bug") return error(400, "bad_kind");
+    if (kindParam !== null && kindParam !== "logs" && kindParam !== "bug" && kindParam !== "apps") return error(400, "bad_kind");
     const limit = Number(url.searchParams.get("limit") ?? String(DEFAULT_UPLOAD_LIST_LIMIT));
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_UPLOAD_LIST_LIMIT) return error(400, "bad_limit");
     const list = await listUploads(env, { since, kind: kindParam, limit });

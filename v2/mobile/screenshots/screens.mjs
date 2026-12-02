@@ -42,6 +42,7 @@ export const SCREENS = [
   { name: "diagnostics-live", open: ["diagnostics"], then: turnOnLive, extra: true },
   { name: "diagnostics-playback", open: ["diagnostics"], then: readPlaybackReport, extra: true },
   { name: "remote-text", open: ["remote"], then: typeRemoteText, extra: true },
+  { name: "unreviewed-apps", open: ["more"], then: reviewUnreviewedApps, extra: true },
 ];
 
 export function screenByName(name) {
@@ -110,6 +111,16 @@ async function runShell(page) {
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByLabel("Command output").waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+// The seeded records (demo-mock.ts), their names and CleanYourTV lists, and
+// the exact text Send would upload.
+async function reviewUnreviewedApps(page) {
+  const card = page.getByTestId("unreviewed-apps");
+  await card.getByRole("button", { name: "Review and send" }).click();
+  await card.getByRole("button", { name: "Send to developer" }).waitFor();
+  await card.getByText(/CleanYourTV list/).first().waitFor();
+  await card.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
 }
 
 async function openCatalogProfile(page) {

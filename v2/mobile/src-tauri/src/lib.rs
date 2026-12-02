@@ -8,6 +8,7 @@
 // `#[async_trait]` generates for every trait method. The attribute is the
 // macro's, not ours, so there is nothing to change at the call sites.
 #![allow(clippy::double_must_use)]
+mod app_review_commands;
 mod billing_commands;
 mod bug_report_commands;
 mod export_commands;
@@ -333,6 +334,7 @@ pub fn run() {
             app.manage(export_commands::ExportGate::default());
             app.manage(import_commands::ImportStore::default());
             app.manage(bug_report_commands::PreparedBugReport::default());
+            app.manage(app_review_commands::PreparedAppReview::default());
             app.manage(billing);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -361,6 +363,8 @@ pub fn run() {
             bug_report_commands::prepare_bug_report,
             bug_report_commands::redact_bug_note,
             bug_report_commands::send_bug_report,
+            app_review_commands::prepare_app_review,
+            app_review_commands::send_app_review,
             logcat::read_device_logs,
             shell::run_shell,
             devices::list_devices,

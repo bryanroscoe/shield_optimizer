@@ -10,6 +10,7 @@
 #   scripts/support-lookup.sh --upload 12            # the text of one upload, note first
 #   scripts/support-lookup.sh --bugs [2026-11-20]    # recent bug reports (JSON), optionally since a date
 #   scripts/support-lookup.sh --bugs --limit 200     # more of them (default 50, max 200)
+#   scripts/support-lookup.sh --apps DIR [2026-11-20] # save sent app reports to DIR for registry-triage
 #
 # ATV_TELEMETRY_URL overrides the production URL. The token goes to curl as a
 # header on stdin, so it never shows up in a process list, and nothing here
@@ -21,7 +22,7 @@ url="${url%/}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
-  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -41,6 +42,7 @@ json=0
 limit=50
 upload=""
 bugs=0
+apps=""
 since=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -48,6 +50,8 @@ while [ $# -gt 0 ]; do
     --limit) shift; limit="${1:-}" ;;
     --upload) shift; upload="${1:-}" ;;
     --bugs) bugs=1; if [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then since="$2"; shift; fi ;;
+    --apps) shift; apps="${1:-}"; [ -n "$apps" ] || usage
+            if [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then since="$2"; shift; fi ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) id="$1" ;;
@@ -71,6 +75,21 @@ if [ "$bugs" = 1 ]; then
   valid_limit
   get "/v1/admin/uploads?kind=bug&limit=$limit${since:+&since=$since}"
   echo
+  exit 0
+fi
+
+# App reports (phone: More › Unreviewed system apps › Send), one file per
+# report, in the shape tools/registry-triage reads. The newest 200.
+if [ -n "$apps" ]; then
+  mkdir -p "$apps"
+  ids="$(get "/v1/admin/uploads?kind=apps&limit=200${since:+&since=$since}" |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const u of JSON.parse(s).uploads)console.log(u.id)})')"
+  n=0
+  for upload_id in $ids; do
+    get "/v1/admin/uploads/$upload_id" > "$apps/app-report-$upload_id.json"
+    n=$((n + 1))
+  done
+  echo "Saved $n app reports to $apps. Next, from v2/: cargo run -p registry-triage -- $apps" >&2
   exit 0
 fi
 

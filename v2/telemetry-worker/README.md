@@ -51,8 +51,10 @@ starts with `Test build <commit>`: the commit that was built (a PR's merge commi
 `(merge commit; PR head <head>)` when the PR head differs. Test builds never send automatic reports, so they add nothing to
 `events` or the device-support aggregates.
 
-`diag_uploads` holds what a user sent with **Send logs to developer** (`kind` `logs`, desktop) or
-**Report a bug** (`kind` `bug`, desktop and phone, upload schema 2). A desktop upload is a summary (support
+`diag_uploads` holds what a user sent with **Send logs to developer** (`kind` `logs`, desktop),
+**Report a bug** (`kind` `bug`, desktop and phone, upload schema 2) or the phone's
+**Unreviewed system apps › Send to developer** (`kind` `apps`, upload schema 2: preinstalled TV
+package ids the catalog doesn't cover, checked field by field in `src/apps.ts`, no note). A desktop upload is a summary (support
 ID, app and OS, TVs by state and public build properties, `adb devices -l` and a `diag` object)
 and up to 256 KiB of the app's own log, redacted line by line on the client
 (`engine/log_redact.rs`), with a second pass here that drops command output (`stdout=`/`stderr=`
@@ -86,7 +88,7 @@ upload's `bytes` (what the byte cap and storage budget count) includes them.
 - TV names or labels, the user's package list, file paths, emails, licence or licensee data.
 - Logs from the phone app, except in a bug report its user sends. `log_excerpt` from
   `app: "mobile"` is dropped, and a mobile `POST /v1/diagnostics` is refused unless it is upload
-  schema 2 (Report a bug), whose text is capped at 64 KiB. The Android privacy policy
+  schema 2 (Report a bug, or an app report), whose text is capped at 64 KiB. The Android privacy policy
   (`GET /privacy`) describes what a bug report contains.
 
 How that is enforced server-side, so a client bug cannot break it:
@@ -181,10 +183,16 @@ the event rules.
 
 - **Schema 1** is desktop Send logs as first shipped: `app` must be `desktop`, `text` non-empty and
   at most 300 KiB. Stored as `kind` `logs`; any `kind` or `note` is ignored.
-- **Schema 2** needs `kind`: `logs` (non-empty `text`, as schema 1) or `bug` (a non-empty `note` or
-  non-empty `text`; either may be absent). `app` is `desktop` (text at most 300 KiB) or `mobile`
+- **Schema 2** needs `kind`: `logs` (non-empty `text`, as schema 1), `bug` (a non-empty `note` or
+  non-empty `text`; either may be absent) or `apps`. `app` is `desktop` (text at most 300 KiB) or `mobile`
   (at most 64 KiB). `note` is optional, the user's own description, at most 4,000 characters
   after trimming, redacted before it is stored.
+- **`kind` `apps`** is phone only and takes no `note`. `text` is the JSON report
+  `engine/app_review.rs` writes: `{ "schema_version": 1, "truncated", "records" }` with 1 to 200
+  records of exactly `kind` (`installed_package`), `token` (a package id), `reason`, `app_version`,
+  `registry_version`, `device_family` and `device_os`. Anything else, one bad record included,
+  answers `400 bad_apps_report`; nothing is repaired. The stored text is rebuilt from the checked
+  fields, in the shape `tools/registry-triage` reads.
 
 | Status | Meaning |
 | --- | --- |
@@ -247,7 +255,7 @@ characters) the admin routes answer `503`.
   counts by kind, apps, versions and OSes, its TVs, its top error codes, the `limit` most recent
   events (default 50, max 200) with `diag` parsed and `log_excerpt`, and its uploads.
   Each upload carries its `kind`, `app` and `note`.
-- `GET /v1/admin/uploads[?since=<ISO date or time>][&kind=bug|logs][&limit=N]`: the newest
+- `GET /v1/admin/uploads[?since=<ISO date or time>][&kind=bug|logs|apps][&limit=N]`: the newest
   uploads first (`limit` default 50, max 200; `truncated` says there were more), each with its id,
   times, install and support ID, kind, app, version, OS, size, `note_chars` and the first 200
   characters of the note as `note_preview`. Never the text: fetch that by id.
@@ -262,6 +270,8 @@ export ATVOPT_ADMIN_TOKEN="$(op read 'op://Bryan Code/ATV Optimizer telemetry AD
 scripts/support-lookup.sh 7D0B-0B9E           # or the full UUID; --json for the raw response
 scripts/support-lookup.sh --upload 12         # the text of upload #12 from that report
 scripts/support-lookup.sh --bugs 2026-11-20   # bug reports since a date (JSON), newest first
+scripts/support-lookup.sh --apps /tmp/app-reports   # save app reports, then from v2/:
+cargo run -p registry-triage -- /tmp/app-reports    # candidates for the catalog review
 ```
 
 The token reaches `curl` as a header on stdin, so it is not in the process list, and the script

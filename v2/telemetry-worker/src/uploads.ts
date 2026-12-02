@@ -2,8 +2,10 @@
 // (desktop) or "Report a bug" (desktop and, from schema 2, the phone app). A
 // redacted summary of their computer or phone and TVs plus the app's own log
 // (up to 256 KiB on desktop, 64 KiB from the phone) and, for a bug report,
-// the description they typed. Keyed by the install id the app shows as its
-// support ID, so a complaint that quotes the ID can be matched to it.
+// the description they typed. Or, from the phone's "Unreviewed system apps",
+// a checked list of preinstalled package ids (src/apps.ts). Keyed by the
+// install id the app shows as its support ID, so a complaint that quotes the
+// ID can be matched to it.
 //
 // The user pressed a button that says it sends these, so this is accepted
 // whether or not their automatic reports are on. The client redacts every
@@ -14,6 +16,7 @@
 import type { Env } from "./env";
 import { intVar } from "./env";
 import { admit, releaseQuota, utcDay, type QuotaRow } from "./ingest";
+import { parseAppReport } from "./apps";
 import { clamp, redactNote, redactShortField, redactUploadText } from "./redact";
 
 // The desktop client sends at most 256 KiB of log and a 16 KiB summary. JSON
@@ -31,7 +34,9 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const APP_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc|preview|pre|dev)(?:\.\d{1,3})?)?$/;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:\d{2})$/;
 
-export type UploadKind = "logs" | "bug";
+// "apps": More › Unreviewed system apps › Send on the phone, a checked list
+// of preinstalled package ids (src/apps.ts). No note, no free text.
+export type UploadKind = "logs" | "bug" | "apps";
 
 export interface CleanUpload {
   install_id: string;
@@ -61,11 +66,14 @@ export function validateUpload(raw: unknown): UploadResult {
   if (app !== "desktop" && (raw.schema === 1 || app !== "mobile")) return { ok: false, reason: "unsupported_app" };
   let kind: UploadKind = "logs";
   if (raw.schema === 2) {
-    if (raw.kind !== "logs" && raw.kind !== "bug") return { ok: false, reason: "bad_kind" };
+    if (raw.kind !== "logs" && raw.kind !== "bug" && raw.kind !== "apps") return { ok: false, reason: "bad_kind" };
     kind = raw.kind;
   }
   // Log uploads stay desktop-only: the phone app never sends its logs.
   if (kind === "logs" && app !== "desktop") return { ok: false, reason: "unsupported_app" };
+  // App reports come from the phone only, and carry nothing to type into.
+  if (kind === "apps" && app !== "mobile") return { ok: false, reason: "unsupported_app" };
+  if (kind === "apps" && raw.note !== undefined && raw.note !== null) return { ok: false, reason: "bad_note" };
   if (typeof raw.install_id !== "string" || !UUID_V4.test(raw.install_id)) {
     return { ok: false, reason: "bad_install_id" };
   }
@@ -94,6 +102,14 @@ export function validateUpload(raw: unknown): UploadResult {
   const hasText = text.trim() !== "";
   if (kind === "logs" && !hasText) return { ok: false, reason: "bad_text" };
   if (kind === "bug" && !hasText && note === null) return { ok: false, reason: "empty_report" };
+  let body = "";
+  if (kind === "apps") {
+    const report = parseAppReport(text);
+    if (!report) return { ok: false, reason: "bad_apps_report" };
+    body = JSON.stringify(report, null, 2);
+  } else if (hasText) {
+    body = redactUploadText(text);
+  }
   return {
     ok: true,
     value: {
@@ -104,7 +120,7 @@ export function validateUpload(raw: unknown): UploadResult {
       os,
       client_ts: new Date(raw.ts).toISOString(),
       reports_on: typeof raw.reports_enabled === "boolean" ? raw.reports_enabled : null,
-      body: hasText ? redactUploadText(text) : "",
+      body,
       note,
     },
   };

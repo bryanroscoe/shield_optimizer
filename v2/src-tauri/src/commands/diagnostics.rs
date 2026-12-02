@@ -551,6 +551,7 @@ fn upload_preamble(
     text.push_str(match kind {
         UploadKind::Logs => "## ATV Optimizer logs (Send logs)\n\n",
         UploadKind::Bug => "## ATV Optimizer bug report\n\n",
+        UploadKind::Apps => "## ATV Optimizer app report\n\n",
     });
     text.push_str(&format!(
         "- Support ID: {} (`{}`)\n",
@@ -679,6 +680,7 @@ async fn send_prepared(
     let body = match kind {
         UploadKind::Logs => bug_report::logs_body(&meta, &prepared.text),
         UploadKind::Bug => bug_report::bug_body(&meta, note, &prepared.text)?,
+        UploadKind::Apps => bug_report::apps_body(&meta, &prepared.text)?,
     };
     let body = serde_json::to_string(&body).map_err(|e| format!("{} failed: {e}", kind.noun()))?;
     let receipt = post_upload(&prepared.client, &target.url, kind, body).await?;

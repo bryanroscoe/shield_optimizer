@@ -22,7 +22,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-/// Larger than any real export: the mobile collector caps itself at 64 KiB and
+/// Larger than any real export: the mobile collector caps itself at 96 KiB and
 /// a desktop bundle is a page of Markdown plus a log tail.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_DEPTH: usize = 4;
@@ -171,10 +171,12 @@ fn mobile_record(value: &Value) -> Option<Sighting> {
         Value::Null => "unknown",
         v => v.as_str().filter(|f| FAMILIES.contains(f))?,
     };
-    let count = obj
-        .get("count")?
-        .as_u64()
-        .filter(|c| (1..=MAX_COUNT).contains(c))?;
+    // A report sent from the phone (`engine::app_review`) carries no count
+    // or times: it is one sighting, and when it was seen is unknown.
+    let count = match obj.get("count") {
+        None => 1,
+        Some(v) => v.as_u64().filter(|c| (1..=MAX_COUNT).contains(c))?,
+    };
     Some(Sighting {
         kind: kind.to_string(),
         token: token.to_string(),
@@ -182,9 +184,17 @@ fn mobile_record(value: &Value) -> Option<Sighting> {
         app_version: Some(app_version.to_string()),
         family: family.to_string(),
         count,
-        first_seen: timestamp(obj.get("first_seen"))?,
-        last_seen: timestamp(obj.get("last_seen"))?,
+        first_seen: optional_timestamp(obj.get("first_seen"))?,
+        last_seen: optional_timestamp(obj.get("last_seen"))?,
     })
+}
+
+/// Absent is unknown; present must be a valid time.
+fn optional_timestamp(value: Option<&Value>) -> Option<Option<DateTime<Utc>>> {
+    match value {
+        None => Some(None),
+        some => timestamp(some),
+    }
 }
 
 /// Parse a mobile export. Returns `None` when the file is not one.
@@ -591,6 +601,28 @@ mod tests {
         assert_eq!(good[0].token, "com.a.b");
         assert_eq!(good[0].count, 2);
         assert!(parse_mobile(r#"{"schema_version":2,"records":[]}"#).is_none());
+    }
+
+    #[test]
+    fn a_report_sent_from_the_phone_has_no_times_or_count() {
+        // The text `engine::app_review::app_review_text` writes.
+        let Parsed {
+            sightings,
+            rejected,
+            truncated,
+        } = parse_mobile(
+            r#"{"schema_version":1,"truncated":false,"records":[
+              {"kind":"installed_package","token":"com.android.hotwordenrollment.okgoogle","reason":"uncatalogued_package","app_version":"0.1.8","registry_version":null,"device_family":"google_tv","device_os":"12"},
+              {"kind":"installed_package","token":"com.a.b","reason":"uncatalogued_package","app_version":"0.1.8","registry_version":null,"device_family":"google_tv","device_os":"12","first_seen":"soon"}
+            ]}"#,
+        )
+        .expect("a sent report");
+        assert_eq!(rejected, 1, "a time that is present must still be valid");
+        assert!(!truncated);
+        assert_eq!(sightings.len(), 1);
+        assert_eq!(sightings[0].count, 1);
+        assert_eq!(sightings[0].first_seen, None);
+        assert_eq!(sightings[0].family, "google_tv");
     }
 
     #[test]

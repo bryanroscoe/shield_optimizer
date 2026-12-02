@@ -44,6 +44,7 @@ const base = (overrides = {}) => ({
   registryVersion: null,
   deviceFamily: "shield",
   deviceOs: "14",
+  system: true,
   ...overrides,
 });
 
@@ -173,35 +174,43 @@ test("bounds record count and serialized byte size while marking truncation", ()
   assert.equal(report.records.at(-1).token, "com.example.unknown7");
 });
 
-test("trimming keeps this save's third-party packages and never stores the hint", () => {
+test("records only packages the TV reported as preinstalled, and never stores the hint", () => {
   const store = new MemoryStorage();
-  const collector = new diagnostics.UnknownDiagnostics(store, { maxRecords: 5 });
-  collector.observe(base({ token: "com.example.olderthirdparty", system: false }));
-  // Rust lists third-party packages first, so they are the oldest of a batch.
-  const batch = [
-    base({ token: "com.example.sideloaded1", system: false }),
-    base({ token: "com.example.sideloaded2", system: false }),
-    ...Array.from({ length: 6 }, (_, i) => base({ token: `com.vendor.system${i}`, system: true })),
-  ];
-  assert.equal(collector.observeMany(batch).ok, true);
-
-  const report = collector.snapshot();
-  const tokens = report.records.map((record) => record.token);
-  assert.equal(report.records.length, 5);
-  assert.equal(report.truncated, true);
-  assert.deepEqual(tokens, [
-    "com.example.sideloaded1",
-    "com.example.sideloaded2",
-    "com.vendor.system3",
-    "com.vendor.system4",
-    "com.vendor.system5",
-  ]);
+  const collector = new diagnostics.UnknownDiagnostics(store);
+  // Installed by the user, or an install source that couldn't be read.
+  assert.equal(collector.observe(base({ token: "com.example.sideloaded", system: false })).ok, false);
+  assert.equal(collector.observe(base({ token: "com.example.unread", system: undefined })).ok, false);
+  assert.equal(collector.observe(base({ token: "com.example.unread2", system: null })).ok, false);
+  assert.equal(
+    collector.observeMany([
+      base({ token: "com.overseerr.tv", system: false }),
+      base({ token: "com.vendor.tvservice", system: true }),
+    ]).ok,
+    true,
+  );
+  assert.deepEqual(collector.snapshot().records.map((record) => record.token), ["com.vendor.tvservice"]);
   assert.doesNotMatch(store.raw, /"system"/);
+  // A process name has no install source to check.
+  assert.equal(
+    collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved", system: undefined })).ok,
+    true,
+  );
+});
 
-  // With nothing else left to drop, the oldest third-party record goes.
-  const tight = new diagnostics.UnknownDiagnostics(new MemoryStorage(), { maxRecords: 1 });
-  tight.observeMany([base({ token: "com.example.a", system: false }), base({ token: "com.example.b", system: false })]);
-  assert.deepEqual(tight.snapshot().records.map((record) => record.token), ["com.example.b"]);
+test("Send gets the package records without times or counts", () => {
+  const collector = new diagnostics.UnknownDiagnostics(new MemoryStorage());
+  collector.observe(base({ token: "com.vendor.tvservice", registryVersion: "2026.11" }));
+  collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved" }));
+  assert.deepEqual(diagnostics.appReviewRecords(collector.snapshot()), [
+    {
+      token: "com.vendor.tvservice",
+      reason: "uncatalogued_package",
+      app_version: "0.1.0",
+      registry_version: "2026.11",
+      device_family: "shield",
+      device_os: "14",
+    },
+  ]);
 });
 
 test("fails harmlessly for corrupt or full storage", () => {

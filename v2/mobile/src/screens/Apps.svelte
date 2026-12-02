@@ -274,8 +274,14 @@
       }
       loaded = true;
       listIdentity = identity;
-      if (otherResult.status === "fulfilled") {
-        const uncatalogued = otherResult.value.filter((app) => !catalogPackages.has(app.package));
+      // Only what the TV calls preinstalled is worth reviewing for the
+      // catalog: apps the user installed aren't debloat candidates. Both
+      // third-party reads must agree, and an unread one records nothing.
+      const thirdParty = userInstalled;
+      if (otherResult.status === "fulfilled" && thirdParty) {
+        const uncatalogued = otherResult.value.filter(
+          (app) => app.system && !thirdParty.has(app.package) && !catalogPackages.has(app.package),
+        );
         recordUnknownDiagnostics(
           uncatalogued.map((app) => ({
             kind: "installed_package",
@@ -901,11 +907,11 @@
 
 <div class="screen">
   <div class="topline">
-    <div class="header-left">
+    <h3 class="header-title">Apps</h3>
+    <div class="header-end">
+      <span class="mono apps-count-badge" aria-live="polite">{countText}</span>
       <FindRemoteButton />
     </div>
-    <h3 class="header-title">Apps</h3>
-    <span class="mono apps-count-badge" aria-live="polite">{countText}</span>
   </div>
 
   <div class="search-box">
@@ -1186,7 +1192,7 @@
 </div>
 
 <style>
-  .header-left {
+  .header-end {
     display: flex;
     gap: 8px;
     align-items: center;

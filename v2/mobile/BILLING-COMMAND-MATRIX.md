@@ -21,10 +21,12 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `billing_tip` | Pro, Play builds only (a tip unlocks nothing) | `src-tauri/src/billing_commands.rs` | `src/lib/billing.svelte.ts` |
 | `license_info` | Free | `../crates/core/src/commands/license.rs` | `src/screens/More.svelte` |
 | `read_debug_log` | Free | `src-tauri/src/lib.rs` | `src/components/SupportReports.svelte` |
-| `collect_diagnostics` | Free | `src-tauri/src/lib.rs` | `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte` |
+| `collect_diagnostics` | Free | `src-tauri/src/lib.rs` | `src/components/BugReportSheet.svelte` |
 | `prepare_bug_report` | Free | `src-tauri/src/bug_report_commands.rs` | `src/components/BugReportSheet.svelte` |
 | `redact_bug_note` | Free | `src-tauri/src/bug_report_commands.rs` | `src/components/BugReportSheet.svelte` |
 | `send_bug_report` | Free | `src-tauri/src/bug_report_commands.rs` | `src/components/BugReportSheet.svelte` |
+| `prepare_app_review` | Free | `src-tauri/src/app_review_commands.rs` | `src/screens/More.svelte` |
+| `send_app_review` | Free | `src-tauri/src/app_review_commands.rs` | `src/screens/More.svelte` |
 | `read_device_logs` | Free | `../crates/core/src/commands/logcat.rs` | `src/screens/Logs.svelte` |
 | `run_shell` | ShellRunner | `../crates/core/src/commands/shell.rs` | `src/screens/Shell.svelte` |
 | `telemetry_settings` | Free | `../crates/core/src/commands/telemetry.rs` | `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/components/TelemetryNotice.svelte` |
