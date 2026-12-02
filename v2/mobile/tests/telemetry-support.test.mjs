@@ -204,18 +204,27 @@ test("an unsupported TV gets a prominent banner, and a destructive confirm warns
   assert.equal(await page.evaluate(() => window.confirmed), 1);
 });
 
-test("unknown and beta tiers say only what is known", async (t) => {
-  for (const [support, expected] of [
-    [undefined, "We haven't verified this TV model yet."],
-    [{ tier: "beta", note: "TCL Google TV has had limited testing so far." }, "Beta: this TV may not work fully."],
-    [{ tier: "fully_supported", note: "NVIDIA SHIELD is the device this app is built and tested on." }, "NVIDIA SHIELD is the device this app is built and tested on."],
+test("unknown and beta tiers say only what is known, behind help", async (t) => {
+  for (const [support, badge, help, expected] of [
+    [undefined, "Not verified", "About unverified TVs", "We haven't verified this TV model yet."],
+    [{ tier: "beta", note: "TCL Google TV has had limited testing so far." }, "Beta", "About beta support", "Beta: this TV may not work fully. TCL Google TV has had limited testing so far."],
+    [{ tier: "fully_supported", note: "NVIDIA SHIELD is the device this app is built and tested on." }, "Fully supported", null, null],
   ]) {
     const page = await createPage(t, { properties: PROPS, support });
     await page.evaluate(async () => {
       await window.session.connect("A", 5555);
       window.router.reset("dashboard");
     });
-    await page.getByText(expected, { exact: false }).first().waitFor();
+    const row = page.locator(".support-row");
+    await row.locator(".tier-badge").filter({ hasText: badge }).waitFor();
+    // The tier's explanation never sits on the screen itself.
+    assert.equal(await page.getByText(support?.note ?? "We haven't verified", { exact: false }).count(), 0);
+    if (help) {
+      await row.getByRole("button", { name: help }).click();
+      await page.getByRole("dialog", { name: help }).getByText(expected, { exact: false }).waitFor();
+    } else {
+      assert.equal(await row.getByRole("button").count(), 0);
+    }
     assert.equal(await page.getByText("This TV isn't supported").count(), 0);
     await page.close();
   }

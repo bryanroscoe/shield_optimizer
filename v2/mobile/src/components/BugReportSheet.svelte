@@ -1,17 +1,25 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import HelpSheet from "./HelpSheet.svelte";
+  import LogView from "./LogView.svelte";
   import { modal } from "../lib/modal";
-  // More › Report a bug. Send uploads the description and a short summary
-  // to the developer. Rust builds the summary once (it reads the TV) and
-  // keeps it; the preview redacts the description against it as it is typed
-  // and Send uploads that same summary by id, so what it shows is what goes.
-  // GitHub stays as the public alternative.
+  // Report a bug, the app's one bug-report path, with three ways out:
+  // - Send uploads the description and a short summary to the developer.
+  //   Rust builds the summary once (it reads the TV) and keeps it; the
+  //   preview redacts the description against it as it is typed and Send
+  //   uploads that same summary by id, so what it shows is what goes.
+  // - Email opens a draft to the support address with the full private
+  //   report. Nothing leaves until the person sends it from their mail app.
+  // - GitHub opens the public issue form with the allowlisted public report.
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { formatSupportId, type TelemetrySettings } from "../../../shared/telemetry";
   import {
     BUG_NOTE_MAX,
     BUG_NOTE_WARN,
+    SUPPORT_EMAIL,
+    bugEmailText,
+    bugEmailUrl,
     bugIssueUrl,
     connectionSteps,
     previewText,
@@ -55,16 +63,40 @@
     return () => clearTimeout(previewTimer);
   });
 
+  // A summary describes the TV it was built for. A switch, reconnect or lost
+  // link drops it, and a build still in flight for the old TV is discarded,
+  // so Send never uploads a summary of a TV that is no longer the one shown.
+  const connectionKey = () => `${session.serial}:${session.generation}:${session.isConnected}`;
+  let summaryFor = connectionKey();
+  $effect(() => {
+    const key = connectionKey();
+    if (key === summaryFor) return;
+    summaryFor = key;
+    untrack(() => {
+      summary = null;
+      summaryLoad = null;
+      previewNote = undefined;
+      previewRequest++;
+      if (previewOpen) void loadPreview();
+    });
+  });
+
   function ensureSummary(): Promise<BugReportSummary> {
     if (summary) return Promise.resolve(summary);
-    summaryLoad ??= api.prepareBugReport(serial(), connectionSteps()).then(
-      (result) => (summary = result),
+    if (summaryLoad) return summaryLoad;
+    const builtFor = summaryFor;
+    const load = api.prepareBugReport(serial(), connectionSteps()).then(
+      (result) => {
+        if (builtFor !== summaryFor) throw new Error("The TV changed while the report was being built. Try again.");
+        return (summary = result);
+      },
       (e) => {
-        summaryLoad = null;
+        if (summaryLoad === load) summaryLoad = null;
         throw e;
       },
     );
-    return summaryLoad;
+    summaryLoad = load;
+    return load;
   }
 
   async function loadPreview() {
@@ -135,6 +167,49 @@
     }
   }
 
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /// A draft to the support address with the description and the private
+  /// report. A report too long for the link is cut there and put on the
+  /// clipboard whole; with no mail app, the clipboard is the way out.
+  let emailing = $state(false);
+  async function openEmail() {
+    if (emailing) return;
+    emailing = true;
+    error = "";
+    message = "";
+    let report: string;
+    try {
+      report = await api.collectDiagnostics(serial(), false);
+    } catch (e) {
+      report = `(The app couldn't build its report: ${String(e)})`;
+    }
+    const { url, shortened } = bugEmailUrl(note, report);
+    const text = bugEmailText(note, report);
+    const copied = shortened && (await copyText(text));
+    try {
+      await api.openUrl(url);
+      message = !shortened
+        ? "Your mail app opened. Review the email there, then send it."
+        : copied
+          ? "Your mail app opened. The report was too long for the link, so the full text is on your clipboard: paste it into the email."
+          : "Your mail app opened with a shortened report.";
+    } catch {
+      error = copied || (await copyText(text))
+        ? `No mail app opened. The report is on your clipboard: email it to ${SUPPORT_EMAIL}.`
+        : `No mail app opened. Email ${SUPPORT_EMAIL} and describe what went wrong.`;
+    } finally {
+      emailing = false;
+    }
+  }
+
   /// The public form, with the description and the allowlisted public
   /// report filled in. The user still has to submit it.
   async function openGitHub() {
@@ -189,36 +264,78 @@
       {#if noteNearLimit}{note.length.toLocaleString()} / {BUG_NOTE_MAX.toLocaleString()} characters{/if}
     </p>
 
-    {#if telemetry && !canSend}
-      <p class="fine">This build can't send reports to the developer. Report it on GitHub instead.</p>
-    {:else}
-      <p class="fine">Send shares your description and a short summary of this app, this phone, and the connected TV with the developer.</p>
-      <HelpSheet title="What's sent">
+    <div class="routes-head">
+      <span class="routes-label">Where it goes</span>
+      <HelpSheet title="What each option shares">
         <p>
-          Your description, the app version, this phone's model and Android version, your Support
-          ID, and whether automatic reports are on. For the connected TV: its make, model, Android
-          version, and the outcome of recent connection steps.
+          <strong>Send</strong>: your description, the app version, this phone's model and Android
+          version, your Support ID, and whether automatic reports are on. For the connected TV: its
+          make, model, Android version, and the outcome of recent connection steps. No app list,
+          TV names, addresses, or serial numbers; addresses and serial numbers in your description
+          are removed too. Reports are kept for 30 days and sent even if automatic reports are off.
         </p>
         <p>
-          No app list, TV names, addresses, or serial numbers. Addresses and serial numbers in your
-          description are removed too. Reports are kept for 30 days and sent even if automatic
-          reports are off.
+          <strong>Email</strong>: a draft in your mail app with your description and the full
+          private report: app and phone details, your Support ID, the connected TV's address,
+          serial number, properties and Home apps, and the end of this app's debug log, which can
+          name your TVs. You can edit it before sending.
+        </p>
+        <p>
+          <strong>GitHub</strong>: a public issue form with your description, the app version, and
+          the outcome of recent connection steps. Anyone can read it once you submit it.
         </p>
       </HelpSheet>
-      <button class="preview-toggle" onclick={togglePreview} aria-expanded={previewOpen}>
-        {previewOpen ? "Hide" : "Show"} exactly what's sent
-        <span class="msr" class:open={previewOpen}>expand_more</span>
-      </button>
-      {#if previewOpen}
-        {#if previewError}
-          <p class="alert" role="alert">{previewError}</p>
-        {:else if preview}
-          <textarea class="preview mono" readonly aria-label="Report preview" value={previewText(preview)}></textarea>
-        {:else}
-          <p class="fine">Building the preview…</p>
+    </div>
+
+    {#if telemetry && !canSend}
+      <p class="fine">This build can't send reports to the developer. Use email or GitHub instead.</p>
+    {:else}
+      <div class="route">
+        <div class="route-copy">
+          <span class="route-title">Send to the developer</span>
+          <span class="fine">Your description and a short summary. No TV names, addresses or serial numbers.</span>
+        </div>
+        <button class="act-btn primary" disabled={!canSend || sending || !note.trim()} onclick={send}>
+          <span class="msr" aria-hidden="true">send</span>{sending ? "Sending…" : "Send"}
+        </button>
+        <button class="preview-toggle" onclick={togglePreview} aria-expanded={previewOpen}>
+          {previewOpen ? "Hide" : "Show"} exactly what's sent
+          <span class="msr" class:open={previewOpen}>expand_more</span>
+        </button>
+        {#if previewOpen}
+          {#if previewError}
+            <p class="alert" role="alert">{previewError}</p>
+          {:else if preview}
+            <LogView text={previewText(preview)} label="Report preview" maxHeight="40vh" class="route-preview" />
+          {:else}
+            <p class="fine">Building the preview…</p>
+          {/if}
         {/if}
-      {/if}
+      </div>
     {/if}
+
+    <div class="route">
+      <div class="route-copy">
+        <span class="route-title">Email</span>
+        <span class="fine">
+          Opens a draft to <span class="address">{SUPPORT_EMAIL}</span> with the full private report,
+          which can include TV names, addresses and serial numbers.
+        </span>
+      </div>
+      <button class="act-btn" disabled={emailing} onclick={openEmail}>
+        <span class="msr" aria-hidden="true">mail</span>{emailing ? "Preparing…" : "Open email"}
+      </button>
+    </div>
+
+    <div class="route">
+      <div class="route-copy">
+        <span class="route-title">GitHub issue</span>
+        <span class="fine">Public. Opens a prefilled form with the public report for you to submit.</span>
+      </div>
+      <button class="act-btn" onclick={openGitHub}>
+        <span class="msr" aria-hidden="true">open_in_new</span>Open GitHub issue
+      </button>
+    </div>
 
     {#if sent}
       <div class="sent" role="status">
@@ -241,16 +358,6 @@
       <p class="message" role="status">{message}</p>
     {/if}
 
-    <div class="actions">
-      <button class="act-btn" onclick={openGitHub}>
-        Report on GitHub instead<span class="msr">open_in_new</span>
-      </button>
-      {#if !telemetry || canSend}
-        <button class="act-btn primary" disabled={!canSend || sending || !note.trim()} onclick={send}>
-          {sending ? "Sending…" : "Send"}
-        </button>
-      {/if}
-    </div>
   </div>
 </div>
 
@@ -333,8 +440,7 @@
     font-weight: 600;
     color: var(--text-soft);
   }
-  .field textarea,
-  .preview {
+  .field textarea {
     width: 100%;
     box-sizing: border-box;
     border-radius: 12px;
@@ -347,12 +453,59 @@
     font-weight: 400;
     resize: vertical;
   }
-  .preview {
+  .routes-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .routes-label {
     font-family: var(--mono);
     font-size: 11px;
-    min-height: 200px;
-    user-select: text;
-    -webkit-user-select: text;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  /* Copy on the left, its button centered beside it; the button drops below
+     when the row is too narrow for both. */
+  .route {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .route-copy {
+    flex: 1 1 160px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .route-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .route > .act-btn {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 132px;
+  }
+  .route > .preview-toggle,
+  .route > :global(.route-preview),
+  .route > .alert,
+  .route > .fine {
+    flex-basis: 100%;
+  }
+  .address {
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
   }
   .preview-toggle {
     display: inline-flex;
@@ -399,11 +552,6 @@
     overflow-wrap: anywhere;
     user-select: text;
     -webkit-user-select: text;
-  }
-  .actions {
-    display: flex;
-    gap: 9px;
-    flex-wrap: wrap;
   }
   .act-btn {
     flex: 1 1 140px;
