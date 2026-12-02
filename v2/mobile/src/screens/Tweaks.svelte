@@ -638,7 +638,6 @@
       <span class="device-subtitle">{session.deviceLabel}</span>
     </div>
     <div class="header-actions">
-      <FindRemoteButton />
       <button
         class="iconbtn"
         aria-label="Re-read settings"
@@ -647,6 +646,7 @@
       >
         <span class="msr">refresh</span>
       </button>
+      <FindRemoteButton />
     </div>
   </div>
 

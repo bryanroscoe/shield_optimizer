@@ -22,6 +22,8 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop and Android: **Newer CleanYourTV lists.** The bundled copy now has 529 device lists (up from 427), including the 2015 Shield TV, and the lists already there carry their authors' latest notes. Device & app catalog and Optimize use them the same way as before.
+
 ## v2-2.6.0 — 2026-11-30
 
 ATV Optimizer now connects to your TVs with its own built-in ADB instead of Google's platform-tools. With it, scanning never puts a prompt on a TV, and TVs that already allow this computer connect without asking again. Google platform-tools is still there under Settings › ADB › ADB engine: switch to it for a TV connected by USB, or if a TV doesn't work well with the built-in engine. Snapshots saved by this version can't be opened by 2.5.1 or earlier; older snapshots still load.

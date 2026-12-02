@@ -6,13 +6,19 @@
 </script>
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import { api } from "../lib/api";
-  import { session } from "../lib/session.svelte";
-  import { frontendLogText, publicConnectionHistory } from "../lib/log";
+  import { frontendLogText } from "../lib/log";
   import { MOBILE_NOTICE_TEXT, TOGGLE_LABEL, type TelemetrySettings } from "../../../shared/telemetry";
+  import BugReportSheet from "./BugReportSheet.svelte";
   import HelpSheet from "./HelpSheet.svelte";
+  import LogView from "./LogView.svelte";
   import Toast from "./Toast.svelte";
+
+  // `reportBug` adds a Report a bug row for places without one of their own
+  // (the connection screen's Support and privacy). More has its own row.
+  let { reportBug = false }: { reportBug?: boolean } = $props();
+  let bugReportOpen = $state(false);
 
   let toast = $state("");
   let toastType = $state<"success" | "error" | "info">("info");
@@ -88,6 +94,16 @@
   let logLoading = $state(false);
   let logError = $state("");
 
+  let showLogButton = $state<HTMLButtonElement>();
+  async function hideLog() {
+    showLog = false;
+    nativeLog = "";
+    frontendLog = "";
+    logError = "";
+    await tick();
+    showLogButton?.focus();
+  }
+
   async function loadLog() {
     showLog = true;
     logLoading = true;
@@ -116,56 +132,6 @@
     }
   }
 
-  // Bug report — the same narrow bundle desktop builds, reviewed on screen
-  // before anything reaches the clipboard. Nothing is sent.
-  let bugReport = $state("");
-  let reportIsPrivate = $state(false);
-  let bugBusy = $state(false);
-  let bugError = $state("");
-  let bugRequest = 0;
-
-  async function prepareBugReport(privateReport: boolean) {
-    if (bugBusy) return;
-    const request = ++bugRequest;
-    bugBusy = true;
-    bugError = "";
-    bugReport = "";
-    reportIsPrivate = privateReport;
-    const publicHistory = privateReport ? "" : publicConnectionHistory();
-    try {
-      const text = await api.collectDiagnostics(session.isConnected ? session.serial : null, !privateReport);
-      if (request === bugRequest) {
-        bugReport = text + (publicHistory ? `\n### Recent connection actions\n\n${publicHistory}\n` : "");
-      }
-    } catch (e) {
-      if (request === bugRequest) bugError = String(e);
-    } finally {
-      if (request === bugRequest) bugBusy = false;
-    }
-  }
-
-  // A report describes the TV it was built for; a switch, reconnect or lost
-  // link drops it (and any read still in flight) rather than offering a
-  // stale one for copying.
-  let bugConnection = `${session.serial}:${session.generation}:${session.isConnected}`;
-  $effect(() => {
-    const key = `${session.serial}:${session.generation}:${session.isConnected}`;
-    if (key === bugConnection) return;
-    bugConnection = key;
-    ++bugRequest;
-    bugReport = "";
-    bugError = "";
-    bugBusy = false;
-  });
-
-  async function copyBugReport() {
-    try {
-      await navigator.clipboard.writeText(bugReport);
-      showToast("Bug report copied.", "success");
-    } catch {
-      showToast("Couldn't copy to clipboard. Select the text and copy it instead.", "error");
-    }
-  }
 </script>
 
 <div class="support-reports">
@@ -222,44 +188,24 @@
     {/if}
   </div>
 
-  <!-- Bug report -->
-  <div class="more-card">
-    <span class="card-label">Bug report</span>
-    <p class="card-desc">Use the public report for GitHub, or the private report for email.</p>
-    <HelpSheet title="About bug reports">
-      <p class="card-desc">
-        The public report includes app and platform details and recent connection outcomes.
-        For private support, review the full report before emailing it to the developer.
-        Copy puts the report on your clipboard.
-      </p>
-    </HelpSheet>
-    <div class="log-toolbar">
-      <button class="ghost-btn compact" onclick={() => prepareBugReport(false)} disabled={bugBusy}>
-        <span class="msr" aria-hidden="true">bug_report</span>Review bug report
+  {#if reportBug}
+    <div class="more-card">
+      <button class="ghost-btn" onclick={() => (bugReportOpen = true)} aria-haspopup="dialog">
+        <span class="msr" aria-hidden="true">bug_report</span>Report a bug
       </button>
-      <button class="ghost-btn compact" onclick={() => prepareBugReport(true)} disabled={bugBusy}>Review private report</button>
-      {#if bugReport}
-        <button class="ghost-btn compact" onclick={copyBugReport}>
-          <span class="msr" aria-hidden="true">content_copy</span>{reportIsPrivate ? "Copy private report" : "Copy bug report"}
-        </button>
-      {/if}
     </div>
-    {#if bugError}
-      <p class="log-error mono" role="alert">{bugError}</p>
-    {/if}
-    {#if bugReport}
-      {#if reportIsPrivate}<p class="card-desc">For private email only. May include TV names, addresses, serial numbers, and app logs.</p>{/if}
-      <pre class="log-view mono" aria-label="Bug report">{bugReport}</pre>
-    {/if}
-  </div>
+  {/if}
 
   <!-- Debug log -->
   <div class="more-card">
     <span class="card-label">Debug log</span>
-    <p class="card-desc">For private support only. May contain TV names, addresses, and app activity. Copy puts log text on your clipboard; it doesn't save a file.</p>
-    <HelpSheet title="About debug logs"><p class="card-desc">Recent app activity and the device transport log — useful for support.</p></HelpSheet>
+    <p class="card-desc">Private: may contain TV names, addresses, and app activity.</p>
+    <HelpSheet title="About debug logs">
+      <p class="card-desc">Recent app activity and the device transport log, for private support.</p>
+      <p class="card-desc">Copy puts log text on your clipboard; it doesn't save a file.</p>
+    </HelpSheet>
     {#if !showLog}
-      <button class="ghost-btn" onclick={loadLog}>
+      <button class="ghost-btn" onclick={loadLog} bind:this={showLogButton}>
         <span class="msr">description</span>Show debug log
       </button>
     {:else}
@@ -270,15 +216,21 @@
         <button class="ghost-btn compact" onclick={copyLog}>
           <span class="msr">content_copy</span>Copy
         </button>
+        <button class="ghost-btn compact" onclick={hideLog}>
+          <span class="msr" aria-hidden="true">visibility_off</span>Hide
+        </button>
       </div>
       {#if logError}
         <p class="log-error mono">{logError}</p>
       {/if}
-      <pre class="log-view mono">{combinedLog}</pre>
+      <LogView text={combinedLog} label="Debug log" maxHeight="50vh" />
     {/if}
   </div>
 </div>
 <Toast message={toast} type={toastType} />
+{#if bugReportOpen}
+  <BugReportSheet onClose={() => (bugReportOpen = false)} />
+{/if}
 
 <style>
   .support-reports {
@@ -379,20 +331,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .log-view {
-    max-height: 260px;
-    overflow: auto;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 12px;
-    font-size: 10px;
-    line-height: 1.5;
-    color: var(--text-soft);
-    white-space: pre-wrap;
-    word-break: break-word;
-    margin: 0;
   }
   .log-error {
     font-size: 11px;

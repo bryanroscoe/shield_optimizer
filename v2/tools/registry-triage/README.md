@@ -19,6 +19,11 @@ folder is searched up to four levels deep, and symlinks are not followed.
   record is checked against the same rules the collector applies, including
   the token shape and the rejection of address-like tokens. A record that
   fails a check is counted as rejected and dropped. It is never repaired.
+- **Sent app reports** (`*.json`): what the phone's "Unreviewed system apps › Send to
+  developer" uploads (`crates/core/src/engine/app_review.rs`), saved from the telemetry Worker
+  with `telemetry-worker/scripts/support-lookup.sh --apps DIR`. The same shape without
+  `first_seen`, `last_seen` or `count`: each record counts as one sighting, time unknown. Only
+  packages the TV reported as preinstalled are in them.
 - **Desktop app reports** (`*.json`): what "Report this app" in the desktop
   app's detail panel saves (`src/lib/app-report.ts`). It is the same
   `schema_version: 1` shape with one record, a `user_report_*` reason, and
@@ -40,7 +45,7 @@ count, the device scope it was seen on (`shield`, `googletv`, `android_tv`,
 `unknown`), the reasons the app gave, and the verdict the shipped catalog gives
 today, with that entry's `reviewed_at` when it has one.
 
-The mobile collector caps itself (100 records, 64 KiB) and drops its oldest
+The mobile collector caps itself (200 records, 96 KiB) and drops its oldest
 records when it hits the cap, exporting `truncated: true`. The summary line
 names every truncated export. A capped export cannot say which records it
 dropped, so while a batch holds one, every row marks its report and sighting
@@ -59,4 +64,5 @@ under `truncated_exports`, and each candidate carries `lower_bound`.
   loader tests in `crates/core/src/commands/loader.rs` then validate the
   dates, the scopes and the Safe-needs-a-date rule.
 - Run it when a batch of reports arrives, when upstream evidence changes, or
-  after a classification regression. Nothing schedules it.
+  after a classification regression. Nothing schedules it. Sent app reports stay on the Worker
+  for 30 days, so pull them at least that often.

@@ -275,6 +275,27 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       const note = String(args.note ?? "").trim().replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "<ip>");
       return note || null;
     }
+    // Unreviewed system apps: the text engine::app_review writes, from the
+    // records the phone hands over. Send records the call; nothing leaves.
+    case "prepare_app_review": {
+      const records = (args.records as Record<string, unknown>[]).map((r) => ({ kind: "installed_package", ...r }));
+      const text = JSON.stringify({ schema_version: 1, truncated: Boolean(args.truncated), records }, null, 2);
+      return {
+        id: 1,
+        text,
+        bytes: text.length,
+        records: records.length,
+        sendable: true,
+        support_id: "3333-3333",
+        app_version: "0.1.8",
+        os: "android 15",
+        reports_enabled: telemetryEnabled,
+      };
+    }
+    case "send_app_review":
+      (window as unknown as { __APP_REPORTS__?: unknown[] }).__APP_REPORTS__ ??= [];
+      (window as unknown as { __APP_REPORTS__: unknown[] }).__APP_REPORTS__.push(args);
+      return { support_id: "33333333-3333-4333-8333-333333333333", report_id: 57, records: 4 };
     case "send_bug_report":
       (window as unknown as { __BUG_REPORTS__?: unknown[] }).__BUG_REPORTS__ ??= [];
       (window as unknown as { __BUG_REPORTS__: unknown[] }).__BUG_REPORTS__.push(args);
@@ -307,7 +328,12 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "remote_volume_keys":
       return null;
     case "read_debug_log":
-      return "INFO atv_optimizer: wireless_connect 192.168.1.42:5555 ok\nINFO atv_optimizer: list_devices 1 device";
+      // The tracing file layer's format, so the debug log shows its colors.
+      return [
+        "2026-11-08T12:00:01.204512Z  INFO atv_optimizer_mobile: wireless_connect 192.168.1.42:5555 ok",
+        "2026-11-08T12:00:01.611087Z  INFO atv_optimizer_core::commands::devices: list_devices 1 device",
+        "2026-11-08T12:00:03.442310Z  WARN atv_optimizer_core::adb: slow reply from 192.168.1.42:5555 (2.4 s)",
+      ].join("\n");
     case "plugin:opener|open_url":
       return null;
     default:
@@ -315,7 +341,45 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
   }
 }
 
+// What a few visits to Apps leave in More › Unreviewed system apps: packages
+// these TVs call preinstalled that the catalog doesn't cover. One is named in
+// known-names.json, one is on a CleanYourTV list, one is neither.
+function seedUnreviewedApps(): void {
+  const key = "atv.unknownDiagnostics.v2";
+  const record = (token: string, family: string, os: string, count: number) => ({
+    kind: "installed_package",
+    token,
+    reason: "uncatalogued_package",
+    app_version: "0.1.8",
+    registry_version: null,
+    device_family: family,
+    device_os: os,
+    first_seen: "2026-11-24T19:02:11.000Z",
+    last_seen: "2026-12-01T20:40:37.000Z",
+    count,
+  });
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        schema_version: 1,
+        truncated: false,
+        records: [
+          record("com.android.providers.media", "shield", "11", 6),
+          record("com.nvidia.shield.remote.server", "shield", "11", 6),
+          record("com.android.hotwordenrollment.okgoogle", "google_tv", "12", 2),
+          record("com.sony.dtv.demomode", "android_tv", "10", 1),
+        ],
+      }),
+    );
+  } catch {
+    // No storage: the card shows nothing recorded.
+  }
+}
+
 export function installDemoMock(): void {
+  seedUnreviewedApps();
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
   w.__TAURI_INTERNALS__ = {
     invoke: (cmd: string, args: Record<string, unknown> = {}) => handleAsync(cmd, args),

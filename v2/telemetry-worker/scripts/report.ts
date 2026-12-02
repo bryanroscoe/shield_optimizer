@@ -9,11 +9,14 @@
 // --issue prints the weekly "Device support report" issue body instead: all
 // time and last-30-day windows, the tier each TV gets from --rules (default:
 // the repo's device-support.json) and a suggested tier. Criteria live in
-// report-lib.ts and docs/DEVICE-SUPPORT.md.
+// report-lib.ts and docs/DEVICE-SUPPORT.md. It ends with the preinstalled
+// apps people sent from the phone in the last 30 days (apps-report-lib.ts);
+// if those can't be loaded the section says so and the report still goes out.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { analyze, consoleRows, fetchReport, issueMarkdown } from "./report-lib.ts";
+import { APP_LISTS, appCatalog, appsMarkdown, fetchAppReports, summarizeAppReports, type AppsSectionInput } from "./apps-report-lib.ts";
 import { checkTierFile } from "./tiers-lib.ts";
 
 const args = process.argv.slice(2);
@@ -44,14 +47,14 @@ try {
     const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
     const repo = process.env.GITHUB_REPOSITORY ?? "bryanroscoe/shield_optimizer";
     const runId = process.env.GITHUB_RUN_ID;
-    process.stdout.write(
-      issueMarkdown(rows, all, recent, {
-        generatedAt: new Date(),
-        rulesUpdated: checked.doc.updated,
-        docsUrl: `${server}/${repo}/blob/main/docs/DEVICE-SUPPORT.md`,
-        runUrl: runId ? `${server}/${repo}/actions/runs/${runId}` : undefined,
-      }),
-    );
+    const generatedAt = new Date();
+    const issue = issueMarkdown(rows, all, recent, {
+      generatedAt,
+      rulesUpdated: checked.doc.updated,
+      docsUrl: `${server}/${repo}/blob/main/docs/DEVICE-SUPPORT.md`,
+      runUrl: runId ? `${server}/${repo}/actions/runs/${runId}` : undefined,
+    });
+    process.stdout.write(`${issue}\n${appsMarkdown(await appsSection(base, token, generatedAt))}`);
   } else {
     const body = await fetchReport(base, token, {
       group: flag("group") ?? "manufacturer,model,device,profile",
@@ -68,4 +71,25 @@ try {
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
+}
+
+async function appsSection(base: string, token: string, now: Date): Promise<AppsSectionInput> {
+  const days = 30;
+  try {
+    const lists = Object.fromEntries(
+      APP_LISTS.map((list) => [list, readRepoJson(`../../crates/core/data/app-lists/${list}.json`)]),
+    );
+    const catalog = appCatalog(lists, readRepoJson("../../crates/core/data/app-lists/known-names.json"));
+    const since = new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+    const { reports, truncated } = await fetchAppReports(base, token, { since, limit: 200 });
+    return { ok: true, days, since, truncated, summary: summarizeAppReports(reports, catalog) };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    console.error(`App reports: ${error}`);
+    return { ok: false, days, error };
+  }
+}
+
+function readRepoJson(relative: string) {
+  return JSON.parse(readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8"));
 }

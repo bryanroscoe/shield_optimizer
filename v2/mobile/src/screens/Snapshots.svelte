@@ -16,7 +16,6 @@
     snapshotName,
     type RestoreOutcomeRow,
   } from "../lib/snapshotPreview";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import { destructiveWarning } from "../../../shared/support";
@@ -266,7 +265,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Snapshots <span class="beta-tag">Beta</span></h3>
     <span style="width:44px"></span>

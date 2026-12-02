@@ -268,10 +268,10 @@
     </div>
 
     <div class="header-actions">
-      <FindRemoteButton />
       <button class="iconbtn" onclick={() => navigate("more")} aria-label="More">
         <span class="msr">settings</span>
       </button>
+      <FindRemoteButton />
     </div>
   </div>
 
@@ -304,7 +304,6 @@
         </div>
 
         <div class="health-details">
-          <span class="cta-eyebrow">Optimize</span>
           <span class="health-title">Review apps</span>
           <span class="health-desc">
             {#if session.bloatLoading}
@@ -341,37 +340,32 @@
         <button class="rb-btn" onclick={retryHealth}>Retry</button>
       </div>
     {:else}
-      <!-- Stat Tiles -->
-      <div class="stats-grid">
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr memory-icon">memory</span>
+      <!-- One strip for the three readings; it opens Diagnostics. -->
+      <button class="stats-strip" onclick={() => navigate("diagnostics")}>
+        <span class="stat">
           <span class="mono stat-value">{ramFreeText}</span>
           <span class="stat-desc">RAM free</span>
-        </button>
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr storage-icon">database</span>
+        </span>
+        <span class="stat">
           <span class="mono stat-value">{storageUsedText}</span>
           <span class="stat-desc">Storage used</span>
-        </button>
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr temp-icon">thermostat</span>
+        </span>
+        <span class="stat">
           <span class="mono stat-value">{tempText}</span>
           <span class="stat-desc">Temp</span>
-        </button>
-      </div>
+        </span>
+      </button>
     {/if}
 
     <span class="section-label">Tune</span>
     <div class="tune-grid">
       <button class="tune-tile" onclick={() => navigate("tweaks")}>
-        <span class="msr tune-icon" aria-hidden="true">tune</span>
-        <span class="tune-title">Tweaks</span>
+        <span class="tune-title"><span class="msr tune-icon" aria-hidden="true">tune</span>Tweaks</span>
         <span class="tune-desc">CEC, frame rate, audio, screensaver, DNS</span>
       </button>
       <button class="tune-tile" onclick={() => navigate("launcher")}>
-        <span class="msr tune-icon" aria-hidden="true">home</span>
         <span class="tune-title">
-          Launcher
+          <span class="msr tune-icon" aria-hidden="true">home</span>Launcher
           {#if !session.isPro}<span class="pro-marker">PRO</span>{/if}
         </span>
         <span class="tune-desc">Set a custom home screen</span>
@@ -464,6 +458,9 @@
 </div>
 
 <style>
+  .topline {
+    margin-bottom: 16px;
+  }
   .header-actions {
     display: flex;
     gap: 8px;
@@ -670,9 +667,9 @@
   .health-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 18px;
-    border-radius: 22px;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 18px;
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, #141519), #141519);
     border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
     margin-bottom: 8px;
@@ -682,23 +679,23 @@
   .cta-top {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 14px;
     align-items: center;
   }
   .review-count {
-    width: 80px;
-    min-height: 80px;
+    width: 64px;
+    min-height: 64px;
     flex: none;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border-radius: 18px;
+    border-radius: 14px;
     background: color-mix(in srgb, var(--accent) 11%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   }
   .count-value {
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 600;
     color: var(--accent);
     line-height: 1;
@@ -714,17 +711,9 @@
     flex: 1 1 150px;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 3px;
     min-width: 0;
     overflow-wrap: break-word;
-  }
-  .cta-eyebrow {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--accent);
   }
   .health-title {
     font-size: 17px;
@@ -759,7 +748,7 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    min-height: 50px;
+    min-height: 48px;
     padding: 0 16px;
     border: none;
     border-radius: 14px;
@@ -805,9 +794,9 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 6px;
-    padding: 14px;
-    border-radius: 16px;
+    gap: 4px;
+    padding: 12px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
     cursor: pointer;
@@ -819,12 +808,13 @@
     background: var(--surface-2);
   }
   .tune-icon {
-    font-size: 22px;
+    font-size: 18px;
     color: var(--accent);
   }
   .tune-title {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     font-size: 14px;
     font-weight: 600;
@@ -835,40 +825,43 @@
     color: var(--muted);
   }
 
-  /* Stats Grid */
-  .stats-grid {
-    display: flex;
-    gap: 10px;
-    margin-top: 8px;
-  }
-  .stat-tile {
-    flex: 1;
-    padding: 14px;
-    border-radius: 16px;
+  /* Device readings: one card, three cells split by hairlines. */
+  .stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin: 4px 0 0;
+    padding: 0;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
     cursor: pointer;
     text-align: left;
+    font-family: var(--sans);
     color: var(--text);
   }
-  .stat-tile:active {
+  .stats-strip:active {
     background: var(--surface-2);
   }
-  .stat-tile .msr {
-    font-size: 20px;
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px;
   }
-  .memory-icon { color: var(--teal); }
-  .storage-icon { color: var(--amber); }
-  .temp-icon { color: var(--teal); }
+  .stat + .stat {
+    border-left: 1px solid var(--line);
+  }
   .stat-value {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
   .stat-desc {
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 1.3;
     color: var(--muted);
   }
 
@@ -890,11 +883,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    min-height: 74px;
-    padding: 12px 6px;
+    gap: 5px;
+    min-height: 60px;
+    padding: 9px 6px;
     text-align: center;
-    border-radius: 15px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
     cursor: pointer;
@@ -911,7 +904,7 @@
     cursor: not-allowed;
   }
   .action-icon {
-    font-size: 22px;
+    font-size: 20px;
     color: var(--text-soft);
   }
   .action-text {

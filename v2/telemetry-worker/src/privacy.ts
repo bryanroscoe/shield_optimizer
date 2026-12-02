@@ -20,13 +20,14 @@ main{max-width:740px;margin:auto;padding:40px 24px 72px}h1{font-size:2rem;line-h
 h2{font-size:1.25rem;margin-top:2rem}a{overflow-wrap:anywhere}li{margin:.4rem 0}
 </style></head><body><main>
 <h1>ATV Optimizer Privacy Policy</h1>
-<p>Effective November 22, 2026. ATV Optimizer is operated by Bryan Roscoe.
+<p>Effective December 2, 2026. ATV Optimizer is operated by Bryan Roscoe.
 This policy describes the Android phone and tablet app, package <code>com.atvoptimizer.mobile</code>.</p>
 <h2>Your phone and TV</h2>
 <p>The app connects to a TV you authorize over your local network. Saved TVs, their addresses,
 names and hardware identifiers, debugging authorization keys, installed-app lists, settings,
 snapshots, screenshots and downloaded files are stored on your phone or exchanged with your TV.
-They are not uploaded to the developer. The app does not require a user account.</p>
+They are not uploaded to the developer, except a list of your TV's unreviewed preinstalled apps if
+you choose to send one (below). The app does not require a user account.</p>
 <p>Developer options and debugging give access to your TV. Only authorize devices you trust.
 Legacy network debugging may be unencrypted; use a trusted network. You can revoke debugging
 authorization in your TV's Developer options. Removing a saved TV does not revoke its debugging keys.</p>
@@ -59,6 +60,20 @@ Do not put private information in the description.</p>
 <p>A bug report is sent over HTTPS to the same service as reports, which does not store your request
 IP address or location. It is stored with your installation's Support ID so the developer can match
 it to your request. Bug reports are deleted after ${logDays} days, or sooner on request (below).</p>
+<h2>Unreviewed system apps you send</h2>
+<p>When the app lists apps on your TV, it keeps a record on your phone of apps that came
+preinstalled on the TV and that its app catalog does not cover yet. Apps you installed yourself
+are not recorded. Nothing is sent unless you open <strong>Unreviewed system apps</strong>, review
+the list and press <strong>Send to developer</strong>, whether or not automatic reports are on.
+The report contains, for each app, its package name, why it was recorded, the app and catalog
+versions, the TV's device family (such as Shield or Google TV) and Android version, plus your
+Support ID, the app version, your phone's Android version, the time it was sent and whether
+automatic reports are on. It contains no TV serial numbers, hardware IDs, network addresses, TV
+names or apps you installed. The developer uses these reports to review apps for the catalog. A
+weekly public summary on the project's GitHub may list an app's package name with how many
+installations and reports sent it, the device families and Android versions it was seen on and the
+date it was last sent, only for apps sent from at least two installations, and never with a Support ID.
+They are stored with your Support ID and deleted after ${logDays} days, or sooner on request (below).</p>
 <h2>Purchases</h2>
 <p>Google Play processes the optional one-time Pro purchase under Google's terms and privacy
 policy. The app does not receive your card or bank details. It verifies and stores the signed
@@ -69,7 +84,7 @@ payment records and purchase history; uninstalling the app does not delete Googl
 <p>Raw reports are retained for ${days} days and removed by a daily cleanup. Aggregated device and
 error statistics are retained longer. Some device statistics retain the random installation ID;
 they are not all automatically anonymized when raw reports expire.</p>
-<p>For a privacy question or to request deletion of reports and bug reports associated with your installation,
+<p>For a privacy question or to request deletion of reports, bug reports and app reports associated with your installation,
 email <a href="mailto:${contact}">${contact}</a>. Include the <strong>Support ID</strong> shown in
 <strong>More → Privacy</strong>. Copy it before turning reports off or clearing app data.
 If you previously reset the ID, include any older IDs you saved. Without an ID we may be unable

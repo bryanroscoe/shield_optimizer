@@ -32,6 +32,9 @@ test("mobile type check, production and demo builds need no desktop generated fi
   // The demo layer reads the protected and caution tables from the Rust source.
   await mkdir(join(isolatedDesktop, "crates/core/src/engine"), { recursive: true });
   await cp(join(desktop, "crates/core/src/engine/safety.rs"), join(isolatedDesktop, "crates/core/src/engine/safety.rs"));
+  // More › Unreviewed system apps names packages from the same file the backend does.
+  await mkdir(join(isolatedDesktop, "crates/core/data/app-lists"), { recursive: true });
+  await cp(join(desktop, "crates/core/data/app-lists/known-names.json"), join(isolatedDesktop, "crates/core/data/app-lists/known-names.json"));
   for (const name of ["package.json", "tsconfig.json", "svelte.config.js"]) await cp(join(desktop, name), join(isolatedDesktop, name));
   await symlink(join(mobile, "node_modules"), join(isolatedMobile, "node_modules"), process.platform === "win32" ? "junction" : "dir");
   const env = { ...process.env };
@@ -47,6 +50,7 @@ test("mobile type check, production and demo builds need no desktop generated fi
   assert.ok(production.includes("com.realtek.leanbacklauncher.partnercustomizer"), "source package information ships offline");
   assert.ok(production.includes("Copyright (c) 2026 Gathin"), "the source copyright ships in the app");
   assert.ok(production.includes("Permission is hereby granted"), "the full MIT notice ships with the source information");
+  assert.ok(production.includes("Voice enrollment for the"), "known package names ship offline");
   await execute(process.execPath, [vite, "build", "--outDir", "demo-build"], { cwd: isolatedMobile, env: { ...env, VITE_DEMO: "1" }, maxBuffer: 4 * 1024 * 1024 });
   const demo = await bundleText(join(isolatedMobile, "demo-build"));
   assert.ok(demo.includes("Unlock every Pro tool."), "explicit demo builds must retain their fixture");

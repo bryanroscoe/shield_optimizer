@@ -29,6 +29,9 @@ pub const BUG_SCHEMA: u32 = 2;
 pub enum UploadKind {
     Logs,
     Bug,
+    /// Unreviewed preinstalled apps the user chose to send
+    /// ([`super::app_review`]).
+    Apps,
 }
 
 impl UploadKind {
@@ -38,6 +41,7 @@ impl UploadKind {
         match self {
             UploadKind::Logs => "Log upload",
             UploadKind::Bug => "Bug report",
+            UploadKind::Apps => "App report",
         }
     }
 }
@@ -112,6 +116,30 @@ pub fn bug_body<'a>(
         schema: BUG_SCHEMA,
         kind: Some(UploadKind::Bug),
         note,
+        install_id: meta.install_id,
+        app: meta.app,
+        app_version: meta.app_version,
+        os: meta.os,
+        ts: meta.ts,
+        reports_enabled: meta.reports_enabled,
+        text,
+    })
+}
+
+/// Send unreviewed apps: schema 2, `kind: "apps"`, no note. `text` is
+/// [`super::app_review::app_review_text`]'s output, which the server checks
+/// field by field again.
+pub fn apps_body<'a>(meta: &UploadMeta<'a>, text: &'a str) -> Result<UploadBody<'a>, String> {
+    if text.trim().is_empty() {
+        return Err("There are no records to send.".to_string());
+    }
+    if text.len() > text_limit(meta.app) {
+        return Err("App report failed: the report is too large to send.".to_string());
+    }
+    Ok(UploadBody {
+        schema: BUG_SCHEMA,
+        kind: Some(UploadKind::Apps),
+        note: None,
         install_id: meta.install_id,
         app: meta.app,
         app_version: meta.app_version,
@@ -320,6 +348,7 @@ pub fn refusal_message(kind: UploadKind, status: u16, body: &str) -> String {
         (UploadKind::Logs, 429, _) => "Log upload limit reached for today. Try again tomorrow, or attach the bug report instead.".to_string(),
         (UploadKind::Bug, 429, Some("upload_global_cap")) => "Bug report limit reached: the developer's server has taken all the reports it can for today. Try again tomorrow, or report it on GitHub instead.".to_string(),
         (UploadKind::Bug, 429, _) => "Bug report limit reached: this app has sent today's maximum. Try again tomorrow, or report it on GitHub instead.".to_string(),
+        (UploadKind::Apps, 429, _) => "App report limit reached for today. Try again tomorrow.".to_string(),
         (kind, 400, Some(code)) => format!("{} failed: the server refused it ({code}).", kind.noun()),
         (kind, status, _) => format!("{} failed: the server responded with {status}.", kind.noun()),
     }
@@ -382,6 +411,27 @@ mod tests {
         assert_eq!(json["ts"], "2026-11-22T10:00:00.000Z");
         assert_eq!(json["reports_enabled"], false);
         assert_eq!(json["text"], "summary");
+    }
+
+    #[test]
+    fn an_app_report_is_schema_two_kind_apps_without_a_note() {
+        let body = apps_body(&meta(AppKind::Mobile), "{}").unwrap();
+        let json = serde_json::to_value(&body).unwrap();
+        assert_eq!(json["schema"], 2);
+        assert_eq!(json["kind"], "apps");
+        assert!(json.get("note").is_none(), "{json}");
+        assert_eq!(json["text"], "{}");
+        assert!(apps_body(&meta(AppKind::Mobile), "  ").is_err());
+        let big = "x".repeat(MOBILE_TEXT_MAX_BYTES + 1);
+        assert!(apps_body(&meta(AppKind::Mobile), &big).is_err());
+        assert_eq!(
+            refusal_message(UploadKind::Apps, 429, r#"{"error":"upload_daily_cap"}"#),
+            "App report limit reached for today. Try again tomorrow."
+        );
+        assert_eq!(
+            refusal_message(UploadKind::Apps, 400, r#"{"error":"bad_apps_report"}"#),
+            "App report failed: the server refused it (bad_apps_report)."
+        );
     }
 
     #[test]

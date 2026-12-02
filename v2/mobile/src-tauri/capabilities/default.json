@@ -15,6 +15,9 @@
         },
         {
           "url": "http://*"
+        },
+        {
+          "url": "mailto:bryanroscoe+atv@gmail.com[?]*"
         }
       ]
     }

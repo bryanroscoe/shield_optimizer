@@ -87,6 +87,13 @@ for the last 30 days, applies the repo's rules, and rewrites one standing issue 
 support report**. Comments on the issue are kept; only the body is replaced. It never changes a
 tier.
 
+The issue ends with **Unreviewed preinstalled apps people sent (last 30 days)**: the app reports
+the phone app's More › Unreviewed system apps › Send to developer uploaded, one row per package
+with how many installs and reports named it, the device families and Android versions, and the
+verdict `v2/crates/core/data/app-lists/` gives it today. They are leads for catalog review, not
+evidence that an app is safe. If the reports can't be loaded, the section says so and the rest of
+the issue still updates.
+
 Columns:
 
 - **Manufacturer, Model, Device**: exactly as TVs reported them (`ro.product.*`; Device is the

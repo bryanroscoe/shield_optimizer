@@ -144,8 +144,7 @@
       "gate": "Free",
       "backend": "src-tauri/src/lib.rs",
       "callers": [
-        "src/components/BugReportSheet.svelte",
-        "src/components/SupportReports.svelte"
+        "src/components/BugReportSheet.svelte"
       ]
     },
     {
@@ -173,6 +172,24 @@
       "backend": "src-tauri/src/bug_report_commands.rs",
       "callers": [
         "src/components/BugReportSheet.svelte"
+      ]
+    },
+    {
+      "command": "prepare_app_review",
+      "api": "prepareAppReview",
+      "gate": "Free",
+      "backend": "src-tauri/src/app_review_commands.rs",
+      "callers": [
+        "src/screens/More.svelte"
+      ]
+    },
+    {
+      "command": "send_app_review",
+      "api": "sendAppReview",
+      "gate": "Free",
+      "backend": "src-tauri/src/app_review_commands.rs",
+      "callers": [
+        "src/screens/More.svelte"
       ]
     },
     {

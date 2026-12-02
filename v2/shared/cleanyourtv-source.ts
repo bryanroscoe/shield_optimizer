@@ -1,5 +1,5 @@
 // Loads the bundled CleanYourTV catalog and the lists' original text on
-// demand, so neither app ships the 2.7 MB index and 427 source files in the
+// demand, so neither app ships the 3.5 MB index and 529 source files in the
 // screens that start up first.
 
 import type { ProfileCatalog, SourceProfile } from "./profile-catalog";

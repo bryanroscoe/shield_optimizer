@@ -16,7 +16,6 @@
   import { deviceTypeLabel } from "../lib/types";
   import type { Screen } from "../lib/router.svelte";
   import type { SavedDevice } from "../lib/types";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import SupportStatus from "../components/SupportStatus.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
@@ -190,7 +189,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Devices</h3>
     <button class="iconbtn" onclick={() => navigate("addtv")} aria-label="Add a TV">

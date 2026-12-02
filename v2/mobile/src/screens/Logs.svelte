@@ -1,6 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
+  import LogView from "../components/LogView.svelte";
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
@@ -69,7 +69,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Device logs</h3>
     <span style="width:44px"></span>
@@ -129,11 +128,11 @@
       {#if partial}
         <p class="error" role="alert">Partial snapshot: {partial}.</p>
       {/if}
-      {#if pollState.value.data.output.stderr}<pre class="log-view mono diagnostic">{pollState.value.data.output.stderr}</pre>{/if}
+      {#if pollState.value.data.output.stderr}<LogView text={pollState.value.data.output.stderr} label="Log read messages" maxHeight="8rem" />{/if}
       <label class="search">Find in this snapshot
         <input type="search" bind:value={search} placeholder="Filter displayed lines" autocapitalize="off" autocomplete="off" spellcheck="false" />
       </label>
-      <pre class="log-view mono" aria-label="Log output">{displayed || (text ? "No displayed lines match your search." : "No entries matched these filters in the recent log buffer.")}</pre>
+      <LogView text={displayed || (text ? "No displayed lines match your search." : "No entries matched these filters in the recent log buffer.")} label="Log output" maxHeight="60vh" />
     </div>
   {/if}
 </div>
@@ -229,24 +228,6 @@
   }
   .snapshot-meta {
     overflow-wrap: anywhere;
-  }
-  .log-view {
-    max-height: 60vh;
-    overflow: auto;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 12px;
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--text-soft);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    margin: 0;
-    user-select: text;
-  }
-  .log-view.diagnostic {
-    max-height: 8rem;
   }
   .error {
     margin: 0;

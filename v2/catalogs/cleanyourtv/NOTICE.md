@@ -2,7 +2,7 @@
 
 The files under `upstream/` reproduce selected text from Gathin23/cleanyourtv,
 copyright (c) 2026 Gathin, at commit
-`8672e68e8a24c1258e4662cd11daa4ed13795dad`.
+`b3ba652f81ef752d45ac93a950dd9256a09b3ada`.
 
 The full upstream MIT notice is retained verbatim in `upstream/LICENSE`.
 It applies to the copied files and their derived observations in `catalog.json`.

@@ -187,7 +187,7 @@ test("a Pro owner can leave a tip at Play's prices; it says thanks and changes n
   assert.equal(await card.getByRole("button", { name: /^Tip / }).count(), 0, "tips stay folded away until asked for");
   await link.click();
   assert.equal(await link.getAttribute("aria-expanded"), "true");
-  await card.getByText("Optional. A tip doesn't unlock anything.").waitFor();
+  await card.getByText("Tips go toward continued development and don't unlock anything.").waitFor();
   const prices = await card.getByRole("button", { name: /^Tip / }).allTextContents();
   assert.deepEqual(prices.map((p) => p.trim()), ["€2,00", "€5,00", "€20,00"], "only the tips Play priced, in order");
   await card.getByRole("button", { name: "Tip €5,00" }).click();

@@ -21,7 +21,6 @@
   import { type MediaCapabilities } from "../../../shared/media";
   import { memoryUsage, storageUsage, temperatureContext, metricNumber, formatTemperature } from "../lib/healthPresentation";
   import { preferences } from "../lib/preferences.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
 
   let { navigate, back }: {
     navigate: (screen: Screen) => void;
@@ -353,7 +352,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Diagnostics</h3>
     {#if session.connectedDevice}

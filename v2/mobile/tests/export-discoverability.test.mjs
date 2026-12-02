@@ -39,6 +39,12 @@ async function open(t, screen = "dashboard", options = {}) {
         case "pull_file": if (failPull) throw "Copy failed (simulated)"; return { name: "report (2).txt", path: "/data/user/0/com.atvoptimizer.mobile/downloads/report (2).txt", size_bytes: 10 };
         case "read_debug_log": return "Synthetic log text";
         case "plugin:opener|open_url": return null;
+        case "prepare_app_review": {
+          if (window.failPrepare) throw "App report has an invalid Android version.";
+          const text = JSON.stringify({ schema_version: 1, truncated: args.truncated, records: args.records.map(r => ({ kind: "installed_package", ...r })) }, null, 2);
+          return { id: 7, text, bytes: text.length, records: args.records.length, sendable: true, support_id: "1234-5678", app_version: "0.1.8", os: "android 15", reports_enabled: false };
+        }
+        case "send_app_review": await window.sendGate; return { support_id: "12345678-0000-4000-8000-000000000000", report_id: 9, records: 1 };
         default: return { ok: true, message: "done" };
       }
     } };
@@ -132,36 +138,84 @@ test("report clipboard failure exposes the selectable preview without false copy
   assert.equal(await page.getByText("Report copied.", { exact: true }).count(), 0); assert.deepEqual(await page.evaluate(() => copied), []);
 });
 
-test("diagnostic JSON and debug log Copy actions state clipboard-only output and report failures", async t => {
+test("unreviewed system apps: only preinstalled ones, the exact upload shown, then Send or Copy", async t => {
   const page = await open(t);
   await page.evaluate(async () => {
-    const { recordUnknownDiagnostic } = await import("/src/lib/unknownDiagnostics.ts");
-    recordUnknownDiagnostic({ kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0", deviceFamily: "shield" });
+    const { recordUnknownDiagnostics } = await import("/src/lib/unknownDiagnostics.ts");
+    recordUnknownDiagnostics([
+      { kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0", deviceFamily: "shield", deviceOs: "11", system: true },
+      { kind: "installed_package", token: "com.example.sideload", reason: "uncatalogued_package", appVersion: "0.1.0", deviceFamily: "shield", deviceOs: "11", system: false },
+    ]);
   });
-  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v1"));
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
   await page.evaluate(() => router.navigate("more"));
-  await page.getByRole("button", { name: "Review records" }).click();
-  const review = page.locator(".diagnostics-review");
-  const privacy = review.getByRole("list", { name: "What the records contain" });
-  assert.match(await privacy.innerText(), /Includes app or process names/);
-  assert.match(await privacy.innerText(), /Excludes network addresses, serial numbers, license keys, and full debug logs/);
-  assert.equal(await review.getByText(/puts the text on your clipboard/).count(), 0);
-  const help = review.getByRole("button", { name: "Before you share" });
-  assert.equal(await help.getAttribute("aria-expanded"), "false");
-  await help.click();
-  const sheet = page.getByRole("dialog", { name: "Before you share" });
-  await sheet.getByText(/Copy diagnostic JSON puts the text on your clipboard; it does not save a file/).waitFor();
-  await sheet.getByRole("button", { name: "Done" }).click();
-  await sheet.waitFor({ state: "detached" });
+  const card = page.getByTestId("unreviewed-apps");
+  assert.match(await card.locator(".diagnostics-count").innerText(), /^1 recorded\. Kept on this phone until you send them\.$/);
+  assert.equal(await card.getByRole("button", { name: "Send to developer" }).count(), 0, "nothing to send before review");
+  await card.getByRole("button", { name: "Review and send" }).click();
+  const rows = card.getByRole("list", { name: "Recorded apps" }).getByRole("listitem");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.first().innerText(), /com\.example\.fixture[\s\S]*Unknown/);
+  const preview = card.locator(".diagnostics-json");
+  await preview.getByText(/com\.example\.fixture/).waitFor();
+  const text = await preview.innerText();
+  assert.doesNotMatch(text, /sideload|first_seen|last_seen|count|SYNTHETIC|MOCK/);
+  const [prepared] = await page.evaluate(() => calls.filter(c => c.command === "prepare_app_review").map(c => c.args));
+  assert.deepEqual(prepared, {
+    records: [{ token: "com.example.fixture", reason: "uncatalogued_package", app_version: "0.1.0", registry_version: null, device_family: "shield", device_os: "11" }],
+    truncated: false,
+  });
+  assert.match(await card.locator(".send-meta").innerText(), /Support ID\s+1234-5678/);
   for (const width of [320, 384]) {
     await page.setViewportSize({ width, height: 812 });
-    assert.equal(await page.locator(".diagnostics-review .log-toolbar").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    for (const toolbar of await card.locator(".log-toolbar").all()) {
+      assert.equal(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    }
   }
-  const json = await page.locator(".diagnostics-json").innerText(); await page.getByRole("button", { name: "Copy diagnostic JSON" }).click();
-  await page.getByText("Diagnostic JSON copied.", { exact: true }).waitFor(); assert.equal(await page.evaluate(() => copied.at(-1)), json);
-  await page.evaluate(() => { failCopy = true; }); await page.getByRole("button", { name: "Copy diagnostic JSON" }).click();
-  await page.getByText("Couldn't copy. You can select and copy the text below.", { exact: true }).waitFor();
-  await page.getByText(/Copy puts log text on your clipboard; it doesn't save a file/).waitFor();
+  await card.getByRole("button", { name: /Copy$/ }).click();
+  await page.getByText("Report copied.", { exact: true }).waitFor(); assert.equal(await page.evaluate(() => copied.at(-1)), text);
+  await page.evaluate(() => { failCopy = true; }); await card.getByRole("button", { name: /Copy$/ }).click();
+  await card.getByText("Couldn't copy. You can select the text above.", { exact: true }).waitFor();
+  await page.evaluate(() => { failCopy = false; window.sendGate = new Promise(resolve => { window.releaseSend = resolve; }); });
+  await card.getByRole("button", { name: "Send to developer" }).click();
+  await card.getByRole("button", { name: /Sending/ }).waitFor();
+  assert.equal(await card.getByRole("button", { name: /Refresh$/ }).isDisabled(), true, "no Refresh mid-Send");
+  assert.equal(await card.getByRole("button", { name: /Clear$/ }).isDisabled(), true, "no Clear mid-Send");
+  await page.evaluate(() => window.releaseSend());
+  await card.getByText("Sent 1 app · report #9.", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => calls.filter(c => c.command === "send_app_review").map(c => c.args)), [{ id: 7 }]);
+  assert.equal(await card.getByRole("button", { name: "Send to developer" }).count(), 0, "one Send per review");
+  await card.getByText("Nothing recorded yet.", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")).records), [], "sent records leave the phone's list");
+});
+
+test("unreviewed system apps: a refused review shows only the error, never local records", async t => {
+  const page = await open(t);
+  await page.evaluate(async () => {
+    const { recordUnknownDiagnostics } = await import("/src/lib/unknownDiagnostics.ts");
+    recordUnknownDiagnostics([{ kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0", deviceFamily: "shield", deviceOs: "11", system: true }]);
+  });
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  await page.evaluate(() => { window.failPrepare = true; router.navigate("more"); });
+  const card = page.getByTestId("unreviewed-apps");
+  await card.getByRole("button", { name: "Review and send" }).click();
+  await card.getByText("App report has an invalid Android version.", { exact: true }).waitFor();
+  const section = card.getByRole("region", { name: "What Send uploads" });
+  assert.equal(await section.locator(".diagnostics-json").count(), 0);
+  assert.doesNotMatch(await section.innerText(), /first_seen|last_seen|count/);
+  assert.equal(await section.getByRole("button", { name: /Copy$/ }).count(), 0);
+  assert.equal(await section.getByRole("button", { name: "Send to developer" }).count(), 0);
+});
+
+test("debug log Copy states clipboard-only output and reports failures", async t => {
+  const page = await open(t);
+  await page.evaluate(() => router.navigate("more"));
+  await page.evaluate(() => { failCopy = true; });
+  await page.getByText("Private: may contain TV names, addresses, and app activity.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "About debug logs" }).click();
+  await page.getByRole("dialog", { name: "About debug logs" }).getByText(/Copy puts log text on your clipboard; it doesn't save a file/).waitFor();
+  await page.getByRole("dialog", { name: "About debug logs" }).getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Show debug log" }).click();
   await page.locator(".more-card").filter({ has: page.getByText("Debug log", { exact: true }) }).getByRole("button", { name: "Copy" }).click(); await page.getByText("Couldn't copy to clipboard.", { exact: true }).waitFor();
   await page.evaluate(() => { failCopy = false; }); await page.locator(".more-card").filter({ has: page.getByText("Debug log", { exact: true }) }).getByRole("button", { name: "Copy" }).click();
@@ -181,14 +235,14 @@ if (process.env.EXPORT_COPY_EVIDENCE === "1") test("capture simulated private-sa
   await report.getByRole("button", { name: "Close", exact: true }).click();
   await page.evaluate(async () => {
     const { recordUnknownDiagnostic } = await import("/src/lib/unknownDiagnostics.ts");
-    recordUnknownDiagnostic({ kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0" });
+    recordUnknownDiagnostic({ kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0", system: true });
   });
-  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v1"));
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
   await page.evaluate(() => router.navigate("more"));
-  await page.getByRole("button", { name: "Review records" }).click();
-  const diagnostics = page.locator(".more-card").filter({ has: page.getByText("Unknown app diagnostics", { exact: true }) });
+  await page.getByRole("button", { name: "Review and send" }).click();
+  const diagnostics = page.getByTestId("unreviewed-apps");
   await diagnostics.evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
-  await page.screenshot({ path: `${dir}/copy-only-diagnostic-json-simulated.png`, animations: "disabled" }); await page.waitForTimeout(700);
+  await page.screenshot({ path: `${dir}/unreviewed-apps-preview-simulated.png`, animations: "disabled" }); await page.waitForTimeout(700);
   await page.getByRole("button", { name: "Show debug log" }).click();
   const log = page.locator(".more-card").filter({ has: page.getByText("Debug log", { exact: true }) });
   await log.screenshot({ path: `${dir}/copy-only-debug-log-simulated.png`, animations: "disabled" }); await page.waitForTimeout(700);

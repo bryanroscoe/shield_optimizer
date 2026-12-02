@@ -199,30 +199,60 @@ test("switching TVs and then backgrounding drops the old snapshot and the late r
   assert.equal((await calls(page, "read_device_logs")).at(-1).serial, "B:5555");
 });
 
-test("a bug report is dropped when the TV changes", async (t) => {
+test("Report a bug drops a summary built for the previous TV", async (t) => {
   const page = await open(t, "more");
-  await page.getByRole("button", { name: "Review bug report" }).click();
-  await page.getByLabel("Bug report", { exact: true }).waitFor();
+  await page.evaluate(() => {
+    window.prepared = 0;
+    window.handlers.prepare_bug_report = (args) => ({ id: ++window.prepared, text: `## Summary for ${args.serial}\n`, bytes: 20 });
+    window.handlers.redact_bug_note = (args) => args.note || null;
+  });
+  await page.getByRole("button", { name: "Report a bug" }).click();
+  const sheet = page.getByRole("dialog", { name: "Report a bug" });
+  await sheet.getByRole("button", { name: /Show exactly what's sent/ }).click();
+  const preview = sheet.getByLabel("Report preview");
+  await preview.getByText("## Summary for A:5555").waitFor();
   await page.evaluate(async () => {
     const { session } = await import("/src/lib/session.svelte.ts");
     await session.connect("A", 5555);
   });
-  assert.equal(await page.getByLabel("Bug report", { exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Copy bug report" }).count(), 0);
+  // A reconnect passes through more than one connection state; each drops
+  // the summary, and the preview is rebuilt for the one that settles.
+  await page.waitForFunction(() => window.prepared >= 2);
+  await preview.getByText("## Summary for A:5555").waitFor();
+  await sheet.getByLabel("What went wrong?").fill("Stale?");
+  await sheet.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "send_bug_report"));
+  assert.equal((await calls(page, "send_bug_report"))[0].id, await page.evaluate(() => window.prepared),
+    "the summary for the current connection");
 });
 
-test("the private report is reviewed, then copied with TV details", async (t) => {
+test("the debug log is colored, hides again, and never becomes HTML", async (t) => {
   const page = await open(t, "more");
-  assert.deepEqual(await calls(page, "collect_diagnostics"), [], "opening More never builds a report");
-  await page.getByRole("button", { name: "Review private report" }).click();
-  const report = page.getByLabel("Bug report", { exact: true });
-  await report.waitFor();
-  assert.deepEqual(await calls(page, "collect_diagnostics"), [{ serial: "A:5555" }]);
-  assert.match(await report.innerText(), /PRIVATE-TV-ID/);
-  assert.equal(await page.evaluate(() => window.clipboardText), null, "review alone copies nothing");
-  await page.getByRole("button", { name: "Copy private report" }).click();
-  await page.waitForFunction(() => window.clipboardText !== null);
-  assert.match(await page.evaluate(() => window.clipboardText), /App version: test/);
+  await page.evaluate(() => {
+    window.handlers.read_debug_log = () => [
+      "2026-11-08T12:00:01.204512Z  INFO atv_optimizer_mobile: connected",
+      "2026-11-08T12:00:03.442310Z ERROR atv_optimizer_core::adb: <img src=x onerror=alert(1)> failed",
+    ].join("\n");
+  });
+  const card = page.locator(".more-card").filter({ has: page.getByText("Debug log", { exact: true }) });
+  await card.getByRole("button", { name: "Show debug log" }).click();
+  const view = card.getByLabel("Debug log");
+  await view.getByText("# Native log").waitFor();
+  assert.equal(await view.locator("img").count(), 0);
+  assert.match(await view.innerText(), /<img src=x/);
+  const colors = await view.evaluate((el) => {
+    const color = (selector) => getComputedStyle(el.querySelector(selector)).color;
+    return { error: color(".l-error"), info: color(".l-info"), section: color(".l-section"), plain: getComputedStyle(el).color };
+  });
+  assert.notEqual(colors.error, colors.info);
+  assert.notEqual(colors.section, colors.plain);
+  await card.getByRole("button", { name: "Hide" }).click();
+  assert.equal(await card.getByLabel("Debug log").count(), 0);
+  const show = card.getByRole("button", { name: "Show debug log" });
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes("Show debug log"));
+  await show.click();
+  await card.getByLabel("Debug log").waitFor();
+  assert.equal((await calls(page, "read_debug_log")).length, 2, "showing again reads a fresh log");
 });
 
 test("failed onboarding exposes privacy, debug log and a public report without losing the scan", async (t) => {
@@ -235,15 +265,21 @@ test("failed onboarding exposes privacy, debug log and a public report without l
   await panel.getByRole("switch", { name: /anonymous/i }).waitFor();
   await panel.getByRole("button", { name: "Show debug log" }).click();
   assert.equal((await calls(page, "read_debug_log")).length, 1);
-  await panel.getByRole("button", { name: "Review bug report" }).click();
-  const preview = panel.getByLabel("Bug report", { exact: true });
-  await preview.waitFor();
+  assert.equal(await panel.getByRole("button", { name: "Review bug report" }).count(), 0, "one bug-report path");
+  await panel.getByRole("button", { name: "Report a bug" }).click();
+  const sheet = page.getByRole("dialog", { name: "Report a bug" });
+  await sheet.getByLabel("What went wrong?").fill("No TVs found");
+  await sheet.getByRole("button", { name: "Open GitHub issue" }).click();
+  await sheet.getByText("The GitHub form opened.", { exact: false }).waitFor();
   assert.deepEqual(await calls(page, "collect_diagnostics"), [{ serial: null, publicReport: true }]);
-  assert.match(await preview.innerText(), /wireless_discover: ok/);
-  assert.doesNotMatch(await preview.innerText(), /PRIVATE-TV-ID/);
-  assert.equal(await panel.evaluate((sheet) => sheet.scrollWidth <= sheet.clientWidth), true);
-  await panel.getByRole("button", { name: "Copy bug report" }).click();
-  assert.match(await page.evaluate(() => window.clipboardText), /App version: test/);
+  const opened = (await calls(page, "plugin:opener|open_url")).at(-1).url;
+  const diagnostics = new URL(opened).searchParams.get("diagnostics");
+  assert.match(diagnostics, /wireless_discover: ok/);
+  assert.doesNotMatch(diagnostics, /PRIVATE-TV-ID/);
+  assert.equal(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   await panel.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByText("No TVs found", { exact: true }).waitFor();
   assert.equal((await calls(page, "wireless_discover")).length, 1);

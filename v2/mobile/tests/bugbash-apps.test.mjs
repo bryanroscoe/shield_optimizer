@@ -3,7 +3,7 @@
 // the search field shows focus, Free sees the PRO marker on Disable, the
 // report sheet keeps privacy visible and how-it-works on demand, reports use
 // the page's live state, removals drop shared caches even after a redial, and
-// sideloaded apps survive the unknown-package log's trimming.
+// only preinstalled packages reach the unreviewed-app log.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
@@ -29,12 +29,12 @@ const others = [
   { package: "com.android.helper", name: "System Helper", system: true, enabled: true },
 ];
 
-async function openApps(t, { entitlement = "pro", viewport = { width: 384, height: 812 }, catalogFails = false, otherPackages = others } = {}) {
+async function openApps(t, { entitlement = "pro", viewport = { width: 384, height: 812 }, catalogFails = false, otherPackages = others, device = {} } = {}) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   t.after(() => context.close());
-  await page.addInitScript(({ entitlement, catalogFails, catalogEntry, otherPackages }) => {
+  await page.addInitScript(({ entitlement, catalogFails, catalogEntry, otherPackages, device }) => {
     localStorage.clear();
     window.calls = [];
     window.handlers = {};
@@ -46,9 +46,10 @@ async function openApps(t, { entitlement = "pro", viewport = { width: 384, heigh
         case "get_entitlement": return entitlement;
         case "wireless_connect": return { ok: true };
         case "wireless_status": return { connected: true };
-        case "list_devices": return [{ id: 1, serial: "TV:5555", name: "TV", model: "Shield", status: "device", connection: "network", device_type: "shield", tv_evidence: "tv", properties: { android_release: "11", serial_number: "HW-APPS-1" } }];
+        case "list_devices": return [{ id: 1, serial: "TV:5555", name: "TV", model: "Shield", status: "device", connection: "network", device_type: "shield", tv_evidence: "tv", properties: { android_release: "11", serial_number: "HW-APPS-1" }, ...device }];
         case "health_report": return { ram: {}, storage: {}, display: {}, top_memory: [] };
         case "list_other_packages": return otherPackages.map((app) => ({ ...app }));
+        case "user_installed_packages": return otherPackages.filter((app) => !app.system).map((app) => app.package);
         case "app_list_for_device":
           if (catalogFails) throw "adb: error: closed (os error 104)";
           return [{ ...catalogEntry }];
@@ -61,7 +62,7 @@ async function openApps(t, { entitlement = "pro", viewport = { width: 384, heigh
         default: return { ok: true, message: "" };
       }
     } };
-  }, { entitlement, catalogFails, catalogEntry, otherPackages });
+  }, { entitlement, catalogFails, catalogEntry, otherPackages, device });
   await page.goto(origin);
   await page.evaluate(async (entitlement) => {
     const { session } = await import("/src/lib/session.svelte.ts");
@@ -230,22 +231,49 @@ test("a disable that landed with a warning is titled as done, not as a failure",
   await warning.waitFor({ state: "detached" });
 });
 
-test("sideloaded apps survive the unknown-package log's 100-record trim on a TV with many system packages", async (t) => {
-  // list_other_packages puts third-party packages first, so oldest-first
-  // trimming alone would drop exactly these.
-  const sideloaded = ["com.teamsmart.videomanager.tv", "org.fdroid.fdroid", "com.spocky.projengmenu"];
+test("only packages the TV calls preinstalled are recorded for review, never apps the user installed", async (t) => {
+  const sideloaded = ["com.teamsmart.videomanager.tv", "org.fdroid.fdroid", "ca.devmesh.overseerrtv"];
   const otherPackages = [
     ...sideloaded.map((pkg, i) => ({ package: pkg, name: `Sideloaded ${i}`, system: false, enabled: true })),
-    ...Array.from({ length: 140 }, (_, i) => ({ package: `com.vendor.system${i}`, name: null, system: true, enabled: true })),
+    ...Array.from({ length: 3 }, (_, i) => ({ package: `com.vendor.system${i}`, name: null, system: true, enabled: true })),
   ];
   const page = await openApps(t, { otherPackages });
-  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v1"));
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v1")));
-  const tokens = stored.records.map((r) => r.token);
-  assert.equal(stored.records.length, 100);
-  assert.equal(stored.truncated, true);
-  for (const pkg of sideloaded) assert.ok(tokens.includes(pkg), `${pkg} kept`);
-  assert.ok(stored.records.every((r) => !("system" in r)), "the priority hint is never stored");
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")));
+  assert.deepEqual(stored.records.map((r) => r.token).sort(), ["com.vendor.system0", "com.vendor.system1", "com.vendor.system2"]);
+  assert.ok(stored.records.every((r) => !("system" in r)), "the install-source hint is never stored");
+});
+
+test("a device that reported it isn't a TV records nothing; an unknown one still records", async (t) => {
+  const notTv = await openApps(t, { device: { tv_evidence: "not_tv", device_type: "unknown" } });
+  await notTv.locator('.app-row[data-package="com.teamsmart.videomanager.tv"]').waitFor();
+  await notTv.waitForTimeout(200);
+  assert.equal(await notTv.evaluate(() => localStorage.getItem("atv.unknownDiagnostics.v2")), null);
+
+  const unknown = await openApps(t, {
+    device: { tv_evidence: "unknown", device_type: "unknown", properties: { android_release: "VanillaIceCream", serial_number: "HW-APPS-2" } },
+  });
+  await unknown.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  const stored = await unknown.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")));
+  assert.ok(stored.records.length > 0);
+  assert.ok(stored.records.every((r) => r.device_os === null), "a codename isn't an Android release: unknown, not refused");
+});
+
+test("nothing is recorded when the TV's user-installed list can't be read", async (t) => {
+  const page = await openApps(t);
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  await page.evaluate(() => {
+    localStorage.removeItem("atv.unknownDiagnostics.v2");
+    window.handlers.user_installed_packages = () => { throw "pm list packages -3: closed"; };
+    window.router.navigate("more");
+  });
+  const reads = () => page.evaluate(() => window.calls.filter((c) => c.command === "list_other_packages").length);
+  const before = await reads();
+  await page.evaluate(() => window.router.navigate("apps"));
+  await page.waitForFunction((n) => window.calls.filter((c) => c.command === "list_other_packages").length > n, before);
+  await page.locator('.app-row[data-package="com.teamsmart.videomanager.tv"]').waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.unknownDiagnostics.v2")), null);
 });
 
 test("an uninstall confirm shows the tier chip and two consequence bullets, with the how-to behind an expander", async (t) => {

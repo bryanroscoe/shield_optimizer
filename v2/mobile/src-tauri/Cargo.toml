@@ -44,4 +44,6 @@ sha1 = { version = "0.10", features = ["oid"] }
 
 [dev-dependencies]
 sha2 = "0.10"
+# The matcher tauri-plugin-opener checks URL scopes with, for the mailto test.
+glob = "0.3"
 atv-optimizer-core = { path = "../../crates/core", features = ["test-support"] }

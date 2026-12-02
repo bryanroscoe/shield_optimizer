@@ -3,7 +3,7 @@
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import { recordUnknownDiagnostics } from "../lib/unknownDiagnostics";
+  import { recordableAndroidRelease, recordUnknownDiagnostics } from "../lib/unknownDiagnostics";
   import { isBlocked, safetyLabel, tierOf, verdictOf, type SafetyStatus } from "../lib/safety";
   import { canOfferUninstall, installSource, recommendation, uninstallOutcome, type PackageState, type Recommendation } from "../lib/recommendation";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
@@ -274,8 +274,16 @@
       }
       loaded = true;
       listIdentity = identity;
-      if (otherResult.status === "fulfilled") {
-        const uncatalogued = otherResult.value.filter((app) => !catalogPackages.has(app.package));
+      // Only what the TV calls preinstalled is worth reviewing for the
+      // catalog: apps the user installed aren't debloat candidates. Both
+      // third-party reads must agree, and an unread one records nothing.
+      // A device that reported it isn't a TV isn't a catalog candidate; one
+      // whose type couldn't be read is unknown and still records.
+      const thirdParty = userInstalled;
+      if (otherResult.status === "fulfilled" && thirdParty && device?.tv_evidence !== "not_tv") {
+        const uncatalogued = otherResult.value.filter(
+          (app) => app.system && !thirdParty.has(app.package) && !catalogPackages.has(app.package),
+        );
         recordUnknownDiagnostics(
           uncatalogued.map((app) => ({
             kind: "installed_package",
@@ -284,7 +292,7 @@
             appVersion: packageMetadata.version,
             registryVersion: null,
             deviceFamily: device?.device_type ?? "unknown",
-            deviceOs: device?.properties?.android_release || null,
+            deviceOs: recordableAndroidRelease(device?.properties?.android_release),
             system: app.system,
           })),
           () => listCurrent(identity),
@@ -901,11 +909,11 @@
 
 <div class="screen">
   <div class="topline">
-    <div class="header-left">
+    <h3 class="header-title">Apps</h3>
+    <div class="header-end">
+      <span class="mono apps-count-badge" aria-live="polite">{countText}</span>
       <FindRemoteButton />
     </div>
-    <h3 class="header-title">Apps</h3>
-    <span class="mono apps-count-badge" aria-live="polite">{countText}</span>
   </div>
 
   <div class="search-box">
@@ -1186,7 +1194,7 @@
 </div>
 
 <style>
-  .header-left {
+  .header-end {
     display: flex;
     gap: 8px;
     align-items: center;

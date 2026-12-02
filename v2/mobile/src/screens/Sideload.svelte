@@ -3,7 +3,6 @@
   // what their native code targets, and install them on the connected TV after a confirm. The
   // picked copies live in the app only until the install ends or the user cancels.
   import HelpSheet from "../components/HelpSheet.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
@@ -156,7 +155,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Install APK</h3>
     <span style="width:44px"></span>

@@ -44,6 +44,7 @@ const base = (overrides = {}) => ({
   registryVersion: null,
   deviceFamily: "shield",
   deviceOs: "14",
+  system: true,
   ...overrides,
 });
 
@@ -173,35 +174,43 @@ test("bounds record count and serialized byte size while marking truncation", ()
   assert.equal(report.records.at(-1).token, "com.example.unknown7");
 });
 
-test("trimming keeps this save's third-party packages and never stores the hint", () => {
+test("records only packages the TV reported as preinstalled, and never stores the hint", () => {
   const store = new MemoryStorage();
-  const collector = new diagnostics.UnknownDiagnostics(store, { maxRecords: 5 });
-  collector.observe(base({ token: "com.example.olderthirdparty", system: false }));
-  // Rust lists third-party packages first, so they are the oldest of a batch.
-  const batch = [
-    base({ token: "com.example.sideloaded1", system: false }),
-    base({ token: "com.example.sideloaded2", system: false }),
-    ...Array.from({ length: 6 }, (_, i) => base({ token: `com.vendor.system${i}`, system: true })),
-  ];
-  assert.equal(collector.observeMany(batch).ok, true);
-
-  const report = collector.snapshot();
-  const tokens = report.records.map((record) => record.token);
-  assert.equal(report.records.length, 5);
-  assert.equal(report.truncated, true);
-  assert.deepEqual(tokens, [
-    "com.example.sideloaded1",
-    "com.example.sideloaded2",
-    "com.vendor.system3",
-    "com.vendor.system4",
-    "com.vendor.system5",
-  ]);
+  const collector = new diagnostics.UnknownDiagnostics(store);
+  // Installed by the user, or an install source that couldn't be read.
+  assert.equal(collector.observe(base({ token: "com.example.sideloaded", system: false })).ok, false);
+  assert.equal(collector.observe(base({ token: "com.example.unread", system: undefined })).ok, false);
+  assert.equal(collector.observe(base({ token: "com.example.unread2", system: null })).ok, false);
+  assert.equal(
+    collector.observeMany([
+      base({ token: "com.overseerr.tv", system: false }),
+      base({ token: "com.vendor.tvservice", system: true }),
+    ]).ok,
+    true,
+  );
+  assert.deepEqual(collector.snapshot().records.map((record) => record.token), ["com.vendor.tvservice"]);
   assert.doesNotMatch(store.raw, /"system"/);
+  // A process name has no install source to check.
+  assert.equal(
+    collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved", system: undefined })).ok,
+    true,
+  );
+});
 
-  // With nothing else left to drop, the oldest third-party record goes.
-  const tight = new diagnostics.UnknownDiagnostics(new MemoryStorage(), { maxRecords: 1 });
-  tight.observeMany([base({ token: "com.example.a", system: false }), base({ token: "com.example.b", system: false })]);
-  assert.deepEqual(tight.snapshot().records.map((record) => record.token), ["com.example.b"]);
+test("Send gets the package records without times or counts", () => {
+  const collector = new diagnostics.UnknownDiagnostics(new MemoryStorage());
+  collector.observe(base({ token: "com.vendor.tvservice", registryVersion: "2026.11" }));
+  collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved" }));
+  assert.deepEqual(diagnostics.appReviewRecords(collector.snapshot()), [
+    {
+      token: "com.vendor.tvservice",
+      reason: "uncatalogued_package",
+      app_version: "0.1.0",
+      registry_version: "2026.11",
+      device_family: "shield",
+      device_os: "14",
+    },
+  ]);
 });
 
 test("fails harmlessly for corrupt or full storage", () => {
@@ -276,4 +285,52 @@ test("clear failures remain visible and do not claim deletion", () => {
   assert.equal(result.ok, false);
   assert.match(result.message, /Couldn't clear/);
   assert.equal(collector.snapshot().records.length, 1);
+});
+
+test("the Android version is a release number or nothing", () => {
+  const collector = new diagnostics.UnknownDiagnostics(new MemoryStorage());
+  for (const os of ["9", "11", "14", "8.0.0", "7.1.2"]) {
+    assert.equal(collector.observe(base({ token: `com.example.os${os.replace(/\./g, "")}`, deviceOs: os })).ok, true, os);
+  }
+  for (const os of ["VanillaIceCream", "11 [x](https://evil.example)", "123", "1.2.3.4", "1..2", " 11"]) {
+    assert.equal(collector.observe(base({ deviceOs: os })).ok, false, os);
+    assert.equal(diagnostics.recordableAndroidRelease(os), null, os);
+  }
+  assert.equal(diagnostics.recordableAndroidRelease("12"), "12");
+  assert.equal(diagnostics.recordableAndroidRelease(undefined), null);
+  const stored = new MemoryStorage(JSON.stringify({
+    schema_version: 1,
+    truncated: false,
+    records: [{ kind: "installed_package", token: "com.example.old", reason: "uncatalogued_package", app_version: "0.1.0",
+      registry_version: null, device_family: "shield", device_os: "Android 11 | <b>", first_seen: "2026-11-01T00:00:00.000Z",
+      last_seen: "2026-11-01T00:00:00.000Z", count: 1 }],
+  }));
+  assert.equal(new diagnostics.UnknownDiagnostics(stored).snapshot().records.length, 0);
+});
+
+test("after Send, exactly the sent records leave the phone", () => {
+  const store = new MemoryStorage();
+  const collector = new diagnostics.UnknownDiagnostics(store);
+  collector.observeMany([
+    base({ token: "com.vendor.one" }),
+    base({ token: "com.vendor.two" }),
+    base({ token: "com.vendor.two", deviceOs: "12" }),
+  ]);
+  collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved" }));
+  const text = JSON.stringify({
+    schema_version: 1,
+    truncated: false,
+    records: diagnostics.appReviewRecords(collector.snapshot())
+      .filter((r) => r.device_os === "14")
+      .map((r) => ({ kind: "installed_package", ...r })),
+  }, null, 2);
+  const sent = diagnostics.sentAppReviewRecords(text);
+  assert.equal(sent.length, 2);
+  assert.equal(collector.removeSent(sent).ok, true);
+  assert.deepEqual(
+    collector.snapshot().records.map((r) => `${r.kind}:${r.token}:${r.device_os}`),
+    ["installed_package:com.vendor.two:12", "unresolved_process:vendor.tv:14"],
+  );
+  assert.equal(diagnostics.sentAppReviewRecords("not json"), null);
+  assert.equal(diagnostics.sentAppReviewRecords('{"records":[{"token":1}]}'), null);
 });
