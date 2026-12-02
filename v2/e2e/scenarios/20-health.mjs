@@ -26,6 +26,12 @@ export const scenarios = [
       // A process with a `:service` suffix keeps its full name, and its PID.
       const katniss = rowFor("com.google.android.katniss:interactor");
       await katniss.waitFor();
+      // Each row reads "Checking…" until its safety lookup lands, and those
+      // lookups share the bridge with the App List's, so wait for every row
+      // to settle before reading any suggestion.
+      await ctx.waitFor(async () => (await table.locator('td.suggestion-cell[data-verdict="checking"]').count()) === 0, {
+        message: "every memory row's suggestion settled",
+      });
       ctx.assert.match(await katniss.innerText(), /pid\s+15826/);
       // Installed/reviewed is not installer provenance: keep the suggestion reversible.
       ctx.assert.match(await rowFor("com.plexapp.android").innerText(), /Review: disable if unused/);
