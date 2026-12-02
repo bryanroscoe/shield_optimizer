@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 export async function exerciseProfileCatalog(page, openedSources) {
   const catalog = page.getByRole("region", { name: "Device and app catalog" });
   await catalog.getByRole("heading", { name: "Device & app catalog", exact: true }).waitFor();
-  assert.match(await catalog.innerText(), /427 device profiles.*1,971 package names/);
+  assert.match(await catalog.innerText(), /529 device profiles.*2,223 package names/);
   assert.equal(await catalog.getByRole("checkbox").count(), 0);
   assert.equal(await catalog.getByRole("button", { name: /^(Disable|Uninstall|Apply|Optimize)$/ }).count(), 0);
   assert.equal(await catalog.getByText("Safe to remove", { exact: true }).count(), 0);
@@ -35,7 +35,7 @@ export async function exerciseProfileCatalog(page, openedSources) {
   assert.match(await context.innerText(), /UKR1\.251116/);
   assert.doesNotMatch(await context.innerText(), /RTT7\.220308\.001/);
   await catalog.getByRole("button", { name: "Open pinned source", exact: true }).click();
-  assert.match((await openedSources()).at(-1), /8672e68e8a24c1258e4662cd11daa4ed13795dad\/examples\/acer-ar3-r3\/debloat\.txt$/);
+  assert.match((await openedSources()).at(-1), /b3ba652f81ef752d45ac93a950dd9256a09b3ada\/examples\/acer-ar3-r3\/debloat\.txt$/);
 
   await devices.fill("acer-ar32ap2841hdfl");
   await catalog.locator('[data-profile="acer-ar32ap2841hdfl"]').click();

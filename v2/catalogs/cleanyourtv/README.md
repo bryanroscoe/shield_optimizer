@@ -14,7 +14,7 @@ MIT notice is bundled in its Source attribution section. Core app lists, safety
 and support tiers retain their existing authorities.
 
 The source is Gathin23/cleanyourtv at commit
-`8672e68e8a24c1258e4662cd11daa4ed13795dad`. Full attribution and modification
+`b3ba652f81ef752d45ac93a950dd9256a09b3ada`. Full attribution and modification
 details are in [NOTICE.md](NOTICE.md), and the complete license is in
 [upstream/LICENSE](upstream/LICENSE).
 
@@ -107,3 +107,12 @@ only regular files matching the documented input paths and the root license.
 scripts, APKs and assets are never executed by this tooling. External issue, PR
 and forum bodies are outside the source set. Links appearing in original comments
 retain their source attribution without becoming independently verified evidence.
+
+To move the pin, clone upstream bare into a fresh temporary directory (nothing in
+it is run), set `COMMIT` in `catalog.py`, delete `upstream/examples/` and
+`upstream/LICENSE` so removed lists don't linger, run `import-git` against the
+clone, then update the commit here, in NOTICE.md and the source-count assertion in
+`test_catalog.py`. Run Python with `-I` while the clone is present.
+`research-ledger.json` and `tools/catalog-review/progress.json` keep the commit
+each record was made at; a held review decision made at an older commit comes
+back into the review queue as unreviewed.

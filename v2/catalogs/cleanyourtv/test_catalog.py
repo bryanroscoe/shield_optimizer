@@ -72,7 +72,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_each_source_is_attributed_to_the_pinned_commit(self):
         manifest = catalog.read_json(catalog.ROOT / "input-manifest.json")
-        self.assertEqual(len(manifest["sources"]), 855)
+        self.assertEqual(len(manifest["sources"]), 1059)
         for source in manifest["sources"]:
             self.assertEqual(source["commit"], catalog.COMMIT)
             self.assertEqual(len(source["git_blob"]), 40)
