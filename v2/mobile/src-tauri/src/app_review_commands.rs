@@ -20,6 +20,15 @@ use serde::Serialize;
 use tauri::State;
 
 const EXPIRED: &str = "App report failed: the records changed. Review them again, then press Send.";
+
+/// The prepared text, its record count and the install id the preview
+/// showed as the Support ID.
+struct Prepared {
+    id: u64,
+    text: String,
+    count: usize,
+    install_id: String,
+}
 const UNAVAILABLE: &str = "Sending isn't available in this build.";
 
 /// The report as the preview shows it, with what travels alongside it.
@@ -29,6 +38,9 @@ pub struct AppReviewPreview {
     pub id: u64,
     pub text: String,
     pub bytes: usize,
+    /// How many records the text holds. Fewer than were handed over when
+    /// the oldest were left out to fit the upload limit.
+    pub records: usize,
     /// False in a build with no upload endpoint: the preview still works.
     pub sendable: bool,
     /// The short Support ID the upload is filed under (the full install id
@@ -48,7 +60,7 @@ pub struct AppReviewResult {
 
 #[derive(Default)]
 pub struct PreparedAppReview {
-    current: Mutex<Option<(u64, String, usize)>>,
+    current: Mutex<Option<Prepared>>,
     next_id: AtomicU64,
 }
 
@@ -71,11 +83,17 @@ pub fn prepare_app_review(
         None => 0,
     };
     if let Ok(mut current) = prepared.current.lock() {
-        *current = target.as_ref().map(|_| (id, text.clone(), count));
+        *current = target.as_ref().map(|t| Prepared {
+            id,
+            text: text.clone(),
+            count,
+            install_id: t.install_id.clone(),
+        });
     }
     Ok(AppReviewPreview {
         id,
         bytes: text.len(),
+        records: count,
         sendable: target.is_some(),
         support_id: target.as_ref().map(|t| format_support_id(&t.install_id)),
         app_version: target.as_ref().map_or_else(
@@ -91,7 +109,9 @@ pub fn prepare_app_review(
 /// `send_app_review` — upload the prepared text `id` under the current
 /// install id. The user pressed Send, so this runs whether or not automatic
 /// reports are on. A refused upload keeps the text, so trying again sends
-/// the same one.
+/// the same one. If the install id changed since the preview (reports were
+/// reset), the Support ID it showed is no longer the one sent, so this
+/// refuses and the user reviews again.
 #[tauri::command]
 pub async fn send_app_review(
     state: State<'_, AppState>,
@@ -105,7 +125,7 @@ pub async fn send_app_review(
     let (text, count) = {
         let current = prepared.current.lock().map_err(|_| EXPIRED.to_string())?;
         match current.as_ref() {
-            Some((current_id, text, count)) if *current_id == id => (text.clone(), *count),
+            Some(p) if p.id == id && p.install_id == target.install_id => (p.text.clone(), p.count),
             _ => return Err(EXPIRED.to_string()),
         }
     };
@@ -123,10 +143,7 @@ pub async fn send_app_review(
     let receipt = post_upload(&client, &target.url, UploadKind::Apps, body).await?;
     tracing::info!(records = count, "app report sent to the developer");
     if let Ok(mut current) = prepared.current.lock() {
-        if current
-            .as_ref()
-            .is_some_and(|(current_id, ..)| *current_id == id)
-        {
+        if current.as_ref().is_some_and(|p| p.id == id) {
             *current = None;
         }
     }
@@ -135,4 +152,40 @@ pub async fn send_app_review(
         report_id: receipt.id,
         records: count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    /// Report a bug › Email opens `mailto:` with a query. The opener scope is a
+    /// glob, where a bare `?` is any character: the entry must allow the
+    /// support address with a query and nothing that merely starts like it.
+    #[test]
+    fn the_mailto_scope_allows_only_the_support_address() {
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let patterns: Vec<glob::Pattern> = caps["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["identifier"] == "opener:allow-open-url")
+            .flat_map(|p| p["allow"].as_array().unwrap().iter())
+            .filter_map(|e| e["url"].as_str())
+            .filter(|u| u.starts_with("mailto:"))
+            .map(|u| glob::Pattern::new(u).unwrap())
+            .collect();
+        assert!(!patterns.is_empty());
+        let allowed = |url: &str| patterns.iter().any(|p| p.matches(url));
+        assert!(allowed(
+            "mailto:bryanroscoe+atv@gmail.com?subject=ATV%20Optimizer&body=hi"
+        ));
+        for url in [
+            "mailto:bryanroscoe+atv@gmail.com.evil.example?subject=x",
+            "mailto:bryanroscoe+atv@gmail.comX?subject=x",
+            "mailto:bryanroscoe+atv@gmail.com,someone@evil.example?subject=x",
+            "mailto:someone@evil.example?subject=x",
+            "mailto:bryanroscoe+atv@gmail.co?subject=x",
+        ] {
+            assert!(!allowed(url), "{url}");
+        }
+    }
 }

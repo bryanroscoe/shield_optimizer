@@ -69,8 +69,10 @@ The report contains, for each app, its package name, why it was recorded, the ap
 versions, the TV's device family (such as Shield or Google TV) and Android version, plus your
 Support ID, the app version, your phone's Android version, the time it was sent and whether
 automatic reports are on. It contains no TV serial numbers, hardware IDs, network addresses, TV
-names or apps you installed. The developer uses these reports to review apps for the catalog, and
-may publish the package names with how many installations sent each one, never with a Support ID.
+names or apps you installed. The developer uses these reports to review apps for the catalog. A
+weekly public summary on the project's GitHub may list an app's package name with how many
+installations and reports sent it, the device families and Android versions it was seen on and the
+date it was last sent, only for apps sent from at least two installations, and never with a Support ID.
 They are stored with your Support ID and deleted after ${logDays} days, or sooner on request (below).</p>
 <h2>Purchases</h2>
 <p>Google Play processes the optional one-time Pro purchase under Google's terms and privacy

@@ -115,13 +115,18 @@ function validVersion(value: unknown): value is string {
   );
 }
 
+/// An Android release number as `ro.build.version.release` gives it (`11`,
+/// `8.0.0`). Matches `engine::app_review::valid_device_os` and the Worker.
+const ANDROID_RELEASE = /^\d{1,2}(?:\.\d{1,2}){0,2}$/;
+
 function validDeviceOs(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 32 &&
-    /^[0-9A-Za-z][0-9A-Za-z._ -]*$/.test(value)
-  );
+  return typeof value === "string" && ANDROID_RELEASE.test(value);
+}
+
+/// The TV's Android release for a record, or null when it isn't a plain
+/// release number (a preview build reports a codename): unknown, not refused.
+export function recordableAndroidRelease(value: string | null | undefined): string | null {
+  return validDeviceOs(value) ? value : null;
 }
 
 function looksLikeAddress(value: string): boolean {
@@ -385,6 +390,23 @@ export class UnknownDiagnostics {
     return JSON.stringify(snapshot, null, 2);
   }
 
+  /// Drops the package records a Send uploaded, matched on every field the
+  /// report carries. Records seen since with other details stay, and so do
+  /// records the report left out.
+  removeSent(sent: AppReviewRecord[]): DiagnosticsResult {
+    const key = (r: AppReviewRecord) =>
+      JSON.stringify([r.token, r.reason, r.app_version, r.registry_version, r.device_family, r.device_os]);
+    const gone = new Set(sent.map(key));
+    const data = this.read();
+    const kept = data.records.filter(
+      (record) => record.kind !== "installed_package" || !gone.has(key(record)),
+    );
+    if (kept.length === data.records.length) return { ok: true };
+    data.records = kept;
+    if (kept.length === 0) data.truncated = false;
+    return this.persist(data);
+  }
+
   clear(): DiagnosticsResult {
     ++this.epoch;
     try {
@@ -449,6 +471,34 @@ export function clearUnknownDiagnostics(): DiagnosticsResult {
   return diagnostics()?.clear() ?? { ok: false, message: CLEAR_ERROR };
 }
 
+export function removeSentUnknownDiagnostics(sent: AppReviewRecord[]): DiagnosticsResult {
+  return diagnostics()?.removeSent(sent) ?? { ok: false, message: SAVE_ERROR };
+}
+
+/// The records in a report text Send uploaded (`engine::app_review`), or
+/// null when the text isn't one.
+export function sentAppReviewRecords(text: string): AppReviewRecord[] | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isObject(parsed) || !Array.isArray(parsed.records)) return null;
+    const records: AppReviewRecord[] = [];
+    for (const r of parsed.records) {
+      if (!isObject(r) || typeof r.token !== "string") return null;
+      records.push({
+        token: r.token,
+        reason: r.reason as UnknownDiagnosticReason,
+        app_version: String(r.app_version),
+        registry_version: (r.registry_version as string | null) ?? null,
+        device_family: (r.device_family as DiagnosticDeviceFamily | null) ?? null,
+        device_os: (r.device_os as string | null) ?? null,
+      });
+    }
+    return records;
+  } catch {
+    return null;
+  }
+}
+
 export function unknownDiagnosticsError(): string {
   return diagnostics()?.lastError ?? READ_ERROR;
 }
@@ -484,6 +534,9 @@ export interface AppReviewPreview {
   id: number;
   text: string;
   bytes: number;
+  /// How many records the text holds; fewer than handed over when the
+  /// oldest were left out to fit the upload limit.
+  records: number;
   sendable: boolean;
   support_id: string | null;
   app_version: string;

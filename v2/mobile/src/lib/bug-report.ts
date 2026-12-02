@@ -118,7 +118,7 @@ export interface BugEmail {
 
 /// A mailto link to the support address with the description and the private
 /// report in the body. Whatever doesn't fit is cut, and the body says so;
-/// the caller puts the full text on the clipboard in that case.
+/// the sheet then offers the full text (`bugEmailText`) behind a Copy button.
 export function bugEmailUrl(note: string, report: string): BugEmail {
   const head = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(EMAIL_SUBJECT)}&body=`;
   const description = note.trim() ? `${note.trim()}\n\n` : "";
@@ -132,8 +132,8 @@ export function bugEmailUrl(note: string, report: string): BugEmail {
   return { url: head + descriptionPart + reportPart + marker, shortened: true };
 }
 
-/// The plain text the email carries, for the clipboard when the link is cut
-/// or no mail app opens.
+/// The plain text the email carries, for "Copy full report" when the link is
+/// cut or no mail app opens.
 export function bugEmailText(note: string, report: string): string {
   const description = note.trim() ? `${note.trim()}\n\n` : "";
   return `${description}${report.trim()}\n`;

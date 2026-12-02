@@ -190,9 +190,11 @@ the event rules.
 - **`kind` `apps`** is phone only and takes no `note`. `text` is the JSON report
   `engine/app_review.rs` writes: `{ "schema_version": 1, "truncated", "records" }` with 1 to 200
   records of exactly `kind` (`installed_package`), `token` (a package id), `reason`, `app_version`,
-  `registry_version`, `device_family` and `device_os`. Anything else, one bad record included,
+  `registry_version`, `device_family` and `device_os` (an Android release number such as `11` or
+  `8.0.0`, or null). Anything else, one bad record included,
   answers `400 bad_apps_report`; nothing is repaired. The stored text is rebuilt from the checked
-  fields, in the shape `tools/registry-triage` reads.
+  fields, in the shape `tools/registry-triage` reads. The weekly public issue's app section lists
+  only packages sent from at least two installs and gives the count of the rest.
 
 | Status | Meaning |
 | --- | --- |

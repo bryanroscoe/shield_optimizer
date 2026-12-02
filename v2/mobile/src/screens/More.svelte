@@ -139,8 +139,9 @@
   import {
     appReviewRecords,
     clearUnknownDiagnostics,
-    exportUnknownDiagnosticsSnapshot,
     getUnknownDiagnosticsSnapshot,
+    removeSentUnknownDiagnostics,
+    sentAppReviewRecords,
     unknownDiagnosticsError,
   } from "../lib/unknownDiagnostics";
   import { unreviewedAppInfo, type UnreviewedAppInfo } from "../lib/unreviewedApps";
@@ -411,7 +412,6 @@
   let diagnosticsCount = $state(0);
   let diagnosticsStorageError = $state("");
   let diagnosticsPreview = $state<UnknownDiagnosticReport | null>(null);
-  let diagnosticsJson = $state("");
   let diagnosticsCopyFailed = $state(false);
   let diagnosticsClearConfirm = $state(false);
   let appInfo = $state<Record<string, UnreviewedAppInfo>>({});
@@ -435,7 +435,6 @@
     const request = ++appReviewRequest;
     const snapshot = getUnknownDiagnosticsSnapshot();
     diagnosticsPreview = snapshot;
-    diagnosticsJson = exportUnknownDiagnosticsSnapshot(snapshot);
     diagnosticsCount = snapshot.records.length;
     diagnosticsStorageError = unknownDiagnosticsError();
     diagnosticsCopyFailed = false;
@@ -463,12 +462,19 @@
   async function sendAppReview() {
     if (!appReview?.sendable || appReviewSending) return;
     const request = appReviewRequest;
+    const sentText = appReview.text;
     appReviewSending = true;
     appReviewError = "";
     try {
       const result = await api.sendAppReview(appReview.id);
+      // What was uploaded is off the phone now: drop exactly those records,
+      // so the count is true and the next Send doesn't repeat them.
+      const sent = sentAppReviewRecords(sentText);
+      const removed = sent ? removeSentUnknownDiagnostics(sent) : { ok: false };
+      refreshDiagnosticsSummary();
       if (request !== appReviewRequest) return;
       appReviewSent = result;
+      if (!removed.ok) diagnosticsStorageError = unknownDiagnosticsError() || "Sent, but couldn't remove the sent records from this phone.";
       showToast("Sent to the developer.", "success");
     } catch (error) {
       if (request === appReviewRequest) appReviewError = String(error);
@@ -512,9 +518,9 @@
   }
 
   async function copyDiagnostics() {
-    if (!diagnosticsPreview) return;
+    if (!appReview) return;
     try {
-      await navigator.clipboard.writeText(appReview?.text ?? diagnosticsJson);
+      await navigator.clipboard.writeText(appReview.text);
       diagnosticsCopyFailed = false;
       showToast("Report copied.", "success");
     } catch {
@@ -534,7 +540,6 @@
     ++appReviewRequest;
     diagnosticsCount = 0;
     diagnosticsPreview = null;
-    diagnosticsJson = "";
     diagnosticsStorageError = "";
     diagnosticsCopyFailed = false;
     appReview = null;
@@ -769,17 +774,17 @@
         <p class="log-error mono">{diagnosticsStorageError}</p>
       {/if}
       <div class="log-toolbar">
-        <button class="ghost-btn compact" disabled={diagnosticsCount === 0} onclick={takeDiagnosticsSnapshot}>
+        <button class="ghost-btn compact" disabled={diagnosticsCount === 0 || appReviewSending} onclick={takeDiagnosticsSnapshot}>
           <span class="msr">{diagnosticsPreview ? "refresh" : "fact_check"}</span>{diagnosticsPreview ? "Refresh" : "Review and send"}
         </button>
-        <button class="ghost-btn compact" disabled={diagnosticsCount === 0 && !diagnosticsStorageError} onclick={() => (diagnosticsClearConfirm = true)}>
+        <button class="ghost-btn compact" disabled={(diagnosticsCount === 0 && !diagnosticsStorageError) || appReviewSending} onclick={() => (diagnosticsClearConfirm = true)}>
           <span class="msr">delete</span>Clear
         </button>
       </div>
       {#if diagnosticsPreview}
         <div class="diagnostics-review">
           <ul class="review-rows" aria-label="Recorded apps">
-            {#each reviewRows as record (`${record.token}:${record.device_family}:${record.device_os}:${record.app_version}`)}
+            {#each reviewRows as record, i (i)}
               {@const info = appInfo[record.token]}
               {@const cyt = cleanYourTvLabel(info)}
               <li class="diagnostic-record">
@@ -823,10 +828,13 @@
                   <dt>Automatic reports</dt><dd>{appReview.reports_enabled ? "On" : "Off"}</dd>
                 </dl>
               {/if}
+              {#if appReview.records < reviewRows.length}
+                <p class="diagnostics-empty">
+                  The oldest {reviewRows.length - appReview.records} don't fit in one report. They stay on this phone for the next Send.
+                </p>
+              {/if}
               <LogView text={appReview.text} label="Report text" class="diagnostics-json" maxHeight="50vh" />
-            {:else if appReviewError}
-              <LogView text={diagnosticsJson} label="Local records" class="diagnostics-json" maxHeight="50vh" />
-            {:else}
+            {:else if !appReviewError}
               <p class="diagnostics-empty">Preparing…</p>
             {/if}
             {#if appReviewError}
@@ -846,9 +854,11 @@
                   <span class="msr">send</span>{appReviewSending ? "Sending…" : "Send to developer"}
                 </button>
               {/if}
-              <button class="ghost-btn compact" onclick={copyDiagnostics}>
-                <span class="msr">content_copy</span>Copy
-              </button>
+              {#if appReview}
+                <button class="ghost-btn compact" onclick={copyDiagnostics}>
+                  <span class="msr">content_copy</span>Copy
+                </button>
+              {/if}
             </div>
           </section>
         </div>

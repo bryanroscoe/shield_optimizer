@@ -9,7 +9,9 @@ export const APPS_MAX_RECORDS = 200;
 
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/;
-const DEVICE_OS = /^[0-9A-Za-z][0-9A-Za-z._ -]{0,31}$/;
+// An Android release number (`11`, `8.0.0`), as engine::app_review accepts it.
+// The weekly public issue prints it, so nothing else gets through.
+const DEVICE_OS = /^\d{1,2}(?:\.\d{1,2}){0,2}$/;
 const REASONS = new Set(["uncatalogued_package", "unknown_safety_classification", "safety_lookup_unavailable"]);
 const FAMILIES = new Set(["shield", "google_tv", "android_tv", "unknown"]);
 const RECORD_KEYS = ["kind", "token", "reason", "app_version", "registry_version", "device_family", "device_os"];

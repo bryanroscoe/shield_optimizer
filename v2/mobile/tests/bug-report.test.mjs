@@ -206,7 +206,7 @@ test("Email opens a draft to the support address with the private report", async
   assert.equal((await calls(page, "send_bug_report")).length, 0);
 });
 
-test("with no mail app, the email text goes to the clipboard and the address is named", async (t) => {
+test("with no mail app, Copy full report offers the email text and the address is named", async (t) => {
   const { page, sheet } = await openMore(t);
   await page.evaluate(() => {
     window.copied = [];
@@ -220,9 +220,35 @@ test("with no mail app, the email text goes to the clipboard and the address is 
   await sheet.getByRole("button", { name: "Open email" }).click();
   const alert = sheet.getByRole("alert");
   await alert.waitFor();
-  assert.match(await alert.innerText(), /No mail app opened\. The report is on your clipboard: email it to bryanroscoe\+atv@gmail\.com\./);
+  assert.match(await alert.innerText(), /No mail app opened\. Copy the full report and email it to bryanroscoe\+atv@gmail\.com\./);
+  assert.deepEqual(await page.evaluate(() => window.copied), [], "the private report is never copied without a tap");
+  await sheet.getByRole("button", { name: "Copy full report" }).click();
+  await sheet.getByText(/Full report copied/).waitFor();
   const [copied] = await page.evaluate(() => window.copied);
   assert.match(copied, /^Apps tab is empty\n\n## ATV Optimizer diagnostics[\s\S]*PRIVATE-TV-ID/);
+});
+
+test("a shortened email link offers Copy full report; a whole one doesn't", async (t) => {
+  const { page, sheet } = await openMore(t);
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => { window.copied.push(text); } },
+    });
+  });
+  await sheet.getByLabel("What went wrong?").fill("Short one");
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  await sheet.getByText("Your mail app opened. Review the email there, then send it.").waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Copy full report" }).count(), 0);
+  await sheet.getByLabel("What went wrong?").fill("x".repeat(3900));
+  await page.evaluate(() => { window.handlers.collect_diagnostics = () => `## ATV Optimizer diagnostics\n${"- line: value\n".repeat(800)}`; });
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  await sheet.getByText(/shortened report/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.copied), [], "nothing copied by itself");
+  await sheet.getByRole("button", { name: "Copy full report" }).click();
+  await sheet.getByText(/Full report copied/).waitFor();
+  assert.match((await page.evaluate(() => window.copied))[0], /- line: value\n- line: value/);
 });
 
 test("the mailto builder keeps links short, cuts at a line, and never splits a character", async (t) => {

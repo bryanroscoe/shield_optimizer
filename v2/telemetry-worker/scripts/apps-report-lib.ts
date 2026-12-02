@@ -129,6 +129,13 @@ export function summarizeAppReports(reports: SentAppReport[], catalog: AppCatalo
   return { rows, reports: read, installs: installs.size, unreadable };
 }
 
+/// Values the Worker checked against fixed sets or patterns, each in a code
+/// span anyway so nothing in them can render as Markdown.
+function codeList(values: string[]): string {
+  const safe = values.map((v) => v.replace(/[`|\\\s]/g, "")).filter(Boolean);
+  return safe.length > 0 ? safe.map((v) => `\`${v}\``).join(", ") : "-";
+}
+
 function verdictText(row: AppReportRow): string {
   if (row.verdict.length > 0) {
     return row.verdict
@@ -139,6 +146,9 @@ function verdictText(row: AppReportRow): string {
 }
 
 export const APPS_SECTION_TITLE = "Unreviewed preinstalled apps people sent";
+/// The issue is public: a package one install sent can point at that one
+/// person's TV, so only packages sent from at least this many are listed.
+export const APPS_MIN_INSTALLS = 2;
 /// Room the section may take: the device tables above use up to 60,000 of
 /// GitHub's 65,536-character issue body.
 export const APPS_SECTION_BUDGET = 5_000;
@@ -153,6 +163,13 @@ export function appsMarkdown(input: AppsSectionInput, budget = APPS_SECTION_BUDG
     return `${out}> Couldn't load app reports: ${input.error.replace(/\s+/g, " ").slice(0, 300)}. The device report above is unaffected.\n`;
   }
   const { summary } = input;
+  const listed = summary.rows.filter((row) => row.installs >= APPS_MIN_INSTALLS);
+  const withheld = summary.rows.length - listed.length;
+  const withheldNote =
+    withheld > 0
+      ? `\n${withheld} package(s) sent from a single install are not listed here; ` +
+        "see them with `support-lookup.sh --apps DIR`.\n"
+      : "";
   if (summary.rows.length === 0) {
     out += `None sent since ${input.since.slice(0, 10)}.\n`;
     if (summary.unreadable > 0) out += `\n${summary.unreadable} stored report(s) couldn't be read.\n`;
@@ -164,20 +181,22 @@ export function appsMarkdown(input: AppsSectionInput, budget = APPS_SECTION_BUDG
     "`v2/crates/core/data/app-lists/`. Full detail: `support-lookup.sh --apps DIR`, then `registry-triage`.\n";
   if (input.truncated) out += "\n> Only the newest reports were read; raise the limit for the rest.\n";
   if (summary.unreadable > 0) out += `\n${summary.unreadable} stored report(s) couldn't be read.\n`;
+  out += withheldNote;
+  if (listed.length === 0) return out;
   const header =
     "\n| Package | Installs | Reports | Device family | Android | Catalog today | Last sent |\n" +
     "| --- | ---: | ---: | --- | --- | --- | --- |\n";
   out += header;
   let shown = 0;
-  for (const row of summary.rows) {
+  for (const row of listed) {
     const line =
-      `| \`${row.package}\` | ${row.installs} | ${row.reports} | ${row.families.join(", ")} | ` +
-      `${row.deviceOs.join(", ").replace(/\|/g, "") || "-"} | ${verdictText(row)} | ${row.lastSent.slice(0, 10)} |\n`;
+      `| \`${row.package}\` | ${row.installs} | ${row.reports} | ${codeList(row.families)} | ` +
+      `${codeList(row.deviceOs)} | ${verdictText(row)} | ${row.lastSent.slice(0, 10)} |\n`;
     if (out.length + line.length + 120 > budget) break;
     out += line;
     shown++;
   }
-  const hidden = summary.rows.length - shown;
+  const hidden = listed.length - shown;
   if (hidden > 0) out += `\n${hidden} more not shown (size limit).\n`;
   return out;
 }

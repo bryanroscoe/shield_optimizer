@@ -455,6 +455,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 5.0.1",
+ "glob",
  "rsa",
  "serde",
  "serde_json",

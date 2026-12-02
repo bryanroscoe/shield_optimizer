@@ -284,6 +284,7 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
         id: 1,
         text,
         bytes: text.length,
+        records: records.length,
         sendable: true,
         support_id: "3333-3333",
         app_version: "0.1.8",

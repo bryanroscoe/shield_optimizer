@@ -40,10 +40,11 @@ async function open(t, screen = "dashboard", options = {}) {
         case "read_debug_log": return "Synthetic log text";
         case "plugin:opener|open_url": return null;
         case "prepare_app_review": {
+          if (window.failPrepare) throw "App report has an invalid Android version.";
           const text = JSON.stringify({ schema_version: 1, truncated: args.truncated, records: args.records.map(r => ({ kind: "installed_package", ...r })) }, null, 2);
-          return { id: 7, text, bytes: text.length, sendable: true, support_id: "1234-5678", app_version: "0.1.8", os: "android 15", reports_enabled: false };
+          return { id: 7, text, bytes: text.length, records: args.records.length, sendable: true, support_id: "1234-5678", app_version: "0.1.8", os: "android 15", reports_enabled: false };
         }
-        case "send_app_review": return { support_id: "12345678-0000-4000-8000-000000000000", report_id: 9, records: 1 };
+        case "send_app_review": await window.sendGate; return { support_id: "12345678-0000-4000-8000-000000000000", report_id: 9, records: 1 };
         default: return { ok: true, message: "done" };
       }
     } };
@@ -176,11 +177,35 @@ test("unreviewed system apps: only preinstalled ones, the exact upload shown, th
   await page.getByText("Report copied.", { exact: true }).waitFor(); assert.equal(await page.evaluate(() => copied.at(-1)), text);
   await page.evaluate(() => { failCopy = true; }); await card.getByRole("button", { name: /Copy$/ }).click();
   await card.getByText("Couldn't copy. You can select the text above.", { exact: true }).waitFor();
-  await page.evaluate(() => { failCopy = false; });
+  await page.evaluate(() => { failCopy = false; window.sendGate = new Promise(resolve => { window.releaseSend = resolve; }); });
   await card.getByRole("button", { name: "Send to developer" }).click();
+  await card.getByRole("button", { name: /Sending/ }).waitFor();
+  assert.equal(await card.getByRole("button", { name: /Refresh$/ }).isDisabled(), true, "no Refresh mid-Send");
+  assert.equal(await card.getByRole("button", { name: /Clear$/ }).isDisabled(), true, "no Clear mid-Send");
+  await page.evaluate(() => window.releaseSend());
   await card.getByText("Sent 1 app · report #9.", { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => calls.filter(c => c.command === "send_app_review").map(c => c.args)), [{ id: 7 }]);
   assert.equal(await card.getByRole("button", { name: "Send to developer" }).count(), 0, "one Send per review");
+  await card.getByText("Nothing recorded yet.", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")).records), [], "sent records leave the phone's list");
+});
+
+test("unreviewed system apps: a refused review shows only the error, never local records", async t => {
+  const page = await open(t);
+  await page.evaluate(async () => {
+    const { recordUnknownDiagnostics } = await import("/src/lib/unknownDiagnostics.ts");
+    recordUnknownDiagnostics([{ kind: "installed_package", token: "com.example.fixture", reason: "uncatalogued_package", appVersion: "0.1.0", deviceFamily: "shield", deviceOs: "11", system: true }]);
+  });
+  await page.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  await page.evaluate(() => { window.failPrepare = true; router.navigate("more"); });
+  const card = page.getByTestId("unreviewed-apps");
+  await card.getByRole("button", { name: "Review and send" }).click();
+  await card.getByText("App report has an invalid Android version.", { exact: true }).waitFor();
+  const section = card.getByRole("region", { name: "What Send uploads" });
+  assert.equal(await section.locator(".diagnostics-json").count(), 0);
+  assert.doesNotMatch(await section.innerText(), /first_seen|last_seen|count/);
+  assert.equal(await section.getByRole("button", { name: /Copy$/ }).count(), 0);
+  assert.equal(await section.getByRole("button", { name: "Send to developer" }).count(), 0);
 });
 
 test("debug log Copy states clipboard-only output and reports failures", async t => {

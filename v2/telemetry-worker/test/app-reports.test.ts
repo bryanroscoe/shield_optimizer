@@ -73,12 +73,20 @@ describe("app reports (POST /v1/diagnostics, kind apps)", () => {
       { registry_version: "" },
       { device_family: "fire_tv" },
       { device_os: "11; serial=0323220012345" },
+      { device_os: "11 [click](https://evil.example)" },
+      { device_os: "VanillaIceCream" },
+      { device_os: "Android 11" },
+      { device_os: "123" },
+      { device_os: "1.2.3.4" },
       { serial: "0323220012345" },
       { first_seen: "2026-12-01T00:00:00Z" },
       { name: "Living Room TV" },
     ];
     for (const overrides of bad) {
       expect(parseAppReport(report([record(), record(overrides)])), JSON.stringify(overrides)).toBeNull();
+    }
+    for (const os of ["9", "11", "14", "8.0.0", "7.1.2"]) {
+      expect(parseAppReport(report([record({ device_os: os })])), os).not.toBeNull();
     }
     const missing = record();
     delete missing.device_os;

@@ -29,12 +29,12 @@ const others = [
   { package: "com.android.helper", name: "System Helper", system: true, enabled: true },
 ];
 
-async function openApps(t, { entitlement = "pro", viewport = { width: 384, height: 812 }, catalogFails = false, otherPackages = others } = {}) {
+async function openApps(t, { entitlement = "pro", viewport = { width: 384, height: 812 }, catalogFails = false, otherPackages = others, device = {} } = {}) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   t.after(() => context.close());
-  await page.addInitScript(({ entitlement, catalogFails, catalogEntry, otherPackages }) => {
+  await page.addInitScript(({ entitlement, catalogFails, catalogEntry, otherPackages, device }) => {
     localStorage.clear();
     window.calls = [];
     window.handlers = {};
@@ -46,7 +46,7 @@ async function openApps(t, { entitlement = "pro", viewport = { width: 384, heigh
         case "get_entitlement": return entitlement;
         case "wireless_connect": return { ok: true };
         case "wireless_status": return { connected: true };
-        case "list_devices": return [{ id: 1, serial: "TV:5555", name: "TV", model: "Shield", status: "device", connection: "network", device_type: "shield", tv_evidence: "tv", properties: { android_release: "11", serial_number: "HW-APPS-1" } }];
+        case "list_devices": return [{ id: 1, serial: "TV:5555", name: "TV", model: "Shield", status: "device", connection: "network", device_type: "shield", tv_evidence: "tv", properties: { android_release: "11", serial_number: "HW-APPS-1" }, ...device }];
         case "health_report": return { ram: {}, storage: {}, display: {}, top_memory: [] };
         case "list_other_packages": return otherPackages.map((app) => ({ ...app }));
         case "user_installed_packages": return otherPackages.filter((app) => !app.system).map((app) => app.package);
@@ -62,7 +62,7 @@ async function openApps(t, { entitlement = "pro", viewport = { width: 384, heigh
         default: return { ok: true, message: "" };
       }
     } };
-  }, { entitlement, catalogFails, catalogEntry, otherPackages });
+  }, { entitlement, catalogFails, catalogEntry, otherPackages, device });
   await page.goto(origin);
   await page.evaluate(async (entitlement) => {
     const { session } = await import("/src/lib/session.svelte.ts");
@@ -242,6 +242,21 @@ test("only packages the TV calls preinstalled are recorded for review, never app
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")));
   assert.deepEqual(stored.records.map((r) => r.token).sort(), ["com.vendor.system0", "com.vendor.system1", "com.vendor.system2"]);
   assert.ok(stored.records.every((r) => !("system" in r)), "the install-source hint is never stored");
+});
+
+test("a device that reported it isn't a TV records nothing; an unknown one still records", async (t) => {
+  const notTv = await openApps(t, { device: { tv_evidence: "not_tv", device_type: "unknown" } });
+  await notTv.locator('.app-row[data-package="com.teamsmart.videomanager.tv"]').waitFor();
+  await notTv.waitForTimeout(200);
+  assert.equal(await notTv.evaluate(() => localStorage.getItem("atv.unknownDiagnostics.v2")), null);
+
+  const unknown = await openApps(t, {
+    device: { tv_evidence: "unknown", device_type: "unknown", properties: { android_release: "VanillaIceCream", serial_number: "HW-APPS-2" } },
+  });
+  await unknown.waitForFunction(() => !!localStorage.getItem("atv.unknownDiagnostics.v2"));
+  const stored = await unknown.evaluate(() => JSON.parse(localStorage.getItem("atv.unknownDiagnostics.v2")));
+  assert.ok(stored.records.length > 0);
+  assert.ok(stored.records.every((r) => r.device_os === null), "a codename isn't an Android release: unknown, not refused");
 });
 
 test("nothing is recorded when the TV's user-installed list can't be read", async (t) => {

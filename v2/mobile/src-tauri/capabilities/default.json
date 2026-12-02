@@ -17,7 +17,7 @@
           "url": "http://*"
         },
         {
-          "url": "mailto:bryanroscoe+atv@gmail.com?*"
+          "url": "mailto:bryanroscoe+atv@gmail.com[?]*"
         }
       ]
     }

@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
 use atv_optimizer_core::commands::loader::{launchers, load_embedded_app_lists};
+use atv_optimizer_core::engine::app_review::valid_device_os;
 use atv_optimizer_core::engine::{
     classify_with_catalog, AppListBundle, CatalogVerdict, Safety, SafetySource,
 };
@@ -117,15 +118,6 @@ fn valid_version(value: &str) -> bool {
         && value
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '_' | '-'))
-}
-
-fn valid_device_os(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 32
-        && value.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-'))
 }
 
 fn timestamp(value: Option<&Value>) -> Option<Option<DateTime<Utc>>> {

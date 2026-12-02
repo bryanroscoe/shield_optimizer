@@ -177,14 +177,16 @@
   }
 
   /// A draft to the support address with the description and the private
-  /// report. A report too long for the link is cut there and put on the
-  /// clipboard whole; with no mail app, the clipboard is the way out.
+  /// report. Nothing goes on the clipboard by itself: when the link had to be
+  /// cut or no mail app opened, "Copy full report" offers the whole text.
   let emailing = $state(false);
+  let emailFullText = $state<string | null>(null);
   async function openEmail() {
     if (emailing) return;
     emailing = true;
     error = "";
     message = "";
+    emailFullText = null;
     let report: string;
     try {
       report = await api.collectDiagnostics(serial(), false);
@@ -193,20 +195,28 @@
     }
     const { url, shortened } = bugEmailUrl(note, report);
     const text = bugEmailText(note, report);
-    const copied = shortened && (await copyText(text));
     try {
       await api.openUrl(url);
-      message = !shortened
-        ? "Your mail app opened. Review the email there, then send it."
-        : copied
-          ? "Your mail app opened. The report was too long for the link, so the full text is on your clipboard: paste it into the email."
-          : "Your mail app opened with a shortened report.";
+      if (shortened) emailFullText = text;
+      message = shortened
+        ? "Your mail app opened with a shortened report. To include all of it, copy the full report and paste it into the email."
+        : "Your mail app opened. Review the email there, then send it.";
     } catch {
-      error = copied || (await copyText(text))
-        ? `No mail app opened. The report is on your clipboard: email it to ${SUPPORT_EMAIL}.`
-        : `No mail app opened. Email ${SUPPORT_EMAIL} and describe what went wrong.`;
+      emailFullText = text;
+      error = `No mail app opened. Copy the full report and email it to ${SUPPORT_EMAIL}.`;
     } finally {
       emailing = false;
+    }
+  }
+
+  async function copyEmailText() {
+    if (!emailFullText) return;
+    message = "";
+    if (await copyText(emailFullText)) {
+      error = "";
+      message = "Full report copied. It's private: paste it only into your email to the developer.";
+    } else {
+      error = "Couldn't copy the report. Try again.";
     }
   }
 
@@ -325,6 +335,11 @@
       <button class="act-btn" disabled={emailing} onclick={openEmail}>
         <span class="msr" aria-hidden="true">mail</span>{emailing ? "Preparing…" : "Open email"}
       </button>
+      {#if emailFullText}
+        <button class="act-btn" onclick={copyEmailText}>
+          <span class="msr" aria-hidden="true">content_copy</span>Copy full report
+        </button>
+      {/if}
     </div>
 
     <div class="route">

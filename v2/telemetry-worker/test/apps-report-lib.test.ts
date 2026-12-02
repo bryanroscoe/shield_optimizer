@@ -60,9 +60,13 @@ describe("summarizeAppReports", () => {
     const md = appsMarkdown({ ok: true, summary, days: 30, since: "2026-11-02", truncated: false });
     expect(md).toContain("## Unreviewed preinstalled apps people sent (last 30 days)");
     expect(md).toContain("3 report(s) from 2 install(s) since 2026-11-02");
-    expect(md).toContain("| `com.vendor.tvservice` | 2 | 3 | google_tv, shield, unknown | 11, 12 | not reviewed | 2026-12-01 |");
-    expect(md).toContain('not reviewed; known name "Hotword Enrollment"');
-    expect(md).toContain("safe (common, reviewed 2026-09-19)");
+    expect(md).toContain(
+      "| `com.vendor.tvservice` | 2 | 3 | `google_tv`, `shield`, `unknown` | `11`, `12` | not reviewed | 2026-12-01 |",
+    );
+    // Sent from one install each: counted, never listed in the public issue.
+    expect(md).not.toContain("com.android.hotwordenrollment.okgoogle");
+    expect(md).not.toContain("com.google.android.feedback");
+    expect(md).toContain("2 package(s) sent from a single install are not listed here");
     expect(md).toContain("1 stored report(s) couldn't be read.");
     expect(md).not.toMatch(/\b[ab]\b \|/);
   });
@@ -77,9 +81,40 @@ describe("summarizeAppReports", () => {
     );
   });
 
+  it("shows verdicts and known names for packages from two or more installs", () => {
+    const both = [record("com.google.android.feedback"), record("com.android.hotwordenrollment.okgoogle", { device_os: null })];
+    const summary = summarizeAppReports(
+      [
+        { id: 1, received_at: "2026-12-01T00:00:00Z", install_id: "a", text: text(both) },
+        { id: 2, received_at: "2026-12-01T01:00:00Z", install_id: "b", text: text(both) },
+      ],
+      catalog,
+    );
+    const md = appsMarkdown({ ok: true, summary, days: 30, since: "2026-11-02", truncated: false });
+    expect(md).toContain('not reviewed; known name "Hotword Enrollment"');
+    expect(md).toContain("safe (common, reviewed 2026-09-19)");
+    expect(md).toContain("| `com.android.hotwordenrollment.okgoogle` | 2 | 2 | `google_tv` | - |");
+    expect(md).not.toContain("single install");
+  });
+
+  it("lists no table when every package came from one install", () => {
+    const summary = summarizeAppReports(
+      [{ id: 1, received_at: "2026-12-01T00:00:00Z", install_id: "a", text: text([record("com.vendor.only")]) }],
+      catalog,
+    );
+    const md = appsMarkdown({ ok: true, summary, days: 30, since: "2026-11-02", truncated: false });
+    expect(md).toContain("1 report(s) from 1 install(s)");
+    expect(md).toContain("1 package(s) sent from a single install are not listed here");
+    expect(md).not.toContain("| Package |");
+    expect(md).not.toContain("com.vendor.only");
+  });
+
   it("stays inside its size budget", () => {
     const records = Array.from({ length: 200 }, (_, i) => record(`com.vendor.package${i}`));
-    const summary = summarizeAppReports([{ id: 1, received_at: "2026-12-01T00:00:00Z", install_id: "a", text: text(records) }], catalog);
+    const summary = summarizeAppReports(
+      ["a", "b"].map((install_id, id) => ({ id, received_at: "2026-12-01T00:00:00Z", install_id, text: text(records) })),
+      catalog,
+    );
     const md = appsMarkdown({ ok: true, summary, days: 30, since: "2026-11-02", truncated: true }, 3_000);
     expect(md.length).toBeLessThanOrEqual(3_000);
     expect(md).toMatch(/\d+ more not shown \(size limit\)\./);

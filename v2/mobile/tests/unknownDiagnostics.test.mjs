@@ -286,3 +286,51 @@ test("clear failures remain visible and do not claim deletion", () => {
   assert.match(result.message, /Couldn't clear/);
   assert.equal(collector.snapshot().records.length, 1);
 });
+
+test("the Android version is a release number or nothing", () => {
+  const collector = new diagnostics.UnknownDiagnostics(new MemoryStorage());
+  for (const os of ["9", "11", "14", "8.0.0", "7.1.2"]) {
+    assert.equal(collector.observe(base({ token: `com.example.os${os.replace(/\./g, "")}`, deviceOs: os })).ok, true, os);
+  }
+  for (const os of ["VanillaIceCream", "11 [x](https://evil.example)", "123", "1.2.3.4", "1..2", " 11"]) {
+    assert.equal(collector.observe(base({ deviceOs: os })).ok, false, os);
+    assert.equal(diagnostics.recordableAndroidRelease(os), null, os);
+  }
+  assert.equal(diagnostics.recordableAndroidRelease("12"), "12");
+  assert.equal(diagnostics.recordableAndroidRelease(undefined), null);
+  const stored = new MemoryStorage(JSON.stringify({
+    schema_version: 1,
+    truncated: false,
+    records: [{ kind: "installed_package", token: "com.example.old", reason: "uncatalogued_package", app_version: "0.1.0",
+      registry_version: null, device_family: "shield", device_os: "Android 11 | <b>", first_seen: "2026-11-01T00:00:00.000Z",
+      last_seen: "2026-11-01T00:00:00.000Z", count: 1 }],
+  }));
+  assert.equal(new diagnostics.UnknownDiagnostics(stored).snapshot().records.length, 0);
+});
+
+test("after Send, exactly the sent records leave the phone", () => {
+  const store = new MemoryStorage();
+  const collector = new diagnostics.UnknownDiagnostics(store);
+  collector.observeMany([
+    base({ token: "com.vendor.one" }),
+    base({ token: "com.vendor.two" }),
+    base({ token: "com.vendor.two", deviceOs: "12" }),
+  ]);
+  collector.observe(base({ kind: "unresolved_process", token: "vendor.tv", reason: "process_not_resolved" }));
+  const text = JSON.stringify({
+    schema_version: 1,
+    truncated: false,
+    records: diagnostics.appReviewRecords(collector.snapshot())
+      .filter((r) => r.device_os === "14")
+      .map((r) => ({ kind: "installed_package", ...r })),
+  }, null, 2);
+  const sent = diagnostics.sentAppReviewRecords(text);
+  assert.equal(sent.length, 2);
+  assert.equal(collector.removeSent(sent).ok, true);
+  assert.deepEqual(
+    collector.snapshot().records.map((r) => `${r.kind}:${r.token}:${r.device_os}`),
+    ["installed_package:com.vendor.two:12", "unresolved_process:vendor.tv:14"],
+  );
+  assert.equal(diagnostics.sentAppReviewRecords("not json"), null);
+  assert.equal(diagnostics.sentAppReviewRecords('{"records":[{"token":1}]}'), null);
+});
