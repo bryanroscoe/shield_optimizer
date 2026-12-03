@@ -137,8 +137,8 @@ it; the simulated store lives under tests and cannot emit a verified verdict. Ne
 reducer events are simulation inputs, not an implemented security boundary or provider verdict.
 The production path is separate: on-device Play verification v1 (see
 [`BILLING-IMPLEMENTATION-PLAN.md`](BILLING-IMPLEMENTATION-PLAN.md) "Implemented v1"). There is still no
-verification server, account system, tip URL or before-value journal; Free undo remains the
-unbuilt [`FREE-SETTINGS-UNDO-DESIGN.md`](FREE-SETTINGS-UNDO-DESIGN.md).
+verification server, account system, tip URL or before-value journal; bounded Free settings undo
+remains unbuilt (tracked in GitHub issue [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)).
 
 Shared-core tests named `free_user_can_` exercise the real recovery implementations against mock
 ADB after an entitlement downgrade (not physical devices). The emergency recovery wrapper delegates

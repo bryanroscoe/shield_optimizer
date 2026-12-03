@@ -244,7 +244,7 @@ in 0.3 (on by default, opt-out). The store listing's Privacy paragraph lives in
 action worked; never serial numbers, IP addresses, TV names or app lists). You can turn that off
 in More."
 
-For testers who aren't supporters, use the invite in [`SHARING.md`](SHARING.md) §2 instead: the
+For testers who aren't supporters, invite them via the tester Google Group (`atv-optimizer-testers`): the
 first 12 get a promo code too (owner decision, 2026-11-21). Keep anyone who gets a code off the
 license-tester list in Phase 3.4; it is for the owner's own purchase tests.
 
@@ -614,8 +614,7 @@ Help: <https://support.google.com/googleplay/android-developer/answer/6062777>,
 2. **Testers** tab: **Create email list** named `ko-fi + early testers`, paste every email from
    0.4 (comma-separated or CSV) > **Save changes** > **Create**. Tick the list.
    Simpler for open recruiting: add an anyone-can-join Google Group under **Google Groups**
-   instead, so testers join it themselves and you never collect addresses. Setup and the invite
-   text: [`SHARING.md`](SHARING.md) §2.
+   instead (`atv-optimizer-testers`), so testers join it themselves and you never collect addresses.
 3. **Feedback URL or email address:** `<<OWNER: support email>>`. It shows on the opt-in page.
 4. **Countries/regions** (if asked): all. Production keeps its own list (§6.2).
 5. **Releases** tab: **Create new release** > **Add from library** > the same AAB as internal >

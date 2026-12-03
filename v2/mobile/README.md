@@ -17,7 +17,8 @@ Tauri 2 + Rust + Svelte 5, sharing the audited engine (`v2/crates/core`) with th
 > [`screenshots/capture.mjs`](screenshots/capture.mjs).
 
 **[`HANDOFF.md`](HANDOFF.md) is the authoritative document.** Read it before doing any work here;
-this file is only an orientation. [`BACKLOG.md`](BACKLOG.md) is the ordered queue.
+this file is only an orientation. Open tasks live in
+[GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues).
 
 ## How it talks to the TV
 
@@ -26,19 +27,21 @@ this file is only an orientation. [`BACKLOG.md`](BACKLOG.md) is the ordered queu
   Shell, push/pull, screencap and pairing all run through it.
 - **The Kotlin plugin (`tauri-plugin-atv-adb/`) is mDNS discovery plus a network-change watch** —
   Android's `NsdManager` and `ConnectivityManager`, no third-party native libraries.
-- The transport carries no GPL code, because the app is sold as a closed-source product.
-  [`HANDOFF.md`](HANDOFF.md) §2 explains what that rules out.
+- The transport carries no GPL code, because the app is source-available with distribution rights
+  reserved (not GPL-compatible). [`HANDOFF.md`](HANDOFF.md) §2 explains what that rules out.
 - **Legacy network debugging (`:5555`, no code) is the proven path.** Android 11+ code pairing
-  (SPAKE2) is implemented in the vendored crate but is **not yet verified against a real adbd** —
-  see [`PAIRING-PLAN.md`](PAIRING-PLAN.md).
+  (SPAKE2) is implemented in the vendored crate and passed emulator testing, with physical-device
+  checks tracked in [`PAIRING-PLAN.md`](PAIRING-PLAN.md).
 
 ## Layout
 
-- `src/` — Svelte 5 frontend: 14 screens in `screens/`, shared components in `components/`, and
+- `src/` — Svelte 5 frontend: screen views in `screens/`, shared components in `components/`, and
   the typed API / session / router / saved-device logic in `lib/`.
 - `src-tauri/src/` — `lib.rs` (command registration), `wireless_adb.rs` (the transport),
-  `wireless_commands.rs`, `file_commands.rs`.
-- `tauri-plugin-atv-adb/` — the mDNS discovery plugin.
+  `wireless_commands.rs`, `file_commands.rs`, `import_commands.rs`, `export_commands.rs`,
+  `billing_commands.rs`, `bug_report_commands.rs`, `app_review_commands.rs`.
+- `tauri-plugin-atv-adb/` — the mDNS discovery and network-watch plugin.
+- `tauri-plugin-atv-billing/` — Google Play Billing adapter.
 
 ## Gates
 
@@ -51,12 +54,14 @@ npm test          # browser suite: real Svelte screens, Tauri invokes stubbed
 CI runs all three on every pull request and every push to `main` that touches `v2/`
 (`.github/workflows/v2-tests.yml`, `frontend-mobile` job).
 
-## What is still unproven
+## Device verification & open gates
 
-Nothing in `v2/mobile` has been verified on a phone or TV in its current form. The browser suite
-exercises the real screens against a mocked Tauri layer, which is worth a lot but is not a device.
-The open physical gates are listed in [`BACKLOG.md`](BACKLOG.md); the largest are code pairing
-against a real adbd, the fast-remote device matrix ([`FAST-REMOTE-PLAN.md`](FAST-REMOTE-PLAN.md)),
-and the app-restart report ([`LIFECYCLE-EVIDENCE.md`](LIFECYCLE-EVIDENCE.md)).
+The app is in Google Play closed testing on real Android phones, and the browser suite exercises the
+real Svelte screens against a mocked Tauri layer. Remaining physical-device verification gates are
+tracked in GitHub issues ([#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
+[#105](https://github.com/bryanroscoe/shield_optimizer/issues/105),
+[#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)), including Android 11+ code
+pairing against a real adbd ([`PAIRING-PLAN.md`](PAIRING-PLAN.md)) and the app-restart report
+([`LIFECYCLE-EVIDENCE.md`](LIFECYCLE-EVIDENCE.md)).
 
 Release and signing: [`RELEASE.md`](RELEASE.md). Licensing: [`LICENSING.md`](LICENSING.md).

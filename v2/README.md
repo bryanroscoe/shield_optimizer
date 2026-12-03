@@ -1,7 +1,7 @@
 # ATV Optimizer — developer guide
 
-This is the source for **ATV Optimizer**, the official desktop app (Tauri 2 + Rust + Svelte 5), and
-for ATV Optimizer for Android in [`mobile/`](mobile/). Both share one audited engine in
+This is the source for **ATV Optimizer** — the Android app in [`mobile/`](mobile/) and the desktop
+app for macOS, Windows, and Linux (Tauri 2 + Rust + Svelte 5). Both share one audited engine in
 [`crates/core`](crates/core).
 
 **Looking to install it?** See the [main README](../README.md). This page is for building from
@@ -43,10 +43,10 @@ Three-layer separation. The legacy v1 script tangles policy, I/O and UI in one P
                   │                 │
 ┌─────────────────▼──┐   ┌─────────▼────────────────────────┐
 │  Engine (Rust lib) │   │  ADB driver (Rust lib)           │
-│  - App lists       │   │  - subprocess: `adb` binary      │
-│  - Snapshot schema │   │  - Parses dumpsys outputs        │
-│  - Policy rules    │   │  - Returns structured types      │
-│  - No I/O          │   │  - One impl per transport        │
+│  - App lists       │   │  - direct-adb: built-in Rust ADB │
+│  - Snapshot schema │   │  - subprocess: `adb` fallback    │
+│  - Policy rules    │   │  - Parses dumpsys outputs        │
+│  - No I/O          │   │  - Returns structured types      │
 └────────────────────┘   └──────────────────────────────────┘
 ```
 
@@ -60,19 +60,20 @@ v2/
 ├── Cargo.toml, Cargo.lock    # Rust workspace
 ├── package.json              # desktop frontend dependencies
 ├── crates/
-│   └── core/
-│       ├── data/app-lists/   # embedded app catalog JSON
-│       └── src/
-│           ├── engine/       # pure safety/planning logic (no I/O)
-│           ├── adb/          # shared driver trait + parsers
-│           └── commands/     # driver-generic Tauri commands
-├── src/                      # desktop Svelte frontend (TypeScript)
+│   ├── core/
+│   │   ├── data/app-lists/   # embedded app catalog JSON
+│   │   └── src/
+│   │       ├── engine/       # pure safety/planning logic (no I/O)
+│   │       ├── adb/          # shared driver trait + parsers
+│   │       └── commands/     # driver-generic Tauri commands
+│   └── direct-adb/           # built-in pure-Rust ADB transport (mobile + desktop default)
 ├── mobile/                   # ATV Optimizer for Android (see mobile/HANDOFF.md)
+├── src/                      # desktop Svelte frontend (TypeScript)
 └── src-tauri/                # desktop Tauri app
     ├── Cargo.toml, build.rs, tauri.conf.json
     ├── icons/, capabilities/, resources/
     └── src/
-        ├── adb/              # desktop SubprocessAdb + install/scan helpers
+        ├── adb/              # desktop engine wiring, SubprocessAdb fallback + scan helpers
         ├── commands/         # desktop-only file/install/update commands
         ├── lib.rs            # desktop Tauri entrypoint
         └── main.rs
@@ -247,9 +248,8 @@ desktop build; leave it unset to ship a build that never reports.
 
 ## See also
 
-- [`HANDOFF.md`](HANDOFF.md) — current roadmap and priorities; read before changing anything
+- [`HANDOFF.md`](HANDOFF.md) — current state and invariants; read before changing anything
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes (the release workflow reads each `## v2-X.Y.Z` section)
-- [`ATVTOOLS-PARITY.md`](ATVTOOLS-PARITY.md) — remaining feature gaps vs. aTV Tools
 - [`mobile/README.md`](mobile/README.md) — ATV Optimizer for Android
 - [`e2e/README.md`](e2e/README.md) and [`screenshots/README.md`](screenshots/README.md) — UI tests and the generated gallery
 - [`../docs/LEGACY-V1.md`](../docs/LEGACY-V1.md) — the legacy PowerShell script

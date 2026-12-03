@@ -247,8 +247,8 @@ hide a layout problem.
   links break when the branch is deleted. Evidence is never committed: attach it to the PR. The
   capture directories (`v2/evidence/`, `v2/mobile/evidence/`, `docs/evidence/`) are gitignored;
   fixtures a test reads live under that test's `fixtures/` directory.
-- **Roadmap markers**: closing a roadmap or parity item updates its status in the same commit
-  (`v2/ATVTOOLS-PARITY.md`, `v2/mobile/BACKLOG.md`). Docs that
+- **Roadmap markers**: closing a roadmap or backlog item updates the relevant GitHub issue and
+  live handoff doc in the same commit (`v2/HANDOFF.md`, `v2/mobile/HANDOFF.md`). Docs that
   claim shipped work is unbuilt send the next reader to rebuild it — that has happened here.
 - **Comments**: only when the *why* is non-obvious. Don't add docstrings/comments to code you didn't change. No banner / section-divider comments.
 - **Spelling**: the company is "Truemed" — silently correct other casings (TrueMed, TRUEMED, truemed) in writing, except in verbatim quotes, URLs, and code identifiers.

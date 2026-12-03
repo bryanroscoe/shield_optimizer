@@ -208,4 +208,10 @@ Built-in unless a step says otherwise.
 | M8b | More → Help → Report a bug, connected to the TV | Send is disabled until a description is typed; Show exactly what's sent lists the phone's model and Android version and the TV's make, model and Android version, with no TV name, address or serial; Send reports "Sent as report #N" with the Support ID; Report on GitHub instead opens the bug form with the description filled in |
 
 The mobile app's own open physical gates (saved-TV reconnect #93, the restart report #105, code
-pairing, fast-remote Phase 4) are listed in [`v2/mobile/BACKLOG.md`](../v2/mobile/BACKLOG.md).
+pairing, fast-remote Phase 4) are tracked in GitHub issue [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460).
+
+## Teardown
+
+When finished testing, turn **Network debugging** or **Wireless debugging** back off on any TV that
+does not need debugging left open on your local network, and revoke any temporary authorizations in
+the TV's Developer options.

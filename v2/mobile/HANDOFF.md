@@ -1,24 +1,22 @@
 # ATV Optimizer (mobile) — HANDOFF
 
 Read this top-to-bottom before doing any mobile work. It is the authoritative description of the
-current state. Companion docs in this directory:
+current state. Open tasks live in
+[GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues) (including
+[#459](https://github.com/bryanroscoe/shield_optimizer/issues/459) and
+[#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)). Companion docs in this directory:
 
-- **[`BACKLOG.md`](BACKLOG.md)** — the ordered queue of remaining work.
-- **[`SHARING.md`](SHARING.md)** — the owner's ready-to-share gate, tester invites (Google Group
-  plus opt-in link) and the support playbook for helping testers.
 - [`LIFECYCLE-EVIDENCE.md`](LIFECYCLE-EVIDENCE.md) — the app-restart report (#105): host matrix and
   the physical evidence still needed.
 - [`PAIRING-PLAN.md`](PAIRING-PLAN.md) — the Android 11+ code-pairing protocol and its manual test.
-- [`FAST-REMOTE-PLAN.md`](FAST-REMOTE-PLAN.md) — the scrcpy control channel and its open device gates.
 - [`RELEASE.md`](RELEASE.md), [`LICENSING.md`](LICENSING.md),
   [`ANDROID-DEPENDENCIES.md`](ANDROID-DEPENDENCIES.md), [`DATA-INVENTORY.md`](DATA-INVENTORY.md) —
   signing, offline license keys, Android notices and the privacy-disclosure inventory.
 - [`BILLING-IMPLEMENTATION-PLAN.md`](BILLING-IMPLEMENTATION-PLAN.md),
-  [`BILLING-COMMAND-MATRIX.md`](BILLING-COMMAND-MATRIX.md),
-  [`FREE-SETTINGS-UNDO-DESIGN.md`](FREE-SETTINGS-UNDO-DESIGN.md) — Play billing (v1 built), the current
-  Free/Pro gate of every command, and the proposed Free undo.
-- [`EXPORT-DISCOVERABILITY.md`](EXPORT-DISCOVERABILITY.md) — where every saved file and report
-  actually goes, and the proposed Android export scope.
+  [`BILLING-COMMAND-MATRIX.md`](BILLING-COMMAND-MATRIX.md) — Play billing (v1 built) and the current
+  Free/Pro gate of every command.
+- Export/import storage behavior is in [`DATA-INVENTORY.md`](DATA-INVENTORY.md) (archived pre-ship
+  docs are listed in [`docs/ARCHIVE-INDEX.md`](../../docs/ARCHIVE-INDEX.md)).
 
 Cross-session agent memory also lives in
 `~/.claude/projects/-Users-bryanroscoe-Developer-shield-optimizer/memory/`.
@@ -91,8 +89,8 @@ describe a mobile behavior as device-verified unless a physical session actually
 
 The open physical gates are GitHub [#93](https://github.com/bryanroscoe/shield_optimizer/issues/93)
 (saved-TV discovery and reconnect), [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105)
-(the app-restart report), code pairing against a real adbd, and fast-remote Phase 4. See
-`BACKLOG.md` P0.
+(the app-restart report), and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)
+(code pairing, fast-remote Phase 4, and remaining mobile verification).
 
 Optimize now recognizes twenty-three additional reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions. Each retains Caution, default Keep and explicit Restore selection; no source-profile matching is involved. Evidence and exclusions: [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) and [2026-11-06 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-06.md). Latest addition: [2026-11-07 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-07.md). Latest CANAL+ review: [2026-11-08 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-08-BATCH.md). Future batches follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md). Latest [2026-11-10 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-10.md) adds the exact Spotify music-app and unofficial SmartTV Twitch-client IDs with optional Caution/default Keep, explicit connection/channel effects and recovery limits.
 
@@ -100,8 +98,8 @@ Optimize now recognizes twenty-three additional reviewed package identities from
 
 A phone/tablet app (**Tauri 2 + Rust + Svelte 5**, in `v2/mobile/`) that drives an **Android TV
 over wireless ADB** with no PC: debloat, optimize, launcher, tweaks, snapshots, files, APK
-backups, remote and diagnostics. Product name **ATV Optimizer**. It is sold **freemium as a
-closed-source product**, which constrains the transport (§2). It shares the audited engine
+backups, remote and diagnostics. Product name **ATV Optimizer**. It is distributed **freemium as
+source-available software with distribution rights reserved**, which constrains the transport (§2). It shares the audited engine
 (`v2/crates/core`) with the desktop app (`v2/src-tauri` + `v2/src`); the rule is *reuse the
 desktop, keep core aligned, never fork it*.
 
@@ -122,7 +120,7 @@ Save a copy and Share (2026-11-08) export one screenshot (Dashboard preview) or 
 (Files › Copied this session) through Android's create-document picker or share sheet:
 `src-tauri/src/export_commands.rs` confines the source to `screenshots/` and `downloads/`, and the
 atv-adb Kotlin plugin runs the system UI. The FileProvider now maps only `cache/exports/`. Not yet
-run on a phone (`EXPORT-DISCOVERABILITY.md`).
+run on a phone (`DATA-INVENTORY.md`, [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)).
 Import (2026-11-09) is the other direction: Files › Upload to this folder and More › Install APK
 open Android's open-document picker (`AdbPlugin.pickDocuments`), which copies the picked files into
 `cache/imports/import-<n>/` (32 files, 64 GiB; 2 GiB for APKs). `src-tauri/src/import_commands.rs` names and checks
@@ -222,8 +220,8 @@ deferred.
   `PAIRING-PLAN.md`'s manual test passes on a Pixel and a Google TV.
   BoringSSL's SPAKE2 is a bespoke variant that is wire-incompatible with the RustCrypto `spake2`
   crate, so it is implemented directly on `curve25519-dalek`.
-- **No GPL code, anywhere in the transport.** The app is sold closed-source, so GPLv3 libraries
-  such as `libadb-android` are out. Google's prebuilt platform-tools `adb` is not an option
+- **No GPL code, anywhere in the transport.** The app is source-available with distribution rights
+  reserved (not GPL-compatible), so GPLv3 libraries such as `libadb-android` are out. Google's prebuilt platform-tools `adb` is not an option
   either: it is a host binary (no Android arm64 build), and the Android SDK License Agreement
   (§3.4) bars redistributing it. Pairing was written clean-room from Apache-2.0 sources (AOSP
   `packages/modules/adb`, BoringSSL `spake25519.cc`) and permissive crates. `cargo about`
@@ -236,7 +234,9 @@ deferred.
   Simulated and JVM tests do not establish physical phone/TV acceptance.
 - **Fast remote**: a scrcpy control-only channel over its own authenticated connection, with
   transparent same-request fallback to `adb shell input`. Android keeps the channel through a
-  30-second background grace. Details and open gates: `FAST-REMOTE-PLAN.md`.
+  30-second background grace (remaining Phase 4 device checks tracked in
+  [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460); archived plan in
+  `docs/ARCHIVE-INDEX.md`).
 
 ## 3. Behavior that must not regress
 
@@ -314,7 +314,7 @@ deferred.
   check.
 - Screenshots, pulled files, APK bundles and snapshots all land in app-private storage. Only a
   screenshot or a pulled file can leave, one at a time and only on the user's Save a copy or Share
-  (`EXPORT-DISCOVERABILITY.md`). "Saved" is claimed only after the copy was written; Share claims
+  (`DATA-INVENTORY.md`). "Saved" is claimed only after the copy was written; Share claims
   only that the share sheet opened. Copy text never claims to have saved a file otherwise.
 - **Support tiers claim only what the TV reported.** A tier comes from the connected TV's profile
   (`Device.support`), never from a saved row's address. Unreadable means `unknown` ("not verified"),
@@ -366,7 +366,7 @@ deferred.
   verification in `src-tauri/src/play_billing.rs` and the two-source entitlement in
   `billing_commands.rs`. Play builds (`ATVOPT_DISTRIBUTION=play`) hide offline key entry and the
   backend refuses keys. Build-time inputs and owner steps: `RELEASE.md`.
-- Planned, not built: bounded Free undo (`FREE-SETTINGS-UNDO-DESIGN.md`). Until it ships, copy
+- Planned, not built: bounded Free undo ([#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)). Until it ships, copy
   promises only that re-enabling apps and emergency recovery are always free. `EntitlementPreview` is an isolated
   test-only reducer and does not authorize anything. `BILLING-COMMAND-MATRIX.json` is checked by
   `tests/entitlement-preview.test.mjs` against the registered commands.
@@ -468,18 +468,12 @@ argument names are camelCase in TS and Tauri maps them to snake_case (`pkg` → 
 
 ## 9. What remains
 
-`BACKLOG.md` is the ordered list. In short:
+Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues):
 
-1. The physical device pass: #93, #105 (`LIFECYCLE-EVIDENCE.md`), the 2026-11-05 parity and
-   bug-bash checks, and the stability and UI checks in `BACKLOG.md` P0.
-2. Code pairing against a real adbd (`PAIRING-PLAN.md`).
-3. Fast-remote Phase 4 device gates (`FAST-REMOTE-PLAN.md`).
-4. ~~Android SAF import, phone→TV upload and sideload~~ (2026-11-09; device gates in
-   `BACKLOG.md` P1 #1). Then a patch-notes viewer. Separately: the connect-lock narrowing in
-   `wireless_adb.rs`.
-5. Product decisions for the owner: a free read-only Optimize plan, and the unused
-   `Feature::FileManager` / `Feature::BackupClone` gates.
-6. Release: signing key and Play App Signing, a signed build, resolved Android dependency notices,
-   privacy and store disclosures, and the commerce channel (`RELEASE.md`).
-
-Latest bounded catalog batch: [2026-11-09](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-09.md) adds AccuWeather as optional Caution with initial Keep and holds the separate Tubi Fire TV ID. Weather alerts/widgets and recovery limits are disclosed.
+1. Physical device verification: [#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
+   [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105) (`LIFECYCLE-EVIDENCE.md`),
+   and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460) (code pairing,
+   fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing).
+2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
+   (bounded Free undo, read-only Optimize preview, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
+3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).
