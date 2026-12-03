@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-01",
+  "updated_at": "2026-12-03",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1797,6 +1797,24 @@
       "reason": "Exact TV IDD dependency and recovery scope remain unresolved. Pinned CN firmware reports native IDD daemons remain running after package disable. Later firsthand upstream issue3608 reports disabling this package alone breaks USB Ethernet on BRAVIA_VH2_M_PA Android12 S136 and re-enabling restores it; not independently hardware-verified. No enforceable firmware exclusion supports broader optional coverage.",
       "evidence": "https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-x9000h-cn/debloat.txt#L32-L33; https://github.com/Gathin23/cleanyourtv/blob/8672e68e8a24c1258e4662cd11daa4ed13795dad/examples/sony-bravia-4k-vh2/debloat.txt#L169-L172; https://github.com/Gathin23/cleanyourtv/issues/3608; https://pro-bravia.sony.net/setup/device-settings/classic/",
       "independent_review": "Independent reviewer confirmed native-daemon caveat and firsthand USB Ethernet report; Sony Google diagnostic-sharing settings do not identify the Sony TV IDD implementation."
+    },
+    "com.Smartdevice.emanual": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-03",
+      "reconsider_after": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-03.md; all pinned source occurrences and original comments preserved",
+      "reason": "No exact-ID primary vendor/source evidence established components, callers or recovery. Skyworth SW-22HK NF Android11 source leaves it on because input-driver inspection could not complete; the generic e-manual function does not establish isolated optional behavior or enforceable firmware scope.",
+      "independent_evidence": "https://global.sharp/restricted/support/aquos/emanual/asia/pdf/gu/android11/eng/gu_eng.pdf (generic manual only, not an exact-ID mapping); https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/skyworth-sw-22hk-nf/debloat.txt#L15-L17"
+    },
+    "com.android.htmlviewer": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-03",
+      "reconsider_after": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-03.md; all pinned source occurrences and original comments preserved",
+      "reason": "AOSP TV Settings explicitly targets this exact package for open-source license display and shows an error when unavailable. Vendor callers, firmware variants, complete disable consequences and recovery remain unverified; no enforceable optional-only scope.",
+      "independent_evidence": "https://android.googlesource.com/platform/packages/apps/TvSettings/+/33e2d5bae6eea7e9582498aa9a07fb50c38f1ed9/Settings/src/com/android/tv/settings/about/LicenseActivity.java; https://android.googlesource.com/platform/packages/apps/HTMLViewer.git/+/refs/tags/android-13.0.0_r63/AndroidManifest.xml"
     }
   }
 }
