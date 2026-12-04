@@ -818,6 +818,15 @@
   .screen {
     overflow-x: clip;
   }
+  /* Stacked cards (the mobile-data warning, saved TVs, the error) keep a gap instead of touching. */
+  .screen > :global(:is(.callout, .devices, .error-notice) + :is(.callout, .devices, .error-notice)) {
+    margin-top: 12px;
+  }
+  /* In the centered connecting column a callout still reads as a left-aligned card. */
+  .center > .callout {
+    align-self: stretch;
+    text-align: left;
+  }
   /* Six boxes must fit a 275px-wide screen (150% text) without clipping. */
   .code-row {
     gap: clamp(5px, 2.4vw, 9px);

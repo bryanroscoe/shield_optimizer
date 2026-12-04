@@ -229,8 +229,8 @@ h1 {
   font-size: 24px;
 }
 .radar.compact .ring {
-  width: 68px;
-  height: 68px;
+  width: 62px;
+  height: 62px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -269,8 +269,10 @@ h1 {
     transform: scale(0.55);
     opacity: 0.9;
   }
+  /* Widest at 1.2x, so a ring ends inside the radar and never crosses the
+     text above or below it. */
   100% {
-    transform: scale(1.9);
+    transform: scale(1.2);
     opacity: 0;
   }
 }
@@ -686,7 +688,7 @@ input:focus-visible {
   }
   .ring {
     opacity: 0.4;
-    transform: scale(1.4);
+    transform: scale(1.15);
   }
 }
 

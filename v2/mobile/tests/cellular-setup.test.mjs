@@ -73,6 +73,7 @@ function installBackend(options) {
         case "wireless_discover":
           return { devices: [], message: "" };
         case "wireless_connect":
+          if (window.tvReachable === "hang") return new Promise(() => {});
           return window.tvReachable
             ? { ok: true, message: "Connected." }
             : { ok: false, message: "Connection timed out: the TV didn't answer." };
@@ -287,4 +288,70 @@ test("fits a 320px screen at 200% text without sideways scroll", async (t) => {
   const pro = page.getByRole("button", { name: "Buy Pro or restore a purchase" });
   assert.ok((await pro.boundingBox()).height >= 44);
   await shot(page, "07-narrow-large-text");
+});
+
+// The radar's pulse rings stop at its edge, so at their widest they never cross
+// the help link, the warning or the heading above, or the rows below.
+async function ringsAtWidest(page) {
+  return page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (a.animationName !== "radar") continue;
+      const { delay, duration } = a.effect.getTiming();
+      a.pause();
+      a.currentTime = delay + duration - 1;
+    }
+    const box = (el) => el.getBoundingClientRect();
+    return [...document.querySelectorAll(".radar")].map((radar) => {
+      const r = box(radar);
+      const spill = Math.max(0, ...[...radar.querySelectorAll(".ring")].flatMap((ring) => {
+        const b = box(ring);
+        return [r.top - b.top, b.bottom - r.bottom];
+      }));
+      const above = radar.previousElementSibling ? box(radar.previousElementSibling).bottom - r.top : -1;
+      return { spill, above };
+    });
+  });
+}
+
+test("radar rings stay inside the radar: Find your TV, after a scan and while connecting", async (t) => {
+  const page = await open(t, { network: "cellular_only" });
+  await notice(page).waitFor();
+  const check = async (where) => {
+    for (const { spill, above } of await ringsAtWidest(page)) {
+      assert.ok(spill <= 1, `${where}: rings spill ${spill.toFixed(1)}px past the radar`);
+      assert.ok(above <= 0, `${where}: the element above overlaps the radar by ${above.toFixed(1)}px`);
+    }
+  };
+  await check("Find your TV");
+  await page.getByRole("button", { name: "Scan network" }).click();
+  await page.getByText("No TVs found").waitFor();
+  await page.waitForTimeout(300);
+  await check("after a scan");
+  await page.getByRole("button", { name: "Enter IP address manually" }).click();
+  await page.getByRole("textbox", { name: "TV IP address" }).fill("10.8.0.5");
+  await page.getByRole("button", { name: "Connect (no code)" }).click();
+  await page.getByRole("heading", { name: "Couldn't connect" }).waitFor();
+  await check("connecting");
+});
+
+test("setup cards don't touch, and the connecting column's callout is a left-aligned card", async (t) => {
+  const page = await open(t, { network: "cellular_only", savedDevices: SAVED_TV });
+  await page.getByRole("button", { name: /Living Room/ }).click();
+  await page.getByRole("heading", { name: "Couldn't reconnect" }).waitFor();
+  await notice(page).waitFor();
+  const gaps = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll(".screen > :is(.callout, .devices, .error-notice)")];
+    return cards.slice(1).map((card, i) => card.getBoundingClientRect().top - cards[i].getBoundingClientRect().bottom);
+  });
+  assert.ok(gaps.length >= 2, "warning, saved TVs and error");
+  for (const gap of gaps) assert.ok(gap >= 8, `cards ${gap.toFixed(1)}px apart`);
+
+  await page.getByRole("button", { name: "Scan for a different TV" }).click();
+  await page.evaluate(() => { window.tvReachable = "hang"; });
+  await page.getByRole("button", { name: "Enter IP address manually" }).click();
+  await page.getByRole("textbox", { name: "TV IP address" }).fill("10.8.0.5");
+  await page.getByRole("button", { name: "Connect (no code)" }).click();
+  const tip = page.locator(".center > .callout.accent");
+  await tip.waitFor();
+  assert.equal(await tip.evaluate((el) => getComputedStyle(el).textAlign), "left");
 });
