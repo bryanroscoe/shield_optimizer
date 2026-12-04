@@ -71,7 +71,7 @@ def main(argv):
     if len(argv) != 2 or not os.path.isdir(argv[1]):
         print("usage: appdir_symlinks.py <squashfs-root>", file=sys.stderr)
         return 2
-    root = argv[1]
+    root = os.path.realpath(argv[1])
     changed = relink(root)
     for link in changed:
         print(f"relinked {os.path.relpath(link, root)} -> {os.readlink(link)}", file=sys.stderr)
