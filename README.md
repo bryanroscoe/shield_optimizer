@@ -47,15 +47,15 @@ ATV Optimizer for Android is in a **Google Play closed test**. Use the **same Go
 
 Please stay opted in for at least **14 consecutive days**. For TV setup and what to try, see the **[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
 
-| | Included |
-|---|---|
-| **Free** | Connect and check your TV · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · re-enable apps and **Emergency recovery** |
-| **Pro** *(one-time US $4.99 on Google Play, no subscription)* | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
+| Plan | Price | Included |
+|---|---|---|
+| **Free** | Free | Connect and check your TV · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · re-enable apps and **Emergency recovery** |
+| **Pro** | One-time **US $1** during beta *(US $4.99 at launch, no subscription)* | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
 
 > [!TIP]
-> **Testing? Don't buy Pro.** Google Play charges real money during the closed test. **The first 12 testers get Pro free:** email `bryanroscoe+atv@gmail.com` from the Google account you joined with for a Play promo code (redeem it and open the app within 3 days; if Pro doesn't show right away, tap **More → Restore purchases**). Ko-fi supporters also get a Pro code without using one of the 12 slots. Pro owners also see an optional in-app tip jar that unlocks nothing extra.
+> **Closed-test pricing & free codes:** Google Play charges real money during the closed test, so Pro is discounted to **US $1** during the beta (regularly US $4.99 at launch). **The first 12 testers get Pro free:** after installing, email [bryanroscoe+atv@gmail.com](mailto:bryanroscoe+atv@gmail.com) from your tester Google account for a Play promo code (redeem it and open the app within 3 days; tap **More → Restore purchases** if it doesn't show right away). Ko-fi supporters also get a Pro code without using one of the 12 slots.
 
-Prefer a computer? The **[desktop app](#desktop-app)** is completely free for macOS, Windows and Linux.
+*Pro owners also see an optional in-app tip jar that unlocks nothing extra.* Prefer a computer? The **[desktop app](#desktop-app)** is completely free for macOS, Windows and Linux.
 
 ---
 

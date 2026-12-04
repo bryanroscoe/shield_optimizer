@@ -54,7 +54,7 @@ Shipped in 2.5.0 or live on the server side:
   workflow rewrites the "Device support report" issue with suggested tier moves. A tier changes
   only by a PR to that file. Process, criteria and the evidence rule:
   [`docs/DEVICE-SUPPORT.md`](docs/DEVICE-SUPPORT.md).
-- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` at $4.99, with the purchase
+- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` (US $1 during beta, $4.99 at launch), with the purchase
   signature checked on the phone (no server). The "Support me" tiers `atvopt_pro_support_1` ($9.99)
   and `atvopt_pro_support_2` ($19.99) are retired (2026-11-23). They were in the app but never created in Play
   Console, so nobody bought one; the ids still count as Pro and stay reserved. In their place, Pro owners in Play builds get a quiet tip jar of consumable
