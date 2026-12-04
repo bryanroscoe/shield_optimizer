@@ -56,8 +56,19 @@ The raw queue falls from 1,834 to 1,832 active candidates. It still resurfaces
 older-pin holds; unchanged holds were skipped manually. Next useful previously
 unreviewed ID: `com.sony.dtv.b2b.vendorprotocol`.
 
-Only this note and research ledger change. No app lists, safety/planner/loader,
+The catalog scope changes only this note and research ledger. No app lists, safety/planner/loader,
 source snapshot, licenses, demos, fixtures or UI change; existing gallery evidence
 is unaffected and screenshots/video are inapplicable. Affected local validation
 covers queue/source tests, provenance and prior-ledger preservation; substantive
 hosted CI is required before merge. No native packaging, deployment or release.
+
+## CI follow-up
+
+Two hosted attempts failed the pre-existing mobile row-centering assertion
+(700/701 mobile tests passed). Its details box was captured before several
+asynchronous browser calls and compared with a later choice box. The test now
+measures both centers in one browser evaluation and prints the coordinates on
+failure, keeping the same two-pixel tolerance. No runtime CSS or UI changes.
+The original and corrected full parity suite each passed 17 tests locally;
+hosted checks on the corrected head remain the acceptance gate. This is a
+measurement correction, not hardware or cross-platform acceptance evidence.
