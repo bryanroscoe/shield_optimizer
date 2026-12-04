@@ -53,7 +53,7 @@ Please stay opted in for at least **14 consecutive days**. For TV setup and what
 | **Pro** | One-time **US $1** during beta *(US $4.99 at launch, no subscription)* | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
 
 > [!TIP]
-> **Closed-test pricing & free codes:** Google Play charges real money during the closed test, so Pro is discounted to **US $1** during the beta (regularly US $4.99 at launch). **The first 12 testers get Pro free:** after installing, email [bryanroscoe+atv@gmail.com](mailto:bryanroscoe+atv@gmail.com) from your tester Google account for a Play promo code (redeem it and open the app within 3 days; tap **More → Restore purchases** if it doesn't show right away). Ko-fi supporters also get a Pro code without using one of the 12 slots.
+> **Beta pricing:** Pro is discounted to **US $1** during the closed test (regularly US $4.99 at launch; Google Play charges real money even during the test). You don't need Pro to test connecting, the remote, apps, diagnostics, files, or Emergency recovery. [Ko-fi supporters](https://ko-fi.com/bryanroscoe) receive a Google Play promo code for Pro — leave a note or message on Ko-fi, redeem the code, and open the app within 3 days (tap **More → Restore purchases** if it doesn't show right away).
 
 *Pro owners also see an optional in-app tip jar that unlocks nothing extra.* Prefer a computer? The **[desktop app](#desktop-app)** is completely free for macOS, Windows and Linux.
 

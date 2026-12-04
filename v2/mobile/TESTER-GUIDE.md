@@ -41,7 +41,7 @@ Only if you intentionally test a change: review the warning and preview, change 
 
 ## Pro and payments
 
-The app is a free download. Pro is an optional one-time Google Play purchase with no subscription (discounted to US $1 during the beta; US $4.99 at launch). You don't need to buy Pro to help test. If you're one of the first 12 testers, email bryanroscoe+atv@gmail.com from the Google account you joined with for a free Pro promo code. Ko-fi supporters get a code too and don't count toward the 12.
+The app is a free download. Pro is an optional one-time Google Play purchase with no subscription (discounted to US $1 during the beta; US $4.99 at launch). You don't need to buy Pro to help test. Ko-fi supporters receive a Google Play promo code for Pro.
 
 ### Redeem a Pro promo code
 
