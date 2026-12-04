@@ -134,7 +134,7 @@ The minimum useful report can come from ordinary use of an installed build:
 A controlled matrix should then separate Home/Recents returns at about 5 seconds and over 30
 seconds from Back at the root, Recents dismissal, recreation/process loss, and lock/unlock. Use a
 read-only screen and an idle TV first; an interrupted-mutation test is separate scope, and so is the
-live fast-remote grace test (`FAST-REMOTE-PLAN.md` Phase 4). Don't induce process death or change
+live fast-remote grace test (tracked in #460). Don't induce process death or change
 lifecycle developer options without the owner's go-ahead.
 
 Reading the result: the same document plus a route reset points to a frontend transition; a new

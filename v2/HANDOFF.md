@@ -1,7 +1,8 @@
 # v2 — current state
 
-Built-in desktop ADB (PR #268, merged 2026-11-09): see [NATIVE-ADB-HANDOFF.md](NATIVE-ADB-HANDOFF.md)
-for its history and remaining hardware acceptance, and [DIRECT-ADB.md](DIRECT-ADB.md) for how it works.
+Built-in desktop ADB (PR #268, merged 2026-11-09, shipped as default in 2.6.0): see
+[DIRECT-ADB.md](DIRECT-ADB.md) for how it works, its limits and remaining hardware acceptance
+(historical pre-2.6.0 notes are archived as `v2/NATIVE-ADB-HANDOFF.md` in `docs/ARCHIVE-INDEX.md`).
 
 v2 is a shipping desktop app. Latest **published** version: **2.6.0** (2026-11-30). Before it, 2.5.1
 (2026-11-20) was cut from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage
@@ -51,9 +52,9 @@ the previous version is cut off from the network once the new version opens; the
 when it can reach a TV that adb can't (`src-tauri/src/adb/server_repair.rs`). The subprocess driver
 was the desktop default through 2.5.0. PR #268 (merged 2026-11-09) made the built-in Rust ADB (the
 mobile transport, `crates/direct-adb` and vendored `adb_client`) the default engine, with Settings ›
-ADB › ADB engine switching back to platform-tools (Bryan, 2026-11-05). Its handoff is
-`NATIVE-ADB-HANDOFF.md`; 2.6.0 shipped it on 2026-11-30 without Bryan's hardware batch,
-`../docs/DEVICE-TEST-SCRIPT.md` N1–N18 and S1–S10, which is still open. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
+ADB › ADB engine switching back to platform-tools (Bryan, 2026-11-05). Bryan ran the packaged macOS app on 2026-11-08 for scans,
+Request approval and engine switch; 2.6.0 shipped on 2026-11-30 without the rest of Bryan's
+hardware batch, `../docs/DEVICE-TEST-SCRIPT.md` N1–N18 and S1–S10, which is still open. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
 `server_repair.rs` stays for the platform-tools path and its fallback even once native is the
 default. Reporter #235 has not
 confirmed a fix. Put a change's entry under `## Unreleased` in `v2/CHANGELOG.md`; `tests/notes-seen.mjs` expects
@@ -287,14 +288,12 @@ of being labeled "ADB not found".
 
 ## Roadmap
 
-- Feature gaps against aTV Tools: [`ATVTOOLS-PARITY.md`](ATVTOOLS-PARITY.md).
-- ATV Optimizer for Android: [`mobile/HANDOFF.md`](mobile/HANDOFF.md) and
-  [`mobile/BACKLOG.md`](mobile/BACKLOG.md).
+- Open backlog and feature ideas: [GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues) (including [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459) and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)).
+- ATV Optimizer for Android: [`mobile/HANDOFF.md`](mobile/HANDOFF.md).
 
 ## Known deferred items
 
-- **Screen recording and mouse mode** — the aTV Tools capabilities still absent; see
-  [`ATVTOOLS-PARITY.md`](ATVTOOLS-PARITY.md).
+- **Screen recording and mouse mode** — tracked in [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459).
 - **Code signing and update-key custody** — builds are unsigned on macOS and Windows. The
   reasoning is in the root `CLAUDE.md`; setup notes are at the top of
   `.github/workflows/v2-release.yml`.
@@ -306,5 +305,3 @@ of being labeled "ADB not found".
 
 See **`CLAUDE.md`** (or `AGENTS.md`, a symlink to it) at the repo root — architecture
 invariants, safety-gate rules, release script usage, and MSI versioning notes are all there.
-
-Latest bounded catalog batch: [2026-11-09](../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-09.md) adds AccuWeather as optional Caution with initial Keep and holds the separate Tubi Fire TV ID. Weather alerts/widgets and recovery limits are disclosed.

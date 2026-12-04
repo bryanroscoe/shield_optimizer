@@ -1,300 +1,196 @@
+<div align="center">
+
+<img src="v2/src-tauri/icons/128x128@2x.png" alt="ATV Optimizer icon" width="88" height="88" />
+
 # ATV Optimizer
 
-**Manage your Android TV from your phone.** ATV Optimizer for Android lets you use your phone
-as a remote, manage TV apps, switch launchers, adjust settings and check device health over Wi-Fi.
-No computer needed.
-Works on **Nvidia Shield TV, Onn 4K Pro, Chromecast with Google TV, Google TV Streamer** and other
-Android TV devices. The mobile app does not support Fire TV.
+**Clean up your Android TV from your phone. No computer, no root.**
 
-## TL;DR — get the mobile app
+Disable bloat safely with reviewed labels, swap ad-heavy stock home screens for a clean custom launcher, tune hidden TV settings, type from a fast phone remote, and check live TV health — all over Wi-Fi.
 
-**[ATV Optimizer for Android](#atv-optimizer-for-android)** lets you manage your TV over Wi-Fi
-from an Android phone or tablet. To join the Google Play closed test, use the **same Google
-account** for all three steps:
+Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV Streamer, onn. 4K Pro, Chromecast with Google TV, TCL, Xiaomi, Sony BRAVIA** and other Android TV / Google TV devices. *(Amazon Fire TV is not supported.)*
 
-1. **[Join the tester group](https://groups.google.com/g/atv-optimizer-testers)** — click **Join group**.
-2. **[Opt in to the test](https://play.google.com/apps/testing/com.atvoptimizer.mobile)** — click **Become a tester**.
-3. **[Install from Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** on your Android phone or tablet.
+[Get the app](#get-the-android-app) · [Safety](#safety) · [TV setup](#before-you-start) · [Devices](#supported-devices) · [Desktop](#desktop-app) · [Privacy](#privacy)
 
-Please stay opted in for at least **14 consecutive days**. For TV setup and what to try, see the
-**[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
+</div>
 
-Prefer a computer? The **[free desktop app for macOS, Windows and Linux](#atv-optimizer-for-desktop)**
-is available too.
-
-## ATV Optimizer for Android
-
-<img alt="ATV Optimizer for Android walkthrough" src="v2/mobile/screenshots/gallery.gif" width="300" />
-
-The walkthrough shows demo data, not a live device.
-
-**Help test it.** Join using the three steps above, then follow the
-**[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)** to connect your TV and try the app.
-
-- Everything the test asks for is free, apart from the optional app change: connecting, the
-  remote, the app list, diagnostics, files and backups, re-enabling apps and Emergency recovery. Don't buy Pro to help test; Google Play
-  charges real money even during the test.
-- **The first 12 testers get Pro free.** After you join and install, email
-  bryanroscoe+atv@gmail.com from the Google account you joined with, and you'll get a Google Play
-  code. Redeem it, then open the app within three days, and Pro stays on that account for good,
-  including after the public release. If Pro doesn't show up right away, tap **Restore purchases**
-  in More. Ko-fi supporters don't use up one of the 12.
-
-The Android app is free, with Pro (Optimize, disabling and uninstalling apps, launcher switching,
-changing tweaks, snapshots and the Shell) as a one-time Google Play purchase: US $4.99. Once you own
-Pro, you can leave an optional tip in the app; a tip doesn't unlock anything extra.
-
-Developer notes are in [`v2/mobile/`](v2/mobile/README.md).
-
-## ATV Optimizer for desktop
-
-<img alt="ATV Optimizer walkthrough (dark)" src="v2/screenshots/gallery.gif" />
+<p align="center">
+  <img src="v2/mobile/store-listing/screenshots/01-hero.png" alt="Dashboard connected to an NVIDIA SHIELD TV" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/04-launcher.png" alt="Launcher screen with Projectivy Launcher set as Home" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/05-tweaks.png" alt="Tweaks screen for HDMI-CEC, frame rate and audio" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/07-diagnostics.png" alt="Live RAM, storage and temperature diagnostics" width="23%" />
+</p>
+<p align="center"><sub>Screenshots show demo data, not a live TV.</sub></p>
 
 <details>
-<summary>Light theme</summary>
+<summary>Watch the full Android walkthrough (GIF) & view every screen</summary>
 
-<img alt="ATV Optimizer walkthrough (light)" src="v2/screenshots/gallery-light.gif" />
+<p align="center">
+  <img alt="ATV Optimizer Android walkthrough (demo data)" src="v2/mobile/screenshots/gallery.gif" width="280" />
+</p>
+
+<p align="center">
+  <img alt="All ATV Optimizer Android screens (demo data)" src="v2/mobile/screenshots/contact-sheet.png" />
+</p>
 
 </details>
 
-The desktop app runs on macOS, Windows and Linux. It connects to your TVs directly with its own
-built-in ADB, finds them on your network, and updates itself. You don't need a terminal, Google's
-`adb` or any scripting. Google platform-tools are still one click away in **Settings → ADB** if a
-TV doesn't get along with the built-in engine, or for a TV connected by USB.
+---
 
-## Install
+## Get the Android app
 
-### macOS: Homebrew (easiest)
+ATV Optimizer for Android is in a **Google Play closed test**. Use the **same Google account** for all three steps:
+
+1. **[Join the tester group](https://groups.google.com/g/atv-optimizer-testers)** — click **Join group**.
+2. **[Opt in to the test](https://play.google.com/apps/testing/com.atvoptimizer.mobile)** — click **Become a tester**.
+3. **[Install from Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** on your phone or tablet.
+
+Please stay opted in for at least **14 consecutive days**. For TV setup and what to try, see the **[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
+
+| Plan | Price | Included |
+|---|---|---|
+| **Free** | Free | Connect and check your TV · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · re-enable apps and **Emergency recovery** |
+| **Pro** | One-time **US $1** during beta *(US $4.99 at launch, no subscription)* | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
+
+> [!TIP]
+> **Beta pricing:** Pro is discounted to **US $1** during the closed test (regularly US $4.99 at launch; Google Play charges real money even during the test). You don't need Pro to test connecting, the remote, apps, diagnostics, files, or Emergency recovery. [Ko-fi supporters](https://ko-fi.com/bryanroscoe) receive a Google Play promo code for Pro — leave a note or message on Ko-fi, redeem the code, and open the app within 3 days (tap **More → Restore purchases** if it doesn't show right away).
+
+*Pro owners also see an optional in-app tip jar that unlocks nothing extra.* Prefer a computer? The **[desktop app](#desktop-app)** is completely free for macOS, Windows and Linux.
+
+---
+
+## What it does
+
+- **Safe debloat (Optimize):** Labels installed apps as **Safe to remove**, **Caution**, **Protected** or **Unknown** from our reviewed catalog. Optimize preselects **Disable** for reviewed default recommendations; optional catalog apps and matching per-model [CleanYourTV](https://cleanyour.tv) suggestions (529 bundled profiles) start on **Keep** (the action is opt-in), and Uninstall requires an explicit confirmed choice.
+- **Clean home screen (Launcher):** Replace ad-heavy stock home screens with **Projectivy Launcher**, **FLauncher**, **Dispatch**, **ATV Launcher**, **Wolf**, **AT4K** or **Monet** where your TV's firmware allows.
+- **Hidden tweaks:** Animation speed, HDMI-CEC, match-content frame rate, long-press timeout, display scaling, audio passthrough, screensaver, Private DNS and SHIELD-specific toggles.
+- **Fast phone remote:** Low-latency D-pad, media keys, phone volume keys, live typing and clipboard paste, plus **Open app** with up to three pinned shortcuts.
+- **Live health & playback:** Temperature, RAM and storage usage, top memory users with safety labels, active resolution, refresh rate, HDR formats and audio passthrough.
+- **Files, sideloading & backups:** Browse `/sdcard` and USB drives, move files both ways, sideload APKs with processor (ABI) checks, back up installed APKs, and capture TV screenshots.
+- **Snapshots (Beta) & recovery:** Save disabled apps, settings and Home state to preview and reapply later, or use **Emergency recovery** to re-enable disabled apps.
+- **Power tools:** Read-only TV **Device logs** (`logcat`) and an opt-in expert **Shell**.
+
+### From ad wall to clean home screen
+
+Stock Google TV and Android TV home screens are packed with sponsored rows and banners. ATV Optimizer installs or opens your chosen custom launcher in the TV's Play Store, sets it as Home and verifies the result first; disabling the stock launcher is always a separate, confirmed step.
+
+<!-- BEFORE/AFTER SLOT: add side-by-side real TV photos (stock launcher vs. Projectivy Launcher) here once captured -->
+
+---
+
+## Safety
+
+ATV Optimizer is engineered so mistakes are hard to make and reversible changes are the default.
+
+| Guard | What it means for your TV | Proof |
+|---|---|---|
+| **Disable by default, not uninstall** | Optimize preselects **Disable** (`pm disable-user`) for reviewed default recommendations; optional and CleanYourTV rows start on **Keep**. **Uninstall is never pre-selected** — it is an explicit, confirmed choice that removes the app for the TV user and can remove app data (recovery depends on the app and firmware). | [`loader.rs`](v2/crates/core/src/commands/loader.rs) · [`apps.rs`](v2/crates/core/src/commands/apps.rs) |
+| **Do-not-disable & active-role guards** | Protected system packages, the positively identified active keyboard and WebView, and the last identified enabled Home handler are blocked across curated removal paths. | [`safety.rs`](v2/crates/core/src/engine/safety.rs) · [`apps.rs`](v2/crates/core/src/commands/apps.rs) |
+| **Home-screen verification** | Launcher takeover verifies the new Home app and attempts recovery if it cannot verify the switch. Disabling the stock launcher is a separate, confirmed step gated by the Home handler check. | [`launcher.rs`](v2/crates/core/src/commands/launcher.rs) |
+| **Review before applying** | Optimize shows its full plan before running, and Snapshot restore previews every disabled app, setting and Home change (including skipped items) before applying. | [Safety architecture](docs/SAFETY.md#review-before-applying) |
+| **Right TV, every time** | Saved TVs match on verified hardware ID (`ro.serialno`), never IP address alone. If another device answers at an old IP, you see **Different device** instead. | [Safety architecture](docs/SAFETY.md#tv-identity) |
+| **Emergency recovery** | Asks a reachable, authorized TV to re-enable every disabled package and reports any the firmware refuses. Does **not** reinstall uninstalled apps or revert settings/launcher changes. | [`recovery.rs`](v2/crates/core/src/commands/recovery.rs) |
+| **Pure, unit-tested engine** | All safety policy logic lives in a pure Rust module with zero device, file or network I/O, covered by unit tests. | [`engine/`](v2/crates/core/src/engine/) |
+
+> [!WARNING]
+> **The expert Shell sits outside these curated guards.** It is a bounded expert tool with a per-TV risk acknowledgment in the UI and a limited lexical check on obvious protected-package commands, but arbitrary shell expressions can bypass those checks and erase data or leave a TV unusable.
+
+Device support badges are informational only — they never loosen any safety check, and re-enabling apps and Emergency recovery stay available on every device. Read the full breakdown in **[Safety architecture](docs/SAFETY.md)**. *Modifying system apps always carries some risk; ATV Optimizer favors safe, reversible changes.*
+
+---
+
+## Before you start
+
+Turn on debugging on your TV once on a **trusted local network** (both apps also include brand-by-brand menu steps for 19 TV makers):
+
+1. On your TV, open **Settings → Device Preferences → About** and select **Build** 7 times to unlock Developer options.
+2. Open **Settings → Developer options** and turn on **Network debugging** (or **Wireless debugging** on Android 11+ / Google TV).
+3. Open ATV Optimizer on the same Wi-Fi network, select your TV, confirm you recognize the device, and choose **Allow** on the TV *(tick **Always allow** so it remembers you)*. For Android 11+ Wireless debugging, use **Pair PIN** first, then connect on the separate port shown on the TV's Wireless debugging screen.
+
+> [!IMPORTANT]
+> **When you're finished**, turn **Network / Wireless debugging** back **off** on your TV so debugging isn't left open on your local network. You can revoke trusted devices anytime in the TV's Developer options.
+
+Having trouble finding or pairing your TV? See **[Connection troubleshooting](docs/TROUBLESHOOTING.md)**.
+
+---
+
+## Supported devices
+
+Over 900 NVIDIA SHIELD installs and 400+ TV models have sent optional reports. Each connected TV shows its current tier next to its name.
+
+| | Devices | Status |
+|---|---|---|
+| ● | **NVIDIA SHIELD TV** (2015, 2017, 2019 — `SHIELD*`) | **Fully supported** — built and hardware-tested on it |
+| ◐ | **Google TV Streamer** (`kirkwood`) · **Chromecast with Google TV** (`sabrina`) · **onn. 4K Pro** (`jarvis2`, `SNA`) & **4K Streaming Box** (`YOC`) · **TCL Google TV** (`G08`, `G10`) · **Xiaomi Mi TV** (`MiTV-AFMU0`, `AESP0`, `MOOQ1`) · **SEI Robotics Box R 4K Plus** (`YYJ`) | **Beta** — strong community results; firmware varies *(additional Beta models under review are listed in the full report)* |
+| ○ | **Other Android TV / Google TV devices** *(e.g. Chromecast HD, onn. 4K Plus, Sony BRAVIA, Haier, Hisense)* | **Not verified** — may connect and work over compatible Wi-Fi ADB |
+| ✕ | **Amazon Fire TV** (`AFT*`) | **Not supported** — Fire OS firmware may block system-app and launcher changes; ATV Optimizer does not bypass firmware restrictions |
+
+See per-model install counts, success rates, mixed-result models under review, and unrated user-reported TVs in **[Supported devices](docs/SUPPORTED-DEVICES.md)**.
+
+---
+
+## Desktop app
+
+ATV Optimizer is also a **completely free desktop app** (no paid tier) for **macOS, Windows and Linux**. It connects over Wi-Fi with built-in Rust ADB — no separate `adb` install needed — and checks for updates on GitHub.
 
 ```sh
 brew tap bryanroscoe/shield-optimizer
 brew install --cask atv-optimizer
 ```
 
-Homebrew clears the macOS quarantine flag for you, so the app opens with a normal double-click.
-Upgrade with `brew upgrade --cask atv-optimizer`, or let the app update itself.
+Or download the latest stable `v2-*` release from **[Releases](https://github.com/bryanroscoe/shield_optimizer/releases)**: `.msi` / `_x64-setup.exe` (Windows), `_universal.dmg` (macOS), or `.AppImage` / `.deb` / `.rpm` / `.flatpak` (Linux).
 
-### Any platform: download an installer
+Screenshots, first launch (unsigned/ad-hoc-signed builds), USB/platform-tools, macOS Local Network, Wake-on-LAN, and upgrading from Shield Optimizer: **[Desktop guide](docs/DESKTOP.md)**.
 
-Get an installer from the [**Releases page**](https://github.com/bryanroscoe/shield_optimizer/releases).
-Choose the newest stable `v2-*` desktop release; `v0.*` releases contain the legacy PowerShell script:
-
-| OS | File |
-|----|------|
-| Windows | `.msi` or `_x64-setup.exe` |
-| macOS | `_universal.dmg` (Apple Silicon + Intel) |
-| Linux | `.AppImage`, `.deb`, `.rpm`, or `_x86_64.flatpak` |
-
-### First launch
-
-The builds aren't code-signed yet, so your OS may warn you the first time you open the app. You
-only have to dismiss it once:
-
-- **macOS** (`.dmg` only, Homebrew skips this): on macOS 15+ the dialog only offers *Move to
-  Trash* / *Done*. Click **Done**, then either go to System Settings → Privacy & Security →
-  **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/ATV Optimizer.app"`.
-- **Windows** (SmartScreen): **More info → Run anyway**.
-- **Linux**: `chmod +x ATV.Optimizer*.AppImage` before running the AppImage.
-  The Flatpak installs with `flatpak install --user ATV.Optimizer_*_x86_64.flatpak`. It doesn't
-  update itself: install the next release's `.flatpak` the same way.
-
-On macOS 15+, also click **Allow** when macOS asks whether ATV Optimizer can find devices on your
-local network. Without it, the app can't reach any TV.
-
-## Before you start
-
-Turn on ADB on the TV. You only do this once:
-
-1. **Settings → Device Preferences → About →** select **Build** 7 times to unlock Developer Options.
-2. **Settings → Developer Options →** turn on **Network debugging**, or **Wireless debugging** if
-   that's what your TV offers. Many Google TV devices only have Wireless debugging.
-
-The TV has to allow this computer once. A TV that hasn't yet is listed as **Not allowed yet**:
-click **Request approval**, then on the TV check **Always allow from this computer** and choose
-**Allow**.
-
-## Using it
-
-1. Launch the app. It reconnects to your saved TVs and scans your network for the rest.
-2. For a TV marked **Not allowed yet**, click **Request approval** and choose **Allow** on the TV.
-3. Click your device. Each tab is a feature:
-
-| Tab | What it does |
-|-----|--------------|
-| **Overview** | Model, Android version, build and hardware ID. |
-| **Health** | Temperature, CPU and network sampling, RAM and storage, display mode and HDR, audio, and the apps using the most memory, each with a safety verdict. |
-| **Playback** | What the TV is actually outputting: resolution, refresh rate, HDR and audio passthrough. |
-| **Launcher** | Install a supported launcher, make it the default, and, where the firmware allows it, disable the stock launcher after you confirm. |
-| **App List** | Disable, enable or uninstall any app, or install one from the Play Store. |
-| **Optimize** | The debloat wizard. Review each app's recommended action and RAM use, uncheck anything you want to keep, then **Run**. Undo it later with Restore. For apps our catalog doesn't cover, it also lists what owners of your exact model turned off, from their [CleanYourTV](https://cleanyour.tv) list, under that list's name. |
-| **Tweaks** | HDMI-CEC, match-content frame rate, long-press timeout, animation speed, display scaling, audio passthrough, Private DNS. |
-| **Remote** | An on-screen D-pad and live typing over a low-latency channel. Paste a long URL or password instead of typing it on the TV. **Open app** lists the TV's apps by name and opens one; pin up to three as shortcuts on the remote for that TV. |
-| **Files** | Browse `/sdcard`, copy files to and from your computer, and find an app's exported backups. |
-| **Install APK** | Sideload an `.apk` from a folder. |
-| **Snapshot** | Save a device's state and re-apply it later, to the same device (rollback) or a different one (clone). |
-| **Shell** | Run an ADB shell command directly, for anything the UI doesn't cover. |
-
-### Can't find your TV?
-
-Use **Scan LAN**, **Add by IP** or **Pair PIN**.
-
-**Saved TVs.** A network TV is saved the first time it connects, and the app dials it directly at
-every launch, so a box that sleeps through a scan still shows up. A saved TV that **Didn't answer**
-is probably asleep: wake it and click **Connect**. When the app knows the TV's MAC address,
-**Connect** also sends a Wake-on-LAN packet first and keeps trying for about 30 seconds while the
-TV starts; many TVs ignore it while asleep, especially on Wi-Fi. Only **Connect** sends one, never
-the launch. The bookmark on a row saves or unsaves it, and an unsaved TV stays unsaved. A saved
-TV only counts as connected when the device at its address reports the same hardware ID; if
-another device answers there, the saved row says **Different device**.
-
-**A TV that has never allowed this computer** is listed as **Not allowed yet**. Scanning never
-shows anything on the TV. Click **Request approval** on its row: the TV asks "Allow debugging?"
-(some say "Allow USB debugging?"). Check **Always allow from this computer** and choose Allow. The
-app waits up to 10 minutes; **Cancel** stops waiting. TVs that already allow Google's `adb` on this
-computer connect without asking. With Google platform-tools chosen in Settings, the TV asks by
-itself the first time the app connects instead.
-
-**On a Mac, if nothing is found even by IP,** macOS may be blocking the app: open System Settings →
-Privacy & Security → **Local Network** and turn ATV Optimizer on. If it already looks on, turn it
-off and on again. If it's listed more than once, turn every entry on. Then scan again.
-
-With **Google platform-tools** chosen in Settings, click **Restart ADB** first instead: after an
-update, macOS cuts off the ADB server the previous version left running. The app restarts it by
-itself when it notices, and a manual restart does the same.
-
-**Scan LAN** looks two ways. It sweeps your subnet on ADB's standard port (5555), which older
-devices like the Shield use. It also listens for TVs that announce themselves over mDNS. That second
-check matters on Android 11+, where Wireless debugging listens on a random port that changes every
-time you toggle it, so a port sweep can't find it. If a TV is only advertising its pairing service,
-the scan tells you and fills in the pairing address for you.
-
-**Pair PIN** is for Android 11+ Wireless debugging. On the TV, open **Pair device with pairing
-code** and enter the IP:port and code it shows. Pairing makes the TV trust your computer but doesn't
-connect to it. Go back to the main Wireless debugging screen and enter the IP:port shown *there* in
-**Add by IP**. It's a different port from the pairing one. If ADB connects the paired TV on its
-own, it shows up when the device list refreshes.
-
-## Safety
-
-- **Disable, don't uninstall.** Disabled apps can usually be re-enabled, but firmware permissions
-  may prevent it. Uninstalling can remove data that Restore can't bring back.
-- A curated **do-not-disable list** blocks disables that would break the device, in every curated
-  action: Optimize, App List, the Launcher wizard and Snapshot apply.
-- **Emergency recovery** asks the TV to re-enable every disabled app and reports any it refused.
-- The **Shell** (a tab on desktop, More › Shell on Android) is the exception: it runs whatever you type. Its warnings are there for a
-  reason. A bad command can erase data or leave the device unusable.
-
-**Use at your own risk.** Changing system apps always carries some risk, but the app favors safe,
-reversible changes.
-
-## Tested devices
-
-| Device | Status |
-|--------|--------|
-| Nvidia Shield TV (2015/2017/2019) | Fully tested |
-| Onn 4K Pro (Walmart) | Fully tested |
-| Chromecast with Google TV | Should work (Google TV profile) |
-| Google TV Streamer (2024) | Should work (Google TV profile) |
-| TCL Google TV | Beta: limited testing so far |
-| Amazon Fire TV | Not supported: Fire OS blocks the changes this app makes (see [Known limitations](#known-limitations)) |
-
-What's available depends on each device's firmware and the permissions it grants ADB. Android
-version alone doesn't decide it. Discovery and pairing need the firmware to expose a working ADB
-service, authorize the connection, and be reachable on your network.
-
-The app shows each connected TV's support status next to its name: **Fully supported**,
-**Supported**, **Beta**, **Not supported**, or **Not verified** for a model nobody has checked yet.
-The status is information only. It never loosens the do-not-disable list, and on an unsupported TV
-the app warns before making changes but still lets you re-enable apps and run Emergency recovery.
+---
 
 ## Privacy
 
-The app sends **anonymous device and error reports** by default, so we can learn which TVs it runs
-on and where it fails. A report has your TV's make, model and Android version, the app version and
-your computer's or phone's OS, which actions worked or failed, and error messages with addresses,
-names and file paths removed. It never includes serial numbers or other hardware IDs, IP addresses,
-TV names, your list of installed apps, file paths, license details or snapshot contents. Reports go
-to a server we run on Cloudflare and are kept for 30 days; totals per TV model, with the random
-install ID used to count installs, are kept longer. The server doesn't record where a
-report came from: no IP address and no location, not even your country.
+Saved TVs, debugging keys, installed-app lists, settings, snapshots, screenshots and pulled files stay on your phone/computer and local network unless you explicitly export, share, email or send a report. No account is required. Shipped Android backup rules exclude the app's private data from cloud backup and device-to-device transfer (files you explicitly export via Save a copy / Share and Google Play's purchase history are handled outside the app's private storage).
 
-Turn this off with **Share anonymous device and error reports**, in the **Report a bug** dialog on
-desktop or on the **More** screen on Android. Turning it off stops sending immediately and discards anything not yet sent; turning it
-back on starts over under a new random ID. Builds made without a report server configured send
-nothing.
+### Local network & ADB traffic
 
-Apart from your TVs on your local network, these are the only other connections the apps make:
+- **Discovery & connection:** Android discovers TVs over local mDNS (plus manual IP entry); desktop also sweeps your local subnet on TCP port 5555 and can broadcast Wake-on-LAN when you click **Connect** on a saved TV with a known MAC address. Legacy port-5555 network ADB may be unencrypted — use a trusted local network.
+- **Display names:** During a scan, both apps may query `http://<tv-ip>:8008/setup/eureka_info` over plain local HTTP on LAN IPv4 addresses to read the TV's Cast display name (kept in memory for that scan only, never logged or uploaded).
+- **TV-side actions:** Clicking **Install** on a launcher asks the **TV** to open that launcher's page in the TV's own Play Store; ATV Optimizer itself downloads nothing. Changing Private DNS configures the TV's own setting.
 
-- **While reports are on**, the app also downloads the list of supported TVs from the same server.
-- **Report a bug** (and **Send logs** on desktop) uploads what the dialog shows you to the same
-  server, only when you press Send, whether reports are on or off. What you send is deleted after
-  30 days.
-- **Desktop updates**: the app checks GitHub for a new version when it starts and, except in the
-  Flatpak build, downloads updates from this repository's releases.
-- **Google platform-tools** (desktop) are downloaded from Google only if you choose them in
-  **Settings → ADB**.
-- **Android**: buying Pro or leaving a tip goes through Google Play. The app asks for internet,
-  network and Wi-Fi state, Wi-Fi multicast (to find TVs) and Google Play billing.
+### Pseudonymous device & error reports (opt-out)
 
-Links you tap, such as GitHub issues, Ko-fi or an app's source, open in your browser.
+The apps send **pseudonymous device and error reports** by default (`POST /v1/events`) so we know which TV models work and where failures happen:
 
-## Known limitations
+- **What is sent:** a random installation ID (UUID v4), timestamp, app and OS version, TV manufacturer, brand, model, codename, product and Android version, support/profile status, action outcomes, and scrubbed error messages or crash/connection diagnostics (plus desktop-only scrubbed ADB log excerpts on some failures).
+- **What is never sent:** serial numbers or hardware IDs, IP addresses, TV names, installed-app lists, file paths, license/purchase records or snapshot contents. Cloudflare necessarily processes network metadata to deliver HTTPS requests, while our **application backend** stores no IP address or location.
+- **Retention, opt-out & deletion:** Raw events and excerpts are scheduled for deletion after 30 days (earlier removal is possible under storage limits); per-model aggregates that retain the random installation ID have no fixed 30-day expiry. Turn reports off anytime in **More → Privacy** (Android) or **Settings / Report a bug** (desktop). Opting out clears queued events, cancels pending automatic requests where possible, and stops future support-tier downloads (previously received reports and cached support rules may remain); turning reports back on generates a new random ID. Copy your **Support ID** before opting out or clearing storage if you want to email `bryanroscoe+atv@gmail.com` to request deletion. Builds compiled without a reporting URL send nothing to our Worker.
 
-**Shield discovery on macOS.** If your Shield goes offline or is missing from **Scan LAN** on
-2.4.1, update to the [latest desktop release](https://github.com/bryanroscoe/shield_optimizer/releases/latest).
-ADB discovery and recovery improvements shipped in 2.5.0. If you still have trouble, see
-[connection troubleshooting](#cant-find-your-tv) and the [original report](https://github.com/bryanroscoe/shield_optimizer/issues/235).
+### All other network connections
 
-**Built-in ADB is network-only.** A TV connected by USB needs **Google platform-tools**, chosen in
-**Settings → ADB → ADB engine**. Switching takes effect immediately, and you can switch back.
+- **Supported-TV list:** downloads `GET /v1/support-tiers` from our Worker while automatic reports are enabled.
+- **Manual support uploads (`POST /v1/diagnostics`, user-initiated even when reports are off; scheduled for deletion after 30 days):**
+  - Desktop **Send logs** and **Report a bug** build and upload a freshly redacted diagnostics and recent app-log bundle (plus your description for bug reports) only when you confirm and press Send.
+  - Android **Report a bug → Send** uploads your scrubbed description and prepared summary (phone model/OS, Support ID, TV build/connection metadata and recent connection outcomes; **no app logs**).
+  - Android **Email** hands a private draft to your mail app (which can include TV address, serial and log tail), **GitHub** opens a prefilled public issue form in your browser, and **Save a copy / Share** hands the chosen screenshot or pulled file to the document provider or app you pick.
+- **Unreviewed system apps** *(Android, **More → Unreviewed system apps → Send to developer**, user-initiated only)*: uploads unreviewed *preinstalled* TV package names, per-entry reason, app/catalog versions, TV family, Android version, Support ID, app/phone OS version, timestamp and reports setting (never user-installed apps, TV names, IPs or serials). Scheduled for deletion after 30 days; packages reported by at least 2 distinct installation IDs may appear anonymously (without Support IDs) in our weekly public GitHub report.
+- **Desktop updates:** checks `api.github.com` for releases at startup (including Flatpak). Non-Flatpak desktop builds also check the updater manifest on `raw.githubusercontent.com` and download signed release assets when you install an update or enable Auto-update (**off** by default).
+- **Google platform-tools** *(desktop)*: downloaded from `dl.google.com` only on an explicit download action in **Settings → ADB** or the connection screen.
+- **Google Play billing & SDK** *(Android)*: contacts Google Play for product details, entitlement checks (including on launch or resume), optional Pro purchases and tips. Our Worker never receives purchase records. The bundled Google Play Billing 9.1.0 SDK also initializes a `PLAY_BILLING_LIBRARY` diagnostics logger via Google DataTransport independently of our reporting toggle.
 
-**Fire TV launcher changes depend on the build.** Some Fire OS builds refuse changes to Amazon's
-protected stock launcher, including attempts to re-enable it. The app recognizing Projectivy or
-another supported launcher doesn't mean the firmware will let you change Home or disable stock.
-When a change fails, the app reports three things separately: the command error, whether its
-precautionary restore worked, and which Home app the TV actually reports. It doesn't try to get
-around firmware protection. [Issue #205](https://github.com/bryanroscoe/shield_optimizer/issues/205)
-tracks a Toshiba Fire TV report that's still waiting on version and build details.
+| Android permission | Why |
+|---|---|
+| `INTERNET` | Talk to your TV over Wi-Fi and send the optional/manual reports above |
+| `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | Check Wi-Fi availability for TV discovery |
+| `CHANGE_WIFI_MULTICAST_STATE` | Discover TVs on your local network via mDNS |
+| `com.android.vending.BILLING` | Optional Pro purchase, restore and tips through Google Play |
+| `com.atvoptimizer.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Internal signature-scoped receiver protection merged by AndroidX Core |
 
-**Unsigned builds.** See [First launch](#first-launch) above.
+The Android app declares **no** location, contacts, camera, microphone, nearby Wi-Fi, broad storage, notification, APK-install or accessibility permissions. On macOS 15+, the desktop app asks for **Local Network** access.
 
-**Renamed from Shield Optimizer.** It's the same app with the same update channel. From 2.5.0 it
-also uses the new name for its data folder and app identifier: the first launch copies your
-settings, snapshots and logs over and leaves the old copies in place.
+Links you tap open in your browser. See the full **[Android Privacy Policy](https://atv-optimizer-telemetry.bryanroscoe.workers.dev/privacy)**.
 
-- **Windows:** the 2.5.0 `-setup.exe` installer (and an in-app update of a setup install) removes a
-  leftover "Shield Optimizer" install. The `.msi` doesn't, so remove that one from Add/Remove
-  Programs yourself.
-- **macOS:** `Shield Optimizer.app` renames itself to `ATV Optimizer.app` when you quit it. If you
-  have both (for example from installing a DMG beside an older copy), drag `Shield Optimizer.app`
-  to the Trash.
-- **Homebrew:** the cask is now `atv-optimizer`; `shield-optimizer` keeps working and
-  `brew upgrade` moves you over.
+---
 
-## Support the project
+## Support, license & credits
 
-The desktop app is free. If it saved you an afternoon of fiddling, you can
-[buy me a coffee on Ko-fi](https://ko-fi.com/bryanroscoe).
-
-**Donated on Ko-fi? You get the Android app's Pro for free.** Leave a note with your donation (or
-message me on Ko-fi afterward) and I'll send you a Google Play code that unlocks Pro. Redeem it now
-by [joining the Android test](https://bryanroscoe.com/atv-optimizer/testing/), or once the app is
-public.
-
-## Legacy: PowerShell script (v1)
-
-This project started as a PowerShell script, `Shield-Optimizer.ps1`. It's now **legacy**: it still
-works and still gets fixes for serious bugs, but new features only go into the desktop app. If you
-need a terminal tool for scripting, a headless box or Docker, see
-**[docs/LEGACY-V1.md](docs/LEGACY-V1.md)** for setup and usage.
-
-## Contributing
-
-Building from source, architecture and release process: [`v2/README.md`](v2/README.md).
-
-## Credits
-
-- Debloat research from community guides including [florisse.nl/shield-debloat](https://florisse.nl/shield-debloat/)
-- Per-model TV lists from [CleanYourTV](https://github.com/Gathin23/cleanyourtv) (MIT), bundled as a pinned copy: browse them in Catalog; Optimize ranks your TV's list after our own catalog
-- Brand-by-brand steps for turning on debugging, adapted from TV owners' notes in [CleanYourTV](https://github.com/Gathin23/cleanyourtv) (MIT; notice in `v2/catalogs/connection-setup/`)
-- Built with AI assistance (Gemini Pro and Claude) by an actual software engineer, tested on real devices
+- **Support:** The desktop app is free with no paid tier. If ATV Optimizer helped you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/bryanroscoe). Donated on Ko-fi? Leave a note (or message me on Ko-fi) and I'll send you a Google Play code that unlocks Pro on Android.
+- **License:** **Source-available software.** The full source is published here for transparency and review. Official builds are free to install and use (with optional one-time Pro on Android), Flathub has specific permission to build and distribute unmodified packages, and all other copy, modify and distribution rights are reserved (see [`LICENSE`](LICENSE)).
+- **Credits:** Per-model TV lists (529 profiles) and 19-brand debugging setup notes from **[CleanYourTV](https://github.com/Gathin23/cleanyourtv)** (MIT, bundled as a pinned offline copy; notices in [`v2/catalogs/cleanyourtv/`](v2/catalogs/cleanyourtv/) and [`v2/catalogs/connection-setup/`](v2/catalogs/connection-setup/)) · SHIELD debloat research including [florisse.nl/shield-debloat](https://florisse.nl/shield-debloat/) · low-latency remote powered by [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0) · built with AI assistance by a software engineer and tested on real hardware.
+- **Developers & legacy:** [Android notes](v2/mobile/README.md) · [Desktop & shared core guide](v2/README.md) · [Legacy v1 PowerShell script](docs/LEGACY-V1.md) · [Archived docs index](docs/ARCHIVE-INDEX.md)

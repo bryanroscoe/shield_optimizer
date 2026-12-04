@@ -229,10 +229,15 @@ platform-tools; five quick `settings get` reads took 160 ms, 56 ms and 85 ms.
 ## Limits
 
 Built-in is network-only: a TV connected by USB needs Google platform-tools, and the
-connection help on Devices says so. Fast Remote uses the scrcpy control channel over its
-own verified connections to the TV, and shell input only if the channel fails before any
-input (see `NATIVE-REMOTE-ACCEPTANCE.md`); Android's keymap drops CJK and emoji text on
-both engines. A TV that allows neither key approves the platform-tools key once, through Request
+connection help on Devices says so. Fast Remote uses the pinned scrcpy v3.1 control channel over its
+own hardware-bound connections to the TV (measured on two Android 11 Shields at network RTT versus
+~690 ms per `adb shell input keyevent` JVM cold start), falling back to shell input only if the
+channel fails before any input is attempted; once input is attempted, failure reports uncertainty
+and never replays through shell. Remote sessions renew before their 5-minute stream lifetime, cap
+pending queued work at 128 actions and 64 KiB (including buffered text), and release held keys /
+clean up helpers by exact session token; Android's keymap drops CJK and emoji text on both engines
+(archived emulator and hardware receipts: `v2/NATIVE-REMOTE-ACCEPTANCE.md` and
+`v2/REMOTE-LATENCY-PLAN.md` in `docs/ARCHIVE-INDEX.md`). A TV that allows neither key approves the platform-tools key once, through Request
 approval (the app key when there is no platform-tools key); neither key is ever imported or
 replaced. Nothing the built-in engine opens by itself, including the dedicated connections
 for downloads, installs, shells and Remote, ever offers a key; a TV that stops allowing it
@@ -262,9 +267,9 @@ and service instances never merge rows. Cached or stale records are never dialle
 scope is kept, and unusable routes are rejected rather than guessed.
 
 **Not yet verified on hardware**, beyond Bryan's 2026-11-08 macOS run (scans, Request approval,
-engine switch; see `NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN
-pairing on a real TV, uploads and installs, sleep/wake and DHCP changes, and packaged Windows
-and Linux builds. Those are the remaining N1–N18 steps.
+engine switch; archived in `docs/ARCHIVE-INDEX.md` under `v2/NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN
+pairing on a real TV, uploads and installs, packaged Remote Wi-Fi latency/sleep/wake/reboot/IME,
+DHCP changes, and packaged Windows and Linux builds. Those are the remaining N1–N18 steps.
 
 ---
 
@@ -317,7 +322,7 @@ subprocess build does not acquire this dependency. No Rust toolchain was install
 | File push/pull and bounded downloads | Shared sync transfer over a dedicated, hardware-id-checked connection (the selected session stays free), streaming size limit, finite inactivity timeouts; no hardware evidence |
 | Screenshots and reboot | Shared binary screenshot/reboot services; no hardware evidence |
 | APK installer | Single local APK with optional replacement, streamed through the native package service; requires verified hardware-ID agreement between the current control session and new install connection. Unknown IDs or unsupported shell-v2 identity queries refuse installation. Split APKs remain unavailable; no replay or cross-driver fallback |
-| Remote | Existing shell-input fallback remains in this backend. Desktop fast Remote is explicitly declined before pushing a jar; forwarding/spawn are unavailable (since 2026-11-06 fast Remote runs natively; see `NATIVE-REMOTE-ACCEPTANCE.md`) |
+| Remote | Existing shell-input fallback remains in this backend. Desktop fast Remote is explicitly declined before pushing a jar; forwarding/spawn are unavailable (since 2026-11-06 fast Remote runs natively; archived receipt `v2/NATIVE-REMOTE-ACCEPTANCE.md` in `docs/ARCHIVE-INDEX.md`) |
 | Expert shell and Device Logs | Dedicated shell-v2 connection, 30-second total deadline, 256 KiB retained per stream, partial timeout output and cancellation cleanup; shell-v1-only peers fail without replay |
 | Restart ADB / install platform-tools | Explicitly refused in direct mode; neither resets a host server nor silently changes the selected backend |
 | Quit | Blocking workers and owned streams hold the same operation counter adopted by AppState; after work drains, only owned direct sockets close |

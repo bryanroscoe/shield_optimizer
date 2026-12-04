@@ -54,7 +54,7 @@ Shipped in 2.5.0 or live on the server side:
   workflow rewrites the "Device support report" issue with suggested tier moves. A tier changes
   only by a PR to that file. Process, criteria and the evidence rule:
   [`docs/DEVICE-SUPPORT.md`](docs/DEVICE-SUPPORT.md).
-- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` at $4.99, with the purchase
+- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` (US $1 during beta, $4.99 at launch), with the purchase
   signature checked on the phone (no server). The "Support me" tiers `atvopt_pro_support_1` ($9.99)
   and `atvopt_pro_support_2` ($19.99) are retired (2026-11-23). They were in the app but never created in Play
   Console, so nobody bought one; the ids still count as Pro and stay reserved. In their place, Pro owners in Play builds get a quiet tip jar of consumable
@@ -247,8 +247,8 @@ hide a layout problem.
   links break when the branch is deleted. Evidence is never committed: attach it to the PR. The
   capture directories (`v2/evidence/`, `v2/mobile/evidence/`, `docs/evidence/`) are gitignored;
   fixtures a test reads live under that test's `fixtures/` directory.
-- **Roadmap markers**: closing a roadmap or parity item updates its status in the same commit
-  (`v2/ATVTOOLS-PARITY.md`, `v2/mobile/BACKLOG.md`). Docs that
+- **Roadmap markers**: closing a roadmap or backlog item updates the relevant GitHub issue and
+  live handoff doc in the same commit (`v2/HANDOFF.md`, `v2/mobile/HANDOFF.md`). Docs that
   claim shipped work is unbuilt send the next reader to rebuild it — that has happened here.
 - **Comments**: only when the *why* is non-obvious. Don't add docstrings/comments to code you didn't change. No banner / section-divider comments.
 - **Spelling**: the company is "Truemed" — silently correct other casings (TrueMed, TRUEMED, truemed) in writing, except in verbatim quotes, URLs, and code identifiers.

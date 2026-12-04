@@ -253,8 +253,8 @@ implementation as the eventual public release; do not substitute a debug or fixt
    instruments, not a real charge. Complete the purchase/restore/pending/refund matrix in §6.
 5. Since 2026-11-21 every `mobile-v*` tag also releases to Closed testing (see "Automated
    release (CI)"), so the gate before inviting anyone is sharing the tester group link, not the
-   rollout. Pass [`SHARING.md`](SHARING.md) §1 (two TVs plus this purchase script) on the
-   Internal copy first, then share the link and send testers [`TESTER-GUIDE.md`](TESTER-GUIDE.md).
+   rollout. Verify two TVs plus this purchase script on the Internal copy first, then share the
+   tester group link and send testers [`TESTER-GUIDE.md`](TESTER-GUIDE.md).
    The rest of the physical matrix is finished during the closed test; Internal availability
    alone is not product acceptance.
 
@@ -650,8 +650,7 @@ No purchase, trial or pricing policy is selected. Release polish takes priority 
       script passes on a Play-installed build. There is no trial. Offline key entry is not offered
       in Play builds. Listing and paywall copy may promise only what is true: one-time purchase,
       no subscription, and "re-enabling apps and emergency recovery are always free". Do not
-      promise free undo of settings, Home app or snapshots (`FREE-SETTINGS-UNDO-DESIGN.md` is
-      unbuilt).
+      promise free undo of settings, Home app or snapshots (tracked as unbuilt in #459).
 - [ ] Obtain the account-specific testing/verification requirements from the actual store account;
       no account status or production-access eligibility has been verified here.
 
