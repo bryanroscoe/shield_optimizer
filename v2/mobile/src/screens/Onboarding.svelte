@@ -2,7 +2,8 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import { setLocalBack } from "../lib/router.svelte";
+  import { router, setLocalBack } from "../lib/router.svelte";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
   import {
     autoConnectEnabled,
     lastUsedLabel,
@@ -24,6 +25,8 @@
   import SupportReports from "../components/SupportReports.svelte";
   import SupportStatus from "../components/SupportStatus.svelte";
   import TelemetryNotice from "../components/TelemetryNotice.svelte";
+  import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
+  import PaywallSheet from "../components/PaywallSheet.svelte";
 
   let {
     intent = "launch",
@@ -55,7 +58,12 @@
   let connectionAttempt = 0;
   const primarySaved = $derived(savedDevices[0] ?? null);
 
+  // Buy Pro and Restore purchases need Google Play, not a TV, so they are
+  // reachable before the first pairing and after a saved TV doesn't answer.
+  let paywallOpen = $state(false);
+
   onMount(() => {
+    void phoneNetwork.refresh();
     savedDevices = listSavedDevices();
     if (intent !== "launch" || savedDevices.length === 0) return;
     step = "reconnect";
@@ -179,6 +187,7 @@
 
   async function scan() {
     const generation = ++scanGeneration;
+    void phoneNetwork.refresh();
     error = "";
     notice = pairingSucceeded ? pairedDirections : "";
     busy = true;
@@ -438,6 +447,7 @@
         {/if}
       </p>
     {/if}
+    <CellularOnlyNotice />
 
     <div class="devices">
       {#each savedDevices as d, i (savedDeviceKey(d))}
@@ -511,6 +521,7 @@
     <HelpSheet title="How to turn on debugging">
       <BrandSetupGuide />
     </HelpSheet>
+    <CellularOnlyNotice />
 
     <div class="radar" class:compact={scanned} aria-hidden="true">
       <span class="ring"></span>
@@ -658,6 +669,7 @@
 
     <p class="eyebrow">Step 2 of 2</p>
     <h1>Enter pairing code</h1>
+    <CellularOnlyNotice />
     <div class="callout accent" role="status">
       <span class="msr">info</span>
       <span>
@@ -724,6 +736,7 @@
           </span>
         {/if}
       </div>
+      <CellularOnlyNotice />
 
       {#if error}
         {#if approvalPromptMayExplain(error)}
@@ -786,12 +799,18 @@
       Open dashboard<span class="msr">arrow_forward</span>
     </button>
   {/if}
+  {#if intent === "launch" && (step === "scan" || step === "reconnect")}
+    <button class="ghost-link pro-link" aria-haspopup="dialog" onclick={() => (paywallOpen = true)}>
+      <span class="msr" aria-hidden="true">bolt</span>{session.isPro ? "Pro is active" : "Buy Pro or restore a purchase"}
+    </button>
+  {/if}
   {#if step !== "connected"}
     <HelpSheet title="Support and privacy">
       <SupportReports reportBug />
     </HelpSheet>
   {/if}
 </div>
+<PaywallSheet open={paywallOpen} navigate={(screen) => router.navigate(screen)} onClose={() => (paywallOpen = false)} />
 
 <style>
   /* The radar rings scale past a narrow viewport (large text sizes); they
@@ -820,6 +839,15 @@
     padding-left: 18px;
     display: grid;
     gap: 6px;
+  }
+  .pro-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .pro-link .msr {
+    font-size: 18px;
   }
   .device-advertised {
     color: var(--muted);

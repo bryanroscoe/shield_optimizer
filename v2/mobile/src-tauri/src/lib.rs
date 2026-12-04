@@ -344,6 +344,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             wireless_commands::wireless_discover,
+            wireless_commands::phone_network,
             wireless_commands::wireless_pair,
             wireless_commands::wireless_connect,
             wireless_commands::wireless_cancel_connect,

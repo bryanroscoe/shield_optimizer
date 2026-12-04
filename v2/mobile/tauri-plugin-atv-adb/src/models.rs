@@ -35,6 +35,42 @@ impl NetworkChange {
     }
 }
 
+/// Payload of [`PHONE_NETWORK_EVENT`](crate::PHONE_NETWORK_EVENT) and the app's
+/// `phone_network` command: what the phone's networks say about reaching a TV on
+/// the local network. `state` is one of [`PhoneNetwork::STATES`]; only
+/// `cellular_only` warns, and anything unrecognized reads as `unknown`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneNetwork {
+    pub state: String,
+}
+
+impl PhoneNetwork {
+    /// `cellular_only`: mobile data alone. `local`: Wi-Fi or Ethernet is up.
+    /// `other`: a VPN or another non-mobile network. `offline`: no network.
+    pub const STATES: [&'static str; 5] = ["cellular_only", "local", "other", "offline", "unknown"];
+
+    pub fn unknown() -> Self {
+        Self {
+            state: "unknown".into(),
+        }
+    }
+
+    /// One message from the Kotlin watcher; anything it doesn't name reads as unknown.
+    pub fn from_channel_json(json: &str) -> Self {
+        serde_json::from_str::<Self>(json)
+            .map(Self::normalized)
+            .unwrap_or_else(|_| Self::unknown())
+    }
+
+    pub fn normalized(self) -> Self {
+        if Self::STATES.contains(&self.state.as_str()) {
+            self
+        } else {
+            Self::unknown()
+        }
+    }
+}
+
 /// What the Kotlin create-document picker reported: `saved` only after the whole file was
 /// written to the document the user chose; `false` when they backed out of the picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +185,21 @@ mod tests {
                 Some(NetworkChange {
                     reason: reason.to_string()
                 })
+            );
+        }
+    }
+
+    #[test]
+    fn phone_network_reads_the_kotlin_watcher_and_defaults_to_unknown() {
+        for state in PhoneNetwork::STATES {
+            let json = format!(r#"{{"state":"{state}"}}"#);
+            assert_eq!(PhoneNetwork::from_channel_json(&json).state, state);
+        }
+        for json in ["", "null", "{}", r#"{"state":"wifi"}"#, r#"{"state":3}"#] {
+            assert_eq!(
+                PhoneNetwork::from_channel_json(json),
+                PhoneNetwork::unknown(),
+                "{json}"
             );
         }
     }

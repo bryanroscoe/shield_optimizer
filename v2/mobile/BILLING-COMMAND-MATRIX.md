@@ -12,6 +12,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `wireless_cancel_connect` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/session.svelte.ts` |
 | `wireless_disconnect` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/session.svelte.ts` |
 | `wireless_status` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/session.svelte.ts` |
+| `phone_network` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/phoneNetwork.svelte.ts` |
 | `find_remote` | Free | `src-tauri/src/wireless_commands.rs` | `src/components/FindRemoteButton.svelte` |
 | `activate_license` | Free in sideload builds; refused in Play builds (`ATVOPT_DISTRIBUTION=play`) | `src-tauri/src/lib.rs` | `src/lib/session.svelte.ts` |
 | `get_entitlement` | Free | `src-tauri/src/lib.rs` | `src/lib/session.svelte.ts` |

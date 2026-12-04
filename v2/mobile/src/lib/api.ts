@@ -129,6 +129,7 @@ export const api = {
   wirelessCancelConnect: (requestId: number, canceledRequestId: number) =>
     call<void>("wireless_cancel_connect", { requestId, canceledRequestId }),
   wirelessStatus: () => call<WirelessStatus>("wireless_status"),
+  phoneNetwork: () => call<{ state?: unknown }>("phone_network"),
 
   // ---- Devices ----
   listDevices: () => call<Device[]>("list_devices"),
