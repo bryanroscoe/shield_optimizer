@@ -810,7 +810,7 @@
     </HelpSheet>
   {/if}
 </div>
-<PaywallSheet open={paywallOpen} navigate={(screen) => router.navigate(screen)} onClose={() => (paywallOpen = false)} />
+<PaywallSheet open={paywallOpen} navigate={(screen) => router.push(screen)} onClose={() => (paywallOpen = false)} keyEntryInMore={false} />
 
 <style>
   /* The radar rings scale past a narrow viewport (large text sizes); they

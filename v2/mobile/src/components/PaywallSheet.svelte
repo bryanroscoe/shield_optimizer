@@ -14,10 +14,14 @@
     open,
     navigate,
     onClose,
+    keyEntryInMore = true,
   }: {
     open: boolean;
     navigate: (screen: Screen) => void;
     onClose: () => void;
+    /// False during setup: More's tabs lead to screens that need a TV, and
+    /// every Pro feature needs one too, so the key can wait until it's connected.
+    keyEntryInMore?: boolean;
   } = $props();
 
   const features: { icon: string; title: string; desc: string }[] = [
@@ -132,7 +136,7 @@
             <p class="paywall-message" role="status">{billing.message}</p>
           {/if}
           {#if billing.licenseKeyEntry && billing.available && !session.isPro}
-            <p class="paywall-hint">Have a license key? Enter it in More.</p>
+            <p class="paywall-hint">Have a license key? Enter it in More{keyEntryInMore ? "" : " once a TV is connected"}.</p>
           {/if}
           {#if billing.available && !session.isPro}
             <p class="paywall-restore-hint">{RESTORE_HINT}</p>
@@ -173,10 +177,12 @@
           >
             {billing.restoring ? "Checking…" : "Restore purchases"}
           </button>
-        {:else if billing.licenseKeyEntry}
+        {:else if billing.licenseKeyEntry && keyEntryInMore}
           <button class="primary" onclick={() => { onClose(); navigate("more"); }}>
             Enter license key
           </button>
+        {:else if billing.licenseKeyEntry}
+          <p class="paywall-status">Have a license key? Enter it in More once a TV is connected.</p>
         {/if}
         <button class="ghost paywall-later" onclick={onClose}>Not now</button>
       </div>

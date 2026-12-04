@@ -16,7 +16,10 @@
 {/if}
 
 <style>
+  /* Also sits in the centered connecting column; it reads as a left-aligned card there too. */
   .cellular {
+    align-self: stretch;
+    text-align: left;
     background: color-mix(in srgb, var(--amber) 9%, transparent);
     border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
   }

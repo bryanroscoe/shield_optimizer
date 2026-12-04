@@ -35,10 +35,12 @@ function installBackend(options) {
     return {
       entitlement: owned ? "pro" : "free",
       sources: owned ? ["play"] : [],
-      distribution: "play",
-      license_key_entry: false,
-      available: true,
-      play: owned
+      distribution: options.sideload ? "sideload" : "play",
+      license_key_entry: !!options.sideload,
+      available: !options.sideload,
+      play: options.sideload
+        ? { state: "unavailable", reason: "Purchases aren't available in this build of the app." }
+        : owned
         ? { state: "owned", acknowledged: true, verified_at_ms: Date.now(), cached: false }
         : { state: "not_owned" },
       offer: { product_id: "atvopt_pro", formatted_price: "$1.00", title: "Pro", name: "Pro", description: "" },
@@ -128,6 +130,7 @@ test("clean install on mobile data alone: warning on Find your TV, scan and manu
   await manual.click();
   await page.getByRole("heading", { name: "Couldn't connect" }).waitFor();
   assert.equal(await notice(page).count(), 1, "still shown while connecting fails");
+  assert.equal(await notice(page).evaluate((el) => getComputedStyle(el).textAlign), "left", "a card, not centered text");
   assert.equal((await calls(page, "wireless_connect"))[0].args.host, "10.8.0.5");
   await shot(page, "02-connect-failed-cellular-only");
 });
@@ -207,6 +210,37 @@ test("before any pairing: Buy Pro completes (mocked Play) with no TV and no TV c
     .filter((c) => /^wireless_(connect|pair)$|shell|disable|uninstall|install/.test(c));
   assert.deepEqual(tvCommands, [], "billing never reaches the TV");
   await shot(page, "05-pro-active-before-pairing");
+});
+
+test("sideload build: setup's sheet leaves the license key for later instead of opening More", async (t) => {
+  const page = await open(t, { network: "local", sideload: true });
+  await page.getByRole("button", { name: "Buy Pro or restore a purchase" }).click();
+  const sheet = page.getByRole("dialog", { name: "ATV Optimizer Pro" });
+  await sheet.getByText("Enter it in More once a TV is connected").waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Enter license key" }).count(), 0, "More's tabs lead to TV screens");
+  await sheet.getByRole("button", { name: "Not now" }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.router.stack), ["onboarding"]);
+});
+
+test("a hotspot started without a network callback clears the warning on the next re-check", async (t) => {
+  const page = await open(t, { network: "cellular_only" });
+  await notice(page).waitFor();
+  await page.evaluate(() => { window.phone.state = "unknown"; });
+  await notice(page).waitFor({ state: "detached", timeout: 13000 });
+});
+
+test("a fresh read mid-handover settles before warning", async (t) => {
+  const page = await open(t, { network: "local" });
+  await page.getByRole("heading", { name: "Find your TV" }).waitFor();
+  await page.evaluate(() => { window.phone.state = "cellular_only"; });
+  await page.getByRole("button", { name: "Scan network" }).click();
+  await page.waitForTimeout(600);
+  assert.equal(await notice(page).count(), 0, "not shown at once");
+  await page.evaluate(() => { window.phone.state = "local"; });
+  await resume(page);
+  await page.waitForTimeout(2200);
+  assert.equal(await notice(page).count(), 0, "Wi-Fi came back first");
 });
 
 test("pairing screen warns too; back on Wi-Fi clears it", async (t) => {

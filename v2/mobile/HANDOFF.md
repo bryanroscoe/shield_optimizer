@@ -260,7 +260,8 @@ deferred.
   other network are mobile data alone and no other interface has a private address (a hotspot or
   tether). Wi-Fi or Ethernet beside mobile data, a VPN, offline and anything unreadable say
   nothing. Pushed as `phone-network`, read fresh by `phone_network` on launch, resume and setup
-  screens (`lib/phoneNetwork.svelte.ts`); a pushed cellular-only waits 2 s for a Wi-Fi handover.
+  screens (`lib/phoneNetwork.svelte.ts`), and every 10 s while shown (a hotspot started from the
+  notification shade fires no callback). Entering cellular-only waits 2 s for a Wi-Fi handover.
   Nothing is blocked, and billing never shows it. Tests: `PhoneNetworkClassifierTest.kt`,
   `tests/cellular-setup.test.mjs` (browser, simulated).
 - **Connection lifecycle.** Any error carrying the backend's "Connection to the TV was lost"
@@ -380,7 +381,8 @@ deferred.
 - Buy Pro and Restore purchases need Google Play, not a TV: setup's Find your TV and saved-TV
   picker (including after a reconnect fails) open the same `PaywallSheet` the Pro gates use, so a
   new install or a phone away from its TV can buy or restore. More's Licensing card is the other
-  entry point.
+  entry point. In sideload builds the sheet there says to enter a license key once a TV is
+  connected instead of opening More, whose tabs lead to screens that need a TV.
 - Planned, not built: bounded Free undo ([#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)). Until it ships, copy
   promises only that re-enabling apps and emergency recovery are always free. `EntitlementPreview` is an isolated
   test-only reducer and does not authorize anything. `BILLING-COMMAND-MATRIX.json` is checked by

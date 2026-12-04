@@ -18,10 +18,14 @@ export function parsePhoneNetwork(value: unknown): PhoneNetworkState {
   return STATES.includes(value as PhoneNetworkState) ? (value as PhoneNetworkState) : "unknown";
 }
 
-/// A Wi-Fi handover passes through mobile data alone for a moment, so a pushed
+/// A Wi-Fi handover passes through mobile data alone for a moment, so a
 /// cellular-only report waits this long before the warning shows. Leaving it is
 /// shown at once.
 export const CELLULAR_SETTLE_MS = 2_000;
+
+/// While the warning is up, read again this often: a hotspot or tether started
+/// from the notification shade fires no network callback and doesn't hide the app.
+export const CELLULAR_RECHECK_MS = 10_000;
 
 class PhoneNetworkStore {
   state = $state<PhoneNetworkState>("unknown");
@@ -34,8 +38,11 @@ class PhoneNetworkStore {
 
   /// A change pushed by the watcher.
   report(value: unknown): void {
-    const next = parsePhoneNetwork(value);
     this.generation++;
+    this.apply(parsePhoneNetwork(value));
+  }
+
+  private apply(next: PhoneNetworkState): void {
     clearTimeout(this.settle);
     this.settle = undefined;
     if (next === "cellular_only" && this.state !== "cellular_only") {
@@ -59,9 +66,10 @@ class PhoneNetworkStore {
       // Unreadable claims nothing.
     }
     if (generation !== this.generation) return;
-    clearTimeout(this.settle);
-    this.settle = undefined;
-    this.state = next;
+    // A read taken mid-handover may land on mobile data alone too: let a settle
+    // that is already running finish instead of starting it over.
+    if (next === "cellular_only" && this.settle !== undefined) return;
+    this.apply(next);
   }
 
   /// Called once from App: read now, on every return to the app, and on each push.
@@ -71,6 +79,9 @@ class PhoneNetworkStore {
       if (document.visibilityState === "visible") void this.refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
+    const recheck = setInterval(() => {
+      if (this.cellularOnly && document.visibilityState === "visible") void this.refresh();
+    }, CELLULAR_RECHECK_MS);
     let stop: (() => void) | null = null;
     let detached = false;
     if ("__TAURI_EVENT_PLUGIN_INTERNALS__" in window) {
@@ -80,6 +91,7 @@ class PhoneNetworkStore {
     }
     return () => {
       detached = true;
+      clearInterval(recheck);
       stop?.();
       clearTimeout(this.settle);
       this.settle = undefined;
