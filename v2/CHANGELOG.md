@@ -22,6 +22,7 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Linux: **The AppImage installs in AppImage managers again and shows its icon** (#457). Its `.DirIcon` pointed at a folder that only existed on the build machine, so AppManager refused it with "Symlink target not found". Releases now make every link in the AppImage relative and stop if one would still be broken.
 - Desktop and Android: **Newer CleanYourTV lists.** The bundled copy now has 529 device lists (up from 427), including the 2015 Shield TV, and the lists already there carry their authors' latest notes. Device & app catalog and Optimize use them the same way as before.
 
 ## v2-2.6.0 — 2026-11-30
