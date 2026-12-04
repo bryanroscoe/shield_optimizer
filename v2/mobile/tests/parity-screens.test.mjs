@@ -234,9 +234,15 @@ test("an Optimize row folds its explanation behind a toggle that works by tap an
   // The removal choice is described by the consequence even while folded.
   const describedBy = await row.getByRole("button", { name: "Disable", exact: true }).getAttribute("aria-describedby");
   assert.match(await page.locator(`[id="${describedBy}"]`).textContent(), /stops security updates/);
+  // Measure both controls in one layout pass; the earlier details box can be
+  // stale after scrolling or font loading between browser calls.
   // The trailing controls center on the name / status block, not on the explanation.
-  const choice = await row.getByRole("group", { name: "Choice for System Updater" }).boundingBox();
-  assert.ok(Math.abs((details.y + details.height / 2) - (choice.y + choice.height / 2)) <= 2, "controls are centered");
+  const centers = await row.locator(".row-main").evaluate((el) => {
+    const details = el.querySelector(".item-details").getBoundingClientRect();
+    const choice = el.querySelector(".choice-group").getBoundingClientRect();
+    return { details: details.y + details.height / 2, choice: choice.y + choice.height / 2 };
+  });
+  assert.ok(Math.abs(centers.details - centers.choice) <= 2, `controls are centered: ${JSON.stringify(centers)}`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   // Choosing to remove a Caution app unfurls what it costs, and the confirmation repeats it.
   await row.getByRole("button", { name: "Disable", exact: true }).click();

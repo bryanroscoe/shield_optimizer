@@ -1815,6 +1815,54 @@
       "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-03.md; all pinned source occurrences and original comments preserved",
       "reason": "AOSP TV Settings explicitly targets this exact package for open-source license display and shows an error when unavailable. Vendor callers, firmware variants, complete disable consequences and recovery remain unverified; no enforceable optional-only scope.",
       "independent_evidence": "https://android.googlesource.com/platform/packages/apps/TvSettings/+/33e2d5bae6eea7e9582498aa9a07fb50c38f1ed9/Settings/src/com/android/tv/settings/about/LicenseActivity.java; https://android.googlesource.com/platform/packages/apps/HTMLViewer.git/+/refs/tags/android-13.0.0_r63/AndroidManifest.xml"
+    },
+    "com.mediatek.android.leanbacklauncher.partnercustomizer": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-04",
+      "reconsider_after": "2027-01-03",
+      "reason": "Pinned reports conflict on tvlauncher.config versus tvlauncher.widget dependencies; some retain it for tv.service/Input hotkeys, others report successful reboot or loss of stock Inputs/Wi-Fi icons. Tuvio re-enables it each boot. Exact vendor implementation, complete disable/uninstall effects, recovery and enforceable firmware scope remain unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-04.md",
+      "original_profile_counts": {
+        "active_profiles": 25,
+        "commented_profiles": 3,
+        "note_profiles": 14
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/cecotec-shandao/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/chiq-gtvu65/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/oneplus-tv-cebu/debloat.txt#L61",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/candy-android-tv-dvb/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/tuvio-td43ufbcv5/debloat.txt#L44"
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/device/sample/+/android-5.1.1_r4/apps/LeanbackCustomizer/src/com/google/android/leanbacklauncher/partnercustomizer/PartnerReceiver.java"
+      ],
+      "primary_evidence_limit": "AOSP Google sample is a different package; no exact vendor implementation or recovery evidence found.",
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched both exact identities, dependencies, consequences, recovery and scope; both agents agree HOLD."
+    },
+    "com.smartdevice.leanbacklauncher.customizer": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-04",
+      "reconsider_after": "2027-01-03",
+      "reason": "Upstream describes stock-home partner rows/Shop tab, but Noblex shinjuku reports loss of Inputs and Wi-Fi icons. No exact-ID vendor/source implementation establishes components, callers, complete disable/uninstall effects, recovery or enforceable optional-only firmware scope.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-04.md",
+      "original_profile_counts": {
+        "active_profiles": 25,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/noblex-shinjuku/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/panasonic-4ktv-0su/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/skyworth-sw-22hk-nf/debloat.txt#L32"
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/device/sample/+/android-5.1.1_r4/apps/LeanbackCustomizer/src/com/google/android/leanbacklauncher/partnercustomizer/PartnerReceiver.java"
+      ],
+      "primary_evidence_limit": "AOSP Google sample is a different package; no exact vendor implementation or recovery evidence found.",
+      "independent_review": "Exactly one inherited-model read-only reviewer independently researched both exact identities, dependencies, consequences, recovery and scope; both agents agree HOLD."
     }
   }
 }
