@@ -63,6 +63,7 @@ const QUIET_COMMANDS = new Set([
   "wireless_status",
   "wireless_cancel_connect",
   "remote_warm",
+  "capture_screen_frame",
   "find_remote",
   "send_key",
   "send_text",

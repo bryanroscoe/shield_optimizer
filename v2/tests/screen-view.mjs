@@ -29,14 +29,14 @@ try {
   };
   const instrument = () => page.evaluate(() => {
     const original = window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
-    Object.assign(window, { frames: [], inFlight: 0, maxInFlight: 0, failNext: 0 });
+    Object.assign(window, { frames: [], inFlight: 0, maxInFlight: 0, failNext: 0, delay: 120 });
     window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
       if (command !== 'capture_screen_frame') return original(command, args);
       window.frames.push(args.serial);
       window.inFlight++;
       window.maxInFlight = Math.max(window.maxInFlight, window.inFlight);
       try {
-        await new Promise(r => setTimeout(r, 120));
+        await new Promise(r => setTimeout(r, window.delay));
         if (window.failNext > 0) { window.failNext--; throw 'Screenshot failed: simulated'; }
         return original(command, args);
       } finally {
@@ -79,6 +79,15 @@ try {
   await page.getByText('Paused', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Resume screen view' }).click();
   await page.waitForFunction(n => window.frames.length > n, paused);
+
+  // Pause and Resume while a slow capture is still running never start a second one.
+  await page.evaluate(() => (window.delay = 700));
+  await page.waitForFunction(() => window.inFlight === 1);
+  await page.getByRole('button', { name: 'Pause screen view' }).click();
+  await page.getByRole('button', { name: 'Resume screen view' }).click();
+  await page.waitForTimeout(1600);
+  assert.equal(await page.evaluate(() => window.maxInFlight), 1, 'a quick Pause/Resume never overlaps captures');
+  await page.evaluate(() => (window.delay = 120));
 
   // Leaving the tab stops it.
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();

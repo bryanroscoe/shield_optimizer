@@ -25,6 +25,9 @@
   let error = $state("");
   let stopped = $state(false);
   let run = 0;
+  // A restarted loop waits for the previous loop's last request, so two
+  // screencaps never run on the TV at once.
+  let inFlight: Promise<unknown> | null = null;
 
   // A different TV (or another TV answering on this address) starts clean, so
   // one TV's picture is never shown under another's name.
@@ -48,8 +51,14 @@
     let failures = 0;
     const capture = async () => {
       if (token !== run) return;
+      if (inFlight) {
+        await inFlight.catch(() => {});
+        if (token !== run) return;
+      }
+      const request = api.captureScreenFrame(target);
+      inFlight = request;
       try {
-        const next = await api.captureScreenFrame(target);
+        const next = await request;
         if (token !== run) return;
         frame = `data:image/png;base64,${next.base64}`;
         updatedAt = Date.now();
@@ -63,6 +72,8 @@
           stopped = true;
           return;
         }
+      } finally {
+        if (inFlight === request) inFlight = null;
       }
       timer = setTimeout(capture, GAP_MS);
     };

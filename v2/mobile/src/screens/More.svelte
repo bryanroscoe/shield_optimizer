@@ -659,7 +659,7 @@
         <span class="card-label">{group.label}</span>
         {#each group.tools as t (t.screen)}
           <button class="setting-row" onclick={() => navigate(t.screen)}>
-            <span class="msr tool-icon">{t.icon}</span>
+            <span class="msr tool-icon" aria-hidden="true">{t.icon}</span>
             <div class="setting-info">
               <span class="setting-title">{t.title}</span>
             </div>
@@ -672,7 +672,7 @@
         {/each}
         {#if group.label === "Help"}
           <button class="setting-row" onclick={() => (bugReportOpen = true)} aria-haspopup="dialog">
-            <span class="msr tool-icon">bug_report</span>
+            <span class="msr tool-icon" aria-hidden="true">bug_report</span>
             <div class="setting-info">
               <span class="setting-title">Report a bug</span>
             </div>
@@ -685,7 +685,7 @@
     <div class="more-card" data-testid="settings-card">
       <span class="card-label">Settings</span>
       <div class="pref-row">
-        <span class="msr tool-icon">thermostat</span>
+        <span class="msr tool-icon" aria-hidden="true">thermostat</span>
         <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
         <div class="segmented" role="group" aria-labelledby="temperature-unit-label">
           {#each ["C", "F"] as const as unit (unit)}
@@ -704,7 +704,7 @@
         aria-checked={preferences.remoteScreenView}
         onclick={() => preferences.setRemoteScreenView(!preferences.remoteScreenView)}
       >
-        <span class="msr tool-icon">cast</span>
+        <span class="msr tool-icon" aria-hidden="true">cast</span>
         <span class="pref-switch-copy">
           <span class="setting-title">Screen view on Remote</span>
           <span class="pref-switch-detail">Experimental</span>

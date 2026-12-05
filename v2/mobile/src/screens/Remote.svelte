@@ -523,7 +523,7 @@
           <span class="screen-status" class:live={frameStatus === "Live"}>
             <span class="screen-dot" aria-hidden="true"></span>{frameStatus}
           </span>
-          <button class="screen-btn" onclick={() => (framePaused = !framePaused)} aria-pressed={framePaused}>
+          <button class="screen-btn" onclick={() => (framePaused = !framePaused)}>
             <span class="msr" aria-hidden="true">{framePaused ? "play_arrow" : "pause"}</span>{framePaused ? "Resume" : "Pause"}
           </button>
         </div>
