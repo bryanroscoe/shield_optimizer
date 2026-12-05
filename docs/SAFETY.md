@@ -9,20 +9,20 @@ Every safety classification, plan builder and snapshot validation lives in [`v2/
 ## Disable by default, explicit Uninstall
 
 - **Optimize preselects Disable** (`pm disable-user`) for reviewed default recommendations. All bundled Optimize catalog entries use `method: "disable"`, verified by a loader regression test ([`v2/crates/core/src/commands/loader.rs`](../v2/crates/core/src/commands/loader.rs)).
-- **Optional catalog apps and CleanYourTV suggestions start on Keep.** For packages outside our own reviewed catalog, Optimize can surface matching per-model [CleanYourTV](https://cleanyour.tv) suggestions (529 bundled profiles), starting on **Keep** and offering **Disable** only — never Uninstall.
+- **Optional catalog apps and CleanYourTV suggestions start on Keep.** For packages outside our own reviewed catalog, Optimize can surface matching per-model [CleanYourTV](https://cleanyour.tv) suggestions (537 bundled profiles), starting on **Keep** and offering **Disable** only — never Uninstall.
 - **Uninstall is never pre-selected.** It is always an explicit, confirmed user choice that removes the app for the TV user (`pm uninstall --user 0`) and can remove app data. Whether an uninstalled app can be reinstalled depends on the app and firmware.
 
 ## Mandatory do-not-disable & active-role guards
 
 Every curated disable or uninstall command routes through the shared backend guards in [`v2/crates/core/src/commands/apps.rs`](../v2/crates/core/src/commands/apps.rs) and [`v2/crates/core/src/engine/safety.rs`](../v2/crates/core/src/engine/safety.rs):
 
-- **Protected package list (`is_never_disable`):** Blocks packages essential to booting, networking, input, TV hardware, setup, and core Android TV services across Optimize, App List, Launcher, and Snapshot apply.
+- **Protected package list (`is_never_disable`):** Blocks packages essential to booting, networking, input, TV hardware, setup, and core Android TV services across Optimize, App List, Launcher, and Snapshot apply — including Android's core updatable modules (`ext.services`, `ext.shared`, `modulemetadata` and AOSP bare names), `com.google.android.overlay.modules.*` mainline overlays, SDK sandboxes, `com.android.location.fused`, `com.android.phone`, and MediaTek TV middleware (`com.cltv.mal`, `com.mediatek.tis`, `com.mediatek.tv.service`, `com.mediatek.tv.agent`).
 - **Active keyboard & WebView protection:** Refuses removing the positively identified active input method (keyboard) or active WebView provider (depends on readable TV state).
 - **Unknown apps stay Unknown:** Uncatalogued packages are labeled **Unknown** — never **Safe to remove** — and are never auto-selected.
 
 ## Home-screen guard
 
-- **Package removal** protects the last enabled Home handler the app can identify ([`v2/crates/core/src/commands/apps.rs`](../v2/crates/core/src/commands/apps.rs)). If Android cannot enumerate Home handlers, the guard refuses known or currently resolved Home candidates while still allowing unrelated packages.
+- **Package removal** protects the last enabled usable Home handler the app can identify ([`v2/crates/core/src/commands/apps.rs`](../v2/crates/core/src/commands/apps.rs), [`v2/crates/core/src/engine/launcher.rs`](../v2/crates/core/src/engine/launcher.rs)). Non-launcher HOME claimants — Settings, `com.android.provision`, Google TV Setup Wraith, vendor `FallbackHome` stubs, and factory-test screens (`factorytest` / `factory_test` / `factorymode`) — never count as a remaining usable launcher. If Android cannot enumerate Home handlers, the guard refuses known or currently resolved Home candidates while still allowing unrelated packages.
 - **Launcher switching** sets your chosen custom launcher as Home first, reads back the active Home app to verify the result, and attempts recovery if it cannot verify the switch ([`v2/crates/core/src/commands/launcher.rs`](../v2/crates/core/src/commands/launcher.rs)).
 - **Disabling the stock launcher** is always a separate, confirmed step gated by the Home handler check — never bundled silently into a debloat pass.
 

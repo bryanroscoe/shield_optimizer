@@ -1,6 +1,6 @@
 {
-  "upstream_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
-  "input_manifest_sha256": "b3e7654c7bd7e186cd173c4f890bb90d533fd33624f711d625faa2094ff6d12c",
-  "catalog_sha256": "a0df3c803e734033ed7f48a8b599474540786720745b3e24b2eb0a4e7a145859",
+  "upstream_commit": "4f3576552871be4485e3e093220687adbc576028",
+  "input_manifest_sha256": "5fba0ef7f7f969b6461174fde2828f8d68f104cad46d2ba9f4a6041c6fc40bd6",
+  "catalog_sha256": "bf8376692f9e0ebd561e450743afbeb3df3e0cb17352b50d14e99f46e5b0620f",
   "license_sha256": "e0941eca3b403700368b495fd9a91af4e15242fabb992ed27af95c0d4cdc6f83"
 }

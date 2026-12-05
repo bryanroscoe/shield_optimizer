@@ -2274,19 +2274,57 @@ async fn discover_home_activity(
 /// package names start with a letter and only contain `[a-zA-Z0-9_.]`)
 /// avoids matching anything that happens to contain the string.
 ///
+/// Activity blocks whose `ActivityInfo` `name=` ends in `FallbackHome` (the
+/// placeholder Android or vendor firmware shows when no real launcher is
+/// enabled) are skipped so they never masquerade as a usable launcher.
+///
 /// Public so desktop's diagnostics bundle (`commands::diagnostics` in the
 /// `atv-optimizer` crate) reuses this parser instead of assuming
 /// `HOME_HANDLER_QUERY`'s `name=` field is a flattened `pkg/activity`
 /// component — it isn't; `name=` is the bare class and `packageName=` is the
 /// separate field this parses.
 pub fn parse_home_handler_packages(stdout: &str) -> Vec<String> {
-    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    static PKG_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^\s*packageName=([a-zA-Z][a-zA-Z0-9_.]+)\s*$").unwrap()
     });
-    stdout
-        .lines()
-        .filter_map(|line| RE.captures(line).map(|c| c[1].to_string()))
-        .collect()
+    static NAME_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\s*name=([^\s]+)\s*$").unwrap());
+
+    let mut out = Vec::new();
+    let mut in_application_info = false;
+    let mut skip_fallback_activity = false;
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Activity #") || trimmed == "ActivityInfo:" {
+            in_application_info = false;
+            skip_fallback_activity = false;
+            continue;
+        }
+        if trimmed == "ApplicationInfo:" {
+            in_application_info = true;
+            continue;
+        }
+        if !in_application_info {
+            if let Some(cap) = NAME_RE.captures(line) {
+                let name = &cap[1];
+                if name == "FallbackHome"
+                    || name.ends_with(".FallbackHome")
+                    || name.ends_with("/FallbackHome")
+                {
+                    skip_fallback_activity = true;
+                }
+                continue;
+            }
+        }
+        if skip_fallback_activity {
+            continue;
+        }
+        if let Some(cap) = PKG_RE.captures(line) {
+            out.push(cap[1].to_string());
+        }
+    }
+    out
 }
 
 /// `channel_provider_disabled` — fast check used by the Launcher tab to warn
@@ -4490,6 +4528,35 @@ mod tests {
             parse_home_handler_packages(input),
             vec!["com.example.foo".to_string()]
         );
+    }
+
+    #[test]
+    fn skips_fallback_home_activity_blocks_including_application_info() {
+        let input = "2 activities found:\n  \
+                     Activity #0:\n    \
+                     ActivityInfo:\n      \
+                     name=com.google.android.tvlauncher.MainActivity\n      \
+                     packageName=com.google.android.tvlauncher\n      \
+                     ApplicationInfo:\n        \
+                     name=com.google.android.tvlauncher.App\n        \
+                     packageName=com.google.android.tvlauncher\n  \
+                     Activity #1:\n    \
+                     ActivityInfo:\n      \
+                     name=com.vendor.placeholder.FallbackHome\n      \
+                     packageName=com.vendor.placeholder\n      \
+                     ApplicationInfo:\n        \
+                     name=com.vendor.placeholder.App\n        \
+                     packageName=com.vendor.placeholder\n  \
+                     Activity #2:\n    \
+                     ActivityInfo:\n      \
+                     name=com.android.tv.settings.system.FallbackHome\n      \
+                     packageName=com.android.tv.settings\n      \
+                     ApplicationInfo:\n        \
+                     name=com.android.tv.settings.TvSettingsApplication\n        \
+                     packageName=com.android.tv.settings\n";
+        let pkgs = parse_home_handler_packages(input);
+        assert!(pkgs.iter().all(|p| p == "com.google.android.tvlauncher"));
+        assert!(!pkgs.is_empty());
     }
 
     const COMPONENTS_QUERY: &str = "query-activities --components";

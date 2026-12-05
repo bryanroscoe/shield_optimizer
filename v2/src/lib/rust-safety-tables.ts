@@ -13,6 +13,12 @@ export function rustSafetyTable(source: string, name: "NEVER_DISABLE" | "CAUTION
   return table;
 }
 
+export function rustSafetyConst(source: string, name: string): string {
+  const match = source.match(new RegExp(`const ${name}:\\s*&str\\s*=\\s*"((?:[^"\\\\]|\\\\[\\s\\S])*)"\\s*;`));
+  if (!match) throw new Error(`safety.rs has no ${name} const`);
+  return unescapeRust(match[1]);
+}
+
 const SIMPLE_ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'" };
 
 function unescapeRust(text: string): string {

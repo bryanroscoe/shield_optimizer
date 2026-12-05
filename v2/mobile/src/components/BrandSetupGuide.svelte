@@ -73,6 +73,7 @@
   {#each variant.notes as note (note)}
     <p class="setup-note">{note}</p>
   {/each}
+  <p class="setup-note">When you're finished, turn debugging back off on the TV.</p>
   <p class="attribution">From owners' notes in {SOURCE_NAME} (MIT).{#if guide} Menus can differ by firmware.{/if}</p>
   <details class="license">
     <summary>License</summary>

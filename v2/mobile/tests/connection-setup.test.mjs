@@ -57,6 +57,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [320, 2]]) {
     const setup = sheet.locator("[data-brand-setup]");
     await setup.waitFor();
     assert.match(await steps(setup), /If Developer options isn't there yet/);
+    assert.match(await setup.innerText(), /turn debugging back off on the TV/);
     await setup.getByLabel("TV brand").selectOption({ label: "Nvidia Shield" });
     assert.match(await steps(setup), /Turn on Network debugging\.\nThen scan, or choose Enter IP address manually and Connect \(no code\) on port 5555\./);
     await setup.getByLabel("TV brand").selectOption({ label: "TCL" });
