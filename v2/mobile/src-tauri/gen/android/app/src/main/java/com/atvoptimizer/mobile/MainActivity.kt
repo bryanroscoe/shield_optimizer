@@ -54,11 +54,11 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
 
     // Android WebView versions do not consistently expose system-bar/cutout
-    // insets through CSS env(). Keep the entire web surface inside those bars.
-    // Consume only those insets so WebView cannot apply them a second time;
-    // keyboard insets and accessibility/text scaling remain untouched.
+    // insets through CSS env(). Keep the entire web surface inside those bars
+    // and above the soft keyboard, consuming both so WebView doesn't apply them twice.
     val content = findViewById<View>(android.R.id.content)
     val protectedTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+    val imeType = WindowInsetsCompat.Type.ime()
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       // The bars are transparent. Draw their background under the padded
       // WebView and keep the icons readable after a system theme change.
@@ -69,9 +69,10 @@ class MainActivity : TauriActivity() {
       view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
 
       val bars = insets.getInsets(protectedTypes)
-      view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      val ime = insets.getInsets(imeType)
+      view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
       WindowInsetsCompat.Builder(insets)
-        .setInsets(protectedTypes, Insets.NONE)
+        .setInsets(protectedTypes or imeType, Insets.NONE)
         .build()
     }
     ViewCompat.requestApplyInsets(content)
