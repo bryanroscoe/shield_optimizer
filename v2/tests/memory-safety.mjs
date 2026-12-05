@@ -124,6 +124,86 @@ async function exercise({ browser, base }) {
   console.log(
     `Memory safety passed: ${rows.length} rows resolved (${recs.length} recommendations, ${processes.length} processes, no process Safe).`,
   );
+
+  // Issue #452: a transient list_installed_packages failure retries once and logs.
+  const transientWarnings = [];
+  const transientPage = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    transientPage.setDefaultTimeout(10000);
+    transientPage.on("console", (msg) => {
+      if (msg.text().includes("[health] listInstalledPackages")) transientWarnings.push(msg.text());
+    });
+    await transientPage.goto(base, { waitUntil: "networkidle" });
+    await transientPage.evaluate(() => {
+      const original = window.__TAURI_INTERNALS__.invoke;
+      window.__PKG_CALLS__ = 0;
+      window.__TELEMETRY_ERRORS__ = [];
+      window.__FAIL_ALL_PKG__ = false;
+      window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === "telemetry_error") {
+          window.__TELEMETRY_ERRORS__.push(args);
+        }
+        if (command === "list_installed_packages") {
+          window.__PKG_CALLS__ += 1;
+          if (window.__FAIL_ALL_PKG__ || window.__PKG_CALLS__ === 1) {
+            throw "fixture: pm list packages timed out";
+          }
+        }
+        return original(command, args);
+      };
+    });
+    await transientPage.getByText("NVIDIA SHIELD", { exact: false }).first().click();
+    await transientPage.getByRole("tab", { name: "Health" }).click();
+    await transientPage.getByText("Top Memory Users").waitFor();
+    await transientPage.waitForFunction(
+      (sel) => {
+        const all = [...document.querySelectorAll(sel)];
+        return all.length > 0 && all.every((c) => c.dataset.verdict !== "checking");
+      },
+      cells,
+      { timeout: 10000 },
+    );
+    assert.equal(await transientPage.evaluate(() => window.__PKG_CALLS__), 2, "retries once after a transient failure");
+    assert.equal(
+      await transientPage.evaluate(() => window.__TELEMETRY_ERRORS__.length),
+      0,
+      "a recovered transient failure emits no telemetry_error",
+    );
+    assert.ok(transientWarnings.some((w) => w.includes("retrying once")), "logs initial failure before retrying");
+    const retriedRecs = await transientPage.$$eval(
+      cells,
+      (all) => all.filter((c) => c.dataset.suggestion === "recommendation").length,
+    );
+    assert.ok(retriedRecs > 0, "retried load confirms installed packages");
+
+    // Persistent failure still fails closed, logs the fallback warning, and reports telemetry_error once.
+    await transientPage.evaluate(() => {
+      window.__PKG_CALLS__ = 0;
+      window.__TELEMETRY_ERRORS__ = [];
+      window.__FAIL_ALL_PKG__ = true;
+    });
+    await transientPage.getByRole("button", { name: "Refresh" }).click();
+    await transientPage.waitForFunction(
+      (sel) => {
+        const all = [...document.querySelectorAll(sel)];
+        return all.length > 0 && all.every((c) => c.dataset.suggestion === "process");
+      },
+      cells,
+      { timeout: 10000 },
+    );
+    assert.equal(await transientPage.evaluate(() => window.__PKG_CALLS__), 2, "tries at most once extra on Refresh");
+    assert.equal(
+      await transientPage.evaluate(() => window.__TELEMETRY_ERRORS__.length),
+      1,
+      "persistent retry failure emits one telemetry_error",
+    );
+    assert.ok(
+      transientWarnings.some((w) => w.includes("retry failed; treating rows as unverified")),
+      "logs fallback warning when retry also fails",
+    );
+  } finally {
+    await transientPage.close();
+  }
 }
 
 async function main() {
