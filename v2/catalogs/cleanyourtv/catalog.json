@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "upstream_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+  "upstream_commit": "4f3576552871be4485e3e093220687adbc576028",
   "license": "MIT",
   "review_status": "unreviewed",
   "actionable": false,
@@ -3462,7 +3462,7 @@
         "tv": "Amazon Fire TV Stick 4K, 2nd gen 2023 (AFTKM, karat), Brazil",
         "os": "Fire OS 8.1.8.5 / Android 11",
         "brand": "Amazon Fire TV",
-        "notes": "First Fire OS 8 list, every new package checked with `dumpsys package`: Amazon telemetry, ACR, ad/recommendation feeders, Live tab and Fire TV Channels, Shopping, Music/Photos/Silk/Luna/Kids, Ambient, Alexa extras incl. smart home, calling and Alexa+ skill connections; seven protected packages noted; voice search, Prime Video, casting and mirroring, Matter casting, OTA kept; presence sensing (`ftvspatial`) kept after an 8.1.8.6 report that disabling it leaves Home's left menu dead; leave animation scales at 1.0 (at 0.5 the ☰ side menu opens nothing); Pi-hole via static DNS; debloat only"
+        "notes": "First Fire OS 8 list, every new package checked with `dumpsys package`: Amazon telemetry, ACR, ad/recommendation feeders, Live tab and Fire TV Channels, Shopping, Music/Photos/Silk/Luna/Kids, Ambient, Alexa extras incl. smart home, calling and Alexa+ skill connections; seven protected packages noted; voice search, Prime Video, casting and mirroring, Matter casting, OTA kept; presence sensing (`ftvspatial`) kept after an 8.1.8.6 report that disabling it leaves Home's left menu dead; leave animation scales at 1.0 (at 0.5 the ☰ side menu opens nothing); Pi-hole via static DNS; the launcher runs on top of Amazon's Home with stock_home_redirect"
       },
       "verified_model": null,
       "verified_firmware": null,
@@ -3470,522 +3470,522 @@
       "entries": [
         {
           "package": "com.amazon.ftvspatial",
-          "line": 28,
+          "line": 35,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.device.crashmanager",
-          "line": 31,
+          "line": 38,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.device.logmanager",
-          "line": 31,
+          "line": 38,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.device.metrics",
-          "line": 31,
+          "line": 38,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.diode",
-          "line": 32,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.ftvads.deeplinking",
-          "line": 32,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.tv.csapp",
-          "line": 32,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.fireos.usagestats.proxy",
-          "line": 32,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.firebat",
-          "line": 36,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.tv.support",
-          "line": 36,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.tv.matter",
-          "line": 37,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.tv.oobe",
-          "line": 38,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.tv.ottssocompanionapp",
-          "line": 38,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.amazon.logan",
           "line": 39,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.amazon.ftvspatial",
-          "line": 40,
+          "package": "com.amazon.ftvads.deeplinking",
+          "line": 39,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.amazon.ftvspatial",
-          "line": 46,
+          "package": "com.amazon.tv.csapp",
+          "line": 39,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.amazon.ssm",
-          "line": 59,
+          "package": "com.fireos.usagestats.proxy",
+          "line": 39,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.firebat",
-          "line": 67,
+          "line": 43,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.tv.support",
+          "line": 43,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.tv.matter",
+          "line": 44,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.tv.oobe",
+          "line": 45,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.tv.ottssocompanionapp",
+          "line": 45,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.logan",
+          "line": 46,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.ftvspatial",
+          "line": 47,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.ftvspatial",
+          "line": 53,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.ssm",
+          "line": 66,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.amazon.firebat",
+          "line": 74,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.amazon.tv.acr",
-          "line": 89,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.hybridadidservice",
-          "line": 90,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.shoptv.firetv.client",
-          "line": 91,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.ceviche",
-          "line": 92,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.dp.logger",
-          "line": 93,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.client.metrics.api",
-          "line": 94,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.tv.easyupgrade",
-          "line": 95,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.perfc",
           "line": 96,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.tahoe",
+          "package": "com.amazon.hybridadidservice",
           "line": 97,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.sneakpeek",
+          "package": "com.amazon.shoptv.firetv.client",
           "line": 98,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.storm.lightning.tutorial",
+          "package": "com.amazon.ceviche",
           "line": 99,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.wirelessmetrics.service",
+          "package": "com.amazon.dp.logger",
           "line": 100,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.device.telemetry.emitter",
+          "package": "com.amazon.client.metrics.api",
           "line": 101,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.minitv.android.app",
+          "package": "com.amazon.tv.easyupgrade",
           "line": 102,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.tmm.tutorial",
+          "package": "com.amazon.perfc",
           "line": 103,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.tv.developer.dataservice",
+          "package": "com.amazon.tahoe",
           "line": 104,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.kso.blackbird",
+          "package": "com.amazon.sneakpeek",
           "line": 105,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.shoptv.client",
+          "package": "com.amazon.storm.lightning.tutorial",
           "line": 106,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.tv.releasenotes",
+          "package": "com.amazon.wirelessmetrics.service",
           "line": 107,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.gamehub",
+          "package": "com.amazon.device.telemetry.emitter",
           "line": 108,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.perfcollection",
+          "package": "com.amazon.minitv.android.app",
           "line": 109,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.bueller.music",
+          "package": "com.amazon.tmm.tutorial",
           "line": 110,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.client.metrics.api",
-          "line": 114,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.device.metrics",
-          "line": 115,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.neo.minerva",
-          "line": 116,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.neo.minerva.logcat",
-          "line": 117,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.wirelessmetrics.service",
-          "line": 118,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.perfcollection",
-          "line": 119,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.perfc",
-          "line": 120,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.device.logmanager",
-          "line": 121,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.device.crashmanager",
-          "line": 122,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.dp.logger",
-          "line": 123,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.diode",
-          "line": 124,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.ceviche",
-          "line": 125,
-          "upstream_form": "active_disable"
-        },
-        {
           "package": "com.amazon.tv.developer.dataservice",
-          "line": 126,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.fireos.usagestats.proxy",
-          "line": 127,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.device.telemetry.emitter",
-          "line": 128,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.livedeviceservice",
-          "line": 129,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.privacypassservice",
-          "line": 130,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.wifilocker",
-          "line": 131,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.tv.acr",
-          "line": 132,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.ftvspatial",
-          "line": 133,
+          "line": 111,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.amazon.kso.blackbird",
+          "line": 112,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.shoptv.client",
+          "line": 113,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.tv.releasenotes",
+          "line": 114,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.gamehub",
+          "line": 115,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.perfcollection",
+          "line": 116,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.bueller.music",
+          "line": 117,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.client.metrics.api",
+          "line": 121,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.device.metrics",
+          "line": 122,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.neo.minerva",
+          "line": 123,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.neo.minerva.logcat",
+          "line": 124,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.wirelessmetrics.service",
+          "line": 125,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.perfcollection",
+          "line": 126,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.perfc",
+          "line": 127,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.device.logmanager",
+          "line": 128,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.device.crashmanager",
+          "line": 129,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.dp.logger",
+          "line": 130,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.diode",
+          "line": 131,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.ceviche",
+          "line": 132,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.tv.developer.dataservice",
+          "line": 133,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.fireos.usagestats.proxy",
+          "line": 134,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.device.telemetry.emitter",
+          "line": 135,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.livedeviceservice",
+          "line": 136,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.privacypassservice",
           "line": 137,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.sneakpeek",
+          "package": "com.amazon.wifilocker",
           "line": 138,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.hybridadidservice",
+          "package": "com.amazon.tv.acr",
           "line": 139,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.ftvads.deeplinking",
+          "package": "com.amazon.ftvspatial",
           "line": 140,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.media.recommendations",
-          "line": 141,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.providers.contentsupport",
-          "line": 142,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.tv.easyupgrade",
-          "line": 143,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.shoptv.client",
+          "package": "com.amazon.kso.blackbird",
           "line": 144,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.shoptv.firetv.client",
+          "package": "com.amazon.sneakpeek",
           "line": 145,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.hedwig",
+          "package": "com.amazon.hybridadidservice",
           "line": 146,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.livetv",
+          "package": "com.amazon.ftvads.deeplinking",
           "line": 147,
-          "upstream_form": "active_disable"
+          "upstream_form": "commented_out"
         },
         {
-          "package": "com.amazon.franktvinput",
+          "package": "com.amazon.media.recommendations",
           "line": 148,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.systemnotices",
+          "package": "com.amazon.providers.contentsupport",
           "line": 149,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.releasenotes",
+          "package": "com.amazon.tv.easyupgrade",
           "line": 150,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.uxnotification",
+          "package": "com.amazon.shoptv.client",
           "line": 151,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.earlyaccess",
+          "package": "com.amazon.shoptv.firetv.client",
           "line": 152,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.gamehub",
+          "package": "com.amazon.hedwig",
+          "line": 153,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.tv.livetv",
+          "line": 154,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.franktvinput",
           "line": 155,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.bueller.music",
+          "package": "com.amazon.systemnotices",
           "line": 156,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.bueller.photos",
+          "package": "com.amazon.tv.releasenotes",
           "line": 157,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.cloud9",
+          "package": "com.amazon.uxnotification",
           "line": 158,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.website_launcher",
+          "package": "com.amazon.tv.earlyaccess",
           "line": 159,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tahoe",
-          "line": 160,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.minitv.android.app",
-          "line": 161,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.tmm.tutorial",
+          "package": "com.amazon.gamehub",
           "line": 162,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.storm.lightning.tutorial",
+          "package": "com.amazon.bueller.music",
           "line": 163,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.csapp",
+          "package": "com.amazon.bueller.photos",
           "line": 164,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.whisperjoin.middleware.v2.np",
+          "package": "com.amazon.cloud9",
           "line": 165,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.ffsprovisioneeclient",
+          "package": "com.amazon.tv.website_launcher",
           "line": 166,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.ods.kindleconnect",
+          "package": "com.amazon.tahoe",
           "line": 167,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.ftvambient",
+          "package": "com.amazon.minitv.android.app",
           "line": 168,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.alexaalerts",
+          "package": "com.amazon.tmm.tutorial",
+          "line": 169,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.storm.lightning.tutorial",
+          "line": 170,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.tv.csapp",
+          "line": 171,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.whisperjoin.middleware.v2.np",
           "line": 172,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.alexanotifications",
+          "package": "com.amazon.tv.ffsprovisioneeclient",
           "line": 173,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.alexa.externalmediaplayer.fireos",
+          "package": "com.amazon.ods.kindleconnect",
           "line": 174,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.alexamediaplayer.runtime.ftv",
+          "package": "com.amazon.tv.ftvambient",
           "line": 175,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.aiondec",
-          "line": 176,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.firetv.androidskillconnectioncapability",
-          "line": 177,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.spotify.mediabrowserservice",
-          "line": 178,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.amazon.audiohome",
+          "package": "com.amazon.tv.alexaalerts",
           "line": 179,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.whad",
+          "package": "com.amazon.tv.alexanotifications",
           "line": 180,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.whasettings",
+          "package": "com.amazon.alexa.externalmediaplayer.fireos",
           "line": 181,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.aca",
+          "package": "com.amazon.alexamediaplayer.runtime.ftv",
           "line": 182,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.rtcsessioncontroller",
+          "package": "com.amazon.aiondec",
           "line": 183,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.smarthomemapviewapp",
+          "package": "com.amazon.firetv.androidskillconnectioncapability",
           "line": 184,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.tv.mattercohost",
+          "package": "com.amazon.spotify.mediabrowserservice",
           "line": 185,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.audiohome",
+          "line": 186,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.whad",
+          "line": 187,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.whasettings",
+          "line": 188,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.aca",
+          "line": 189,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.rtcsessioncontroller",
+          "line": 190,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.smarthomemapviewapp",
+          "line": 191,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.tv.mattercohost",
+          "line": 192,
           "upstream_form": "active_disable"
         }
       ]
@@ -7799,6 +7799,132 @@
           "package": "com.google.android.tv.inputplayer",
           "line": 111,
           "upstream_form": "comment_reference"
+        }
+      ]
+    },
+    {
+      "profile": "benq-e65-730",
+      "source": "examples/benq-e65-730/debloat.txt",
+      "metadata_source": "examples/benq-e65-730/tv.json",
+      "upstream_context": {
+        "tv": "BenQ E65-730 (Changhong AI PONT, longshan)",
+        "os": "Android TV 11",
+        "brand": "BenQ",
+        "notes": "Changhong AI PONT platform (ro.product.model reports AI PONT); Homwee store, help and app updater, recommendation rows, ambient screensaver; list adapted from `examples/chiq-ai-pont/debloat.txt`, from the owner's run reported in #2473"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 9,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 16,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.cltv.fast",
+          "line": 21,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "tv.anoki.acr.controller",
+          "line": 21,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.homwee.alexacontrol",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 27,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.homwee.multiscreenshare",
+          "line": 27,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.homwee.dmt.upgrade",
+          "line": 28,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.homwee.mmp.screenshare",
+          "line": 28,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 31,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 32,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.homwee.aipont",
+          "line": 35,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.homwee.store",
+          "line": 36,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.homwee.help",
+          "line": 37,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.homwee.upgrade",
+          "line": 38,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.backdrop",
+          "line": 41,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.syncadapters.calendar",
+          "line": 42,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 43,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 46,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.videos",
+          "line": 47,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 51,
+          "upstream_form": "commented_out"
         }
       ]
     },
@@ -11814,132 +11940,132 @@
         },
         {
           "package": "com.sdmc.service",
-          "line": 55,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.sdmc.service",
           "line": 57,
           "upstream_form": "comment_reference"
         },
         {
+          "package": "com.sdmc.service",
+          "line": 59,
+          "upstream_form": "comment_reference"
+        },
+        {
           "package": "com.google.android.feedback",
-          "line": 70,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.partnersetup",
-          "line": 71,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "android.autoinstalls.config.google.gtvpai",
           "line": 72,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.mstar.android.tv.disclaimercustomization",
+          "package": "com.google.android.partnersetup",
           "line": 73,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.apps.nbu.smartconnect.tv",
+          "package": "android.autoinstalls.config.google.gtvpai",
           "line": 74,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.mstar.android.tv.disclaimercustomization",
+          "line": 75,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.apps.nbu.smartconnect.tv",
+          "line": 76,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.netflix.ninja",
-          "line": 78,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.amazon.amazonvideo.livingroom",
-          "line": 79,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.google.android.youtube.tvmusic",
           "line": 80,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.google.android.youtube.tv",
+          "package": "com.amazon.amazonvideo.livingroom",
           "line": 81,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.google.android.videos",
+          "package": "com.google.android.youtube.tvmusic",
           "line": 82,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.google.android.play.games",
+          "package": "com.google.android.youtube.tv",
           "line": 83,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.google.android.tts",
+          "package": "com.google.android.videos",
           "line": 84,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 85,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tts",
+          "line": 86,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.dangbei.lerad.videoposter",
-          "line": 85,
+          "line": 87,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.marvin.talkback",
-          "line": 86,
+          "line": 88,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.google.android.katniss",
-          "line": 89,
+          "line": 91,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.apps.mediashell",
-          "line": 90,
+          "line": 92,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.tv.remote.service",
-          "line": 91,
+          "line": 93,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.sdmc.bluetoothspeaker",
-          "line": 94,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.mediatek.tv.freeviewplay",
-          "line": 95,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.dangs.factorytest",
           "line": 96,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.mediatek.wwtv.mediaplayer",
+          "package": "com.mediatek.tv.freeviewplay",
           "line": 97,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.dangs.factorytest",
+          "line": 98,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mediatek.wwtv.mediaplayer",
+          "line": 99,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.google.android.apps.tv.dreamx",
-          "line": 100,
+          "line": 102,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.apps.tv.launcherx",
-          "line": 105,
+          "line": 107,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.google.android.tungsten.setupwraith",
-          "line": 106,
+          "line": 108,
           "upstream_form": "active_disable"
         }
       ]
@@ -16431,117 +16557,117 @@
         },
         {
           "package": "com.google.android.tungsten.setupwraith",
-          "line": 56,
+          "line": 79,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.youtube.tv",
-          "line": 67,
+          "line": 90,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.netflix.ninja",
-          "line": 83,
+          "line": 106,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.apps.tv.launcherx",
-          "line": 96,
+          "line": 119,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.apps.tv.launcherx",
-          "line": 97,
+          "line": 120,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.tvrecommendations",
-          "line": 101,
+          "line": 124,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.katniss",
-          "line": 108,
+          "line": 131,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.apps.mediashell",
-          "line": 109,
+          "line": 132,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.tv.remote.service",
-          "line": 109,
+          "line": 132,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.tv.dfuservice",
-          "line": 110,
+          "line": 133,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.tungsten.setupwraith",
-          "line": 112,
+          "line": 135,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.google.android.feedback",
-          "line": 116,
+          "line": 139,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.android.tv.feedbackconsent",
-          "line": 117,
+          "line": 140,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.tv.remotecontrol.logging",
-          "line": 118,
+          "line": 141,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.federatedcompute",
-          "line": 121,
+          "line": 144,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.ondevicepersonalization.services",
-          "line": 122,
+          "line": 145,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.adservices.api",
-          "line": 123,
+          "line": 146,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.ext.adservices.api",
-          "line": 124,
+          "line": 147,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.play.games",
-          "line": 127,
+          "line": 150,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.videos",
-          "line": 128,
+          "line": 151,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.marvin.talkback",
-          "line": 129,
+          "line": 152,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.apps.tv.launcherx",
-          "line": 133,
+          "line": 156,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.google.android.tungsten.setupwraith",
-          "line": 137,
+          "line": 160,
           "upstream_form": "active_disable"
         }
       ]
@@ -26869,6 +26995,172 @@
       ]
     },
     {
+      "profile": "jvc-lt-39vah3055",
+      "source": "examples/jvc-lt-39vah3055/debloat.txt",
+      "metadata_source": "examples/jvc-lt-39vah3055/tv.json",
+      "upstream_context": {
+        "tv": "JVC LT-39VAH3055 (Vestel tokyo, MediaTek), build RTOC.250820.001",
+        "os": "Android TV 11",
+        "brand": "JVC",
+        "notes": "Vestel reporter, speed-up cleaner, demo mode, FAST ad channels (commented out), recommendation rows, Google feedback and partner setup; `com.mediatek.wwtv.mediaplayer` kept (TV_INPUT_HARDWARE guard); stock Home com.google.android.tvlauncher; one reboot held; provisional"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 3,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.tvcenter",
+          "line": 3,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.mediaplayer",
+          "line": 15,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.vestel.vestelreporter",
+          "line": 20,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.vestel.tv.speedup",
+          "line": 21,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.vestel.tv.eib",
+          "line": 22,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "fusion.android.tv.demo",
+          "line": 23,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mstar.android.tv.disclaimercustomization",
+          "line": 24,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.cltv.fast",
+          "line": 27,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 28,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.partnercustomizer",
+          "line": 29,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.partnersetup",
+          "line": 30,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 31,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.onetimeinitializer",
+          "line": 34,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.printspooler",
+          "line": 35,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.syncadapters.calendar",
+          "line": 36,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.providers.calendar",
+          "line": 37,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.cts.ctsshim",
+          "line": 38,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.cts.priv.ctsshim",
+          "line": 39,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.dynsystem",
+          "line": 40,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.htmlviewer",
+          "line": 41,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.hotspot2.osulogin",
+          "line": 42,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.backupconfirm",
+          "line": 43,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.wallpaperbackup",
+          "line": 44,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 47,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.videos",
+          "line": 50,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 51,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.disney.disneyplus",
+          "line": 52,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 53,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.backdrop",
+          "line": 54,
+          "upstream_form": "commented_out"
+        }
+      ]
+    },
+    {
       "profile": "jvc-lt-43km348",
       "source": "examples/jvc-lt-43km348/debloat.txt",
       "metadata_source": "examples/jvc-lt-43km348/tv.json",
@@ -30569,6 +30861,107 @@
       ]
     },
     {
+      "profile": "mecool-km2",
+      "source": "examples/mecool-km2/debloat.txt",
+      "metadata_source": "examples/mecool-km2/tv.json",
+      "upstream_context": {
+        "tv": "MECOOL KM2 (Strong LEAP-S1)",
+        "os": "Android TV 14",
+        "brand": "MECOOL",
+        "notes": "Skyworth Digital box, build UKG3.240613.001.C1.4.1; Privacy Sandbox ad services, Netflix, Assistant, stock launcher; remote helpers and Chromecast kept, `com.sdt.strong.leaps1.ota.update` kept"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 10,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.sdt.producttest",
+          "line": 14,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 16,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 20,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 21,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.partnersetup",
+          "line": 22,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.adservices.api",
+          "line": 23,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.ondevicepersonalization.services",
+          "line": 24,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.federatedcompute.services",
+          "line": 25,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 28,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.netflix.ninja",
+          "line": 31,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.netflix.tokenmanager",
+          "line": 32,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 33,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 34,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.printspooler",
+          "line": 35,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.syncadapters.calendar",
+          "line": 36,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.sdt.strong.leaps1.ota.update",
+          "line": 39,
+          "upstream_form": "commented_out"
+        }
+      ]
+    },
+    {
       "profile": "mediatek-m7332",
       "source": "examples/mediatek-m7332/debloat.txt",
       "metadata_source": "examples/mediatek-m7332/tv.json",
@@ -30771,6 +31164,177 @@
           "package": "mediatek.factorymenu.ui",
           "line": 73,
           "upstream_form": "commented_out"
+        }
+      ]
+    },
+    {
+      "profile": "metz-40mtc6120z",
+      "source": "examples/metz-40mtc6120z/debloat.txt",
+      "metadata_source": "examples/metz-40mtc6120z/tv.json",
+      "upstream_context": {
+        "tv": "METZ 40MTC6120Z (METZ 2K TV, Skyworth shinagawa, MediaTek)",
+        "os": "Android TV 11",
+        "brand": "Metz",
+        "notes": "Same board as the VISIO 32; Anoki ACR, Google feedback, Skyworth customizer and auto-installs, shop demos, e-manual; Assistant and Play Games off by choice; Prime Video, YouTube, YouTube Music and the remote updater were off on this set but are left commented out; `com.google.android.tungsten.setupwraith` kept (it owns the setup Wi-Fi), `com.heyzqt.wifimonitor` kept (MetzFirewall: GDPR consent gate, no telemetry); a bound key helper costs volume key-repeat; [notes](metz-40mtc6120z/README.md)"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 9,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.tvcenter",
+          "line": 10,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tv.service",
+          "line": 13,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tvinput",
+          "line": 13,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.mediaplayer",
+          "line": 13,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.tvcenter",
+          "line": 13,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.network",
+          "line": 14,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 16,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.coocaa.factory",
+          "line": 22,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tv.remote.service",
+          "line": 23,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 24,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.cltv.fast",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.marvin.talkback",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "tv.anoki.acr.controller",
+          "line": 29,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 30,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.leanbacklauncher.customizer",
+          "line": 31,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "android.autoinstalls.config.skyworth",
+          "line": 32,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.partnersetup",
+          "line": 33,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.common.demonow",
+          "line": 36,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "fusion.android.tv.demo",
+          "line": 37,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.Smartdevice.emanual",
+          "line": 38,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mstar.android.tv.disclaimercustomization",
+          "line": 39,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.boot.appsplashscreen",
+          "line": 40,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.syncadapters.calendar",
+          "line": 41,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.amazon.amazonvideo.livingroom",
+          "line": 45,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.youtube.tv",
+          "line": 46,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 47,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 48,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.airoha.ble.ota",
+          "line": 49,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 50,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 53,
+          "upstream_form": "active_disable"
         }
       ]
     },
@@ -38324,6 +38888,252 @@
       ]
     },
     {
+      "profile": "philips-24na-4k",
+      "source": "examples/philips-24na-4k/debloat.txt",
+      "metadata_source": "examples/philips-24na-4k/tv.json",
+      "upstream_context": {
+        "tv": "Philips 24NA-4K (Skyworth SW10_Philips, eleonas, MediaTek MT9676), US",
+        "os": "Google TV 14",
+        "brand": "Philips",
+        "notes": "Skyworth trackers and recommendation rows, two Sharp regional/retail apps; Chromecast, mirroring, screensaver kept by choice; wireless-debugging pairing; setupwraith owned the Wi-Fi and the Input/Daily menu needs it: [notes](philips-24na-4k/README.md)"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 9,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 24,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.cltv.hybrid",
+          "line": 28,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.miracast",
+          "line": 30,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.opapp",
+          "line": 30,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.dtv.tvinput.dvbtuner",
+          "line": 31,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.dtv.tvinput.isdbtuner",
+          "line": 31,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tv.retaildemo",
+          "line": 31,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tv.oneworld.tvcenter",
+          "line": 32,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.smartdevice.myapp",
+          "line": 32,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "jp.co.sharp.av.android.storedemoapplication",
+          "line": 33,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.cltv.hybrid",
+          "line": 35,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.dtv.tvinput.atsctuner",
+          "line": 35,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.smartdevice.dailyshortcut",
+          "line": 37,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.network",
+          "line": 38,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.smartdevice.factory",
+          "line": 38,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 39,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.smartdevice.dtv.icast",
+          "line": 39,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.tv.dreamx",
+          "line": 40,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.smartdevice.recordactivation",
+          "line": 43,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.aftersale",
+          "line": 44,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 45,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.tv.feedbackconsent",
+          "line": 46,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.adservices.api",
+          "line": 49,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.ondevicepersonalization.services",
+          "line": 50,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.federatedcompute.services",
+          "line": 51,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.recommendation",
+          "line": 54,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.leanbacklauncher.customizer",
+          "line": 55,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "tv.mopa.ginga",
+          "line": 56,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "org.obs.mhegservice",
+          "line": 57,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.healthconnect.controller",
+          "line": 60,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.health.connect.backuprestore",
+          "line": 61,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.Smartdevice.emanual",
+          "line": 62,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "azan.android.av.sharp.co.jp",
+          "line": 65,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "jp.co.sharp.av.android.asia.epoplauncher",
+          "line": 66,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 69,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.mediatek.tv.systemupdater",
+          "line": 70,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.mediatek.dialservice",
+          "line": 71,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.audiocn.karaoke.global.micmanager",
+          "line": 72,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.loostone.tuning",
+          "line": 73,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.tianci.localmedia",
+          "line": 74,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.haystack.android",
+          "line": 75,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.instagram.airwave",
+          "line": 76,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 81,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 85,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 86,
+          "upstream_form": "active_disable"
+        }
+      ]
+    },
+    {
       "profile": "philips-32pfs6402",
       "source": "examples/philips-32pfs6402/debloat.txt",
       "metadata_source": "examples/philips-32pfs6402/tv.json",
@@ -44044,10 +44854,10 @@
       "source": "examples/philips-google-tv-ta1/debloat.txt",
       "metadata_source": "examples/philips-google-tv-ta1/tv.json",
       "upstream_context": {
-        "tv": "Philips 65PUS8729/60 (TPV, PH1M_WW_9972, MediaTek), Russia; 55OLED718/12, Bulgaria; 65OLED818/12, Italy",
+        "tv": "Philips 65PUS8729/60 (TPV, PH1M_WW_9972, MediaTek), Russia; 55OLED718/12, Bulgaria; 65OLED818/12, Italy; 55OLED849/12, France",
         "os": "Google TV 14",
         "brand": "Philips",
-        "notes": "TP Vision candeebug/gel analytics, partner attribution and auto-installs, retail demo, Samba TV, Control4, AirPlay, HbbTV and Google TTS off; Netflix, Prime Video, the Google TV films app, YouTube Music, ivi, the built-in browser and the Philips PlayFi and NFT gallery apps off by choice; Assistant, Chromecast and OTA kept; setupwraith + launcherx off for a custom launcher after the saved Wi-Fi network was forgotten and re-added (setupwraith owned it); cold reboot returns to Home with ADB and Wi-Fi, HDMI and Live TV not exercised; second set Philips Google TV TA5 (Netherlands): also ad services, Chromecast, Assistant, AirPlay input, Matter, ambient mode, Multi View, Mimi and the broadcast-TV packages off, all remote buttons kept with launcherx redirected, eARC toast silenced (README); third set 55OLED718/12 (Bulgaria): setupwraith and launcherx kept for Chromecast, Home key caught by the launcher's helper, Mimi kept (README); fourth set (65OLED818/12, Italy): as the third, Assistant, Chromecast, AirPlay and ambient mode kept, the broadcast group off with the DVB tuner input re-enabled by the firmware at every boot, Home always on power-on with power_on_home_always (README)"
+        "notes": "TP Vision candeebug/gel analytics, partner attribution and auto-installs, retail demo, Samba TV, Control4, AirPlay, HbbTV and Google TTS off; Netflix, Prime Video, the Google TV films app, YouTube Music, ivi, the built-in browser and the Philips PlayFi and NFT gallery apps off by choice; Assistant, Chromecast and OTA kept; setupwraith + launcherx off for a custom launcher after the saved Wi-Fi network was forgotten and re-added (setupwraith owned it); cold reboot returns to Home with ADB and Wi-Fi, HDMI and Live TV not exercised; second set Philips Google TV TA5 (Netherlands): also ad services, Chromecast, Assistant, AirPlay input, Matter, ambient mode, Multi View, Mimi and the broadcast-TV packages off, all remote buttons kept with launcherx redirected, eARC toast silenced (README); third set 55OLED718/12 (Bulgaria): setupwraith and launcherx kept for Chromecast, Home key caught by the launcher's helper, Mimi kept (README); fourth set (65OLED818/12, Italy): as the third, Assistant, Chromecast, AirPlay and ambient mode kept, the broadcast group off with the DVB tuner input re-enabled by the firmware at every boot, Home always on power-on with power_on_home_always (README); fifth set (55OLED849/12, France): the saved Wi-Fi network belonged to the system, so setupwraith and launcherx off with nothing re-added, no key helper so held volume still ramps, Assistant and Chromecast off, AirPlay, HbbTV and the broadcast group kept for the tuner, Live TV kept at power-on (README)"
       },
       "verified_model": null,
       "verified_firmware": null,
@@ -44492,6 +45302,116 @@
           "package": "com.mediatek.dtv.tvinput.dvbtuner",
           "line": 145,
           "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.hbbtvopapp",
+          "line": 158,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.demome",
+          "line": 159,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.onetimeinitializer",
+          "line": 160,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "ru.ivi.client",
+          "line": 160,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 162,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 163,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.tv.frameworklogger",
+          "line": 163,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 164,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.dialservice",
+          "line": 164,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.apple.atve.androidtv.appletv",
+          "line": 165,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.disney.disneyplus",
+          "line": 165,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.contentexplorer",
+          "line": 165,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.dlna",
+          "line": 165,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.boosteroidtv.streaming",
+          "line": 166,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "org.droidtv.oemtabprovider",
+          "line": 168,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "org.droidtv.ipcontrol",
+          "line": 169,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "fr.m6.m6replay",
+          "line": 170,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "fr.tf1.mytf1",
+          "line": 171,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "tv.arte.plus7",
+          "line": 172,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.plexapp.android",
+          "line": 173,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.spotify.tv.android",
+          "line": 174,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.nousguide.android.rbtv",
+          "line": 175,
+          "upstream_form": "commented_out"
         }
       ]
     },
@@ -72261,257 +73181,257 @@
       "entries": [
         {
           "package": "com.google.android.tvlauncher",
-          "line": 7,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.android.tv.settings",
           "line": 9,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.tv",
+          "package": "com.android.tv.settings",
           "line": 11,
           "upstream_form": "comment_reference"
         },
         {
+          "package": "com.tcl.tv",
+          "line": 13,
+          "upstream_form": "comment_reference"
+        },
+        {
           "package": "com.tcl.tvinput",
-          "line": 11,
+          "line": 13,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.bootadservice",
-          "line": 26,
+          "line": 28,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.common.terminalmanagerplus",
-          "line": 27,
+          "line": 29,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.gallery",
-          "line": 27,
+          "line": 29,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.notereminder",
-          "line": 27,
+          "line": 29,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.smartalexa",
-          "line": 27,
+          "line": 29,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.tv",
-          "line": 31,
+          "line": 33,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.tvinput",
-          "line": 31,
+          "line": 33,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.sourcemananger",
-          "line": 32,
+          "line": 34,
           "upstream_form": "commented_out"
         },
         {
           "package": "com.tcl.framework.custom",
-          "line": 33,
+          "line": 35,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.keycustomfunctionservice",
-          "line": 33,
+          "line": 35,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.keyhelp",
-          "line": 33,
+          "line": 35,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.autopair",
-          "line": 34,
+          "line": 36,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.tcl_bt_rcu_service",
-          "line": 34,
+          "line": 36,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.inputmethod.international",
-          "line": 35,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.tcl.showmode",
-          "line": 36,
-          "upstream_form": "commented_out"
-        },
-        {
-          "package": "com.tcl.xian.StartandroidService",
           "line": 37,
           "upstream_form": "commented_out"
         },
         {
-          "package": "com.google.android.tungsten.setupwraith",
+          "package": "com.tcl.showmode",
           "line": 38,
           "upstream_form": "commented_out"
         },
         {
+          "package": "com.tcl.xian.StartandroidService",
+          "line": 39,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 40,
+          "upstream_form": "commented_out"
+        },
+        {
           "package": "com.tcl.bi",
-          "line": 41,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.appstatecontroller",
-          "line": 42,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.usercenter",
           "line": 43,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.tv.bugreportsender",
+          "package": "com.tcl.appstatecontroller",
           "line": 44,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.tcl.usercenter",
+          "line": 45,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tv.bugreportsender",
+          "line": 46,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.tcl.cyberui",
-          "line": 47,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.messagebox",
-          "line": 48,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.esticker",
           "line": 49,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.tvrecommendations",
+          "package": "com.tcl.messagebox",
           "line": 50,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.leanbacklauncher.recommendations",
+          "package": "com.tcl.esticker",
           "line": 51,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.google.android.tvrecommendations",
+          "line": 52,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.recommendations",
+          "line": 53,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.tcl.tvweishi",
-          "line": 54,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.MultiScreenInteraction_TV",
-          "line": 55,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.copydatatotv",
           "line": 56,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.android.printspooler",
+          "package": "com.tcl.MultiScreenInteraction_TV",
           "line": 57,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.tcl.copydatatotv",
+          "line": 58,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.printspooler",
+          "line": 59,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.tcl.imageplayer",
-          "line": 60,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.audioplayer",
-          "line": 61,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.videoplayer",
           "line": 62,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.ui_mediaCenter",
+          "package": "com.tcl.audioplayer",
           "line": 63,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.play.games",
+          "package": "com.tcl.videoplayer",
           "line": 64,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.appmarket2",
+          "package": "com.tcl.ui_mediaCenter",
           "line": 65,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.google.android.play.games",
+          "line": 66,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.tcl.appmarket2",
+          "line": 67,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.google.android.katniss",
-          "line": 68,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.tv.assistant",
-          "line": 69,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.speech.pumpkin",
           "line": 70,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.assistant",
+          "package": "com.google.android.tv.assistant",
           "line": 71,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.micmanager",
+          "package": "com.google.android.speech.pumpkin",
           "line": 72,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.miracast",
+          "package": "com.tcl.assistant",
           "line": 73,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.versionUpdateApp",
+          "package": "com.tcl.micmanager",
           "line": 74,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.rc.ota",
+          "package": "com.tcl.miracast",
           "line": 75,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.apps.mediashell",
+          "package": "com.tcl.versionUpdateApp",
           "line": 76,
           "upstream_form": "commented_out"
         },
         {
+          "package": "com.tcl.rc.ota",
+          "line": 77,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 78,
+          "upstream_form": "commented_out"
+        },
+        {
           "package": "com.tcl.partnercustomizer",
-          "line": 79,
+          "line": 81,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.google.android.tvlauncher",
-          "line": 80,
+          "line": 82,
           "upstream_form": "active_disable"
         }
       ]
@@ -87153,7 +88073,7 @@
         {
           "package": "com.tcl.suspension",
           "line": 46,
-          "upstream_form": "active_disable"
+          "upstream_form": "commented_out"
         },
         {
           "package": "com.tcl.t_solo",
@@ -98344,7 +99264,7 @@
       "source": "examples/tcl-uniontv-latin-america/debloat.txt",
       "metadata_source": "examples/tcl-uniontv-latin-america/tv.json",
       "upstream_context": {
-        "tv": "TCL UnionTV, Latin America (TCL-built like Thomson 32HE5800, Realtek RT2841); also confirmed on a TCL 32S6500S and L40S6500 (persist.tcl.client_type TCL-LA-RT41KB-S1), a TCL-CA-RT41KA-S1 unit and an EU TCL 32S5209K (TCL-EU-RT2841-S1)",
+        "tv": "TCL UnionTV, Latin America (TCL-built like Thomson 32HE5800, Realtek RT2841); also confirmed on a TCL 32S6500S and L40S6500 (persist.tcl.client_type TCL-LA-RT41KB-S1), a TCL-CA-RT41KA-S1 unit and the EU TCL 32S5209K and 32S615 (TCL-EU-RT2841-S1)",
         "os": "Android TV 9",
         "brand": "TCL",
         "notes": "TCL BI analytics, promo rows/partner customizer, app store, cleaner, user center; Ambient Mode, TTS, TalkBack and voice off; Chromecast and firmware updater kept; standby (STR) takes Ethernet down, no network wake"
@@ -98449,398 +99369,433 @@
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.tvlauncher",
+          "package": "com.tcl.partnercustomizer.resource",
+          "line": 73,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.dashboard",
           "line": 74,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.keycustomfunctionservice",
+          "package": "com.tcl.waterfall.overseas",
+          "line": 74,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tts",
           "line": 75,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.android.tv.settings",
-          "line": 76,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher",
-          "line": 76,
+          "package": "com.tcl.usercenter",
+          "line": 77,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.tv",
-          "line": 78,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.tv",
-          "line": 79,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.mediatek.wwtv.tvcenter",
           "line": 81,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.tvinput",
-          "line": 81,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.sourcemananger",
-          "line": 82,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.partnercustomizer",
-          "line": 97,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.common.terminalmanagerplus",
-          "line": 98,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.copydatatotv",
-          "line": 98,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.ui_mediaCenter",
-          "line": 101,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.google.android.partnersetup",
-          "line": 102,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.partnerwidget",
-          "line": 105,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.useragreement",
-          "line": 105,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.waterfall.overseas",
-          "line": 105,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.partnercustomizer",
-          "line": 106,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.partnercustomizer.resource",
-          "line": 106,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.android.vending",
-          "line": 108,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.globo.globotv",
-          "line": 108,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.browser",
-          "line": 108,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.recommendations",
-          "line": 112,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "android.autoinstalls.config.tcl.device",
-          "line": 113,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.framework.custom",
-          "line": 119,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.keyhelp",
-          "line": 119,
-          "upstream_form": "comment_reference"
-        },
-        {
-          "package": "com.tcl.autopair",
-          "line": 120,
+          "package": "com.google.android.tvlauncher",
+          "line": 92,
           "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.keycustomfunctionservice",
-          "line": 120,
+          "line": 93,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.tcl_bt_rcu_service",
-          "line": 120,
+          "package": "com.android.tv.settings",
+          "line": 94,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.appstatecontroller",
-          "line": 121,
+          "package": "com.google.android.leanbacklauncher",
+          "line": 94,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.initsetup",
-          "line": 121,
+          "package": "com.tcl.tv",
+          "line": 96,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.settings",
-          "line": 121,
+          "package": "com.tcl.tv",
+          "line": 97,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.realtek.netflix.setting",
-          "line": 122,
+          "package": "com.mediatek.wwtv.tvcenter",
+          "line": 99,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.ui_mediaCenter",
-          "line": 122,
+          "package": "com.tcl.tvinput",
+          "line": 101,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.xian.StartandroidService",
-          "line": 122,
+          "package": "com.tcl.sourcemananger",
+          "line": 102,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.factory.view",
-          "line": 125,
+          "package": "com.google.android.gms",
+          "line": 118,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.sss.authbridge",
+          "package": "com.tcl.partnercustomizer",
+          "line": 127,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.common.terminalmanagerplus",
           "line": 128,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.tcl.bi",
-          "line": 133,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.feedback",
-          "line": 134,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.tv.bugreportsender",
-          "line": 135,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.tvrecommendations",
-          "line": 138,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.recommendations",
-          "line": 139,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.partnercustomizer",
-          "line": 140,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.partnercustomizer.resource",
-          "line": 141,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.partnerwidget",
-          "line": 142,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.google.android.leanbacklauncher.partnercustomizer",
-          "line": 143,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.dashboard",
-          "line": 144,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.tv.tclhome_passive",
-          "line": 145,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "android.autoinstalls.config.tcl.device",
-          "line": 146,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.esticker",
-          "line": 147,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.appmarket2",
-          "line": 148,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.tvweishi",
-          "line": 149,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.usercenter",
-          "line": 150,
-          "upstream_form": "active_disable"
-        },
-        {
           "package": "com.tcl.copydatatotv",
-          "line": 151,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.waterfall.overseas",
-          "line": 152,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.tcl.cyberui",
-          "line": 153,
+          "line": 128,
           "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.videos",
-          "line": 156,
-          "upstream_form": "active_disable"
+          "package": "com.tcl.ui_mediaCenter",
+          "line": 131,
+          "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.play.games",
-          "line": 157,
-          "upstream_form": "active_disable"
+          "package": "com.google.android.partnersetup",
+          "line": 132,
+          "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.music",
-          "line": 158,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.android.printspooler",
-          "line": 159,
-          "upstream_form": "active_disable"
+          "package": "com.google.android.leanbacklauncher.partnerwidget",
+          "line": 135,
+          "upstream_form": "comment_reference"
         },
         {
           "package": "com.tcl.useragreement",
-          "line": 160,
-          "upstream_form": "active_disable"
+          "line": 135,
+          "upstream_form": "comment_reference"
         },
         {
-          "package": "com.google.android.katniss",
+          "package": "com.tcl.waterfall.overseas",
+          "line": 135,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.partnercustomizer",
+          "line": 136,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.partnercustomizer.resource",
+          "line": 136,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.android.vending",
+          "line": 138,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.globo.globotv",
+          "line": 138,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.browser",
+          "line": 138,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.recommendations",
+          "line": 142,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "android.autoinstalls.config.tcl.device",
+          "line": 143,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.framework.custom",
+          "line": 149,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.keyhelp",
+          "line": 149,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.autopair",
+          "line": 150,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.keycustomfunctionservice",
+          "line": 150,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.tcl_bt_rcu_service",
+          "line": 150,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.appstatecontroller",
+          "line": 151,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.initsetup",
+          "line": 151,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.settings",
+          "line": 151,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.realtek.netflix.setting",
+          "line": 152,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.ui_mediaCenter",
+          "line": 152,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.xian.StartandroidService",
+          "line": 152,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.factory.view",
+          "line": 155,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.sss.authbridge",
+          "line": 158,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.tcl.bi",
           "line": 163,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.nousguide.android.rbtv",
+          "package": "com.google.android.feedback",
           "line": 164,
           "upstream_form": "active_disable"
         },
         {
-          "package": "tv.twitch.android.app",
+          "package": "com.google.android.tv.bugreportsender",
           "line": 165,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.netflix.ninja",
+          "package": "com.google.android.tvrecommendations",
+          "line": 168,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.recommendations",
           "line": 169,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.amazon.amazonvideo.livingroom",
+          "package": "com.tcl.partnercustomizer",
           "line": 170,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.spotify.tv.android",
+          "package": "com.tcl.partnercustomizer.resource",
           "line": 171,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.apps.mediashell",
+          "package": "com.google.android.leanbacklauncher.partnerwidget",
           "line": 172,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.tcl.MultiScreenInteraction_TV",
+          "package": "com.google.android.leanbacklauncher.partnercustomizer",
           "line": 173,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.ionitech.airscreen",
+          "package": "com.tcl.dashboard",
           "line": 174,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.azteca.live",
+          "package": "com.tcl.tv.tclhome_passive",
           "line": 175,
-          "upstream_form": "commented_out"
+          "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.backdrop",
+          "package": "android.autoinstalls.config.tcl.device",
+          "line": 176,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.tcl.esticker",
+          "line": 177,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.tcl.appmarket2",
+          "line": 178,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.tcl.tvweishi",
           "line": 179,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.tts",
+          "package": "com.tcl.usercenter",
           "line": 180,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.marvin.talkback",
+          "package": "com.tcl.copydatatotv",
           "line": 181,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.google.android.speech.pumpkin",
+          "package": "com.tcl.waterfall.overseas",
           "line": 182,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.android.gallery3d",
+          "package": "com.tcl.cyberui",
           "line": 183,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.videos",
+          "line": 186,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 187,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.music",
+          "line": 188,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.printspooler",
+          "line": 189,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.tcl.useragreement",
+          "line": 190,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 193,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.nousguide.android.rbtv",
+          "line": 194,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "tv.twitch.android.app",
+          "line": 195,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.netflix.ninja",
+          "line": 199,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.amazonvideo.livingroom",
+          "line": 200,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.spotify.tv.android",
+          "line": 201,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 202,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.tcl.MultiScreenInteraction_TV",
+          "line": 203,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.ionitech.airscreen",
+          "line": 204,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.azteca.live",
+          "line": 205,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.backdrop",
+          "line": 209,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tts",
+          "line": 210,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.marvin.talkback",
+          "line": 211,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.speech.pumpkin",
+          "line": 212,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.gallery3d",
+          "line": 213,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.android.wallpaper.livepicker",
-          "line": 184,
+          "line": 214,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.android.dreams.basic",
-          "line": 185,
+          "line": 215,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.tcl.common.terminalmanagerplus",
-          "line": 186,
+          "line": 216,
           "upstream_form": "active_disable"
         }
       ]
@@ -105717,6 +106672,167 @@
       ]
     },
     {
+      "profile": "walton-gsmart-2ktv",
+      "source": "examples/walton-gsmart-2ktv/debloat.txt",
+      "metadata_source": "examples/walton-gsmart-2ktv/tv.json",
+      "upstream_context": {
+        "tv": "WALTON GSMART 2KTV",
+        "os": "Android TV 14",
+        "brand": "Walton",
+        "notes": "Android ad and manufacturer demo/recommendation apps; AirPlay/iCast disabled by choice; Google Cast, voice assistant, tuner and HDMI input services kept (disabling setupwraith can still cost casting); remote shortcut helpers and the alternate keyboard left commented out."
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 5,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.android.adservices.api",
+          "line": 13,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.ondevicepersonalization.services",
+          "line": 14,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.federatedcompute.services",
+          "line": 15,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.tv.feedbackconsent",
+          "line": 16,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 17,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.partnersetup",
+          "line": 18,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.recommendation",
+          "line": 21,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.leanbacklauncher.customizer",
+          "line": 22,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.Smartdevice.emanual",
+          "line": 23,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.recordactivation",
+          "line": 24,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.dailymanage",
+          "line": 25,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.coocaa.demonow.lightining",
+          "line": 26,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "fusion.android.tv.demo",
+          "line": 27,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.aftersale",
+          "line": 28,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.dailyshortcut",
+          "line": 29,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.smartdevice.myapp",
+          "line": 30,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.smartdevice.dtv.icast",
+          "line": 31,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.mstar.android.tv.disclaimercustomization",
+          "line": 32,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.smartdevice.factory",
+          "line": 33,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "mediatek.factorymenu.ui",
+          "line": 34,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.netflix.ninja",
+          "line": 37,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 38,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 39,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.marvin.talkback",
+          "line": 42,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.tts",
+          "line": 43,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "org.liskovsoft.androidtv.rukeyboard",
+          "line": 44,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 47,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 51,
+          "upstream_form": "active_disable"
+        }
+      ]
+    },
+    {
       "profile": "wanbo-x5-pro",
       "source": "examples/wanbo-x5-pro/debloat.txt",
       "metadata_source": "examples/wanbo-x5-pro/tv.json",
@@ -105914,6 +107030,167 @@
           "package": "com.google.android.tungsten.setupwraith",
           "line": 86,
           "upstream_form": "active_disable"
+        }
+      ]
+    },
+    {
+      "profile": "wimius-g2",
+      "source": "examples/wimius-g2/debloat.txt",
+      "metadata_source": "examples/wimius-g2/tv.json",
+      "upstream_context": {
+        "tv": "WiMiUS G2 projector (SDMC, coorg, MediaTek), build UKN7.260716.024",
+        "os": "Google TV 14",
+        "brand": "WiMiUS",
+        "notes": "Google feedback and partner setup, ad services, partner rows, retail demo; keystone and SDMC remote services kept; launcherx and setupwraith left on (setupwraith owns the setup Wi-Fi), the launcher takes Home through stock_home_redirect with key_filter off; Wireless debugging only; one reboot held; provisional"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 3,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tv.oneworld.tvcenter",
+          "line": 3,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.sdmc.service",
+          "line": 16,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.sdmc.btservice",
+          "line": 17,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.wwtv.mediaplayer",
+          "line": 18,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.apps.tv.launcherx",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 33,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.mediatek.tv.oneworld.tvcenter",
+          "line": 34,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 37,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.tv.feedbackconsent",
+          "line": 38,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.partnersetup",
+          "line": 39,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.adservices.api",
+          "line": 40,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.ondevicepersonalization.services",
+          "line": 41,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.federatedcompute.services",
+          "line": 42,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mediatek.tv.launcher.partner",
+          "line": 43,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mediatek.tv.retaildemo",
+          "line": 44,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.syncadapters.calendar",
+          "line": 47,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.healthconnect.controller",
+          "line": 48,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.health.connect.backuprestore",
+          "line": 49,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.hotspot2.osulogin",
+          "line": 50,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.cts.ctsshim",
+          "line": 51,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.cts.priv.ctsshim",
+          "line": 52,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.wallpaperbackup",
+          "line": 53,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "mediatek.factorymenu.ui",
+          "line": 54,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.marvin.talkback",
+          "line": 55,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 56,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 59,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.apps.tv.dreamx",
+          "line": 60,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.mediatek.miracast",
+          "line": 61,
+          "upstream_form": "commented_out"
         }
       ]
     },
@@ -108589,6 +109866,177 @@
       ]
     },
     {
+      "profile": "xiaomi-mi-4k-laser-projector-150",
+      "source": "examples/xiaomi-mi-4k-laser-projector-150/debloat.txt",
+      "metadata_source": "examples/xiaomi-mi-4k-laser-projector-150/tv.json",
+      "upstream_context": {
+        "tv": "Xiaomi Mi 4K Laser Projector 150\" (MiProjL1, angleeUHD)",
+        "os": "Android TV 9",
+        "brand": "Xiaomi",
+        "notes": "Google telemetry/recommendations, Xiaomi auto-installs and factory tests; optional streaming/voice/Cast choices; setupwraith Wi-Fi, Fengmi imaging and DroidLogic HDMI kept ([quirks](xiaomi-mi-4k-laser-projector-150/README.md))"
+      },
+      "verified_model": null,
+      "verified_firmware": null,
+      "verified_platform": null,
+      "entries": [
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 12,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 15,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tvlauncher",
+          "line": 17,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tungsten.setupwraith",
+          "line": 20,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.fengmi.autofocustest",
+          "line": 23,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.formovie.launchboard",
+          "line": 24,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.tv",
+          "line": 25,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher",
+          "line": 26,
+          "upstream_form": "comment_reference"
+        },
+        {
+          "package": "com.google.android.feedback",
+          "line": 29,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tv.bugreportsender",
+          "line": 30,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "android.autoinstalls.config.xiaomi",
+          "line": 31,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.apps.nbu.smartconnect.tv",
+          "line": 32,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.leanbacklauncher.recommendations",
+          "line": 35,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.tvrecommendations",
+          "line": 36,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.backdrop",
+          "line": 37,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "cn.formovie.fengos.usermanual",
+          "line": 38,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.camera2",
+          "line": 41,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.android.printspooler",
+          "line": 42,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.fengmi.testsuite",
+          "line": 43,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.google.android.youtube.tv",
+          "line": 46,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.espn.score_center",
+          "line": 47,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.cbsnews.ott",
+          "line": 48,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.ted.android.tv",
+          "line": 49,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.nousguide.android.rbtv",
+          "line": 50,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.amazon.amazonvideo.livingroom",
+          "line": 51,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.youtube.tvmusic",
+          "line": 52,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.play.games",
+          "line": 53,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.videos",
+          "line": 54,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.katniss",
+          "line": 57,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.speech.pumpkin",
+          "line": 58,
+          "upstream_form": "commented_out"
+        },
+        {
+          "package": "com.google.android.apps.mediashell",
+          "line": 59,
+          "upstream_form": "commented_out"
+        }
+      ]
+    },
+    {
       "profile": "xiaomi-mi-box-3",
       "source": "examples/xiaomi-mi-box-3/debloat.txt",
       "metadata_source": "examples/xiaomi-mi-box-3/tv.json",
@@ -110104,7 +111552,7 @@
         "tv": "Xiaomi TV Stick 4K 2nd gen (MiTV-AFMU1, twilight, adastra, Amlogic), streaming stick",
         "os": "Google TV 14",
         "brand": "Xiaomi",
-        "notes": "Two units on the same build (UKG3.250826.001), one list: Mi analytics, PatchWall/Mi Home tab, Amlogic auto-installs, preloaded apps off; voice, phone remote and Miracast kept on one unit and off on the other; setup wizard off (re-join Wi-Fi first) so launcherx can go; the second unit also took the Privacy Sandbox ad services and the firmware updater (com.xiaomi.mitv.updateservice DISABLED, so no firmware updates); provisional, one day each"
+        "notes": "Three units on the same build (UKG3.250826.001), one list: Mi analytics, PatchWall/Mi Home tab, Amlogic auto-installs, preloaded apps off; voice, phone remote and Miracast kept on one unit and off on the other; setup wizard off (re-join Wi-Fi first) so launcherx can go; the second unit also took the Privacy Sandbox ad services and the firmware updater (com.xiaomi.mitv.updateservice DISABLED, so no firmware updates); the third kept Chromecast and installed the launcher, whose remote YouTube/Netflix/Prime buttons need `app_keys` with INPUT_KEY_SERVICE=1, and left partnercustomizer and partnersetup commented out after a day; provisional, one day each"
       },
       "verified_model": null,
       "verified_firmware": null,
@@ -113181,72 +114629,72 @@
         },
         {
           "package": "com.miui.analytics",
-          "line": 69,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.miui.tv.analytics",
-          "line": 70,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.miui.misightservice",
-          "line": 71,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.xiaomi.tvqs",
           "line": 72,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.mitv.cloudcontrol",
+          "package": "com.miui.tv.analytics",
           "line": 73,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.duokan.videodaily",
+          "package": "com.miui.misightservice",
+          "line": 74,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.xiaomi.tvqs",
+          "line": 75,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.mitv.cloudcontrol",
           "line": 76,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.mitv.shoplugin",
-          "line": 77,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.xiaomi.mitv.shop",
-          "line": 78,
-          "upstream_form": "active_disable"
-        },
-        {
-          "package": "com.xm.webcontent",
+          "package": "com.duokan.videodaily",
           "line": 79,
           "upstream_form": "active_disable"
         },
         {
-          "package": "com.xiaomi.tv.gallery",
+          "package": "com.mitv.shoplugin",
           "line": 80,
           "upstream_form": "active_disable"
         },
         {
+          "package": "com.xiaomi.mitv.shop",
+          "line": 81,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.xm.webcontent",
+          "line": 82,
+          "upstream_form": "active_disable"
+        },
+        {
+          "package": "com.xiaomi.tv.gallery",
+          "line": 83,
+          "upstream_form": "active_disable"
+        },
+        {
           "package": "com.xiaomi.aitranslate",
-          "line": 84,
+          "line": 87,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.mitv.alarmcenter",
-          "line": 85,
+          "line": 88,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.xiaomi.mitv.health",
-          "line": 86,
+          "line": 89,
           "upstream_form": "active_disable"
         },
         {
           "package": "com.xiaomi.gamecenter.sdk.service.mibox",
-          "line": 87,
+          "line": 90,
           "upstream_form": "active_disable"
         }
       ]
