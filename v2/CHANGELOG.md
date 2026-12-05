@@ -22,6 +22,7 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop and Android: **Display scaling is labeled advanced and its help explains what it's for.** Most TVs draw their menus at 1080p, and the 4K preset draws them natively for sharper text, mostly useful with a third-party launcher. The help now says the stock launcher and many apps are designed for the device's default and may look wrong at other sizes, instead of presenting lower sizes as a speed-up.
 - Android: **Setup warns when your phone is on mobile data alone.** Find your TV, pairing, connecting and saved-TV reconnect say to put the phone and TV on the same Wi-Fi (or another local network they share) when mobile data is the phone's only network. Nothing is blocked, and Wi-Fi alongside mobile data, a VPN, a hotspot or an unknown network never shows it. It clears as soon as Wi-Fi is back. No new permissions.
 - Android: **Buy Pro or restore a purchase before pairing a TV.** Find your TV and saved-TV reconnect link to the same Pro sheet the app uses elsewhere, so a purchase can be bought or restored with no TV connected.
 - Android: setup's radar rings no longer cross the help link above them, and reconnect's cards no longer touch.
