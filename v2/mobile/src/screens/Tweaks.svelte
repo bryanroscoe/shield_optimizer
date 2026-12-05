@@ -943,16 +943,25 @@
           <div class="t-row-head">
             <span class="msr t-icon" aria-hidden="true">aspect_ratio</span>
             <div class="t-info">
-              <span class="t-title">Display scaling</span>
+              <span class="t-title">Display scaling (advanced)</span>
               <span class="t-desc mono">{scalingError ? "Couldn't read the current size" : scaleLine}{scalingCustom ? " · Custom size / density" : ""}</span>
             </div>
           </div>
           <p class="t-note">Restarting the TV does not undo this; use Reset.</p>
           <HelpSheet title="About display scaling">
             <p class="t-note">
-              The resolution Android draws its menus at. The TV's output resolution doesn't change
-              and video still decodes at full resolution. Lower is lighter on the TV but looks
-              softer.
+              The resolution and size Android draws its menus at. The TV's output resolution doesn't
+              change, and video still plays at its own resolution.
+            </p>
+            <p class="t-note">
+              Most Android TV devices, the Shield included, draw menus at 1080p and upscale them on a
+              4K TV. 4K draws them natively for sharper text, mostly useful with a third-party launcher
+              built for it, at the cost of more load on the TV.
+            </p>
+            <p class="t-note">
+              This is an advanced setting. The stock launcher and many apps are designed for their
+              device's default, so other sizes can look too small, cropped or oddly spaced. If you
+              don't have a reason to change it, leave it on Reset.
             </p>
           </HelpSheet>
           <div class="segmented scaling-presets">

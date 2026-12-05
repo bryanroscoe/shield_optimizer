@@ -746,20 +746,25 @@
       </div>
     </div>
 
-    <h3>Display scaling</h3>
+    <h3>Display scaling (advanced)</h3>
     <HelpDetails label="Display scaling help">
       <p class="muted small">
-        Changes the resolution Android draws its menus at. The TV still gets its
-        usual output resolution, and the menus are scaled up to fit.
+        Sets the resolution Android draws its menus at and how large it draws
+        them. The TV's output resolution doesn't change, and video still plays
+        at its own resolution.
       </p>
       <p class="muted small">
-        <strong>Why lower it:</strong> at 4K, Android draws four times as many
-        pixels as at 1080p. Drawing menus at 1080p puts less load on the graphics
-        chip and memory, but text and icons look softer. Video players decode at
-        the video's own resolution, so playback should look the same.
-        <strong>Why raise it:</strong> to put it back. Density sets how large
-        things are drawn. Each preset pairs a resolution with a density that keeps
-        things about the same size.
+        Most Android TV devices, the Shield included, draw their menus at 1080p
+        and upscale them on a 4K TV. The 4K preset draws them at native 4K, so
+        text and icons look sharper. It's mostly useful with a third-party
+        launcher built for it, and it puts more load on the graphics chip and
+        memory.
+      </p>
+      <p class="muted small">
+        <strong>This is an advanced setting.</strong> The stock launcher and many
+        apps are designed for their device's default, so other sizes can leave
+        layouts too small, cropped or oddly spaced. If you don't have a reason
+        to change it, leave it on Reset.
       </p>
     </HelpDetails>
     {#if currentDisplayScaling}
@@ -780,7 +785,7 @@
         onclick={() => applyDisplayScaling("uhd_4k")}
       >
         <span class="scale-title">{displayScaleBusy === "uhd_4k" ? "Applying…" : "4K"}</span>
-        <span class="muted small">3839×2160, density 640. Shield rejects 3840.</span>
+        <span class="muted small">3839×2160, density 640. Sharper, heavier.</span>
       </button>
       <button
         class="scale-option"
@@ -788,7 +793,7 @@
         onclick={() => applyDisplayScaling("fhd_1080p")}
       >
         <span class="scale-title">{displayScaleBusy === "fhd_1080p" ? "Applying…" : "1080p"}</span>
-        <span class="muted small">1920×1080, density 320. A quarter of 4K's pixels.</span>
+        <span class="muted small">1920×1080, density 320. The usual default.</span>
       </button>
       <button
         class="scale-option"
