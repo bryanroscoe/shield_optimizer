@@ -648,12 +648,28 @@
       let installed: Set<string>;
       try {
         installed = new Set(
-          (await api.listInstalledPackages(context.serial)).map((p) => p.package),
+          (await api.listInstalledPackagesQuietly(context.serial)).map((p) => p.package),
         );
-      } catch {
-        // No installed list means nothing is confirmed; fall back to treating
-        // every row as an unverified process rather than guessing.
-        installed = new Set();
+      } catch (firstErr) {
+        if (!pageContextIsCurrent(context) || request !== healthRequest) return;
+        console.warn("[health] listInstalledPackages failed; retrying once:", firstErr);
+        try {
+          installed = new Set(
+            (await api.listInstalledPackages(context.serial)).map((p) => p.package),
+          );
+        } catch (secondErr) {
+          if (!pageContextIsCurrent(context) || request !== healthRequest) return;
+          console.warn(
+            "[health] listInstalledPackages retry failed; treating rows as unverified:",
+            secondErr,
+          );
+          void api
+            .logUiEvent("health_pkg_fallback", String(secondErr).slice(0, 120))
+            .catch(() => {});
+          // No installed list means nothing is confirmed; fall back to treating
+          // every row as an unverified process rather than guessing.
+          installed = new Set();
+        }
       }
       if (!pageContextIsCurrent(context) || request !== healthRequest) return;
       memoryConfirmed = installed;

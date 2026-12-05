@@ -260,6 +260,10 @@ export const api = {
   /// the catalog's verdict is applied to it.
   listInstalledPackages: (serial: string) =>
     invoke<OtherPackage[]>("list_installed_packages", { serial }),
+  /// First attempt in Health before falling back to an observable retry, so
+  /// a transient glitch that immediately recovers does not emit an error report.
+  listInstalledPackagesQuietly: (serial: string) =>
+    tauriInvoke<OtherPackage[]>("list_installed_packages", { serial }),
   appMemoryMap: (serial: string) =>
     invoke<Record<string, number>>("app_memory_map", { serial }),
   appUsageMap: (serial: string) =>
