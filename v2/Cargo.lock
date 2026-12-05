@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "atv-optimizer-mobile"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "atv-direct-adb",
