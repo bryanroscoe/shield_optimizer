@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-11",
+  "updated": "2026-12-05",
   "rules": [
     {
       "match": { "manufacturer": "NVIDIA", "model_prefix": "SHIELD" },
@@ -91,6 +91,131 @@
       "match": { "manufacturer": "onn", "model_prefix": "onn. 4K Streaming Box", "device": "YOC" },
       "tier": "beta",
       "note": "Early reports from 3 installs: 100% of 8 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Google", "model_prefix": "Chromecast HD", "device": "boreal" },
+      "tier": "beta",
+      "note": "Early reports from 12 installs: 90.3% of 72 actions worked."
+    },
+    {
+      "match": { "manufacturer": "onn", "model_prefix": "onn. 4K Plus Streaming", "device": "coffey" },
+      "tier": "beta",
+      "note": "Early reports from 10 installs: 95.2% of 63 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-AFKR0", "device": "jaws" },
+      "tier": "beta",
+      "note": "Early reports from 10 installs: 85.7% of 49 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K VH2", "device": "BRAVIA_VH2" },
+      "tier": "beta",
+      "note": "Early reports from 10 installs: 82.6% of 23 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K UR3", "device": "BRAVIA_UR3" },
+      "tier": "beta",
+      "note": "Early reports from 8 installs: 100% of 37 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Haier", "model_prefix": "Haier Android TV FF Pro", "device": "daan" },
+      "tier": "beta",
+      "note": "Early reports from 7 installs: 91.2% of 147 actions worked."
+    },
+    {
+      "match": { "manufacturer": "onn", "model_prefix": "onn 4K Streaming Device", "device": "wayne" },
+      "tier": "beta",
+      "note": "Early reports from 6 installs: 100% of 56 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Changhong", "model_prefix": "AI PONT", "device": "ikebukuro" },
+      "tier": "beta",
+      "note": "Early reports from 6 installs: 97% of 67 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Hisense", "model_prefix": "SmartTV 4K FFM", "device": "hengshan" },
+      "tier": "beta",
+      "note": "Early reports from 5 installs: 100% of 24 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Changhong", "model_prefix": "AI PONT", "device": "longshan" },
+      "tier": "beta",
+      "note": "Early reports from 5 installs: 88.2% of 17 actions worked."
+    },
+    {
+      "match": { "manufacturer": "SkyworthDigital", "model_prefix": "4K Android TV Box", "device": "YYC" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 97.2% of 71 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MSSP2", "device": "volver" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 91.2% of 57 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MOSR1", "device": "hermano" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 96.6% of 59 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K AE2", "device": "BRAVIA_AE2" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 100% of 18 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-AFMU1", "device": "twilight" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 100% of 18 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Hisense", "model_prefix": "SmartTV 4K", "device": "songshan" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 88% of 25 actions worked."
+    },
+    {
+      "match": { "manufacturer": "SEI Robotics", "model_prefix": "RT-G2 Next", "device": "HPH" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 100% of 12 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MZTU1", "device": "stepup" },
+      "tier": "beta",
+      "note": "Early reports from 4 installs: 100% of 26 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MSSP3", "device": "machuca" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 88.3% of 60 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Expressluck", "model_prefix": "Apollo Premium4K TV", "device": "marina" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 100% of 43 actions worked."
+    },
+    {
+      "match": { "manufacturer": "TPV", "model_prefix": "Philips Google TV TA1" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 100% of 26 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MOSR4", "device": "irobot" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 100% of 25 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Haier", "model_prefix": "Haier Android TV DVB", "device": "dupont" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 91.3% of 23 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MOOR4", "device": "venom" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 100% of 28 actions worked."
+    },
+    {
+      "match": { "manufacturer": "onn", "model_prefix": "onn. Full HD Streaming Device", "device": "XNA" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 91.7% of 12 actions worked."
     },
     {
       "match": { "manufacturer": "TCL" },
