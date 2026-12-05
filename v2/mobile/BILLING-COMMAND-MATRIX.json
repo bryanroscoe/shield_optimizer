@@ -58,6 +58,15 @@
       ]
     },
     {
+      "command": "phone_network",
+      "api": "phoneNetwork",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/phoneNetwork.svelte.ts"
+      ]
+    },
+    {
       "command": "find_remote",
       "api": "findRemote",
       "gate": "Free",

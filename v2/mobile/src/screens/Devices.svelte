@@ -2,6 +2,7 @@
   import HelpSheet from "../components/HelpSheet.svelte";
   import { onMount } from "svelte";
   import { session } from "../lib/session.svelte";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
   import { preferences } from "../lib/preferences.svelte";
   import { formatTemperature } from "../lib/healthPresentation";
   import { api } from "../lib/api";
@@ -20,6 +21,7 @@
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Toast from "../components/Toast.svelte";
+  import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
 
   let { navigate, back, onDisconnect }: {
     navigate: (screen: Screen) => void;
@@ -50,6 +52,7 @@
   }
 
   onMount(() => {
+    void phoneNetwork.refresh();
     refreshSaved();
     session.loadHealth();
     session.checkLiveness();
@@ -197,6 +200,7 @@
   </div>
 
   <div class="devices-content">
+    <CellularOnlyNotice />
     {#if connectFailure}
       <ErrorNotice
         error={connectFailure.error}

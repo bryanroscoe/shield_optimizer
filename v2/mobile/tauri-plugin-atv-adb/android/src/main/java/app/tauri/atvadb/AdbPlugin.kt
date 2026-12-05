@@ -63,7 +63,7 @@ internal class PickDocumentsArgs {
   var maxTotalBytes: Long = 0
 }
 
-// mDNS discovery, the phone's network-change watch, the one-file export bridge and the
+// mDNS discovery, the phone's network-change and cellular-only watches, the one-file export bridge and the
 // open-document import. Connect/pair/shell/
 // screencap/reboot are driven directly from Rust by the app's WirelessAdb via the
 // pure-Rust adb_client crate, so this plugin ships no ADB client code (and no GPL
@@ -136,6 +136,26 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (error: Throwable) {
       invoke.reject(error.message ?: error.javaClass.simpleName)
     }
+  }
+
+  // Whether the phone is on mobile data alone (no Wi-Fi, Ethernet, VPN or tether), pushed on
+  // every change. Transports only: no Wi-Fi name, no location permission.
+  @Command
+  fun watchPhoneNetwork(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(WatchNetworkArgs::class.java)
+      PhoneNetworkWatcher.start(activity.applicationContext) { network ->
+        args.channel.send(JSObject().put("state", network.state))
+      }
+      invoke.resolve()
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: error.javaClass.simpleName)
+    }
+  }
+
+  @Command
+  fun phoneNetwork(invoke: Invoke) = scope.launch {
+    invoke.resolve(JSObject().put("state", PhoneNetworkWatcher.current().state))
   }
 
   // Save a copy: Android's create-document picker (Storage Access Framework). The user picks

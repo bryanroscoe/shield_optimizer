@@ -252,6 +252,18 @@ deferred.
   match out, never verify one, and a missing field is unknown rather than a mismatch.
   `savedDeviceIsLiveConnection` is the one check for "this saved row is the live connection". The
   silent one-shot recovery runs the same identity check as an explicit reconnect.
+- **Mobile data alone.** Setup (Find your TV, pairing, connecting, the saved-TV picker), Devices
+  and the lost-TV banner show a nonblocking note when the phone reports `cellular_only`: connect
+  phone and TV to the same Wi-Fi, or another local network they share. The plugin's
+  `PhoneNetworkWatcher.kt` tracks every network (VPNs included) with `ACCESS_NETWORK_STATE` only,
+  never the Wi-Fi name or location; `PhoneNetworkClassifier` warns only when the default and every
+  other network are mobile data alone and no other interface has a private address (a hotspot or
+  tether). Wi-Fi or Ethernet beside mobile data, a VPN, offline and anything unreadable say
+  nothing. Pushed as `phone-network`, read fresh by `phone_network` on launch, resume and setup
+  screens (`lib/phoneNetwork.svelte.ts`), and every 10 s while shown (a hotspot started from the
+  notification shade fires no callback). Entering cellular-only waits 2 s for a Wi-Fi handover.
+  Nothing is blocked, and billing never shows it. Tests: `PhoneNetworkClassifierTest.kt`,
+  `tests/cellular-setup.test.mjs` (browser, simulated).
 - **Connection lifecycle.** Any error carrying the backend's "Connection to the TV was lost"
   prefix flips the session (`lib/connectionEvents.ts`): one silent redial of the same TV, then the
   global `ConnectionBanner` (Retry / Switch TV). A 45 s heartbeat probes while the app is visible,
@@ -366,6 +378,11 @@ deferred.
   verification in `src-tauri/src/play_billing.rs` and the two-source entitlement in
   `billing_commands.rs`. Play builds (`ATVOPT_DISTRIBUTION=play`) hide offline key entry and the
   backend refuses keys. Build-time inputs and owner steps: `RELEASE.md`.
+- Buy Pro and Restore purchases need Google Play, not a TV: setup's Find your TV and saved-TV
+  picker (including after a reconnect fails) open the same `PaywallSheet` the Pro gates use, so a
+  new install or a phone away from its TV can buy or restore. More's Licensing card is the other
+  entry point. In sideload builds the sheet there says to enter a license key once a TV is
+  connected instead of opening More, whose tabs lead to screens that need a TV.
 - Planned, not built: bounded Free undo ([#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)). Until it ships, copy
   promises only that re-enabling apps and emergency recovery are always free. `EntitlementPreview` is an isolated
   test-only reducer and does not authorize anything. `BILLING-COMMAND-MATRIX.json` is checked by

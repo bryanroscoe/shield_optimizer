@@ -9,6 +9,7 @@
     createNetworkProbe,
     type NetworkChangePayload,
   } from "./lib/networkWatch";
+  import { phoneNetwork } from "./lib/phoneNetwork.svelte";
   import Onboarding from "./screens/Onboarding.svelte";
   import Dashboard from "./screens/Dashboard.svelte";
   import Diagnostics from "./screens/Diagnostics.svelte";
@@ -62,6 +63,7 @@
     document.addEventListener("visibilitychange", refreshPurchases);
     const cleanupBack = initBackHandler();
     const detachWatch = session.attachConnectionWatch();
+    const detachPhoneNetwork = phoneNetwork.attach();
     const probe = () => {
       if (document.visibilityState === "visible" && session.connectedDevice) {
         session.checkLiveness();
@@ -104,6 +106,7 @@
       networkProbe.cancel();
       cleanupBack();
       detachWatch();
+      detachPhoneNetwork();
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", probe);
       document.removeEventListener("visibilitychange", refreshPurchases);

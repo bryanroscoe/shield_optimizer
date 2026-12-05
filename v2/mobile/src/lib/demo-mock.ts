@@ -153,6 +153,11 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       return null;
     case "wireless_status":
       return { connected: true, serial: SERIAL, host: HOST };
+    // `?network=cellular_only` previews the mobile-data warning.
+    case "phone_network": {
+      const wanted = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("network");
+      return { state: wanted ?? "local" };
+    }
     // The phone holds exactly one connection; its serial is the dialed address.
     case "list_devices": {
       const device = sharedHandle("device_profile", { serial: SERIAL }) as Device;

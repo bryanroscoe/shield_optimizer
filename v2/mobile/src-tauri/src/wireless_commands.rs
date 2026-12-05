@@ -7,7 +7,7 @@ use atv_optimizer_core::engine::cast_name::lookup_target;
 use atv_optimizer_core::net::cast_display_name;
 use serde::Serialize;
 use tauri::State;
-use tauri_plugin_atv_adb::AdbExt;
+use tauri_plugin_atv_adb::{AdbExt, PhoneNetwork};
 
 use atv_optimizer_core::engine::telemetry_diag::{discovery_diag, error_codes, Diag, DiagReason};
 
@@ -65,6 +65,17 @@ pub async fn wireless_discover(
         format!("Found {} wireless-debugging service(s).", devices.len())
     };
     Ok(DiscoveryResult { devices, message })
+}
+
+/// Whether the phone is on mobile data alone, for the setup screens' warning. Never
+/// fails: anything unreadable is `unknown`, which warns about nothing.
+#[tauri::command]
+pub async fn phone_network(app: tauri::AppHandle) -> PhoneNetwork {
+    tokio::task::spawn_blocking(move || app.adb().phone_network())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_else(PhoneNetwork::unknown)
 }
 
 const CAST_NAME_TIMEOUT: Duration = Duration::from_millis(1_200);

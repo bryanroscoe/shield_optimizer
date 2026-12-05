@@ -25,6 +25,11 @@ impl<R: Runtime> Adb<R> {
         false
     }
 
+    /// A host build has no phone network to describe.
+    pub fn phone_network(&self) -> Result<PhoneNetwork> {
+        Ok(PhoneNetwork::unknown())
+    }
+
     pub fn discover(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         Ok(Vec::new())
     }
