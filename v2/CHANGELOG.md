@@ -22,6 +22,10 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Android: **Setup warns when your phone is on mobile data alone.** Find your TV, pairing, connecting and saved-TV reconnect say to put the phone and TV on the same Wi-Fi (or another local network they share) when mobile data is the phone's only network. Nothing is blocked, and Wi-Fi alongside mobile data, a VPN, a hotspot or an unknown network never shows it. It clears as soon as Wi-Fi is back. No new permissions.
+- Android: **Buy Pro or restore a purchase before pairing a TV.** Find your TV and saved-TV reconnect link to the same Pro sheet the app uses elsewhere, so a purchase can be bought or restored with no TV connected.
+- Android: setup's radar rings no longer cross the help link above them, and reconnect's cards no longer touch.
+
 - Desktop and Android: **Newer CleanYourTV lists.** The bundled copy now has 529 device lists (up from 427), including the 2015 Shield TV, and the lists already there carry their authors' latest notes. Device & app catalog and Optimize use them the same way as before.
 
 ## v2-2.6.0 — 2026-11-30
