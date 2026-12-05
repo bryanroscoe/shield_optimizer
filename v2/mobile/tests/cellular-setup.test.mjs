@@ -231,6 +231,14 @@ test("a hotspot started without a network callback clears the warning on the nex
   await notice(page).waitFor({ state: "detached", timeout: 13000 });
 });
 
+test("stopping that hotspot without a network callback brings the warning back on the next re-check", async (t) => {
+  const page = await open(t, { network: "unknown" });
+  await page.getByRole("heading", { name: "Find your TV" }).waitFor();
+  assert.equal(await notice(page).count(), 0);
+  await page.evaluate(() => { window.phone.state = "cellular_only"; });
+  await notice(page).waitFor({ timeout: 13500 });
+});
+
 test("a fresh read mid-handover settles before warning", async (t) => {
   const page = await open(t, { network: "local" });
   await page.getByRole("heading", { name: "Find your TV" }).waitFor();

@@ -23,8 +23,10 @@ export function parsePhoneNetwork(value: unknown): PhoneNetworkState {
 /// shown at once.
 export const CELLULAR_SETTLE_MS = 2_000;
 
-/// While the warning is up, read again this often: a hotspot or tether started
-/// from the notification shade fires no network callback and doesn't hide the app.
+/// While the warning is up, or the state is unknown, read again this often: a
+/// hotspot or tether started or stopped from the notification shade fires no
+/// network callback and doesn't hide the app. Starting one turns the warning
+/// off (unknown); stopping it can leave mobile data alone again.
 export const CELLULAR_RECHECK_MS = 10_000;
 
 class PhoneNetworkStore {
@@ -80,7 +82,8 @@ class PhoneNetworkStore {
     };
     document.addEventListener("visibilitychange", onVisible);
     const recheck = setInterval(() => {
-      if (this.cellularOnly && document.visibilityState === "visible") void this.refresh();
+      const unsettled = this.state === "cellular_only" || this.state === "unknown";
+      if (unsettled && document.visibilityState === "visible") void this.refresh();
     }, CELLULAR_RECHECK_MS);
     let stop: (() => void) | null = null;
     let detached = false;
