@@ -4,6 +4,8 @@
   import type { DeviceType, LaunchableApp, SendTextResult } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
   import ErrorNotice from "$lib/components/ErrorNotice.svelte";
+  import ScreenView from "$lib/components/ScreenView.svelte";
+  import { uiPrefs } from "$lib/ui-prefs.svelte";
   import { api } from "$lib/api";
   import { getRemoteForceShell, setRemoteForceShell } from "$lib/prefs";
   import { appLabel, filterApps, MAX_PINS, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
@@ -454,52 +456,59 @@
   {#if isShield}
     <p class="find-status small" class:warn-text={findMessage && !findMessage.ok} role="status">{findMessage?.text ?? ""}</p>
   {/if}
-  <div class="remote-layout">
-    <div class="remote-typing">
-      <div class="typing-header">
-        <h3>Live typing</h3>
-        <button class="small-action" onclick={() => sendRemoteKey("tab")} aria-label="Tab key" title="Move focus to the next TV field">Tab</button>
-      </div>
-      <p class="muted small">Sends typing to the focused TV app.</p>
-      <HelpDetails label="Typing help">
-        <p class="muted small">
-          Click the box and type. ⌘V / Ctrl+V pastes.
-        </p>
-      </HelpDetails>
-      <div
-        class="type-capture"
-        class:focused={remoteCaptureFocused}
-        tabindex="0"
-        role="textbox"
-        aria-label="Live typing capture — keystrokes and pasted text are sent to the TV"
-        onkeydown={remoteKeydown}
-        oncompositionend={compositionEnd}
-        onpaste={remotePaste}
-        onfocus={() => (remoteCaptureFocused = true)}
-        onblur={() => (remoteCaptureFocused = false)}
-      >
-        <!-- Inside the box, because pasting is a thing you do *to* this box.
-             `preventDefault` on mousedown keeps the click from pulling focus
-             off the capture — otherwise pasting would end the typing session
-             it exists to serve. -->
-        <button
-          class="small-action paste-action"
-          onclick={pasteFromClipboard}
-          onmousedown={(e) => e.preventDefault()}
-          data-tip="Send the clipboard to the TV"
-          data-tip-align="end"
-        ><Icon name="content_paste" size={13} /> Paste</button>
-        {#if remoteEcho}
-          <span class="mono">{remoteEcho}</span><span class="caret">▏</span>
-        {:else if remoteCaptureFocused}
-          <span class="muted">Type now — sending to the TV…</span><span class="caret">▏</span>
-        {:else}
-          <span class="muted">Click here, then type</span>
+  <div class="remote-layout" class:with-screen={uiPrefs.screenView}>
+    <div class="remote-side">
+      {#if uiPrefs.screenView}
+        <div class="remote-screen">
+          <ScreenView {serial} {active} {hardwareId} />
+        </div>
+      {/if}
+      <div class="remote-typing">
+        <div class="typing-header">
+          <h3>Live typing</h3>
+          <button class="small-action" onclick={() => sendRemoteKey("tab")} aria-label="Tab key" title="Move focus to the next TV field">Tab</button>
+        </div>
+        <p class="muted small">Sends typing to the focused TV app.</p>
+        <HelpDetails label="Typing help">
+          <p class="muted small">
+            Click the box and type. ⌘V / Ctrl+V pastes.
+          </p>
+        </HelpDetails>
+        <div
+          class="type-capture"
+          class:focused={remoteCaptureFocused}
+          tabindex="0"
+          role="textbox"
+          aria-label="Live typing capture — keystrokes and pasted text are sent to the TV"
+          onkeydown={remoteKeydown}
+          oncompositionend={compositionEnd}
+          onpaste={remotePaste}
+          onfocus={() => (remoteCaptureFocused = true)}
+          onblur={() => (remoteCaptureFocused = false)}
+        >
+          <!-- Inside the box, because pasting is a thing you do *to* this box.
+               `preventDefault` on mousedown keeps the click from pulling focus
+               off the capture — otherwise pasting would end the typing session
+               it exists to serve. -->
+          <button
+            class="small-action paste-action"
+            onclick={pasteFromClipboard}
+            onmousedown={(e) => e.preventDefault()}
+            data-tip="Send the clipboard to the TV"
+            data-tip-align="end"
+          ><Icon name="content_paste" size={13} /> Paste</button>
+          {#if remoteEcho}
+            <span class="mono">{remoteEcho}</span><span class="caret">▏</span>
+          {:else if remoteCaptureFocused}
+            <span class="muted">Type now — sending to the TV…</span><span class="caret">▏</span>
+          {:else}
+            <span class="muted">Click here, then type</span>
+          {/if}
+        </div>
+        {#if remoteMessage}
+          <p class="warn-text small mono">{remoteMessage}</p>
         {/if}
       </div>
-      {#if remoteMessage}
-        <p class="warn-text small mono">{remoteMessage}</p>
-      {/if}
     </div>
     <div class="remote-pad">
       <!-- Row order follows mobile board 6.1: nav trio, then the disc as the
@@ -716,6 +725,56 @@
     flex: 0 1 480px;
     max-width: 480px;
     min-width: 280px;
+  }
+  /* Without the screen view this wrapper is invisible to layout. With it, the
+     picture sits beside the pad above the typing box, so the screen and the
+     buttons that change it are seen together; stacked, the picture comes
+     first and the pad straight after it. */
+  .remote-side {
+    display: contents;
+  }
+  .remote-layout.with-screen {
+    display: grid;
+    /* The pad keeps its 340px, and grows only when larger text widens the disc. */
+    grid-template-columns: minmax(340px, max-content) minmax(280px, 640px);
+    grid-template-areas: "pad side";
+    align-items: start;
+    column-gap: 3rem;
+    max-width: 1060px;
+  }
+  .remote-layout.with-screen .remote-side {
+    display: flex;
+    flex-direction: column;
+    grid-area: side;
+    min-width: 0;
+  }
+  .remote-layout.with-screen .remote-pad {
+    grid-area: pad;
+    max-width: none;
+  }
+  .remote-layout.with-screen .remote-typing {
+    flex: none;
+    max-width: none;
+    min-width: 0;
+  }
+  @media (max-width: 900px) {
+    .remote-layout.with-screen {
+      grid-template-columns: minmax(0, 640px);
+      grid-template-areas: "screen" "pad" "typing";
+      row-gap: 1.5rem;
+    }
+    .remote-layout.with-screen .remote-side {
+      display: contents;
+    }
+    .remote-layout.with-screen .remote-screen {
+      grid-area: screen;
+    }
+    .remote-layout.with-screen .remote-typing {
+      grid-area: typing;
+    }
+    .remote-layout.with-screen .remote-pad {
+      justify-self: center;
+    }
   }
   .typing-header {
     display: flex;

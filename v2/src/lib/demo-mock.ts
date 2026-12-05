@@ -14,6 +14,7 @@
 import demoApps from "./demo-apps.json";
 import safetySource from "../../crates/core/src/engine/safety.rs?raw";
 import { rustSafetyTable } from "./rust-safety-tables";
+import { DEMO_SCREEN_PNG } from "./demo-screen";
 import pkg from "../../package.json";
 import type {
   AdbEngine,
@@ -1477,6 +1478,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       ];
     case "launch_app":
       return { ok: true, message: `Opened ${String(args.package)}.`, transport: "shell" };
+    case "capture_screen_frame":
+      return { base64: DEMO_SCREEN_PNG };
     case "remote_open":
       return { generation: "1" };
     case "remote_close":

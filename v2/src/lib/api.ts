@@ -65,6 +65,7 @@ import type {
   Safety,
   ScanResult,
   ScreenshotResult,
+  ScreenFrame,
   SendTextResult,
   LaunchableApp,
   SetHomeAnyResult,
@@ -218,6 +219,8 @@ export const api = {
 
   takeScreenshot: (serial: string) =>
     invoke<ScreenshotResult>("take_screenshot", { serial }),
+  captureScreenFrame: (serial: string) =>
+    invoke<ScreenFrame>("capture_screen_frame", { serial }),
   forceStop: (serial: string, pkg: string) =>
     invoke<ActionResult>("force_stop", { serial, package: pkg }),
 

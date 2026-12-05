@@ -31,6 +31,7 @@
     "test:app-report": "node tests/app-report.mjs",
     "test:remote-paste": "node tests/remote-paste.mjs",
     "test:remote-lifecycle": "node tests/remote-lifecycle.mjs",
+    "test:screen-view": "node tests/screen-view.mjs",
     "test:desktop-parity": "node tests/desktop-parity.mjs",
     "test:memory-safety": "node tests/memory-safety.mjs",
     "test:recommendation-labels": "node tests/recommendation-labels.mjs",

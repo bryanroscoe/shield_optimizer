@@ -83,6 +83,7 @@ export const ICONS = [
   "play_circle",
   "settings_remote",
   "settings",
+  "science",
 
   // Remote control
   "keyboard_arrow_up",
@@ -91,6 +92,7 @@ export const ICONS = [
   "keyboard_arrow_right",
   "play_pause",
   "play_arrow",
+  "pause",
   "fast_forward",
   "fast_rewind",
   "keyboard_command_key",
