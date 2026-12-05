@@ -698,6 +698,32 @@
           {/each}
         </div>
       </div>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={preferences.remoteScreenView}
+        onclick={() => preferences.setRemoteScreenView(!preferences.remoteScreenView)}
+      >
+        <span class="msr tool-icon">cast</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">Screen view on Remote</span>
+          <span class="pref-switch-detail">Experimental</span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About screen view">
+        <p class="card-desc">
+          Shows a picture of the TV screen at the top of Remote, refreshed about once a second, so
+          you can see what your presses do. It is a series of pictures, not video, and has no sound.
+          The pictures aren't saved.
+        </p>
+        <p class="card-desc">Streaming apps that protect their video show it as black.</p>
+        <p class="card-desc">
+          While it runs, the TV keeps taking pictures of its screen, which can slow an older TV. It
+          stops when you leave Remote, pause it or switch away from this app.
+        </p>
+        <p class="card-desc">This is experimental: it may be slow, or not work, on some TVs.</p>
+      </HelpSheet>
     </div>
 
     <!-- Recovery -->
@@ -1282,6 +1308,69 @@
   .seg:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .pref-switch {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .pref-switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  .pref-switch-copy {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pref-switch-detail {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .switch-track {
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    box-sizing: border-box;
+    flex: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .switch-knob {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .pref-switch[aria-checked="true"] .switch-track {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .pref-switch[aria-checked="true"] .switch-knob {
+    background: var(--accent-ink);
+    transform: translateX(18px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .switch-track,
+    .switch-knob {
+      transition: none;
+    }
   }
 
   .setting-row {

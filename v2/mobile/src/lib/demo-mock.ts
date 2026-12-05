@@ -17,7 +17,7 @@ const SERIAL = `${HOST}:${PORT}`;
 const DATA_DIR = "/data/user/0/com.atvoptimizer.mobile";
 
 // A stand-in TV frame for the screenshot preview, drawn at runtime so no image ships.
-function demoScreenBase64(): string {
+function demoScreenBase64(clock?: string): string {
   const canvas = document.createElement("canvas");
   canvas.width = 640;
   canvas.height = 360;
@@ -31,6 +31,7 @@ function demoScreenBase64(): string {
     ctx.fillStyle = "#c7cdd6";
     ctx.font = "20px sans-serif";
     ctx.fillText("Fixture image, no device connected", 40, 210);
+    if (clock) ctx.fillText(clock, 40, 250);
   }
   return canvas.toDataURL("image/png").split(",")[1] ?? "";
 }
@@ -192,6 +193,9 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     }
     case "take_screenshot":
       return { path: `${DATA_DIR}/screenshots/192-168-1-42-5555_2026-11-08_12-00-00.png`, base64: demoScreenBase64() };
+    // Remote's screen view: the same stand-in picture with a ticking clock, so a new frame shows.
+    case "capture_screen_frame":
+      return { base64: demoScreenBase64(new Date().toTimeString().slice(0, 8)) };
     // Save a copy and Share hand off to Android's picker and share sheet, which the demo can't show.
     case "export_file":
       return args.mode === "share"

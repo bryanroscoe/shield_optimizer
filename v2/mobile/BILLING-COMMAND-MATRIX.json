@@ -384,6 +384,15 @@
       ]
     },
     {
+      "command": "capture_screen_frame",
+      "api": "captureScreenFrame",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/screenshot.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
       "command": "package_states",
       "api": "packageStates",
       "gate": "Free",
