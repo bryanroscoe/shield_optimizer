@@ -289,12 +289,18 @@ jobs:
       # bundler doesn't yet, so strip it here, repack, and replace the asset
       # tauri-action already uploaded.
       #
+      # The same repack makes every symlink relative (issue #457): Tauri links
+      # .DirIcon to the icon by its absolute path on this runner, so AppImage
+      # managers that read it (AppManager) refuse to install the AppImage and
+      # show no icon. appdir_symlinks.py rewrites those links and fails the
+      # release if any link would still dangle.
+      #
       # tauri-action signed the AppImage before the repack, so the next step
       # signs the repacked file again with the same updater key. latest.json
       # still carries the old signature after that (and the other legs may
       # rewrite it), so merge-updater copies the new one in and checks every
       # signature before publishing the manifest.
-      - name: Strip bundled libwayland from AppImage (issue #60)
+      - name: Strip bundled libwayland and fix symlinks in AppImage (issues #60, #457)
         id: strip
         if: matrix.os == 'ubuntu-22.04'
         run: |
@@ -315,11 +321,12 @@ jobs:
           # (upstream linuxdeploy already excludes it), this becomes a no-op
           # skip instead of a failed release.
           stale=("$workdir"/squashfs-root/usr/lib/libwayland-*.so*)
-          if [ ${#stale[@]} -eq 0 ]; then
-            echo "no bundled libwayland found — bundler fixed upstream; skipping repack"
+          [ ${#stale[@]} -eq 0 ] || rm -v "${stale[@]}"
+          relinked=$(python3 -B v2/scripts/appdir_symlinks.py "$workdir/squashfs-root")
+          if [ ${#stale[@]} -eq 0 ] && [ "$relinked" -eq 0 ]; then
+            echo "no bundled libwayland and no absolute symlinks — bundler fixed upstream; skipping repack"
             exit 0
           fi
-          rm -v "${stale[@]}"
 
           # --appimage-extract-and-run: the tool itself is an AppImage and the
           # runner may lack FUSE.
