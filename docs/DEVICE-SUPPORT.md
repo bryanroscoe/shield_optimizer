@@ -124,9 +124,9 @@ together.
 | `unknown` → **beta** | ≥ 3 installs, ≥ 5 actions, ≥ 80% of actions succeeded (all time). |
 | `beta` → **supported** | ≥ 10 installs, and in the last 30 days ≥ 20 actions, ≥ 95% succeeded and no unexplained error code on more than 5% of actions. |
 | **fully_supported candidate** | A `supported` TV that still meets the bar with ≥ 25 installs. Only the owner's physical test makes it `fully_supported`; the report never suggests the tier itself. |
-| **not_supported?** | ≥ 5 installs and ≥ 5 actions, and either ≤ 30% succeeded or one unexplained code is on ≥ 50% of actions. Needs the owner to confirm the cause first. |
+| **not_supported?** | ≥ 5 installs and ≥ 5 actions, and either ≤ 30% succeeded or at least 50% of actions can be proven to have failed with one unexplained code (`min(action_fail, max(0, count - errors)) / (action_ok + action_fail) ≥ 0.5`). Needs the owner to confirm the cause first. |
 | **review** | A `supported` or `fully_supported` TV under 80% success over ≥ 10 actions in 30 days, or a `not_supported` TV that now meets the beta bar. |
-| none | The TV didn't report a manufacturer and model (or the server redacted them). It never gets a tier. |
+| none | The TV didn't report a manufacturer and model (or the server/client redacted them to `[redacted]`, `<id>`, `<pkg>`, etc.). It never gets a tier. |
 
 An "unexplained" code is anything outside the setup list: `permission_denied`, `pm_failure`,
 `unsupported`, `partial_failure`, `unknown`, `panic` and anything new. Setup failures don't count
@@ -134,7 +134,10 @@ against a TV: the action counts and success rates in the criteria leave out fail
 carried a setup code, so five timeouts are no actions at all rather than 0% success. The Worker
 stores a failed action's code together with error events' codes, so the report subtracts every
 listed setup code from the failures (never more than there were). That can only flatter the TV,
-never blame it; splitting the two in the Worker's aggregates would make it exact. The Worker
+never blame it; splitting the two in the Worker's aggregates would make it exact. For the same
+reason, `not_supported?` uses the proven failed-action lower bound (`min(action_fail, max(0, count - errors))`)
+so standalone `error` events never make a working TV look broken, while `beta` → `supported` still
+holds back on the overall unexplained error share. The Worker
 lists only a TV's top five codes, so when that list is full a low success rate may still hide setup
 failures: it can hold back a promotion, but never alone suggests `not_supported` or a review. A TV
 that a `brand` rule might decide gets no suggestion, since the report can't see brand. An error rate

@@ -131,6 +131,39 @@ describe("suggest", () => {
     expect(suggest(at("undetermined"), row({ installs: 9, action_ok: 1, action_fail: 9 }), undefined)).toMatchObject({ kind: "none" });
   });
 
+  it("does not flag not_supported from standalone error events alone", () => {
+    // 100%-success TV whose `unknown` count comes from standalone `error` events.
+    const errorsOnly = row({
+      installs: 7,
+      action_ok: 20,
+      action_fail: 0,
+      errors: 28,
+      top_errors: [{ code: "unknown", count: 28 }],
+    });
+    expect(suggest(at("unknown"), errorsOnly, undefined)).toMatchObject({ kind: "move", to: "beta" });
+
+    // Mixed failed actions + standalone errors: `73 - 50 = 23` proven action
+    // failures out of 146 total actions (15.8%) is under the 50% systematic bar.
+    const mixed = row({
+      installs: 18,
+      action_ok: 117,
+      action_fail: 29,
+      errors: 50,
+      top_errors: [{ code: "unknown", count: 73 }],
+    });
+    expect(suggest(at("beta"), mixed, undefined).kind).not.toBe("not_supported");
+
+    // Genuine systematic action failures alongside standalone errors still trigger.
+    const realSystematic = row({
+      installs: 6,
+      action_ok: 50,
+      action_fail: 50,
+      errors: 50,
+      top_errors: [{ code: "permission_denied", count: 100 }],
+    });
+    expect(suggest(at("supported"), realSystematic, undefined)).toMatchObject({ kind: "not_supported" });
+  });
+
   it("never gives a tier to a TV that didn't say what it is", () => {
     const busy = { installs: 50, action_ok: 500 };
     for (const ids of [
@@ -138,6 +171,14 @@ describe("suggest", () => {
       { manufacturer: "Acme", model: null },
       { manufacturer: "unknown", model: "unknown" },
       { manufacturer: "[redacted]", model: "X" },
+      { manufacturer: "Amazon", model: "<id>", device: "karat" },
+      { manufacturer: "SQY", model: "<pkg>-SMA5" },
+      { manufacturer: "Acme", model: "<ip>" },
+      { manufacturer: "Acme", model: "TV <path>" },
+      { manufacturer: "Acme", model: "<mdns>" },
+      { manufacturer: "Acme", model: "Model [ip]" },
+      { manufacturer: "Acme", model: "[serial]" },
+      { manufacturer: "[ip]", model: "X" },
       { manufacturer: " ", model: "X" },
     ]) {
       expect(suggest(at("unknown"), row({ ...busy, ...ids }), undefined)).toMatchObject({ kind: "none" });
