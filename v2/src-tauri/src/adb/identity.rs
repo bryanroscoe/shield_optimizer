@@ -83,6 +83,10 @@ mod unix {
         // geteuid has no preconditions and performs no identity/configuration change.
         unsafe { libc::geteuid() }
     }
+    fn gid() -> u32 {
+        // getegid has no preconditions and performs no identity/configuration change.
+        unsafe { libc::getegid() }
+    }
     fn secure_metadata(
         metadata: &std::fs::Metadata,
         directory: bool,
@@ -94,10 +98,13 @@ mod unix {
             metadata.is_file()
         };
         let mode = metadata.mode() & 0o7777;
+        // Ubuntu and Debian give each user a group of their own and umask 002,
+        // so the app-data folder is created 0775; group write by the user's
+        // own primary group is accepted there (#464).
         let permissions = if private {
             mode == if directory { 0o700 } else { 0o600 }
         } else {
-            mode & 0o022 == 0
+            mode & 0o002 == 0 && (mode & 0o020 == 0 || metadata.gid() == gid())
         };
         if !kind || metadata.uid() != uid() || !permissions {
             return Err("Built-in ADB identity path must be owned by this user, regular and privately permissioned; existing files were not changed.".into());
@@ -587,6 +594,37 @@ mod tests {
         let path = create(&root).unwrap();
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
+        assert!(create(&root).is_err());
+    }
+    #[test]
+    fn accepts_root_writable_only_by_own_group() {
+        // A new directory gets this process's effective gid on Linux, and its
+        // parent's gid on macOS/BSD, so pin it to the case being tested.
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("app");
+        fs::create_dir(&root).unwrap();
+        let egid = unsafe { libc::getegid() };
+        let own = std::os::unix::fs::chown(&root, None, Some(egid)).is_ok()
+            && fs::metadata(&root).unwrap().gid() == egid;
+        if own {
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+            let path = create(&root).unwrap();
+            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        }
+        // Group write by any other group the user belongs to is still refused.
+        let mut groups = vec![0 as libc::gid_t; 64];
+        let count = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+        let other = groups[..count.max(0) as usize]
+            .iter()
+            .copied()
+            .find(|&group| group != egid);
+        if let Some(group) = other {
+            if std::os::unix::fs::chown(&root, None, Some(group)).is_ok() {
+                fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+                assert!(create(&root).is_err());
+            }
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o757)).unwrap();
         assert!(create(&root).is_err());
     }
     #[test]
