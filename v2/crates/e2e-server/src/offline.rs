@@ -59,6 +59,7 @@ pub fn allowed(command: &str) -> bool {
             | "enable_package"
             | "force_stop"
             | "take_screenshot"
+            | "capture_screen_frame"
             | "uninstall_package"
             | "reinstall_existing"
             | "open_play_store"

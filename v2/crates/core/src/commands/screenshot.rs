@@ -21,6 +21,13 @@ pub struct ScreenshotResult {
     pub base64: String,
 }
 
+/// One frame of the Remote tab's experimental screen view: the PNG in memory
+/// only, never written to disk.
+#[derive(Serialize)]
+pub struct ScreenFrame {
+    pub base64: String,
+}
+
 const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G'];
 
 /// `screencap -p` writes the PNG to stdout; on failure (secure surface, DRM,
@@ -140,6 +147,32 @@ pub async fn take_screenshot(
 
     Ok(ScreenshotResult {
         path: path.display().to_string(),
+        base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+    })
+}
+
+/// Capture one PNG frame for the live screen view. Same capture as
+/// `take_screenshot`, but nothing is saved: the view refreshes about once a
+/// second and keeping every frame would fill the disk.
+#[tauri::command]
+pub async fn capture_screen_frame(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<ScreenFrame, String> {
+    let adb = state.adb_snapshot().await;
+    capture_frame(adb.as_ref(), &serial).await
+}
+
+pub(crate) async fn capture_frame(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+) -> Result<ScreenFrame, String> {
+    let bytes = adb
+        .raw_bytes(&["-s", serial, "exec-out", "screencap", "-p"])
+        .await
+        .map_err(|e| e.to_string())?;
+    validate_png(&bytes)?;
+    Ok(ScreenFrame {
         base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
     })
 }

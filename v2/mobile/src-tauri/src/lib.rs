@@ -386,6 +386,7 @@ pub fn run() {
             launcher::disable_setup_helper,
             apps::force_stop,
             screenshot::take_screenshot,
+            screenshot::capture_screen_frame,
             apps::package_states,
             apps::list_other_packages,
             apps::user_installed_packages,

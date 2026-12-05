@@ -291,6 +291,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         apps::enable_package,
         apps::force_stop,
         screenshot::take_screenshot,
+        screenshot::capture_screen_frame,
         apps::uninstall_package,
         apps::reinstall_existing,
         apps::open_play_store,

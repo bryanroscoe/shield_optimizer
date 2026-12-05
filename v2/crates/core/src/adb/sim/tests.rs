@@ -311,6 +311,25 @@ async fn a_replayed_screenshot_is_a_png() {
     assert!(sim.world().replay.as_ref().unwrap().report().is_empty());
 }
 
+#[tokio::test]
+async fn a_screen_view_frame_is_a_base64_png_and_an_unauthorized_tv_is_an_error() {
+    use crate::commands::screenshot::capture_frame;
+    use base64::Engine as _;
+    let sim = shield_world();
+    let frame = capture_frame(&sim, "192.0.2.1:5555").await.unwrap();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(frame.base64)
+        .unwrap();
+    assert_eq!(&png[..4], b"\x89PNG");
+
+    let d = profile("shield-tv-pro");
+    let serial = d.serial.clone();
+    sim.world()
+        .attach("192.0.2.9:5555", &serial, TransportState::Unauthorized);
+    let err = capture_frame(&sim, "192.0.2.9:5555").await.err().unwrap();
+    assert!(err.contains("unauthorized"), "{err}");
+}
+
 /// #122: stock disabled, Setup Wraith still enabled with a higher
 /// HOME filter priority, and Monet set as default. Monet holds the HOME role
 /// and the Home key opens it, but `resolve-activity` still names Setup
