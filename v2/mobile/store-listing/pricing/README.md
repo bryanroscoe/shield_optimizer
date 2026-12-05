@@ -2,8 +2,9 @@
 
 [`pro-ppp-prices.csv`](pro-ppp-prices.csv) suggests, for every region `atvopt_pro` is sold in on
 Play (174 on 2026-12-05), a local price that costs a buyer there what US $5 costs a buyer in the
-US. It is a proposal: nothing here has been applied to Play. Regenerate it with
-`python3 v2/mobile/scripts/ppp-prices.py` (reads Play, never writes to it).
+US. **These prices went live on Play on 2026-12-05** (`play_price_now` is what Play charged
+before). Regenerate the CSV with `python3 v2/mobile/scripts/ppp-prices.py` (reads Play only);
+apply it with `--apply` (dry run) and then `--apply --confirm`.
 
 ## Checking a row
 
@@ -36,27 +37,44 @@ Rounding follows how Play already writes prices in that currency (4.99, 4.90 or 
 - Round up to the next nice price. 4.99 counts as 5.00, so US $5 stays $4.99.
 - Round down instead only when going up would add more than 10% and the price below is closer
   (USD 3.62 → 3.49, not 3.99).
-- Floor: never under US $1 at today's rate (0.99 counts). Egypt, Laos and Nigeria are raised to it.
+- Floor: never under US $1 at today's rate (0.99 counts).
 
 `suggested_usd` converts the rounded price back, so it shows what rounding did.
 
-## What to know before applying
+## Edge cases
 
-- **It raises six regions.** Switzerland and Liechtenstein (CHF 4.90), Israel (ILS 19.90) and
-  Iceland (EUR 5.99) cost more than the US, so matching buying power prices them above Play's
-  current figure. Haiti and Micronesia (USD 5.49) come out above 1.0 in the IMF data too, which
-  says more about tiny or distorted economies than about buyers there. Everywhere else drops.
-- **Five regions have no PPP data** and stay at their current price: Bermuda, Cayman Islands,
-  Turks and Caicos, British Virgin Islands and Eritrea. Monaco, Vatican City and Gibraltar use
+- **Only high-income economies pay more than the US.** Switzerland and Liechtenstein (CHF 4.90),
+  Israel (ILS 19.90) and Iceland (EUR 5.99) cost more to live in than the US, so they pay more.
+  Anywhere the World Bank doesn't rate high-income (`income_group` other than `HIC`) is capped at
+  the US price: the IMF data put Haiti and Micronesia above the US, which can't be right for buyers there.
+- **Missing PPP data.** Eritrea, the one low-income region without IMF figures, gets the median
+  price level of low-income economies. Bermuda, Cayman Islands, Turks and Caicos and the British
+  Virgin Islands are high-income and stay at USD 4.99. Monaco, Vatican City and Gibraltar use
   France, Italy and the UK. Senegal and Lebanon use the IMF's 2025 figures.
+- **Floor.** Nothing goes under US $1: Egypt, Laos, Nigeria, Nepal and Sierra Leone sit on it.
+
+## The $1 special
+
+`special_price` is what the beta offer `beta-test-80` charges in each region: US $1 at today's
+rate, rounded the same way (0.99 in the US, INR 95, EUR 0.99), never above the base price. It
+used to be 80% off, which on these prices would have dropped to $0.20 in places, so `--apply`
+turns it into a fixed amount off each region instead. Play refuses a zero discount and mixed
+discount types, so the five floor regions leave the offer; buyers there pay the same ~$1 base
+price without it. `--apply` refuses to run while an offer is live, so a sale never briefly
+shows the wrong discount.
+
+The offer's window ended 2026-12-04 23:59 UTC. Extending it brings back the $1 price everywhere.
+
+## Also worth knowing
+
 - **Taxes.** The US price is shown before sales tax; most other regions show a price that
   includes VAT or GST, and Google takes that tax out of it. The PPP figures compare prices as
   shoppers pay them, so the suggestions are not grossed up for VAT, and revenue per sale in VAT
   regions is lower than the sticker suggests.
 - **Billing currency.** Play decides which currency each region pays in (75 pay in USD, 33 in
   EUR). Those rows are converted from US dollars at today's rate, the same as the rest.
-- **Play's limits.** Play enforces a minimum and maximum price per currency. Those limits
-  weren't readable here, so they aren't checked; Play refuses any price outside them when it's set.
 - **No CSV.** Play Console dropped CSV import and export of products on 2025-05-19
   (<https://support.google.com/googleplay/android-developer/answer/1153481>). Prices are set in
-  the console or through the Play Developer API.
+  the console or through the Play Developer API, which is what `--apply` uses.
+- **Rollback.** The product and offer as they were before are saved outside the repo at
+  `~/Developer/.agent-tasks/ppp-pricing/atvopt_pro-before-2026-12-05.json`.
