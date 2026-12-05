@@ -123,6 +123,7 @@ try {
   const setup = help.locator("[data-brand-setup]");
   await setup.waitFor();
   assert.match(await stepsText(setup), /If Developer options isn't there yet/, "generic steps until a brand is picked");
+  assert.match(await setup.innerText(), /turn debugging back off on the TV/, "reminds the person to turn debugging off when done");
 
   const brand = setup.getByLabel("TV brand");
   await brand.focus();

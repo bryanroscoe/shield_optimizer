@@ -49,6 +49,7 @@ try {
     for (const pkg of [...guarded, ...cautioned]) out[pkg] = handle("safety_info", { package: pkg });
     out.process = handle("process_safety_info", { process: "com.google.android.feedback:remote" });
     out.catalogProcess = handle("process_safety_info", { process: "com.android.gallery3d" });
+    out.mainlineOverlay = handle("safety_info", { package: "com.google.android.overlay.modules.permissioncontroller" });
     return out;
   }, [Object.keys(protectedList), Object.keys(cautionList)]);
   for (const [pkg, reason] of Object.entries(protectedList)) {
@@ -60,6 +61,8 @@ try {
   }
   assert.equal(verdicts.process.source, "caution_list", "a process gets the rule tables, before its :suffix");
   assert.equal(verdicts.catalogProcess.source, "no_record", "a process never inherits a catalog verdict");
+  assert.equal(verdicts.mainlineOverlay.kind, "never_disable", "mainline overlay prefix stays protected in demo mode");
+  assert.equal(verdicts.mainlineOverlay.source, "protected_list");
   console.log(`Demo safety parity: ${Object.keys(protectedList).length} protected and ${Object.keys(cautionList).length} caution packages match the app. Browser simulation only.`);
 } finally {
   await browser?.close();

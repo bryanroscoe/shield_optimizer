@@ -13,7 +13,7 @@
 
 import demoApps from "./demo-apps.json";
 import safetySource from "../../crates/core/src/engine/safety.rs?raw";
-import { rustSafetyTable } from "./rust-safety-tables";
+import { rustSafetyConst, rustSafetyTable } from "./rust-safety-tables";
 import pkg from "../../package.json";
 import type {
   AdbEngine,
@@ -876,9 +876,15 @@ function demoShellOutput(command: string): string {
 
 const PROTECTED = rustSafetyTable(safetySource, "NEVER_DISABLE");
 const CAUTION = rustSafetyTable(safetySource, "CAUTION");
+const MAINLINE_OVERLAY_PREFIX = rustSafetyConst(safetySource, "MAINLINE_OVERLAY_PREFIX");
+const MAINLINE_OVERLAY_REASON = rustSafetyConst(safetySource, "MAINLINE_OVERLAY_REASON");
+const MAINLINE_OVERLAY_BASE = MAINLINE_OVERLAY_PREFIX.replace(/\.$/, "");
 
 function ruleVerdict(pkg: string) {
   if (PROTECTED[pkg]) return { kind: "never_disable", reason: PROTECTED[pkg], source: "protected_list" };
+  if (pkg === MAINLINE_OVERLAY_BASE || pkg.startsWith(MAINLINE_OVERLAY_PREFIX)) {
+    return { kind: "never_disable", reason: MAINLINE_OVERLAY_REASON, source: "protected_list" };
+  }
   if (CAUTION[pkg]) return { kind: "caution", reason: CAUTION[pkg], source: "caution_list" };
   return null;
 }

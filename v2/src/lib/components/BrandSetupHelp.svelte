@@ -75,6 +75,7 @@
   {#each variant.notes as note (note)}
     <p class="setup-note">{note}</p>
   {/each}
+  <p class="setup-note">When you're finished, turn debugging back off on the TV.</p>
   <p class="attribution">
     From owners' notes in <a href={SOURCE_URL} onclick={(e) => open(SOURCE_URL, e)}>{SOURCE_NAME}</a> (MIT).
     {#if guide}Menus can differ by firmware.{/if}
