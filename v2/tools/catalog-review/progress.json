@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-03",
+  "updated_at": "2026-12-05",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1863,6 +1863,55 @@
       ],
       "primary_evidence_limit": "AOSP Google sample is a different package; no exact vendor implementation or recovery evidence found.",
       "independent_review": "Exactly one inherited-model read-only reviewer independently researched both exact identities, dependencies, consequences, recovery and scope; both agents agree HOLD."
+    },
+    "com.sony.dtv.b2b.vendorprotocol": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-05",
+      "reconsider_after": "2027-01-04",
+      "reason": "Pinned source reports SDDP/Control4 discovery and retains it when home automation is used; factory-disabled and shell-untoggleable states vary by firmware. Sony documents Control4 settings but no exact-ID component/caller, complete disable/uninstall effect or recovery contract was found. No enforceable optional-only firmware scope.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-05.md",
+      "original_profile_counts": {
+        "active_profiles": 24,
+        "commented_profiles": 2,
+        "note_profiles": 17
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/sony-bravia-4k-gb/debloat.txt#L90-L91",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/sony-kd-55xf7596/debloat.txt#L133",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/sony-kd-55x80j/debloat.txt#L26-L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/sony-kd-55x8000c/debloat.txt#L78-L81"
+      ],
+      "primary_evidence": [
+        "https://pro-bravia.sony.net/setup/device-settings/classic/"
+      ],
+      "primary_evidence_limit": "Setting/sample documentation does not establish exact deployed vendor components, callers, removal safety or recovery across firmware.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same exact identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD; final diff review found no actionable findings."
+    },
+    "com.google.android.leanbacklauncher.partnercustomizer": {
+      "status": "held",
+      "source_commit": "b3ba652f81ef752d45ac93a950dd9256a09b3ada",
+      "assessed_at": "2026-12-05",
+      "reconsider_after": "2027-01-04",
+      "reason": "AOSP same-ID sample implements partner-row notifications, but does not establish OEM implementation equivalence. CHiQ Android11 reports tvlauncher.widget dependency causing mediatek.tv.service reboot crash-loops and lost Input/hotkeys; other profiles report lost stock Inputs/Wi-Fi icons. Complete disable/uninstall effects, recovery and enforceable firmware scope remain unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-05.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 0,
+        "note_profiles": 17
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/chiq-ai-pont/debloat.txt#L1-L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/jvc-uk-4k-sadang/debloat.txt#L87-L91",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/hisense-hismart-2k-atv4-hamamatsucho/debloat.txt#L19-L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/b3ba652f81ef752d45ac93a950dd9256a09b3ada/examples/panasonic-th-40hs550k/debloat.txt#L28-L30"
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/device/sample/+/9e155c8e6d3e4ef2d8e72645c0c254fa5863c18b/apps/LeanbackCustomizer/AndroidManifest.xml",
+        "https://android.googlesource.com/device/sample/+/9e155c8e6d3e4ef2d8e72645c0c254fa5863c18b/apps/LeanbackCustomizer/src/com/android/leanbacklauncher/partnercustomizer/PartnerReceiver.java"
+      ],
+      "primary_evidence_limit": "Setting/sample documentation does not establish exact deployed vendor components, callers, removal safety or recovery across firmware.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same exact identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD; final diff review found no actionable findings."
     }
   }
 }
