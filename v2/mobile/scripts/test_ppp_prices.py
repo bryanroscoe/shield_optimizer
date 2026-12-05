@@ -46,7 +46,7 @@ class BuildRows(unittest.TestCase):
         tr, us = rows
         self.assertEqual(tr['price_level'], '0.4500')
         self.assertEqual(tr['ppp_usd'], '2.25')
-        self.assertEqual(tr['raw_local'], '112.50')
+        self.assertEqual(tr['raw_local'], '112.5000')
         self.assertEqual(tr['suggested'], '119.99')
         self.assertEqual(us['suggested'], '4.99')
         self.assertEqual(us['change_vs_now_pct'], '+0')
@@ -56,7 +56,7 @@ class BuildRows(unittest.TestCase):
             [region('EG', 'EGP', 309, 990000000)], ngdpd={'EGY': {'2026': 17}},
             pppgdp={'EGY': {'2026': 100}}, rates={'EGP': 54}, iso3={'EG': 'EGY'}, names={},
             base=5.0, years=['2026'], floor_usd=1.0)
-        self.assertEqual(row['raw_local'], '45.90')
+        self.assertEqual(row['raw_local'], '45.9000')
         self.assertEqual(row['suggested'], '53.99')
         self.assertIn('floor', row['note'])
 
@@ -151,6 +151,13 @@ class PlanApply(unittest.TestCase):
         self.assertEqual(configs['IN']['absoluteDiscount'], {'currencyCode': 'INR', 'units': '4'})
         self.assertEqual(configs['LA']['availability'], 'NO_LONGER_AVAILABLE')
         self.assertNotIn('relativeDiscount', configs['US'])
+
+    def test_a_region_off_the_floor_rejoins_the_offer(self):
+        stale = offer('US')
+        stale['regionalPricingAndAvailabilityConfigs'][0]['availability'] = 'NO_LONGER_AVAILABLE'
+        _, [new_offer], _, _ = ppp.plan_apply(
+            product(('US', 'USD', '4.99')), [stale], [csv_row('US', 'USD', '4.99', '4.99', '0.99')])
+        self.assertEqual(new_offer['regionalPricingAndAvailabilityConfigs'][0]['availability'], 'AVAILABLE')
 
     def test_refuses_a_price_changed_since_the_csv(self):
         _, _, _, problems = ppp.plan_apply(

@@ -32,11 +32,13 @@ To check the inputs themselves:
 
 Rounding follows how Play already writes prices in that currency (4.99, 4.90 or 550):
 
-- Nice prices: under 10, x.49 and x.99 (x.50 and x.90); under 100, x.99 (x.90, or whole numbers);
+- Nice prices: under 10, x.49 and x.99 (x.50 and x.90 where Play uses tenths), in every
+  currency; under 100, x.99 (x.90, or whole numbers);
   under 1,000, ending in 9 (119.99, 479); above that, two significant figures (25,000).
 - Round up to the next nice price. 4.99 counts as 5.00, so US $5 stays $4.99.
-- Round down instead only when going up would add more than 10% and the price below is closer
-  (USD 3.62 → 3.49, not 3.99).
+- Round down instead only when going up would add more than 10% and the price below is closer,
+  comparing the round numbers they stand for (USD 3.62 → 3.49: 4.00 is 10.5% up, 3.50 is closer).
+  `raw_local` has four decimals because a few rows sit right on that line (Guinea 1.7459 → 1.49).
 - Floor: never under US $1 at today's rate (0.99 counts).
 
 `suggested_usd` converts the rounded price back, so it shows what rounding did.
@@ -45,6 +47,7 @@ Rounding follows how Play already writes prices in that currency (4.99, 4.90 or 
 
 - **Only high-income economies pay more than the US.** Switzerland and Liechtenstein (CHF 4.90),
   Israel (ILS 19.90) and Iceland (EUR 5.99) cost more to live in than the US, so they pay more.
+  Australia is level with it (AUD 7.99, unchanged).
   Anywhere the World Bank doesn't rate high-income (`income_group` other than `HIC`) is capped at
   the US price: the IMF data put Haiti and Micronesia above the US, which can't be right for buyers there.
 - **Missing PPP data.** Eritrea, the one low-income region without IMF figures, gets the median

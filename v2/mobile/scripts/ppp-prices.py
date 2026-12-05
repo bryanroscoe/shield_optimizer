@@ -200,7 +200,7 @@ def build_rows(regions, ngdpd, pppgdp, rates, iso3, names, base, years, floor_us
             row.update({
                 'price_level': f'{level:.4f}',
                 'ppp_usd': f'{ppp_usd:.2f}',
-                'raw_local': f'{raw:.2f}',
+                'raw_local': f'{raw:.4f}',
                 'suggested': price_text(suggested, style),
                 'suggested_usd': f'{suggested / rate:.2f}',
                 'change_vs_now_pct': f'{(suggested / current - 1) * 100:+.0f}',
@@ -274,6 +274,7 @@ def plan_apply(product, offers, rows):
             # pay that same price without it. The smallest discount keeps the config valid.
             if discount > 0:
                 config['absoluteDiscount'] = to_money(row['currency'], str(discount))
+                config['availability'] = 'AVAILABLE'
             else:
                 smallest = '1' if '.' not in row['suggested'] else '0.01'
                 config['absoluteDiscount'] = to_money(row['currency'], smallest)
