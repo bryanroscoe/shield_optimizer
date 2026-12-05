@@ -11,6 +11,7 @@
   import AppsSheet from "../components/AppsSheet.svelte";
   import { startRemoteVolume } from "../lib/remote-volume";
   import { modal } from "../lib/modal";
+  import { preferences } from "../lib/preferences.svelte";
   import type { LaunchableApp } from "../lib/types";
   import { appLabel, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
 
@@ -381,11 +382,100 @@
     if (session.isConnected && pins.length > 0 && apps === null && !appsLoading && !appsError) untrack(() => void loadApps());
   });
 
+  // Screen view (experimental, More › Settings): one screencap at a time, a
+  // short gap after each, so a slow TV sets the pace and frames never pile up.
+  // It runs only while Remote is open on a live connection, the phone app is
+  // in front, and the person hasn't paused it. Three failures in a row stop it.
+  const FRAME_GAP_MS = 300;
+  const MAX_FRAME_FAILURES = 3;
+  let frameSrc = $state<string | null>(null);
+  let framePaused = $state(false);
+  let frameStopped = $state(false);
+  let frameError = $state("");
+  let pageHidden = $state(typeof document !== "undefined" && document.hidden);
+  // The request a cancelled loop left behind; the next loop waits it out.
+  let frameInFlight: Promise<unknown> = Promise.resolve();
+
+  const frameLive = $derived(
+    preferences.remoteScreenView && !framePaused && !frameStopped && !pageHidden &&
+      session.isConnected && session.liveness === "live",
+  );
+
+  $effect(() => {
+    if (!frameLive) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const current = () => !cancelled && !destroyed && session.generation === generation && session.serial === serial;
+    async function tick() {
+      await frameInFlight;
+      if (!current()) return;
+      const request = api.captureScreenFrame(serial);
+      frameInFlight = request.catch(() => undefined);
+      try {
+        const frame = await request;
+        if (!current()) return;
+        frameSrc = `data:image/png;base64,${frame.base64}`;
+        frameError = "";
+        failures = 0;
+      } catch (e) {
+        if (!current()) return;
+        failures += 1;
+        if (failures >= MAX_FRAME_FAILURES) {
+          frameError = String(e);
+          frameStopped = true;
+          return;
+        }
+      }
+      timer = setTimeout(tick, FRAME_GAP_MS);
+    }
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  });
+
+  // Another TV (or none) never shows the old TV's picture or its error.
+  let frameTv = session.deviceEpoch;
+  $effect(() => {
+    const key = session.deviceEpoch;
+    if (key === frameTv) return;
+    frameTv = key;
+    frameSrc = null;
+    frameError = "";
+    frameStopped = false;
+  });
+
+  function retryFrames() {
+    frameError = "";
+    framePaused = false;
+    frameStopped = false;
+  }
+
+  const frameStatus = $derived(
+    framePaused
+      ? "Paused"
+      : frameStopped
+        ? "Stopped"
+        : !session.isConnected || session.liveness !== "live"
+          ? "Waiting for the TV"
+          : pageHidden
+            ? "Paused while the app is in the background"
+            : frameSrc
+              ? "Live"
+              : "Loading the TV screen…",
+  );
+
   onDestroy(() => {
     destroyed = true;
     stopRepeat();
   });
 </script>
+
+<svelte:document onvisibilitychange={() => (pageHidden = document.hidden)} />
 
 <div class="screen">
   <div class="topline">
@@ -411,6 +501,35 @@
       <FindRemoteButton />
     </div>
   </div>
+
+  {#if preferences.remoteScreenView}
+    <section class="screen-view" aria-label="TV screen" data-testid="screen-view">
+      <div class="screen-frame">
+        {#if frameSrc}
+          <img src={frameSrc} alt="The TV screen, refreshed about once a second" />
+        {:else}
+          <span class="msr screen-placeholder" aria-hidden="true">tv</span>
+        {/if}
+      </div>
+      {#if frameStopped}
+        <div class="screen-error" role="alert">
+          <p class="mono">Screen view stopped: {frameError}</p>
+          <button class="screen-btn" onclick={retryFrames}>
+            <span class="msr" aria-hidden="true">refresh</span>Retry
+          </button>
+        </div>
+      {:else}
+        <div class="screen-bar">
+          <span class="screen-status" class:live={frameStatus === "Live"}>
+            <span class="screen-dot" aria-hidden="true"></span>{frameStatus}
+          </span>
+          <button class="screen-btn" onclick={() => (framePaused = !framePaused)}>
+            <span class="msr" aria-hidden="true">{framePaused ? "play_arrow" : "pause"}</span>{framePaused ? "Resume" : "Pause"}
+          </button>
+        </div>
+      {/if}
+    </section>
+  {/if}
 
   <div class="remote-layout">
     <div class="nav-row">
@@ -639,6 +758,95 @@
     border-radius: 50%;
     background: currentColor;
     box-shadow: 0 0 8px currentColor;
+  }
+
+  /* Closer to the header than the remote is: the picture belongs to this TV. */
+  .screen-view {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    margin-top: -14px;
+  }
+  .screen-frame {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #000;
+  }
+  .screen-frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .screen-placeholder {
+    font-size: 36px;
+    color: var(--dim);
+  }
+  .screen-bar,
+  .screen-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+  .screen-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .screen-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--dim);
+  }
+  .screen-status.live .screen-dot {
+    background: var(--teal);
+  }
+  .screen-error p {
+    flex: 1 1 12rem;
+    margin: 0;
+    font-size: 12px;
+    color: var(--danger);
+    overflow-wrap: anywhere;
+  }
+  .screen-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-left: auto;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-soft);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .screen-btn:active {
+    background: var(--surface-2);
+  }
+  .screen-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .screen-btn .msr {
+    font-size: 18px;
   }
 
   .remote-layout {

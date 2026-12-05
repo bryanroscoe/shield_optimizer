@@ -443,6 +443,11 @@ export interface ScreenshotResult {
   base64: string;
 }
 
+/// One frame of the Remote tab's screen view (PNG, base64). Never saved.
+export interface ScreenFrame {
+  base64: string;
+}
+
 /// An app the Remote's Apps key can open (core `engine::launch`).
 export interface LaunchableApp {
   package: string;

@@ -50,6 +50,27 @@ export function setRemoteForceShell(enabled: boolean): void {
   }
 }
 
+const SCREEN_VIEW_KEY = "shieldopt.screenView";
+
+/// Experimental, opt-in: the Remote tab's live picture of the TV screen. Off
+/// unless the user turns it on in Settings, since it keeps the TV capturing
+/// its screen about once a second while the tab is open.
+export function getScreenView(): boolean {
+  try {
+    return localStorage.getItem(SCREEN_VIEW_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setScreenView(enabled: boolean): void {
+  try {
+    localStorage.setItem(SCREEN_VIEW_KEY, String(enabled));
+  } catch {
+    /* storage unavailable — the choice lasts until the app restarts */
+  }
+}
+
 const SHELL_BOOKMARKS_KEY = "shieldopt.shellBookmarks";
 
 export type { ShellBookmark };

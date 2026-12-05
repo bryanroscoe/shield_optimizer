@@ -53,6 +53,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `disable_setup_helper` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
 | `take_screenshot` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Dashboard.svelte` |
+| `capture_screen_frame` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Remote.svelte` |
 | `package_states` | Free | `../crates/core/src/commands/apps.rs` | `src/lib/session.svelte.ts`, `src/screens/Apps.svelte`, `src/screens/Tweaks.svelte` |
 | `list_other_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |
 | `user_installed_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |

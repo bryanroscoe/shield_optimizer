@@ -57,6 +57,7 @@ import type {
   RecoveryResult,
   RemoteWarmResult,
   Safety,
+  ScreenFrame,
   ScreenshotResult,
   SendTextResult,
   LaunchableApp,
@@ -112,6 +113,22 @@ async function call<T>(
     logCall(command, summary, false, message);
     // The backend already evicted the dead socket; let the session flip to
     // "lost" (and try one recovery) instead of leaving a green header up.
+    if (isConnectionLostError(message)) emitConnectionLost(generation);
+    observe(command, args, undefined, e);
+    throw e;
+  }
+}
+
+/// Like `call()`, for Remote's screen view, which asks for a frame about once
+/// a second: a success is not a debug-log entry (it would push everything else
+/// out of the ring buffer), a failure is.
+async function quietCall<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  const generation = connectionGeneration();
+  try {
+    return await invoke<T>(command, args);
+  } catch (e) {
+    const message = String(e);
+    logCall(command, summarizeArgs(args), false, message);
     if (isConnectionLostError(message)) emitConnectionLost(generation);
     observe(command, args, undefined, e);
     throw e;
@@ -188,6 +205,9 @@ export const api = {
     call<ActionResult>("trim_caches", { serial }),
   takeScreenshot: (serial: string) =>
     call<ScreenshotResult>("take_screenshot", { serial }),
+  /// Remote's screen view: one PNG frame, nothing saved. Free, like a screenshot.
+  captureScreenFrame: (serial: string) =>
+    quietCall<ScreenFrame>("capture_screen_frame", { serial }),
   /// Emergency recovery: re-enable every disabled package on the TV.
   panicRecovery: (serial: string) =>
     call<RecoveryResult>("panic_recovery", { serial }),

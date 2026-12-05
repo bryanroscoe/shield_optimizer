@@ -11,7 +11,7 @@
   import { useAppShell } from "$lib/app-shell";
   import { setBreadcrumbsEnabled } from "$lib/breadcrumbs";
   import { loadReports, reports, setReportsEnabled } from "$lib/reports.svelte";
-  import { chooseAutoUpdate, loadUiPrefs, uiPrefs } from "$lib/ui-prefs.svelte";
+  import { chooseAutoUpdate, chooseScreenView, loadUiPrefs, uiPrefs } from "$lib/ui-prefs.svelte";
   import {
     QUIT_ADB_TIP,
     refreshStopOnQuit,
@@ -694,6 +694,28 @@
     {#if logsError}
       <p class="row-note">{logsError}</p>
     {/if}
+  </section>
+
+  <section class="card" id="experimental" aria-labelledby="experimental-title">
+    <h2 id="experimental-title"><Icon name="science" size={18} /> Experimental</h2>
+    <div class="row">
+      <div class="row-text">
+        <HelpTip label="Screen view on the Remote tab" forId="screen-view">
+          Shows a picture of the TV screen on the Remote tab, refreshed about once a second, so
+          you can see what the remote buttons do. Like the remote, it needs the TV on the same
+          network as this computer. Streaming apps that protect their video show black. The TV keeps capturing its screen
+          while the Remote tab is open, which can slow it down a little.
+        </HelpTip>
+      </div>
+      <div class="row-control">
+        <input
+          id="screen-view"
+          type="checkbox"
+          checked={uiPrefs.screenView}
+          onchange={(e) => chooseScreenView((e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+    </div>
   </section>
 
   <section class="card" id="about" aria-labelledby="about-title">
