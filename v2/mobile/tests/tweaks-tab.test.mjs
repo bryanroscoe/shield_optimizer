@@ -358,7 +358,7 @@ test("emergency recovery confirmed across a reconnect to the same TV asks to con
 
 test("scaling readback matches both resolution and density and clears stale selection on failure", async (t) => {
   const page = await open(t, "tweaks", { pro: true });
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160\nOverride size: 1920x1080', density: 'Physical density: 640\nOverride density: 320' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '1080p' && b.getAttribute('aria-pressed') === 'true'));
@@ -620,7 +620,7 @@ if (process.env.SCREENSAVER_LABEL_EVIDENCE === '1') test("capture named and cust
 
 test("density-only readback shows the override instead of physical density or device default", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160', density: 'Physical density: 640\nOverride density: 300' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await card.getByText(/Custom size \/ density/).waitFor();
@@ -635,7 +635,7 @@ test("density-only readback shows the override instead of physical density or de
 
 test("density-only matching preset, absent size and reset readbacks retain their distinct states", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   for (const fixture of [
     { size: 'Physical size: 1920x1080', density: 'Physical density: 640\nOverride density: 320', text: '1920x1080 @ 320 · density override', selected: '1080p' },
     { size: '', density: 'Physical density: 640\nOverride density: 300', text: 'Size not reported @ 300 · density override · Custom size / density', selected: null },
@@ -655,7 +655,7 @@ test("density-only matching preset, absent size and reset readbacks retain their
 
 if (process.env.DENSITY_EVIDENCE === '1') test("capture density-only label at narrow width and enlarged summary text", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160', density: 'Physical density: 640\nOverride density: 300' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await card.getByText('3840x2160 @ 300 · density override · Custom size / density', { exact: true }).waitFor();
@@ -684,7 +684,7 @@ if (process.env.DENSITY_EVIDENCE === '1') test("capture density-only label at na
 
 for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) test(`scaling preset row fits ${width}px at ${scale * 100}% text and preserves controls`, async t => {
   const page = await open(t, 'tweaks', { pro: true });
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160\nOverride size: 1920x1080', density: 'Physical density: 640\nOverride density: 320' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   const row = card.locator('.segmented');
@@ -761,7 +761,7 @@ test("display scaling and screensaver help match desktop's visible/help split", 
   await reset.waitFor();
   assert.equal(await reset.evaluate((el) => !!el.closest("details")), false);
   for (const [summary, routine] of [
-    ["About display scaling", /The resolution Android draws its menus at/],
+    ["About display scaling", /The resolution and size Android draws its menus at/],
     ["About screensavers", /Restore previous also\s+brings back a custom screensaver/],
     ["About screensavers", /Previous is what was set when Tweaks first read this TV\./],
     ["About audio passthrough", /Actual playback depends on your receiver and app/],
