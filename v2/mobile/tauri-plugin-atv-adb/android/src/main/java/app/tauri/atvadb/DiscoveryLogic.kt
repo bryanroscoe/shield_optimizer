@@ -71,9 +71,24 @@ internal fun belongsTo(reportedType: String?, listenerType: String): Boolean {
   return reported == listenerType
 }
 
-/** Scope-free textual form, so an address read from an interface and one from mDNS compare equal. */
-internal fun addressKey(address: InetAddress): String =
-  InetAddress.getByAddress(address.address).hostAddress.orEmpty()
+/**
+ * Scope-free canonical textual form, normalizing IPv4-mapped IPv6 (`::ffff:a.b.c.d`)
+ * to IPv4 so interface and mDNS addresses compare equal.
+ */
+internal fun addressKey(address: InetAddress): String {
+  val raw = address.address
+  val canonical = if (
+    raw.size == 16 &&
+    (0..9).all { raw[it].toInt() == 0 } &&
+    raw[10] == 0xff.toByte() &&
+    raw[11] == 0xff.toByte()
+  ) {
+    raw.copyOfRange(12, 16)
+  } else {
+    raw
+  }
+  return InetAddress.getByAddress(canonical).hostAddress.orEmpty()
+}
 
 /**
  * The host string to connect to. The connect path parses `"$host:$port"` as a socket

@@ -26,6 +26,7 @@
   let showDeviceMenu = $state(false);
   let busyAction = $state("");
   let rebootConfirm = $state(false);
+  let disconnectConfirm = $state(false);
   let switchingKey = $state("");
   let savedTvs = $state<SavedDevice[]>([]);
   let screenshot = $state<ScreenshotResult | null>(null);
@@ -98,8 +99,13 @@
       : "—",
   );
 
-  async function handleDisconnect() {
+  function askDisconnect() {
     showDeviceMenu = false;
+    disconnectConfirm = true;
+  }
+
+  function confirmDisconnect() {
+    disconnectConfirm = false;
     onDisconnect();
   }
 
@@ -260,7 +266,7 @@
           <button class="dropdown-item" onclick={() => { showDeviceMenu = false; navigate("devices"); }}>
             <span class="msr">devices_other</span>Manage devices
           </button>
-          <button class="dropdown-item danger" onclick={handleDisconnect}>
+          <button class="dropdown-item danger" onclick={askDisconnect}>
             <span class="msr">power_settings_new</span>Disconnect
           </button>
         </div>
@@ -421,6 +427,16 @@
       rebootConfirm = false;
       rebootFor = null;
     }}
+  />
+
+  <ConfirmDialog
+    open={disconnectConfirm}
+    icon="power_settings_new"
+    title="Disconnect from {session.deviceLabel}?"
+    message="The app stops talking to this TV until you connect again. Nothing on the TV changes."
+    confirmLabel="Disconnect"
+    onConfirm={confirmDisconnect}
+    onCancel={() => (disconnectConfirm = false)}
   />
 
   {#if screenshot}
