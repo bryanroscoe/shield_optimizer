@@ -213,9 +213,11 @@ pub fn paired_transient_holders(
 
 /// True when disabling `target` would leave the device without a single
 /// enabled HOME handler the user can actually land on. Safe fallbacks
-/// (Settings) don't count — they're a recovery hatch, not a launcher — and
-/// neither do transient holders (Setup Wraith): with only it left, Home lands
-/// on the setup wizard or a black screen, not a home screen.
+/// (Settings), AOSP's setup provisioner (`com.android.provision`), transient
+/// holders (Setup Wraith), and vendor factory-test screens (`factorytest` /
+/// `factory_test` / `factorymode`, e.g. `com.duokan.factorytest`) don't count
+/// as a usable launcher — with only those left, Home lands on a setup wizard,
+/// factory test, or black screen, not a home screen.
 pub fn is_last_enabled_home_handler(
     target: &str,
     enabled_handler_pkgs: &[String],
@@ -224,13 +226,23 @@ pub fn is_last_enabled_home_handler(
     let target_is_enabled = enabled_handler_pkgs.iter().any(|h| h == target);
     let remaining = enabled_handler_pkgs
         .iter()
-        .filter(|h| {
-            h.as_str() != target
-                && !safe_home_handlers().contains(&h.as_str())
-                && !catalog.is_transient_home_holder(h)
-        })
+        .filter(|h| h.as_str() != target && !is_non_launcher_home_handler(h, catalog))
         .count();
     target_is_enabled && remaining == 0
+}
+
+/// Non-launcher HOME claimants that must never count as a remaining usable
+/// launcher when checking whether a Home app can be disabled.
+pub fn is_non_launcher_home_handler(package: &str, catalog: &LauncherCatalog) -> bool {
+    safe_home_handlers().contains(&package)
+        || package == "com.android.provision"
+        || catalog.is_transient_home_holder(package)
+        || is_factory_home_package(package)
+}
+
+fn is_factory_home_package(package: &str) -> bool {
+    let lower = package.to_ascii_lowercase();
+    lower.contains("factorytest") || lower.contains("factory_test") || lower.contains("factorymode")
 }
 
 /// Why a bulk disable (a snapshot restore) leaves a Home app on.
@@ -685,6 +697,28 @@ mod tests {
         assert!(!is_last_enabled_home_handler(
             WRAITH,
             &with_wraith,
+            &catalog()
+        ));
+
+        // Provision wizard and vendor factory-test screens (e.g. Xiaomi's
+        // com.duokan.factorytest) don't count as usable remaining launchers.
+        let with_non_launchers = pkgs(&[
+            "com.google.android.tvlauncher",
+            "com.android.provision",
+            "com.duokan.factorytest",
+            "com.vendor.Factory_Test",
+            "com.vendor.factorymode",
+            "com.android.tv.settings",
+        ]);
+        assert!(is_last_enabled_home_handler(
+            "com.google.android.tvlauncher",
+            &with_non_launchers,
+            &catalog()
+        ));
+        // Disabling a factory-test package itself is fine while a real launcher stays.
+        assert!(!is_last_enabled_home_handler(
+            "com.duokan.factorytest",
+            &with_non_launchers,
             &catalog()
         ));
     }

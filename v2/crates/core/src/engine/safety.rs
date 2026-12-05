@@ -311,10 +311,23 @@ pub fn shell_command_blocked(command: &str) -> Option<(String, &'static str)> {
     })
 }
 
+const MAINLINE_OVERLAY_PREFIX: &str = "com.google.android.overlay.modules.";
+const MAINLINE_OVERLAY_REASON: &str =
+    "Mainline module overlay. Core Android module configuration; disabling can prevent Android from booting.";
+
 // Bricking-tier: framework, system UI, settings, ADB-adjacent, package +
-// permission infrastructure, base Google services.
+// permission infrastructure, mainline core modules, TV middleware, and base
+// Google services.
 fn never_disable_reason(package: &str) -> Option<&'static str> {
-    reason_in(NEVER_DISABLE, package)
+    if let Some(reason) = reason_in(NEVER_DISABLE, package) {
+        return Some(reason);
+    }
+    if package == "com.google.android.overlay.modules"
+        || package.starts_with(MAINLINE_OVERLAY_PREFIX)
+    {
+        return Some(MAINLINE_OVERLAY_REASON);
+    }
+    None
 }
 
 fn caution_reason(package: &str) -> Option<&'static str> {
@@ -337,6 +350,10 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     (
         "com.android.systemui",
         "System UI — the launcher's host process. Disabling makes the device unusable.",
+    ),
+    (
+        "com.android.phone",
+        "Android telephony core service. Required by the framework; disabling can prevent Android from booting.",
     ),
     // --- Settings + recovery surface ---
     (
@@ -381,6 +398,14 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     (
         "com.android.providers.media",
         "Media provider. Disabling breaks media discovery for every player on the device.",
+    ),
+    (
+        "com.android.providers.media.module",
+        "Media provider module. Core Android media storage service; disabling breaks media access.",
+    ),
+    (
+        "com.android.providers.telephony",
+        "Telephony provider. Core Android system provider.",
     ),
     (
         "com.android.providers.downloads",
@@ -447,9 +472,66 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "com.google.android.gsf.login",
         "Google login bridge. Disabling logs you out of every Google service.",
     ),
+    // --- Core updatable modules & AOSP bare equivalents: disabling any of
+    //     these can prevent Android from booting (e.g. CleanYourTV #884, #1711,
+    //     #2557, #3881) ---
     (
         "com.google.android.ext.services",
-        "Android extension services. Disabling breaks notifications and ranking.",
+        "Android extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.ext.services",
+        "Android extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "android.ext.services",
+        "AOSP extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.google.android.ext.shared",
+        "Android shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.ext.shared",
+        "Android shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "android.ext.shared",
+        "AOSP shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.google.android.modulemetadata",
+        "Android module metadata. Tracks core updatable modules; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.modulemetadata",
+        "Android module metadata. Tracks core updatable modules; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.sdksandbox",
+        "Android SDK Sandbox. PackageManager can crash at boot if disabled on affected builds.",
+    ),
+    (
+        "com.google.android.sdksandbox",
+        "Google SDK Sandbox. PackageManager can crash at boot if disabled on affected builds.",
+    ),
+    // --- TV middleware: disabling these causes boot loops on affected sets
+    //     (e.g. MediaTek / Haier, CleanYourTV #1578) ---
+    (
+        "com.cltv.mal",
+        "MediaTek TV middleware (MAL). Disabling causes boot loops on affected Android TV sets.",
+    ),
+    (
+        "com.mediatek.tis",
+        "MediaTek TV Input Service. Required for TV inputs and stable boot on MediaTek sets.",
+    ),
+    (
+        "com.mediatek.tv.service",
+        "MediaTek TV system service. Required for TV hardware and stable boot on MediaTek sets.",
+    ),
+    (
+        "com.mediatek.tv.agent",
+        "MediaTek TV system agent. Required for TV middleware and stable boot on MediaTek sets.",
     ),
     // --- WebView provider: apps use it to draw web pages and sign-in
     //     screens, and Android has nothing to fall back to without it ---
@@ -544,32 +626,6 @@ const CAUTION: &[(&str, &str)] = &[
     (
         "com.android.networkstack.permissionconfig",
         "Permission settings for the network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
-    ),
-    // --- Updatable-module plumbing. Each is listed by exact ID: a shared
-    //     prefix says nothing about what an unrelated package does ---
-    (
-        "com.google.android.modulemetadata",
-        "Lists Android's updatable system modules for system updates. What depends on it hasn't been verified, so leave it on.",
-    ),
-    (
-        "com.google.android.ext.shared",
-        "Shared code library for system apps. What depends on it hasn't been verified, so leave it on.",
-    ),
-    (
-        "com.google.android.overlay.modules.ext.services",
-        "Configuration for a core Android module. Its effect hasn't been verified, so leave it on.",
-    ),
-    (
-        "com.google.android.overlay.modules.modulemetadata.forframework",
-        "Configuration for a core Android module. Its effect hasn't been verified, so leave it on.",
-    ),
-    (
-        "com.google.android.overlay.modules.permissioncontroller",
-        "Configuration for a core Android module. Its effect hasn't been verified, so leave it on.",
-    ),
-    (
-        "com.google.android.overlay.modules.permissioncontroller.forframework",
-        "Configuration for a core Android module. Its effect hasn't been verified, so leave it on.",
     ),
 ];
 
@@ -844,28 +900,76 @@ mod tests {
     }
 
     #[test]
-    fn module_plumbing_is_caution_by_exact_id_not_by_prefix() {
+    fn core_android_modules_sandboxes_and_tv_middleware_are_never_disable() {
         for package in [
-            "com.google.android.modulemetadata",
+            "com.android.phone",
+            "com.google.android.ext.services",
+            "com.android.ext.services",
+            "android.ext.services",
             "com.google.android.ext.shared",
+            "com.android.ext.shared",
+            "android.ext.shared",
+            "com.google.android.modulemetadata",
+            "com.android.modulemetadata",
             "com.google.android.overlay.modules.ext.services",
             "com.google.android.overlay.modules.modulemetadata.forframework",
             "com.google.android.overlay.modules.permissioncontroller",
             "com.google.android.overlay.modules.permissioncontroller.forframework",
+            "com.google.android.overlay.modules.something.new",
+            "com.android.sdksandbox",
+            "com.google.android.sdksandbox",
+            "com.android.location.fused",
+            "com.android.providers.media.module",
+            "com.android.providers.telephony",
+            "com.cltv.mal",
+            "com.mediatek.tis",
+            "com.mediatek.tv.service",
+            "com.mediatek.tv.agent",
         ] {
             assert!(
-                matches!(classify(package), Safety::Caution { .. }),
-                "{package}"
+                matches!(
+                    classify(package),
+                    Safety::NeverDisable {
+                        source: SafetySource::ProtectedList,
+                        ..
+                    }
+                ),
+                "expected NeverDisable for {package}"
+            );
+            assert!(is_never_disable(package), "{package}");
+            assert!(
+                shell_command_blocked(&format!("pm disable-user {package}")).is_some(),
+                "shell gate missed {package}"
             );
         }
+        // Look-alike packages that tested TV lists intentionally disable stay
+        // unblocked (not over-matched by prefix).
         for package in [
-            "com.google.android.overlay.modules.something.new",
             "com.google.android.networkstack.example",
             "com.android.wifi.resources.example",
+            "com.android.settings.intelligence",
+            "com.android.tv.settings.overlay",
+            "com.android.phone.extra",
+            "com.android.shell2",
+            "com.example.android.ext.services",
+            "android.ext.services.overlay",
+            "android.ext.sharedlib",
+            "android.extservices",
+            "com.cltv.fast",
+            "com.cltv.hybrid",
+            "com.mediatek.tv.settings",
+            "com.mediatek.tis.overlay",
+            "com.android.sdksandbox.overlay",
+            "com.android.sdksandbox2",
+            "com.example.sdksandbox",
+            "com.google.android.sdksandbox.overlay",
+            "com.android.location.fused.overlay",
+            "com.android.providers.userdictionary",
+            "com.android.providers.blockednumber",
         ] {
             assert!(
-                matches!(classify(package), Safety::Unknown { .. }),
-                "{package}"
+                !is_never_disable(package),
+                "look-alike must not be NeverDisable: {package}"
             );
         }
     }

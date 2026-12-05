@@ -14,7 +14,7 @@ MIT notice is bundled in its Source attribution section. Core app lists, safety
 and support tiers retain their existing authorities.
 
 The source is Gathin23/cleanyourtv at commit
-`b3ba652f81ef752d45ac93a950dd9256a09b3ada`. Full attribution and modification
+`4f3576552871be4485e3e093220687adbc576028`. Full attribution and modification
 details are in [NOTICE.md](NOTICE.md), and the complete license is in
 [upstream/LICENSE](upstream/LICENSE).
 
