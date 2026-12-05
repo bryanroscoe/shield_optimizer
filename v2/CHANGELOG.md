@@ -22,6 +22,12 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop: **Retry transient Health app-list failures** (#452). Health retries a failed installed-package lookup once and records the fallback in the debug session log instead of silently labeling running processes as `not a package`.
+- Desktop and Android: **25 more TVs show Beta** instead of Not verified from anonymous reports (#273), and standalone report error events no longer inflate unsupported-TV percentages.
+- Android: **Disconnect from the Dashboard TV menu now asks first** (#460), matching Devices and More.
+- Android: **Send text stays above the keyboard** (#460) on Android 15 and earlier.
+- Android: **Scanning no longer lists this phone and calls unconfirmed finds "devices", not "TVs"** (#460).
+- Built-in ADB: **Approving a TV no longer blocks other actions, and Disconnect always cancels an in-flight connection** (#460).
 - Android: **Setup warns when your phone is on mobile data alone.** Find your TV, pairing, connecting and saved-TV reconnect say to put the phone and TV on the same Wi-Fi (or another local network they share) when mobile data is the phone's only network. Nothing is blocked, and Wi-Fi alongside mobile data, a VPN, a hotspot or an unknown network never shows it. It clears as soon as Wi-Fi is back. No new permissions.
 - Android: **Buy Pro or restore a purchase before pairing a TV.** Find your TV and saved-TV reconnect link to the same Pro sheet the app uses elsewhere, so a purchase can be bought or restored with no TV connected.
 - Android: setup's radar rings no longer cross the help link above them, and reconnect's cards no longer touch.

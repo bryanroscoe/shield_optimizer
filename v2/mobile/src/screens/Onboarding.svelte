@@ -172,7 +172,7 @@
   const newRows = $derived(found.filter((row) => row.status === "found"));
   const knownRows = $derived(found.filter((row) => row.status !== "found"));
   const newLabel = $derived(
-    newRows.length === 1 ? "1 new TV" : `${newRows.length} new TVs`,
+    newRows.length === 1 ? "1 new device" : `${newRows.length} new devices`,
   );
 
   /// The single connect port a row offers when there is no choice to make.
