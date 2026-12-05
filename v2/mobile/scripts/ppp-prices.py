@@ -9,7 +9,8 @@ For each region:
                   (1.0 for the US; 0.40 means things cost 40% of US prices there)
   PPP US$       = base (US$5) x price level
   raw local     = PPP US$ x today's exchange rate for the currency Play bills in
-  suggested     = raw local rounded to a local price point (see round_price)
+  suggested     = raw local rounded to a nice local price (see round_price), never below the
+                  floor (US $1, so 0.99, at today's rate)
 
 The IMF World Economic Outlook figures are public at
 https://www.imf.org/external/datamapper/NGDPD and .../PPPGDP; exchange rates come from
@@ -20,7 +21,6 @@ import argparse
 import csv
 import importlib.util
 import json
-import math
 from pathlib import Path
 import sys
 import urllib.request
@@ -55,25 +55,55 @@ def money(price):
     return int(price.get('units', 0)) + price.get('nanos', 0) / 1e9
 
 
-def round_price(raw):
-    """Local price points: x.49/x.99 under 10, x.99 under 100, two significant figures above."""
-    if raw < 10:
-        return max(0.49, round(raw * 2) / 2 - 0.01)
-    if raw < 100:
-        return round(raw) - 0.01
-    step = 10 ** (math.floor(math.log10(raw)) - 1)
-    return float(round(raw / step) * step)
+def price_style(current):
+    """How Play writes prices in this currency today: 'cents' (4.99), 'tenths' (4.90) or 'whole' (550)."""
+    cents = round(current * 100) % 100
+    if cents == 0:
+        return 'whole'
+    return 'tenths' if cents % 10 == 0 else 'cents'
 
 
-def latest(series, code, years):
-    for year in years:
-        value = series.get(code, {}).get(year)
-        if value:
-            return year, value
-    return None, None
+def price_points(style):
+    """Every nice price as (price, the round number it stands for), ascending.
+
+    Under 10: x.49/x.99 (x.50/x.90). Under 100: x.99 (x.90; whole numbers: every one to 29, then
+    those ending in 5 or 9). Under 1,000: ending in 9. Above that: two significant figures.
+    4.99 stands for 5.00, 4.90 for 5.00, 119 for 120.
+    """
+    gap = {'cents': 0.01, 'tenths': 0.1, 'whole': 1}[style]
+    points = []
+    for n in range(10):
+        if style == 'tenths':
+            points += [(n + 0.5, n + 0.5), (n + 0.9, n + 1)]
+        else:
+            points += [(n + 0.49, n + 0.5), (n + 0.99, n + 1)]
+    for n in range(10, 100):
+        if style == 'whole':
+            if n < 30 or n % 10 in (5, 9):
+                points.append((n, n + 1 if n % 10 == 9 else n))
+        else:
+            points.append((n + 1 - gap, n + 1))
+    points += [(10 * k + 10 - gap, 10 * k + 10) for k in range(10, 100)]
+    points += [(m * 10 ** e, m * 10 ** e) for e in range(2, 12) for m in range(10, 100)]
+    return sorted(p for p in points if p[0] > 0)
 
 
-def build_rows(regions, ngdpd, pppgdp, rates, iso3, names, base, years):
+def round_price(raw, style='cents', minimum=0.0):
+    """Round up to the next nice price; round down instead when going up would add more than 10%
+    and the price below is closer. Never below `minimum`. A price counts as the round number it
+    stands for, so 4.99 is the price for 5.00 and 0.99 meets a $1 floor."""
+    points = price_points(style)
+    up = next(p for p in points if p[1] >= raw - 1e-9)
+    below = [p for p in points if p[1] < raw - 1e-9]
+    chosen = up
+    if below and up[1] > raw * 1.10 and raw - below[-1][1] < up[1] - raw:
+        chosen = below[-1]
+    if chosen[1] < minimum - 1e-9:
+        chosen = next(p for p in points if p[1] >= minimum - 1e-9)
+    return round(chosen[0], 2)
+
+
+def build_rows(regions, ngdpd, pppgdp, rates, iso3, names, base, years, floor_usd=0.0):
     rows = []
     for region in sorted(regions, key=lambda r: r['regionCode']):
         code = region['regionCode']
@@ -113,12 +143,15 @@ def build_rows(regions, ngdpd, pppgdp, rates, iso3, names, base, years):
             level = gdp_usd / gdp_ppp
             ppp_usd = base * level
             raw = ppp_usd * rate
-            suggested = round_price(raw)
+            style = price_style(current)
+            suggested = round_price(raw, style, minimum=floor_usd * rate)
+            if ppp_usd < floor_usd:
+                row['note'] = (row['note'] + '; ' if row['note'] else '') + f'raised to the ${floor_usd:.2f} floor'
             row.update({
                 'price_level': f'{level:.4f}',
                 'ppp_usd': f'{ppp_usd:.2f}',
                 'raw_local': f'{raw:.2f}',
-                'suggested': f'{suggested:g}' if suggested >= 100 else f'{suggested:.2f}',
+                'suggested': f'{suggested:.0f}' if style == 'whole' and suggested >= 10 else f'{suggested:.2f}',
                 'suggested_usd': f'{suggested / rate:.2f}',
                 'change_vs_now_pct': f'{(suggested / current - 1) * 100:+.0f}',
             })
@@ -135,6 +168,8 @@ def main(argv=None):
                         default=Path.home() / '.config/atv-optimizer/play-service-account.json')
     parser.add_argument('--product', default='atvopt_pro')
     parser.add_argument('--base', type=float, default=5.0, help='US price to match (default 5.00)')
+    parser.add_argument('--floor', type=float, default=1.0,
+                        help='lowest price in US dollars at today\'s rate (default 1.00; 0.99 counts)')
     parser.add_argument('--year', default='2026', help='IMF year to use; earlier years fill gaps')
     parser.add_argument('--out', type=Path, default=OUT_DIR / 'pro-ppp-prices.csv')
     args = parser.parse_args(argv)
@@ -156,7 +191,7 @@ def main(argv=None):
 
     year = int(args.year)
     rows = build_rows(regions, ngdpd, pppgdp, fx['rates'], iso3, names, args.base,
-                      [str(y) for y in range(year, year - 3, -1)])
+                      [str(y) for y in range(year, year - 3, -1)], floor_usd=args.floor)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open('w', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
