@@ -68,6 +68,19 @@ class DiscoveryLogicTest {
     assertNull(selectHost(listOf(scoped), setOf(addressKey(ip("fe80::8")))))
   }
 
+  @Test fun localMatchingNormalizesIpv4MappedIpv6Addresses() {
+    val ipv4Bytes = ip("192.168.1.8").address
+    val mappedBytes = ByteArray(16).also {
+      it[10] = 0xff.toByte()
+      it[11] = 0xff.toByte()
+      ipv4Bytes.copyInto(it, destinationOffset = 12)
+    }
+    val mapped = Inet6Address.getByAddress(null, mappedBytes, -1)
+    assertEquals("192.168.1.8", addressKey(mapped))
+    assertNull(selectHost(listOf(mapped), setOf(addressKey(ip("192.168.1.8")))))
+    assertNull(selectHost(listOf(ip("192.168.1.8")), setOf(addressKey(mapped))))
+  }
+
   @Test fun unusableAddressesYieldNothing() {
     assertNull(selectHost(emptyList(), emptySet()))
     assertNull(selectHost(listOf(ip("127.0.0.1"), ip("::1"), ip("0.0.0.0"), ip("224.0.0.251")), emptySet()))

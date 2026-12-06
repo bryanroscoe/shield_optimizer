@@ -168,6 +168,31 @@
     showKeyboardModal = false;
   }
 
+  // Keep Send text centered inside the live visual viewport above the soft
+  // keyboard, so the input and Send/Cancel buttons aren't pushed underneath it.
+  let viewportTop = $state(0);
+  let viewportHeight = $state<number | null>(null);
+  $effect(() => {
+    if (!showKeyboardModal || typeof window === "undefined") {
+      viewportTop = 0;
+      viewportHeight = null;
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      viewportTop = vv.offsetTop;
+      viewportHeight = vv.height;
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  });
+
   // As in ConfirmDialog: at large text the content scrolls inside the card
   // and Send/Cancel stay pinned, with a divider once anything is cut off.
   let modalBody = $state<HTMLElement>();
@@ -640,7 +665,14 @@
 
   {#if showKeyboardModal}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="modal-overlay" use:modal={{ onClose: closeKeyboard }} onclick={closeKeyboard}>
+    <div
+      class="modal-overlay"
+      style:top={viewportHeight !== null ? `${viewportTop}px` : undefined}
+      style:height={viewportHeight !== null ? `${viewportHeight}px` : undefined}
+      style:bottom={viewportHeight !== null ? "auto" : undefined}
+      use:modal={{ onClose: closeKeyboard }}
+      onclick={closeKeyboard}
+    >
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class="modal-card"

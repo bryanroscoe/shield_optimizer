@@ -71,7 +71,10 @@ const TOP_ERRORS_MAX = 5;
 
 function reported(v: string | null | undefined): boolean {
   const t = (v ?? "").trim();
-  return t !== "" && t.toLowerCase() !== "unknown" && t !== "[redacted]";
+  if (!t || t.toLowerCase() === "unknown") return false;
+  if (/<(?:url|email|mdns|mac|ip|host|path|pkg|id)>/i.test(t)) return false;
+  if (/\[(?:redacted|url|email|mac|ip|host|path|serial|package)\]/i.test(t)) return false;
+  return true;
 }
 
 /// A row can only be judged when the TV said what it is. Rows without a
@@ -131,6 +134,26 @@ function worstUnexplained(row: ReportRow | undefined): { code: string; share: nu
   return worst;
 }
 
+/// Lower bound on failed actions attributable to each unexplained error code.
+/// The Worker aggregates `kind === "error"` events alongside failed-action
+/// codes in `agg_error_daily`, so subtracting `row.errors` (and capping at
+/// `row.action_fail`) prevents standalone error events from calling a working
+/// TV broken.
+function worstUnexplainedActionFloor(row: ReportRow): { code: string; share: number } | null {
+  const n = totalActions(row);
+  if (n === 0 || row.action_fail === 0) return null;
+  const standaloneErrors = row.errors ?? 0;
+  let worst: { code: string; share: number } | null = null;
+  for (const e of row.top_errors) {
+    if (isExplained(e.code)) continue;
+    const proven = Math.min(row.action_fail, Math.max(0, e.count - standaloneErrors));
+    if (proven === 0) continue;
+    const share = proven / n;
+    if (!worst || share > worst.share) worst = { code: e.code, share };
+  }
+  return worst;
+}
+
 function listMayHideCodeOver(row: ReportRow | undefined, threshold: number): boolean {
   if (!row || row.top_errors.length < TOP_ERRORS_MAX) return false;
   const smallest = Math.min(...row.top_errors.map((e) => e.count));
@@ -152,7 +175,7 @@ function notSupportedSignal(all: ReportRow): string | null {
   if (s !== null && s <= c.maxSuccess && successIsExact(all)) {
     return `${pct(s)} of ${actions(all)} actions succeeded across ${all.installs} installs`;
   }
-  const worst = worstUnexplained(all);
+  const worst = worstUnexplainedActionFloor(all);
   if (worst && worst.share >= c.systematicErrorShare) {
     return `\`${worst.code}\` on ${pct(worst.share)} of actions across ${all.installs} installs`;
   }

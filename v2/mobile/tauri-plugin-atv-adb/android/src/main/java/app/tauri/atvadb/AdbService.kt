@@ -5,6 +5,7 @@ package app.tauri.atvadb
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -78,7 +79,7 @@ private interface Resolver {
 /** One browse of debugging services and optional Cast names, fully torn down on exit. */
 private class Scan(private val context: Context, private val timeoutMs: Long) {
   private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-  private val localKeys = localAddressKeys()
+  private val localKeys = localAddressKeys(context)
   private val results = DiscoveredServices()
   private val startFailures = ConcurrentHashMap<String, Int>()
   private val lastActivity = AtomicLong(SystemClock.elapsedRealtime())
@@ -359,12 +360,25 @@ private fun NsdServiceInfo.addressList(): List<InetAddress> {
   return listOfNotNull(runCatching { InetAddress.getByAddress(raw) }.getOrNull())
 }
 
-/** Every address on this phone's interfaces, so its own wireless-debugging advert is dropped. */
-private fun localAddressKeys(): Set<String> =
-  runCatching {
+/**
+ * Every address on this phone's active network and network interfaces, so its
+ * own wireless-debugging advert is dropped.
+ */
+private fun localAddressKeys(context: Context): Set<String> {
+  val fromInterfaces = runCatching {
     NetworkInterface.getNetworkInterfaces()?.asSequence().orEmpty()
       .flatMap { it.inetAddresses.asSequence() }
       .filterNot { it.isLoopbackAddress }
       .map(::addressKey)
       .toSet()
   }.getOrDefault(emptySet())
+  val fromConnectivity = runCatching {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    cm?.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty()
+      .map { it.address }
+      .filterNot { it.isLoopbackAddress }
+      .map(::addressKey)
+      .toSet()
+  }.getOrDefault(emptySet())
+  return fromInterfaces + fromConnectivity
+}

@@ -173,6 +173,7 @@ struct ConnectionRequests {
     awaiting_authorization: bool,
     canceled: bool,
     control: Option<adb_client::tcp::BoundedShellControl>,
+    in_flight_serial: Option<String>,
 }
 
 impl ConnectionRequests {
@@ -186,6 +187,7 @@ impl ConnectionRequests {
         self.latest = request_id;
         self.awaiting_authorization = false;
         self.canceled = false;
+        self.in_flight_serial = None;
         Ok(())
     }
 
@@ -211,9 +213,64 @@ impl Drop for ConnectionAttempt {
             requests.control = None;
             requests.awaiting_authorization = false;
             requests.canceled = !self.complete;
+            requests.in_flight_serial = None;
         }
         self.control.cancel();
     }
+}
+
+struct FinishAttemptOnDrop {
+    attempt: Option<auth_audit::Attempt>,
+    operation: Option<Arc<Lease>>,
+}
+
+impl FinishAttemptOnDrop {
+    fn new(attempt: Option<auth_audit::Attempt>, operation: Arc<Lease>) -> Self {
+        Self {
+            attempt,
+            operation: Some(operation),
+        }
+    }
+
+    fn take(&mut self) -> Self {
+        Self {
+            attempt: self.attempt.take(),
+            operation: self.operation.take(),
+        }
+    }
+
+    fn finish(&mut self, connected: bool, canceled: bool, mismatch: Option<bool>) {
+        let _operation = self.operation.take();
+        if let Some(attempt) = self.attempt.take() {
+            attempt.finish(connected, canceled, mismatch);
+        }
+    }
+}
+
+impl Drop for FinishAttemptOnDrop {
+    fn drop(&mut self) {
+        let Some(attempt) = self.attempt.take() else {
+            return;
+        };
+        let operation = self.operation.take();
+        // Aborting or unwinding an async connect must not block a Tokio worker
+        // on audit file/RSA I/O, and must retain the operation lease until done.
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                let _operation = operation;
+                attempt.finish(false, true, None);
+            });
+        } else {
+            let _operation = operation;
+            attempt.finish(false, true, None);
+        }
+    }
+}
+
+struct PreparedConnection {
+    device: ADBTcpDevice,
+    hardware_id: Option<String>,
+    observation: FinishAttemptOnDrop,
 }
 
 struct AuthorizationObservation {
@@ -394,9 +451,6 @@ pub struct WirelessAdb {
     conn: Arc<Mutex<Option<Connection>>>,
     /// Identity of `conn`, readable without waiting on the device mutex.
     identity: Arc<Mutex<Option<Identity>>>,
-    /// Serializes connect/disconnect transitions so a slow connect cannot
-    /// resurrect a connection after the user has explicitly disconnected.
-    lifecycle: tokio::sync::Mutex<()>,
     requests: Arc<Mutex<ConnectionRequests>>,
     /// Extra connections for commands that find `conn` busy; none unless
     /// [`Self::with_parallel_commands`].
@@ -430,7 +484,6 @@ impl WirelessAdb {
             auth_audit: None,
             conn: Arc::new(Mutex::new(None)),
             identity: Arc::new(Mutex::new(None)),
-            lifecycle: tokio::sync::Mutex::new(()),
             requests: Arc::new(Mutex::new(ConnectionRequests::default())),
             lanes: Arc::new(lanes::Lanes::new(0)),
         }
@@ -768,7 +821,7 @@ impl WirelessAdb {
         let operation = self.work()?;
         tokio::task::spawn_blocking(move || -> Result<Paired, String> {
             let _operation = operation;
-            ensure_adb_key(&key_path, allow_key_creation)?;
+            let _ = ensure_adb_key(&key_path, allow_key_creation)?;
             match adb_client::tcp::pair_with_keys(addr, &code, &key_path, &preferred) {
                 Ok(outcome) => {
                     let instance = peer_instance_name(&outcome.peer_info);
@@ -927,7 +980,8 @@ impl WirelessAdb {
             expected_id,
             origin,
         } = context;
-        let _lifecycle = self.lifecycle.lock().await;
+        // Phase A (setup, unlocked): validate request_id, normalize target,
+        // and install cancellation control + in-flight serial before any I/O.
         lock_recovering(&self.requests)
             .check(request_id)
             .map_err(ConnectFailure::Failed)?;
@@ -957,6 +1011,7 @@ impl WirelessAdb {
         let operation = self.work().map_err(ConnectFailure::Failed)?;
         let control = adb_client::tcp::BoundedShellControl::new(budget)
             .map_err(|error| ConnectFailure::Failed(format!("Connection deadline: {error}")))?;
+        let prepared;
         let mut attempt = ConnectionAttempt {
             requests: requests.clone(),
             request_id,
@@ -967,149 +1022,216 @@ impl WirelessAdb {
             let mut requests = lock_recovering(&requests);
             requests.check(request_id).map_err(ConnectFailure::Failed)?;
             requests.control = Some(control.clone());
+            requests.in_flight_serial = Some(serial.clone());
         }
-        let result = tokio::task::spawn_blocking(move || -> Result<String, ConnectFailure> {
-            let mut observation = audit.map(|audit| audit.start(origin, expected_id.as_deref()));
-            let outcome = (|| {
 
-            let _operation = operation;
-            control
-                .remaining()
-                .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-            let missing = matches!(key_path.try_exists(), Ok(false));
-            ensure_adb_key(&key_path, allow_key_creation).map_err(ConnectFailure::Failed)?;
-            if let Some(observation) = &mut observation { observation.key_ready(&key_path, missing); }
-            let device = match auth {
-                ConnectAuth::OfferPublicKey => {
-                    // Offering the public key is what shows the TV's "Allow
-                    // debugging?" prompt; the persisted key is remembered after.
-                    let authorization = AuthorizationObservation {
-                        requests: requests.clone(),
-                        request_id,
-                        offered: std::sync::atomic::AtomicBool::new(false),
-                    };
-                    let device = ADBTcpDevice::new_with_keys_control_and_auth_observer(
-                        addr,
-                        &key_path,
-                        &preferred,
-                        !allow_key_creation,
-                        control.clone(),
-                        &|| {
-                            authorization.public_key_sent();
-                            if let Some(observation) = &observation { observation.offer(); }
-                        },
-                    );
-                    let offered = authorization.offered();
-                    drop(authorization);
-                    device.map_err(|error| (error, offered))
-                }
-                ConnectAuth::SignaturesOnly => ADBTcpDevice::new_with_keys_and_control_signing_only(
-                    addr,
-                    &key_path,
-                    &preferred,
-                    !allow_key_creation,
-                    control.clone(),
-                )
-                .map_err(|error| (error, false)),
-            };
-            let mut device = device.map_err(|(error, offered)| {
-                if let Some(observation) = &observation { observation.auth_error(&error); }
-                if matches!(error, RustADBError::KeyNotAllowed) {
-                    tracing::info!(serial = %serial, "wireless connect: the TV has not allowed these keys yet");
-                    ConnectFailure::NotAllowed
-                } else if offered {
-                    tracing::info!(serial = %serial, error = %error, "wireless connect ended without approval");
-                    ConnectFailure::NotApproved(connect_error_message(&error))
-                } else {
-                    tracing::warn!(serial = %serial, error = %error, "wireless connect failed");
-                    ConnectFailure::Failed(match auth {
-                        ConnectAuth::OfferPublicKey => connect_error_message(&error),
-                        ConnectAuth::SignaturesOnly => quiet_connect_error_message(&error),
-                    })
-                }
-            })?;
-            if let Some(observation) = &observation { observation.authenticated(device.accepted_key()); }
-            let hardware_id = if let Some(expected_id) = expected_id {
-                // The old socket remains published until the candidate proves
-                // its identity. A queued command must never reach a replacement TV.
-                let budget = control.remaining()
-                    .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-                let actual_id = query_hardware_id(&mut device, budget)
-                    .map_err(|error| ConnectFailure::Failed(connect_error_message(&error)))?
-                    .ok_or(ConnectFailure::IdentityMismatch { changed: false })?;
-                if actual_id != expected_id {
-                    return Err(ConnectFailure::IdentityMismatch { changed: true });
-                }
-                Some(actual_id)
-            } else if lanes.enabled() {
-                // Extra connections must prove they reach this same TV. One
-                // that reports no id only keeps its commands one at a time.
-                let budget = control.remaining()
-                    .map_err(|error| ConnectFailure::Failed(error.to_string()))?
-                    .min(LIVENESS_PROBE_TIMEOUT);
-                match query_hardware_id(&mut device, budget) {
-                    Ok(id) => id,
-                    Err(error) if is_fatal_transport_error(&error) => {
-                        return Err(ConnectFailure::Failed(connect_error_message(&error)));
-                    }
-                    Err(_) => None,
-                }
-            } else {
-                None
-            };
-            if !preferred.is_empty() {
-                tracing::debug!(
-                    serial = %serial,
-                    accepted_key = ?device.accepted_key(),
-                    preferred_keys = preferred.len(),
-                    "wireless connect authenticated"
+        // Phase B (handshake + optional hardware id probe, unlocked): runs off
+        // `conn` so a stalled approval wait cannot block disconnect or newer connects.
+        let requests_phase_b = requests.clone();
+        let lanes_phase_b = lanes.clone();
+        let control_phase_b = control.clone();
+        let serial_phase_b = serial.clone();
+        prepared = tokio::task::spawn_blocking(
+            move || -> Result<PreparedConnection, ConnectFailure> {
+                let mut observation = FinishAttemptOnDrop::new(
+                    audit.map(|audit| audit.start(origin, expected_id.as_deref())),
+                    operation,
                 );
-            }
-            if let (Some(observation), Some(hardware)) = (&mut observation, &hardware_id) { observation.verified(hardware); }
-            // A previous command may still own the connection mutex. Keep this
-            // wait inside the handshake budget without interrupting that command.
-            let mut guard = loop {
-                control
-                    .remaining()
-                    .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-                match conn.try_lock() {
-                    Ok(guard) => break guard,
-                    Err(std::sync::TryLockError::Poisoned(error)) => break error.into_inner(),
-                    Err(std::sync::TryLockError::WouldBlock) => {
-                        std::thread::sleep(Duration::from_millis(10));
+                let outcome = (|| {
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    control_phase_b
+                        .remaining()
+                        .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                    let key_provision = ensure_adb_key(&key_path, allow_key_creation)
+                        .map_err(ConnectFailure::Failed)?;
+                    if let Some(attempt) = observation.attempt.as_mut() {
+                        attempt.key_ready(&key_path, key_provision == KeyProvision::Created);
                     }
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    let device = match auth {
+                        ConnectAuth::OfferPublicKey => {
+                            // Offering the public key is what shows the TV's "Allow
+                            // debugging?" prompt; the persisted key is remembered after.
+                            let authorization = AuthorizationObservation {
+                                requests: requests_phase_b.clone(),
+                                request_id,
+                                offered: std::sync::atomic::AtomicBool::new(false),
+                            };
+                            let device = ADBTcpDevice::new_with_keys_control_and_auth_observer(
+                                addr,
+                                &key_path,
+                                &preferred,
+                                !allow_key_creation,
+                                control_phase_b.clone(),
+                                &|| {
+                                    authorization.public_key_sent();
+                                    if let Some(attempt) = &observation.attempt {
+                                        attempt.offer();
+                                    }
+                                },
+                            );
+                            let offered = authorization.offered();
+                            drop(authorization);
+                            device.map_err(|error| (error, offered))
+                        }
+                        ConnectAuth::SignaturesOnly => {
+                            ADBTcpDevice::new_with_keys_and_control_signing_only(
+                                addr,
+                                &key_path,
+                                &preferred,
+                                !allow_key_creation,
+                                control_phase_b.clone(),
+                            )
+                            .map_err(|error| (error, false))
+                        }
+                    };
+                    let mut device = device.map_err(|(error, offered)| {
+                        if let Some(attempt) = &observation.attempt {
+                            attempt.auth_error(&error);
+                        }
+                        if matches!(error, RustADBError::KeyNotAllowed) {
+                            tracing::info!(serial = %serial_phase_b, "wireless connect: the TV has not allowed these keys yet");
+                            ConnectFailure::NotAllowed
+                        } else if offered {
+                            tracing::info!(serial = %serial_phase_b, error = %error, "wireless connect ended without approval");
+                            ConnectFailure::NotApproved(connect_error_message(&error))
+                        } else {
+                            tracing::warn!(serial = %serial_phase_b, error = %error, "wireless connect failed");
+                            ConnectFailure::Failed(match auth {
+                                ConnectAuth::OfferPublicKey => connect_error_message(&error),
+                                ConnectAuth::SignaturesOnly => quiet_connect_error_message(&error),
+                            })
+                        }
+                    })?;
+                    if let Some(attempt) = &observation.attempt {
+                        attempt.authenticated(device.accepted_key());
+                    }
+                    let hardware_id = if let Some(expected_id) = expected_id {
+                        // The old socket remains published until the candidate proves
+                        // its identity. A queued command must never reach a replacement TV.
+                        let budget = control_phase_b
+                            .remaining()
+                            .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                        let actual_id = query_hardware_id(&mut device, budget)
+                            .map_err(|error| ConnectFailure::Failed(connect_error_message(&error)))?
+                            .ok_or(ConnectFailure::IdentityMismatch { changed: false })?;
+                        if actual_id != expected_id {
+                            return Err(ConnectFailure::IdentityMismatch { changed: true });
+                        }
+                        Some(actual_id)
+                    } else if lanes_phase_b.enabled() {
+                        // Extra connections must prove they reach this same TV. One
+                        // that reports no id only keeps its commands one at a time.
+                        let budget = control_phase_b
+                            .remaining()
+                            .map_err(|error| ConnectFailure::Failed(error.to_string()))?
+                            .min(LIVENESS_PROBE_TIMEOUT);
+                        match query_hardware_id(&mut device, budget) {
+                            Ok(id) => id,
+                            Err(error) if is_fatal_transport_error(&error) => {
+                                return Err(ConnectFailure::Failed(connect_error_message(&error)));
+                            }
+                            Err(_) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if !preferred.is_empty() {
+                        tracing::debug!(
+                            serial = %serial_phase_b,
+                            accepted_key = ?device.accepted_key(),
+                            preferred_keys = preferred.len(),
+                            "wireless connect authenticated"
+                        );
+                    }
+                    if let (Some(attempt), Some(hardware)) =
+                        (observation.attempt.as_mut(), &hardware_id)
+                    {
+                        attempt.verified(hardware);
+                    }
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    Ok(PreparedConnection {
+                        device,
+                        hardware_id,
+                        observation: observation.take(),
+                    })
+                })();
+                if let Err(ref error) = outcome {
+                    let canceled = lock_recovering(&requests_phase_b).check(request_id).is_err();
+                    let mismatch = match error {
+                        ConnectFailure::IdentityMismatch { changed } => Some(*changed),
+                        _ => None,
+                    };
+                    observation.finish(false, canceled, mismatch);
                 }
-            };
-            // Cancellation and publication share this short lock. No socket
-            // I/O holds it, so a pending handshake can be invalidated promptly.
-            let requests = lock_recovering(&requests);
-            requests.check(request_id).map_err(ConnectFailure::Failed)?;
-            device
-                .finish_connection()
-                .map_err(|e| ConnectFailure::Failed(connect_error_message(&e)))?;
-            // Replacing the handle drops the previous device, which closes
-            // its socket. Publish the identity only once the swap is done.
-            *guard = Some(Connection {
-                device,
-                serial: serial.clone(),
-                request_id,
-            });
-            lanes.bind(hardware_id.map(|hardware_id| lanes::Owner {
-                request_id,
-                address: addr,
+                outcome
+            },
+        )
+        .await
+        .map_err(|e| ConnectFailure::Failed(format!("wireless-adb task failed: {e}")))??;
+
+        // Phase C (publication): serialize with `conn` and `requests` (strict lock
+        // order `conn -> requests -> identity`) so disconnect cancels before swap.
+        let result = tokio::task::spawn_blocking(move || -> Result<String, ConnectFailure> {
+            let PreparedConnection {
+                mut device,
                 hardware_id,
-            }));
-            *lock_recovering(&identity) = Some(Identity {
-                request_id,
-                serial: serial.clone(),
-                host: host_owned,
-                port,
-            });
-            Ok(format!("Connected to {serial}."))
+                mut observation,
+            } = prepared;
+            let outcome = (|| -> Result<String, ConnectFailure> {
+                // A previous command may still own the connection mutex. Keep this
+                // wait inside the handshake budget without interrupting that command.
+                let mut guard = loop {
+                    lock_recovering(&requests)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    control
+                        .remaining()
+                        .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                    match conn.try_lock() {
+                        Ok(guard) => break guard,
+                        Err(std::sync::TryLockError::Poisoned(error)) => break error.into_inner(),
+                        Err(std::sync::TryLockError::WouldBlock) => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                    }
+                };
+                // Cancellation and publication share this short lock. No socket
+                // I/O holds it, so a pending handshake can be invalidated promptly.
+                let requests = lock_recovering(&requests);
+                requests.check(request_id).map_err(ConnectFailure::Failed)?;
+                device
+                    .finish_connection()
+                    .map_err(|e| ConnectFailure::Failed(connect_error_message(&e)))?;
+                // Replacing the handle drops the previous device, which closes
+                // its socket. Publish the identity only once the swap is done.
+                *guard = Some(Connection {
+                    device,
+                    serial: serial.clone(),
+                    request_id,
+                });
+                lanes.bind(hardware_id.map(|hardware_id| lanes::Owner {
+                    request_id,
+                    address: addr,
+                    hardware_id,
+                }));
+                *lock_recovering(&identity) = Some(Identity {
+                    request_id,
+                    serial: serial.clone(),
+                    host: host_owned,
+                    port,
+                });
+                Ok(format!("Connected to {serial}."))
             })();
-            if let Some(observation) = observation {
-                observation.finish(outcome.is_ok(), outcome.is_err() && lock_recovering(&requests).check(request_id).is_err(), match &outcome { Err(ConnectFailure::IdentityMismatch { changed }) => Some(*changed), _ => None });
-            }
+            let canceled =
+                outcome.is_err() && lock_recovering(&requests).check(request_id).is_err();
+            observation.finish(outcome.is_ok(), canceled, None);
             outcome
         })
         .await
@@ -1133,23 +1255,67 @@ impl WirelessAdb {
         requested_serial: Option<&str>,
         request_id: Option<u64>,
     ) -> Result<String, String> {
-        let _lifecycle = self.lifecycle.lock().await;
+        let operation = self.work()?;
+        let mut canceled_in_flight = false;
+        if request_id.is_none() {
+            let mut requests = lock_recovering(&self.requests);
+            let matches_in_flight = match requested_serial {
+                None => requests.in_flight_serial.is_some() || requests.control.is_some(),
+                Some(expected) => requests.in_flight_serial.as_deref() == Some(expected),
+            };
+            if matches_in_flight {
+                if let Some(control) = requests.control.take() {
+                    control.cancel();
+                }
+                requests.in_flight_serial = None;
+                requests.awaiting_authorization = false;
+                requests.canceled = true;
+                canceled_in_flight = true;
+            }
+            if let Some(expected) = requested_serial {
+                // Phase C checks `requests` and publishes `identity` together under
+                // `requests`, so after canceling an in-flight connect for `expected`,
+                // `expected` can only be published if it already owns `identity`.
+                let published_matches = lock_recovering(&self.identity)
+                    .as_ref()
+                    .is_some_and(|active| active.serial == expected);
+                if canceled_in_flight && !published_matches {
+                    return Ok("Disconnected.".to_string());
+                }
+            }
+        }
         // Dropping the device closes its socket; do it on a blocking thread.
         let conn = self.conn.clone();
         let identity = self.identity.clone();
         let requests = self.requests.clone();
         let lanes = self.lanes.clone();
         let requested_serial = requested_serial.map(str::to_string);
-        let operation = self.work()?;
         tokio::task::spawn_blocking(move || -> Result<(), String> {
             let _operation = operation;
             let mut guard = lock_recovering(&conn);
-            let requests = lock_recovering(&requests);
+            let mut requests = lock_recovering(&requests);
             if let Some(request_id) = request_id {
                 requests.check(request_id)?;
             }
+            if request_id.is_none()
+                && (requested_serial.is_none()
+                    || requests.in_flight_serial.as_deref() == requested_serial.as_deref())
+            {
+                if let Some(control) = requests.control.take() {
+                    control.cancel();
+                }
+                requests.in_flight_serial = None;
+                requests.awaiting_authorization = false;
+                requests.canceled = true;
+                canceled_in_flight = true;
+            }
             if let (Some(expected), Some(active)) = (requested_serial.as_deref(), guard.as_ref()) {
-                validate_requested_serial(&active.serial, expected)?;
+                if active.serial != expected {
+                    if canceled_in_flight {
+                        return Ok(());
+                    }
+                    validate_requested_serial(&active.serial, expected)?;
+                }
             }
             *guard = None;
             *lock_recovering(&identity) = None;
@@ -1919,12 +2085,18 @@ fn pair_error_message(error: &PairingError) -> String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyProvision {
+    Existing,
+    Created,
+}
+
 /// Generate a persistent 2048-bit RSA ADB identity (PKCS#8 PEM) at `path` if it
 /// does not already exist. adb_client reads this key for both the RSA AUTH
 /// handshake (legacy `:5555`) and the TLS client cert (Android-11), and its TLS
 /// upgrade path requires the file to be present on disk — so we create it up
 /// front rather than letting adb_client generate an ephemeral in-memory key.
-fn ensure_adb_key(path: &Path, allow_creation: bool) -> Result<(), String> {
+fn ensure_adb_key(path: &Path, allow_creation: bool) -> Result<KeyProvision, String> {
     ensure_adb_key_with(path, allow_creation, generate_identity_pem)
 }
 
@@ -1932,13 +2104,13 @@ fn ensure_adb_key_with(
     path: &Path,
     allow_creation: bool,
     generate: impl FnOnce() -> Result<Vec<u8>, String>,
-) -> Result<(), String> {
+) -> Result<KeyProvision, String> {
     static KEY_INITIALIZATION: Mutex<()> = Mutex::new(());
     let _initialization = lock_recovering(&KEY_INITIALIZATION);
     // Only a definite "not there" may create a key: a new key de-authorizes
     // every TV that trusted the old one, so a transient error must not.
     match path.try_exists() {
-        Ok(true) => return check_existing_key(path),
+        Ok(true) => return check_existing_key(path).map(|()| KeyProvision::Existing),
         Ok(false) => {}
         Err(e) => {
             return Err(format!(
@@ -1972,7 +2144,7 @@ fn ensure_adb_key_with(
         Ok(_) => {}
         // Another caller published one first; use it.
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return check_existing_key(path)
+            return check_existing_key(path).map(|()| KeyProvision::Existing);
         }
         Err(e) => return Err(format!("write ADB key: {}", e.error)),
     }
@@ -1981,7 +2153,7 @@ fn ensure_adb_key_with(
         let _ = dir.sync_all();
     }
     tracing::info!(path = %path.display(), "generated persistent ADB RSA key");
-    Ok(())
+    Ok(KeyProvision::Created)
 }
 
 /// Starts every error about a key file that exists but cannot be used, as
@@ -2489,7 +2661,10 @@ mod lifecycle_tests {
         let existing = temp.path().join("existing-key");
         let pem = std::fs::read(crate::connection_tests::fixture_key().path()).unwrap();
         std::fs::write(&existing, &pem).unwrap();
-        ensure_adb_key(&existing, false).unwrap();
+        assert_eq!(
+            ensure_adb_key(&existing, false).unwrap(),
+            KeyProvision::Existing
+        );
         assert_eq!(std::fs::read(existing).unwrap(), pem);
     }
 
@@ -2517,7 +2692,10 @@ mod lifecycle_tests {
         let key = temp.path().join("keys").join("adb_key");
         // The test key, so the suite does no slow debug-build RSA generation.
         let fixture = std::fs::read(crate::connection_tests::fixture_key().path()).unwrap();
-        ensure_adb_key_with(&key, true, || Ok(fixture.clone())).unwrap();
+        assert_eq!(
+            ensure_adb_key_with(&key, true, || Ok(fixture.clone())).unwrap(),
+            KeyProvision::Created
+        );
         assert_eq!(std::fs::read(&key).unwrap(), fixture);
         let names: Vec<_> = std::fs::read_dir(key.parent().unwrap())
             .unwrap()
@@ -2530,10 +2708,13 @@ mod lifecycle_tests {
             let mode = std::fs::metadata(&key).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0, "{mode:o}");
         }
-        ensure_adb_key_with(&key, true, || {
-            panic!("an existing key is never regenerated")
-        })
-        .unwrap();
+        assert_eq!(
+            ensure_adb_key_with(&key, true, || {
+                panic!("an existing key is never regenerated")
+            })
+            .unwrap(),
+            KeyProvision::Existing
+        );
         assert_eq!(std::fs::read(&key).unwrap(), fixture);
     }
 
