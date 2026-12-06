@@ -33,12 +33,13 @@ is unverified on hardware, so treat reports in those areas as likely real. New c
 under `## Unreleased`. `v2-2.5.0` (2026-11-04) completed the rename to ATV Optimizer (identifier
 `com.atvoptimizer.app`, Homebrew cask `atv-optimizer`).
 
-`mobile-v0.1.7` (2026-11-30, versionCode 1021, from `74c147a`) is the latest Android release: completed
-on Internal testing and on the Closed track `alpha`, which reaches testers once Google approves it.
-It went out with no "What's new"; its text is now `v2/mobile/store-listing/whats-new/0.1.7.txt`,
-for Mobile Play release's mode `notes` to set on both tracks (`v2/mobile/RELEASE.md`, "What's
-new"). #442 (repeated "Allow debugging?" prompts on a Shield) stays open: 0.1.7 carries the fixes
-and diagnostics, and the root cause is unconfirmed.
+`mobile-v0.1.8` (2026-12-06, versionCode 1027, from `7209fc41`) is the latest Android release:
+completed on Internal testing and on the Closed track `alpha`, with its What's new, and it reaches
+testers once Google approves it. It adds the experimental screen view on Remote, the cellular-only
+setup warning, Pro before pairing, the one-sheet bug report and the opt-in upload of unreviewed
+preinstalled apps. Play's Data safety form must cover that upload (`v2/mobile/DATA-INVENTORY.md`);
+that is the owner's call in Play Console. #469 (direct-adb/mobile polish) missed it. #442 (repeated
+"Allow debugging?" prompts on a Shield) stays open: the root cause is unconfirmed.
 
 Shipped in 2.5.0 or live on the server side:
 
