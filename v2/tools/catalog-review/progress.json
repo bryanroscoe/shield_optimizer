@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-06",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -1912,6 +1912,98 @@
       ],
       "primary_evidence_limit": "Setting/sample documentation does not establish exact deployed vendor components, callers, removal safety or recovery across firmware.",
       "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same exact identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD; final diff review found no actionable findings."
+    },
+    "com.sony.dtv.bivlinfo": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-06",
+      "reconsider_after": "2027-01-05",
+      "reason": "Pinned sources describe BIVL content lists feeding Discover; UR3 keeps it in a one-day, owner-choice commented block. Sony BIV registration/termination documentation does not bind this exact Android package to isolated functionality. Components, callers, complete disable/uninstall consequences, recovery and enforceable firmware scope remain unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-06.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 1,
+        "note_profiles": 1
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb-us/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-ur3/debloat.txt#L144",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-43x8000g/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8000g-hk/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8307c/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x7500-cn/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8509c/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xe8596/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf7596/debloat.txt#L81",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf8096/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf8096/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x9300d/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w800d/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w800c/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w805c/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kj-55x9300d/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x805g-br/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850c/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850d/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-65x900f/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x805g-sa/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x900e/debloat.txt#L33"
+      ],
+      "primary_evidence": [
+        "https://www.sony.com/electronics/support/articles/00014823",
+        "https://www.sony.com/electronics/support/articles/00138027"
+      ],
+      "primary_evidence_limit": "Feature documentation does not establish exact deployed package implementation, dependencies, full disable/removal consequences or recovery.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
+    },
+    "com.sony.dtv.discovery": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-06",
+      "reconsider_after": "2027-01-05",
+      "reason": "Pinned sources describe the Discover content bar; BRAVIA 4K GB S54 firmware reports its persistent process still starts after disable and reboot. Sony documents content/channel selection and model/year/OTA-dependent behavior but no exact-package component/caller or removal/recovery contract. Complete effects and enforceable optional-only firmware scope remain unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-06.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 0,
+        "note_profiles": 2
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb-us/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-43x8000g/debloat.txt#L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8000g-hk/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8307c/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x7500-cn/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8509c/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xe8596/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf7596/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf8096/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf8096/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x9300d/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w800d/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L62",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w800c/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w805c/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kj-55x9300d/debloat.txt#L37",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x805g-br/debloat.txt#L46",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850c/debloat.txt#L46",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850d/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-65x900f/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x805g-sa/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x900e/debloat.txt#L32"
+      ],
+      "primary_evidence": [
+        "https://helpguide.sony.net/tv/dusltn1/v1/en-003/01-03_03.html",
+        "https://www.sony.com/electronics/support/articles/00203663"
+      ],
+      "primary_evidence_limit": "Feature documentation does not establish exact deployed package implementation, dependencies, full disable/removal consequences or recovery.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
     }
   }
 }
