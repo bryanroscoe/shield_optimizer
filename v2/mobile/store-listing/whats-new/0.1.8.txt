@@ -1,3 +1,3 @@
-New: setup tells you when your phone is on mobile data alone, so you know to join the TV's Wi-Fi. Buy Pro or restore a purchase before connecting a TV. Report a bug is one sheet with Send, Email and GitHub, and debug logs are colored. Preinstalled apps the catalog doesn't know can be sent to the developer for review, only when you choose. Newer CleanYourTV lists, now 537 devices, plus stronger core-package and Home guards.
+New: an experimental screen view on Remote (turn it on in More › Settings). Setup warns when your phone is on mobile data alone. Buy or restore Pro before connecting a TV. Report a bug is one sheet with Send, Email and GitHub. Preinstalled apps the catalog doesn't know can be sent for review, only when you choose. 537 CleanYourTV device lists and stronger core-package and Home guards.
 
-Fixes: tidier setup screens; the find-remote button no longer moves.
+Fixes: tidier setup screens; display scaling is marked advanced; the find-remote button no longer moves.
