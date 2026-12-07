@@ -64,8 +64,8 @@
     },
     {
       "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MOOQ1", "device": "tarzan" },
-      "tier": "supported",
-      "note": "Supported: 14 installs; 97.3% of 147 actions worked in the last 30 days."
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 98.2% of 56 actions worked."
     },
     {
       "match": { "manufacturer": "Xiaomi", "model_prefix": "MIBOX3", "device": "once" },
@@ -104,8 +104,8 @@
     },
     {
       "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-AFKR0", "device": "jaws" },
-      "tier": "supported",
-      "note": "Supported: 12 installs; 100% of 86 actions worked in the last 30 days."
+      "tier": "beta",
+      "note": "Early reports from 10 installs: 85.7% of 49 actions worked."
     },
     {
       "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K VH2", "device": "BRAVIA_VH2" },
@@ -218,29 +218,9 @@
       "note": "Early reports from 3 installs: 91.7% of 12 actions worked."
     },
     {
-      "match": { "manufacturer": "TCL", "model_prefix": "Smart TV Pro", "device": "G08" },
-      "tier": "supported",
-      "note": "Supported: 47 installs; 96.1% of 518 actions worked in the last 30 days."
-    },
-    {
-      "match": { "manufacturer": "TCL", "model_prefix": "Smart TV Pro", "device": "BeyondTV4" },
-      "tier": "supported",
-      "note": "Supported: 13 installs; 96.2% of 78 actions worked in the last 30 days."
-    },
-    {
-      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K VH21", "device": "BRAVIA_VH21" },
-      "tier": "beta",
-      "note": "Early reports from 12 installs: 96.8% of 31 actions worked."
-    },
-    {
-      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MSSP1", "device": "nino" },
-      "tier": "beta",
-      "note": "Early reports from 9 installs: 95.7% of 47 actions worked."
-    },
-    {
       "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K VH22", "device": "BRAVIA_VH22" },
       "tier": "beta",
-      "note": "Early reports from 8 installs: 95% of 140 actions worked."
+      "note": "Early reports from 8 installs: 89.3% of 149 actions worked."
     },
     {
       "match": { "manufacturer": "Philips", "model_prefix": "TPM191E" },
@@ -250,27 +230,12 @@
     {
       "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K GB", "device": "BRAVIA_ATV2" },
       "tier": "beta",
-      "note": "Early reports from 6 installs: 97.1% of 34 actions worked."
-    },
-    {
-      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K AE1", "device": "BRAVIA_AE_M6L" },
-      "tier": "beta",
-      "note": "Early reports from 4 installs: 100% of 5 actions worked."
-    },
-    {
-      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MOOR2", "device": "venom" },
-      "tier": "beta",
-      "note": "Early reports from 4 installs: 100% of 10 actions worked."
-    },
-    {
-      "match": { "manufacturer": "Xiaomi", "model_prefix": "MiTV-MSSP0", "device": "amelie" },
-      "tier": "beta",
-      "note": "Early reports from 4 installs: 90.2% of 61 actions worked."
+      "note": "Early reports from 6 installs: 86.8% of 38 actions worked."
     },
     {
       "match": { "manufacturer": "Expressluck", "model_prefix": "Thomson TV", "device": "guandu" },
       "tier": "beta",
-      "note": "Early reports from 3 installs: 100% of 20 actions worked."
+      "note": "Early reports from 3 installs: 90.9% of 22 actions worked."
     },
     {
       "match": { "manufacturer": "Haier", "model_prefix": "Haier Android TV DVB2K", "device": "broadway" },
@@ -280,17 +245,12 @@
     {
       "match": { "manufacturer": "Hisense", "model_prefix": "HiSmartTV A4", "device": "xiaoyushan" },
       "tier": "beta",
-      "note": "Early reports from 3 installs: 97.7% of 43 actions worked."
+      "note": "Early reports from 3 installs: 95.5% of 44 actions worked."
     },
     {
       "match": { "manufacturer": "KTC", "model_prefix": "2K SMART TV", "device": "jagalchi" },
       "tier": "beta",
-      "note": "Early reports from 3 installs: 84.2% of 19 actions worked."
-    },
-    {
-      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K 2015", "device": "SVP-DTV15" },
-      "tier": "beta",
-      "note": "Early reports from 3 installs: 100% of 6 actions worked."
+      "note": "Early reports from 3 installs: 80% of 20 actions worked."
     },
     {
       "match": { "manufacturer": "TCL" },
