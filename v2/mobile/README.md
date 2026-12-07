@@ -56,9 +56,10 @@ CI runs all three on every pull request and every push to `main` that touches `v
 
 ## Device verification & open gates
 
-The app is in Google Play closed testing on real Android phones, and the browser suite exercises the
-real Svelte screens against a mocked Tauri layer. Remaining physical-device verification gates are
-tracked in GitHub issues ([#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
+The app is on [Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)
+and runs on real Android phones, and the browser suite exercises the real Svelte screens against a
+mocked Tauri layer. User setup: [`SETUP-GUIDE.md`](SETUP-GUIDE.md). Remaining physical-device
+verification gates are tracked in GitHub issues ([#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
 [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105),
 [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)), including Android 11+ code
 pairing against a real adbd ([`PAIRING-PLAN.md`](PAIRING-PLAN.md)) and the app-restart report

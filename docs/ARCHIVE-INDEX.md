@@ -45,5 +45,5 @@ given.
 | `v2/mobile/BACKLOG.md` | Historical ordered mobile task queue; remaining open engineering and device-pass follow-ups moved to GitHub issues #459 and #460 | `git show e9475983:v2/mobile/BACKLOG.md` |
 | `v2/mobile/FREE-SETTINGS-UNDO-DESIGN.md` | Unimplemented proposal for bounded Free settings undo on mobile; tracked in GitHub issue #459 | `git show e9475983:v2/mobile/FREE-SETTINGS-UNDO-DESIGN.md` |
 | `v2/mobile/FAST-REMOTE-PLAN.md` | Mobile scrcpy control-channel plan (Phases 1–3 shipped; remaining Phase 4 physical checks tracked in GitHub issue #460) | `git show e9475983:v2/mobile/FAST-REMOTE-PLAN.md` |
-| `v2/mobile/SHARING.md` | Pre-launch closed-testing rollout and Google Group creation playbook (superseded by live closed test, `v2/mobile/TESTER-GUIDE.md`, and `v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md`) | `git show e9475983:v2/mobile/SHARING.md` |
+| `v2/mobile/SHARING.md` | Pre-launch closed-testing rollout and Google Group creation playbook (superseded by the closed test, `v2/mobile/TESTER-GUIDE.md` (now `v2/mobile/SETUP-GUIDE.md`), and `v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md`) | `git show e9475983:v2/mobile/SHARING.md` |
 

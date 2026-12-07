@@ -56,10 +56,11 @@ Rounding follows how Play already writes prices in that currency (4.99, 4.90 or 
   France, Italy and the UK. Senegal and Lebanon use the IMF's 2025 figures.
 - **Floor.** Nothing goes under US $1: Egypt, Laos, Nigeria, Nepal and Sierra Leone sit on it.
 
-## The $1 special
+## The $1 special (ended 2026-12-04)
 
-`special_price` is what the beta offer `beta-test-80` charges in each region: US $1 at today's
-rate, rounded the same way (0.99 in the US, INR 95, EUR 0.99), never above the base price. It
+`special_price` is what the beta offer `beta-test-80` charges in each region while it runs: US $1
+at the CSV's exchange rates, rounded the same way (0.99 in the US, INR 95, EUR 0.99), never above
+the base price. The offer has ended (below), so the column matters only if it is extended. It
 used to be 80% off, which on these prices would have dropped to $0.20 in places, so `--apply`
 turns it into a fixed amount off each region instead. Play refuses a zero discount and mixed
 discount types, so the five floor regions leave the offer; buyers there pay the same ~$1 base

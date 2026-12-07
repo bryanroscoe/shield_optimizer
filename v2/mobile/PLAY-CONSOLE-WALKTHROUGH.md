@@ -23,8 +23,13 @@ clicks). **AGENT** means a coding agent does it in the repo or on the build mach
 
 ## One-page checklist
 
-Critical path: **payments profile verification** and **12 closed testers opted in for 14
-consecutive days**. Both run on Google's clock, so start them first.
+**Status, 2026-12-07:** the closed test (Phase 4) is done and production access was applied for
+(6.1). Next owner step: 6.2, once Google approves. The boxes in Phases 0-3 and 5 weren't ticked as
+those steps happened; Play Console is the record for them. Later releases follow
+[RELEASE.md, Production releases](RELEASE.md#production-releases).
+
+Critical path at the start: **payments profile verification** and **12 closed testers opted in
+for 14 consecutive days**. Both ran on Google's clock.
 
 **Phase 0: today (owner, about 1 hour, plus waiting on Google)**
 - [ ] 0.1 Account checks done on the Console Home page: device verification, identity, contact email and phone
@@ -51,16 +56,16 @@ consecutive days**. Both run on Google's clock, so start them first.
   `atvopt_pro_support_1` and `atvopt_pro_support_2` never created
 - [ ] 3.4 License testers added (owner and non-supporter testers who will try purchases)
 
-**Phase 4: closed test, which starts the 14-day clock (owner)**
-- [ ] 4.1 Closed testing track: tester email list, feedback email, same AAB, rolled out, release published
-- [ ] 4.2 Opt-in link sent to every tester; 12 or more confirmed opted in. Day 1 = `<<date>>`
-- [ ] 4.3 Purchase test script (RELEASE.md §6) passed on a Play-installed build
+**Phase 4: closed test, which starts the 14-day clock (owner). Done.**
+- [x] 4.1 Closed testing track: tester email list, feedback email, same AAB, rolled out, release published
+- [x] 4.2 Opt-in link sent to every tester; 12 or more opted in for 14 days, so production access could be applied for on 2026-12-07
+- [x] 4.3 Purchase test script (RELEASE.md §6) passed on a Play-installed build
 
 **Phase 5: supporters' Pro (owner)**
 - [ ] 5.1 Promo codes created for `atvopt_pro` (500 per quarter at most) and one sent to each supporter
 
 **Phase 6: production (owner, from day 15)**
-- [ ] 6.1 Production access applied for from the Dashboard (review usually takes 7 days or less)
+- [x] 6.1 Production access applied for from the Dashboard on 2026-12-07 (review usually takes 7 days or less)
 - [ ] 6.2 Production release rolled out after approval
 
 ---
@@ -203,6 +208,9 @@ Then store `~/keys/atv-optimizer-upload.jks`, the store password and the key pas
 1Password, and tell the agent where the item is. Never commit any of it.
 
 ### 0.4 Recruit testers. OWNER (send today, collect while Phases 1-3 run)
+
+Done: recruiting ended when production access was applied for on 2026-12-07. Kept for the record;
+don't send this message again.
 
 You need **at least 12 people** opted in for **14 consecutive days**. Aim for 15-20, because
 anyone who leaves early resets their own count and Google may ask for more testing if engagement
@@ -608,6 +616,10 @@ Help: <https://support.google.com/googleplay/android-developer/answer/6062777>,
 
 ## Phase 4: closed testing, the 14-day clock
 
+Done: the closed test ran on the track `alpha` with the `atv-optimizer-testers` Google Group, and
+production access was applied for on 2026-12-07. The track and the Group stay: every `mobile-v*`
+tag still releases there first, so the closed testers keep getting builds early.
+
 ### 4.1 Create the closed track. OWNER
 
 1. **Test and release > Testing > Closed testing** > the default track > **Manage track**.
@@ -696,6 +708,8 @@ Don't look for the redemption in **Order management**: promo-code purchases have
 
 ### 6.1 Apply for production access. OWNER (day 15 or later)
 
+Applied for on 2026-12-07.
+
 1. **Dashboard** > the production-access task. Google says you apply "from the Dashboard" once
    the criteria are met; the exact button label isn't documented.
 2. Answer the three sections: **About your closed test** (how testers were recruited, i.e. Ko-fi
@@ -709,19 +723,23 @@ Help: <https://support.google.com/googleplay/android-developer/answer/14151465>
 **Done when:** Google approves (usually within 7 days). If it asks for more testing, keep the
 closed track running.
 
-### 6.2 Release to production. OWNER, with an AGENT build
+### 6.2 Release to production. OWNER
 
-1. AGENT: build a fresh AAB with a new `versionCode` if anything changed (RELEASE.md).
-2. **Test and release > Production > Create new release** > add the AAB > notes > **Next** >
-   **Save** > send for review. Choose a staged rollout percentage if offered. For a first
-   production release the button reads **Start rollout to production**.
+1. Pick the release to promote: the latest `mobile-v*` build that has been tested on the closed
+   track. Don't rebuild it for production; an AGENT tags a new version first only if something
+   has to change (RELEASE.md).
+2. **Test and release > Production > Create new release** > **Add from library** > that
+   versionCode > notes (its `store-listing/whats-new/<version>.txt`) > **Next** > **Save** >
+   send for review. Choose a staged rollout percentage if offered. For a first production release
+   the button reads **Start rollout to production**.
 3. **Production > Countries / regions**: add all countries, at minimum all 27 EU states (EU
    geo-blocking, requirements table). Production keeps its own list: on 2026-11-22 the API showed
    `alpha` with 177 countries and `production` with none, because nothing had been released there.
    After the rollout starts, run **Actions > Play EU geo-blocking check** and confirm it passes.
 4. Watch the pre-launch report and **Order management** for the first real orders.
 
-**Done when:** the listing is live and a non-tester account can buy Pro.
+**Done when:** the listing is live and a non-tester account can buy Pro. Every later production
+release follows [RELEASE.md, Production releases](RELEASE.md#production-releases).
 
 ---
 

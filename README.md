@@ -39,21 +39,15 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 
 ## Get the Android app
 
-ATV Optimizer for Android is in a **Google Play closed test**. Use the **same Google account** for all three steps:
-
-1. **[Join the tester group](https://groups.google.com/g/atv-optimizer-testers)** — click **Join group**.
-2. **[Opt in to the test](https://play.google.com/apps/testing/com.atvoptimizer.mobile)** — click **Become a tester**.
-3. **[Install from Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** on your phone or tablet.
-
-Please stay opted in for at least **14 consecutive days**. For TV setup and what to try, see the **[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
+**[Get ATV Optimizer on Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** for your Android phone or tablet. It's a free download. For TV setup and what to try first, see the **[setup guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
 
 | Plan | Price | Included |
 |---|---|---|
 | **Free** | Free | Connect and check your TV · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · re-enable apps and **Emergency recovery** |
-| **Pro** | One-time **US $1** during beta *(US $4.99 at launch, no subscription)* | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
+| **Pro** | One-time **US $4.99** (local prices in other regions), no subscription | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
 
 > [!TIP]
-> **Beta pricing:** Pro is discounted to **US $1** during the closed test (regularly US $4.99 at launch; Google Play charges real money even during the test). You don't need Pro to test connecting, the remote, apps, diagnostics, files, or Emergency recovery. [Ko-fi supporters](https://ko-fi.com/bryanroscoe) receive a Google Play promo code for Pro — leave a note or message on Ko-fi, redeem the code, and open the app within 3 days (tap **More → Restore purchases** if it doesn't show right away).
+> **Ko-fi supporters get Pro free:** [Ko-fi supporters](https://ko-fi.com/bryanroscoe) receive a Google Play promo code for Pro. Leave a note or message on Ko-fi, redeem the code, and open the app within 3 days (tap **More → Restore purchases** if it doesn't show right away).
 
 *Pro owners also see an optional in-app tip jar that unlocks nothing extra.* Prefer a computer? The **[desktop app](#desktop-app)** is completely free for macOS, Windows and Linux.
 
