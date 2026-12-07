@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-06",
+  "updated_at": "2026-12-07",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -2004,6 +2004,510 @@
       ],
       "primary_evidence_limit": "Feature documentation does not establish exact deployed package implementation, dependencies, full disable/removal consequences or recovery.",
       "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, pinned observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
+    },
+    "com.homwee.help": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-07",
+      "reconsider_after": "2027-01-06",
+      "reason": "Pinned source calls this help/e-manual, but primary vendor documentation does not map the exact package to its components, Settings/help entry points, dependencies, disable/uninstall consequences or recovery. Optional-only applicability across the observed firmware cannot be enforced; hold rather than infer from its name.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-07.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aiwa-ai-pont-sa/debloat.txt#L100",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-735/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-750/debloat.txt#L28",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-760/debloat.txt#L81",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e65-730/debloat.txt#L37",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/bpl-32h-e5341/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-ai-pont/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-gtvu65/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-m75q10s/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-u43qm8v/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/dexp-a651/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/engy-ai-pont/debloat.txt#L53",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/impex-evoq-4k/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kogan-gtvu65kg/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kunft-k8415h40f/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/liberton-ltv-24h01at/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/noblex-db58x7550/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ok-ai-pont-ikebukuro/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/peaq-ptv43aqu-5023c/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rca-ai-pont/debloat.txt#L91",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/strong-srt-43ud6593/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tdsystems-ch17f40s-redwood/debloat.txt#L19",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tuvio-td43ufbcv5/debloat.txt#L86"
+      ],
+      "source_contexts": [
+        {
+          "profile": "aiwa-ai-pont-sa",
+          "upstream_context": {
+            "tv": "AIWA AI PONT SA (Changhong, osaka, ISDB86AW)",
+            "os": "Google TV 14",
+            "brand": "AIWA",
+            "notes": "Anoki ACR, ambient mode, partner auto-installs, Homwee store/help; setupwraith before launcherx; Live TV is tvcenter (the input player stays black); remote source button is KEY_G, not mapped yet; config.json puts TV ao vivo first; firmware updater kept"
+          }
+        },
+        {
+          "profile": "benq-e55-735",
+          "upstream_context": {
+            "tv": "BenQ E55-735 (Changhong AI PONT, DVB96BQ)",
+            "os": "Google TV 14",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Anoki ACR, Google TV recommendations; wireless-debugging pairing, setupwraith, deep-standby notes"
+          }
+        },
+        {
+          "profile": "benq-e55-750",
+          "upstream_context": {
+            "tv": "BenQ E55-750 (Changhong AI PONT, DVB96BQ)",
+            "os": "Google TV (Android 11)",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Google TV recommendations and ambient mode; no ACR on this firmware; setupwraith, screensaver handover; the folder carries a second list for the Impex 4K (India, DVB96IP, Android 11), `debloat-impex-4k.txt`"
+          }
+        },
+        {
+          "profile": "benq-e55-760",
+          "upstream_context": {
+            "tv": "BenQ E55-760 (Changhong AI PONT, GTVU64BQ, board alimos)",
+            "os": "Google TV 14",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Anoki ACR, Ginga/MHEG, Google TV recommendations; launcherx kept with stock_home_redirect and key_filter false (gear button and the volume ramp together); Assistant content search needs launcherx's home screen, so it and the redirect cannot both work; no Wireless debugging on Ethernet and port 5555 never opens; USB host-only; setupwraith owns the Wi-Fi; gdch mediaplayer is a TV_INPUT false positive; gear is keycode 83 scancode 240, not its MSC_SCAN"
+          }
+        },
+        {
+          "profile": "benq-e65-730",
+          "upstream_context": {
+            "tv": "BenQ E65-730 (Changhong AI PONT, longshan)",
+            "os": "Android TV 11",
+            "brand": "BenQ",
+            "notes": "Changhong AI PONT platform (ro.product.model reports AI PONT); Homwee store, help and app updater, recommendation rows, ambient screensaver; list adapted from `examples/chiq-ai-pont/debloat.txt`, from the owner's run reported in #2473"
+          }
+        },
+        {
+          "profile": "bpl-32h-e5341",
+          "upstream_context": {
+            "tv": "BPL 32H-E5341 (Changhong AI PONT, osaka, DVB86BL)",
+            "os": "Android TV 11 (Google TV home)",
+            "brand": "BPL",
+            "notes": "Partner auto-installs, Homwee store/help/app updater, data-saver VPN, ambient screensaver, setupwraith off; Assistant, mirroring and Play Movies left commented as personal choice; firmware updater and `com.mediatek.android.leanbacklauncher.partnercustomizer` kept; no network-debugging toggle, USB debugging opens port 5555"
+          }
+        },
+        {
+          "profile": "chiq-ai-pont",
+          "upstream_context": {
+            "tv": "CHiQ AI PONT (DVB93CQ); also OK. ODL 43951UC-TAB (DVB93KO), Changhong AI PONT (ikebukuro)",
+            "os": "Android TV 11",
+            "brand": "CHiQ",
+            "notes": "Anoki ACR, FAST channels, AI PONT, Homwee services; [same-firmware OK. and ikebukuro unit notes and test limits](chiq-ai-pont/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-gtvu65",
+          "upstream_context": {
+            "tv": "CHiQ AI PONT (Changhong GTVU65, dangni, MediaTek mt5867); also CHiQ L32FM10V",
+            "os": "Google TV 14",
+            "brand": "CHiQ",
+            "notes": "Google ad services and auto-installs, Anoki ACR opt-in, Homwee store/help; 1 GB; setupwraith must go (RecoveryActivity component cannot be disabled alone); MediaTek partnercustomizer safe to disable (reboot-checked); [L32FM10V second unit: Wireless debugging only, Canali TV as Live TV, gear-key trade](chiq-gtvu65/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-m75q10s",
+          "upstream_context": {
+            "tv": "CHiQ M75Q10S 75\" 4K (Changhong \"AI PONT MAX FF\", G4FFDVB87, ventura, MediaTek mt5889)",
+            "os": "Google TV 14",
+            "brand": "CHiQ",
+            "notes": "Homwee vendor layer on CVTE/MediaTek mt5889, same UKNV firmware family as sharp-aquos-tve23a: Anoki ACR, ad services, Homwee store/help, partnercustomizer and partnersetup, calendar/health/dynsystem/wallpaperbackup/tts; setupwraith must go with launcherx (RecoveryActivity); 19 packages; [same-day notes: Wi-Fi owned by the system user, gear and app keys die with launcherx, nothing re-enabled at boot](chiq-m75q10s/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-u43qm8v",
+          "upstream_context": {
+            "tv": "CHiQ U43QM8V 43\" (Changhong AI PONT, DVB99CQ, changi)",
+            "os": "Google TV 11",
+            "brand": "CHiQ",
+            "notes": "Android 11 changi build with the launcherx Home, unlike chiq-ai-pont: Homwee store/help and the app updater (com.homwee.upgrade, a different package from the kept firmware updater com.homwee.dmt.upgrade), Google partner auto-installs, feedback, calendar sync, Prime Video, WBD, iQIYI, YouTube Music and Play Games; Assistant and setupwraith off, Chromecast, mirroring, ambient screensaver, Netflix, YouTube and Disney+ kept; 13 packages; no Anoki ACR, FAST channel app or AI PONT portal on this unit; setupwraith owned the saved Wi-Fi until the network was re-joined; gear prints MSC_SCAN 000c009f and settings_key_keycodes [83] opened Settings"
+          }
+        },
+        {
+          "profile": "dexp-a651",
+          "upstream_context": {
+            "tv": "DEXP A651 (Changhong AI PONT, longshan); also Hyundai AI PONT (H-LED50QBU7500)",
+            "os": "Android TV 14",
+            "brand": "DEXP",
+            "notes": "Anoki ACR, FAST channels, AI PONT, Homwee store/help, partner setup; homwee.upgrade kept as the RuStore installer, and the factory RuStore 1.36 shows an empty catalog until updated from rustore.ru; `com.google.android.tv.remote.service` kept, it is the voice remote's mic bridge; HomeKeyService (power_on_home) costs volume key repeat: [notes, same-firmware Hyundai units and their test limits](dexp-a651/README.md)"
+          }
+        },
+        {
+          "profile": "engy-ai-pont",
+          "upstream_context": {
+            "tv": "ENGY AI PONT (DVB64; Changhong build, set reports CHiQ, device alimos)",
+            "os": "Google TV 14",
+            "brand": "ENGY",
+            "notes": "Changhong AI PONT platform, sibling of the RCA, Aiwa and CHiQ sets; Homwee store and help, Anoki ACR, Play Games, karaoke, the SABA downloader and setupwraith off; firmware updates, screen mirroring, Assistant, Chromecast, Live TV and the input menu kept"
+          }
+        },
+        {
+          "profile": "impex-evoq-4k",
+          "upstream_context": {
+            "tv": "Impex evoQ 4K (Changhong, GTVU64IP, board alimos, MediaTek mt5896), India",
+            "os": "Google TV 14",
+            "brand": "Impex",
+            "notes": "Same board as benq-e55-760 on UKN3 firmware; Anoki ACR, Google ad services and auto-installs, feedback, Homwee store/help, Ginga; setupwraith owns the Wi-Fi; Wireless debugging only; IR gear button is evdev 498, and a key helper costs the volume ramp; AdGuard DNS validates; reboot-checked"
+          }
+        },
+        {
+          "profile": "kogan-gtvu65kg",
+          "upstream_context": {
+            "tv": "Kogan Google TV (Changhong CHiQ AI PONT, GTVU65KG, dangni, MediaTek mt5867), Australia",
+            "os": "Google TV 14",
+            "brand": "Kogan",
+            "notes": "Same board as chiq-gtvu65 on UKN3 firmware; Google ad services and auto-installs, feedback, Homwee store/help; Homwee screenshare packages are the AirPlay receiver (keep for iPhones); Chromecast, voice, OTA kept; AdGuard DNS validates; debloat only; reboot-checked"
+          }
+        },
+        {
+          "profile": "kunft-k8415h40f",
+          "upstream_context": {
+            "tv": "KUNFT K8415H40F (Changhong AI PONT, redwood, DVB92KT)",
+            "os": "Android TV 11",
+            "brand": "KUNFT",
+            "notes": "Homwee portal/store/tools and installers, recommendations; no ACR or FAST app on this build; partnercustomizer, imageplayer (AirPlay) and both updaters kept; cold boot opens Live TV, fixed with power_on_home_always + key_filter false (held volume keeps ramping)"
+          }
+        },
+        {
+          "profile": "liberton-ltv-24h01at",
+          "upstream_context": {
+            "tv": "Liberton LTV 24H01AT (Liberton, built by Changhong, device redwood), Ukraine",
+            "os": "Android TV 11",
+            "brand": "Liberton",
+            "notes": "Homwee-layer redwood list adapted from `rca-ai-pont` for a tvlauncher build: brand portal, store, silent installer, TV Manager, vendor updaters kept (commented out), sponsored rows, Google feedback, Alexa, preloads; voice assistant and Chromecast kept; `com.google.android.marvin.talkback` is refused by the firmware (SecurityException, left enabled); Input, mic and all remote buttons work; cold boot opens Live TV, standby wake goes Home; config.json dock: Kyivstar TV, Netflix, YouTube, Spotify; reboot-checked"
+          }
+        },
+        {
+          "profile": "noblex-db58x7550",
+          "upstream_context": {
+            "tv": "Noblex DB58X7550 (Changhong AI PONT, ISDB93CH, sindorim, MediaTek m7322), Argentina",
+            "os": "Android TV 11",
+            "brand": "Noblex",
+            "notes": "Based on chiq-ai-pont; AI PONT portal, recommendation rows, partner auto-installs, Homwee store/help/app updater and TV Manager; no ACR on this firmware; partnercustomizer and the firmware updater kept; casting and streaming apps left as comments; power_on_home_always with key_filter false, same-day test: [notes](noblex-db58x7550/README.md)"
+          }
+        },
+        {
+          "profile": "ok-ai-pont-ikebukuro",
+          "upstream_context": {
+            "tv": "OK. AI PONT (Changhong, ikebukuro, MediaTek), Italy; also Nikkei DVB91NK; also Saba SA40S67A9",
+            "os": "Android TV 11",
+            "brand": "OK.",
+            "notes": "Same platform as chiq-ai-pont: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Chromecast, Miracast and unused streaming apps off by choice; 720p, 0.9 GB; setupwraith does not claim HOME here and is left alone; remote buttons work without tvlauncher; config.json has the dock; `com.homwee.dmt.upgrade` crashes on its own (firmware), kept; reboot-checked; second unit Nikkei DVB91NK, same firmware, batch 5 and README.md; Saba re-badge: smaller subset, Disney+ and Multi Screen Share retained ([notes](ok-ai-pont-ikebukuro/README.md#saba-sa40s67a9-re-badge-unit))"
+          }
+        },
+        {
+          "profile": "peaq-ptv43aqu-5023c",
+          "upstream_context": {
+            "tv": "PEAQ PTV 43AQU-5023C (Changhong, reports OK. AI PONT, dundas, MediaTek m7332)",
+            "os": "Android TV 11",
+            "brand": "PEAQ",
+            "notes": "First PEAQ list, same platform as ok-ai-pont-ikebukuro: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Ambient, Prime Video and Media Player off by choice; Chromecast and Miracast kept; 1080p, 1.3 GB; setupwraith owns the Wi-Fi network and does not claim HOME, left alone; remote buttons work without tvlauncher; config.json has the dock; reboot-checked; a TD Systems re-badge (dundas, RTM7.230903.112) with no Anoki package ran the list with Chromecast and mirroring off as well, reboot-checked"
+          }
+        },
+        {
+          "profile": "rca-ai-pont",
+          "upstream_context": {
+            "tv": "RCA AI PONT SA (Changhong, redwood, ISDB92RC; also sold as realme 40-inch, AIWA AW32B4SMG, CHiQ AI PONT DVB92CQ and ERGO DVB92YC)",
+            "os": "Android 14",
+            "brand": "RCA",
+            "notes": "Homwee store/tools (incl. chtvmanager) and installers, Anoki ACR, FAST channels (re-enabled by firmware at boot); keep partnercustomizer (crash-loops tv.service); 1 GB; AIWA variant notes (updaters kept, Live TVx back at every boot, config.json); CHiQ DVB92CQ variant: Wi-Fi owner android.uid.system (setupwraith stays), OTA/USB/mirroring/TTS kept, cold boot Live TV fixed with power_on_home (#1445), cltv.fast returns on boot; ERGO DVB92YC variant: setupwraith owned the Wi-Fi (kept), Bluetooth LE remote, power_on_home, memory before/after"
+          }
+        },
+        {
+          "profile": "strong-srt-43ud6593",
+          "upstream_context": {
+            "tv": "STRONG SRT 43UD6593 (Changhong, reports AI PONT, dundas, MediaTek m7332)",
+            "os": "Android TV 11",
+            "brand": "STRONG",
+            "notes": "Same platform and firmware as peaq-ptv43aqu-5023c: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Prime Video, Chromecast and Miracast kept; 1080p, 1.3 GB; setupwraith owns the Wi-Fi network and is left alone; config.json has the dock; reboot-checked"
+          }
+        },
+        {
+          "profile": "tdsystems-ch17f40s-redwood",
+          "upstream_context": {
+            "tv": "TD Systems (Changhong, redwood, DVB92TD, CH17F40S)",
+            "os": "Android 14",
+            "brand": "TD Systems",
+            "notes": "Homwee store/tools (incl. chtvmanager), Anoki ACR, FAST channels; stock tvlauncher; Live TV is com.mediatek.wwtv.tvcenter; firmware updates and Miracast kept; AdGuard Private DNS supported"
+          }
+        },
+        {
+          "profile": "tuvio-td43ufbcv5",
+          "upstream_context": {
+            "tv": "Tuvio TD43UFBCV5 / TD50UFBCV5 (Changhong AI PONT, DVB96, MediaTek m7632), Russia",
+            "os": "Google TV 14",
+            "brand": "Tuvio",
+            "notes": "Same platform and firmware as the BenQ E55-735: Anoki ACR, adservices/federated compute, Google feedback, Homwee store/help, Google TV recommendations (TD43 only) and dreamx; Netflix, Prime Video, YouTube Music off by choice on both units; casting/mirroring and USB media kept on TD43, off by choice on TD50, all optional entries commented out; partnersetup off on TD50 only (optional); voice, Play Store, Live TV, HDMI and remote pairing kept; setupwraith owned the saved Wi-Fi (forget and re-join first); Home moves only once launcherx is disabled; MediaTek partnercustomizer re-enabled by the TD43 firmware, left enabled on TD50; Settings scancode 498, key helper left off to keep volume repeat; AdGuard DNS tested on TD43 only; 1.9 / 1.8 GB; both reboot-checked; TD50 config.json dock and unit notes in README.md"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://www.benq.com/zh-tw/tv/4k-qled/e55-750/spec.html"
+      ],
+      "primary_evidence_limit": "BenQ specifies Google Play Store on E55-750 but does not map either exact Homwee package or document removal/dependency/recovery behavior. Exact-package searches did not find primary implementation evidence; absence in search is not proof of absence.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
+    },
+    "com.homwee.store": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-07",
+      "reconsider_after": "2027-01-06",
+      "reason": "Pinned source describes a Changhong app store and, on KUNFT/BPL, retail-demo receiver/service. Primary vendor documentation does not establish the exact implementation, installer/updater/demo dependencies, complete disable/uninstall consequences or recovery. Google Play availability does not establish that this vendor package is dispensable; firmware scope remains unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-07.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aiwa-ai-pont-sa/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-735/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-750/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-760/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e65-730/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/bpl-32h-e5341/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-ai-pont/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-gtvu65/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-m75q10s/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-u43qm8v/debloat.txt#L62",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/dexp-a651/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/engy-ai-pont/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/impex-evoq-4k/debloat.txt#L58",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kogan-gtvu65kg/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kunft-k8415h40f/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/liberton-ltv-24h01at/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/noblex-db58x7550/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ok-ai-pont-ikebukuro/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/peaq-ptv43aqu-5023c/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rca-ai-pont/debloat.txt#L90",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/strong-srt-43ud6593/debloat.txt#L29",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tdsystems-ch17f40s-redwood/debloat.txt#L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tuvio-td43ufbcv5/debloat.txt#L85"
+      ],
+      "source_contexts": [
+        {
+          "profile": "aiwa-ai-pont-sa",
+          "upstream_context": {
+            "tv": "AIWA AI PONT SA (Changhong, osaka, ISDB86AW)",
+            "os": "Google TV 14",
+            "brand": "AIWA",
+            "notes": "Anoki ACR, ambient mode, partner auto-installs, Homwee store/help; setupwraith before launcherx; Live TV is tvcenter (the input player stays black); remote source button is KEY_G, not mapped yet; config.json puts TV ao vivo first; firmware updater kept"
+          }
+        },
+        {
+          "profile": "benq-e55-735",
+          "upstream_context": {
+            "tv": "BenQ E55-735 (Changhong AI PONT, DVB96BQ)",
+            "os": "Google TV 14",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Anoki ACR, Google TV recommendations; wireless-debugging pairing, setupwraith, deep-standby notes"
+          }
+        },
+        {
+          "profile": "benq-e55-750",
+          "upstream_context": {
+            "tv": "BenQ E55-750 (Changhong AI PONT, DVB96BQ)",
+            "os": "Google TV (Android 11)",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Google TV recommendations and ambient mode; no ACR on this firmware; setupwraith, screensaver handover; the folder carries a second list for the Impex 4K (India, DVB96IP, Android 11), `debloat-impex-4k.txt`"
+          }
+        },
+        {
+          "profile": "benq-e55-760",
+          "upstream_context": {
+            "tv": "BenQ E55-760 (Changhong AI PONT, GTVU64BQ, board alimos)",
+            "os": "Google TV 14",
+            "brand": "BenQ",
+            "notes": "Homwee store/help, Anoki ACR, Ginga/MHEG, Google TV recommendations; launcherx kept with stock_home_redirect and key_filter false (gear button and the volume ramp together); Assistant content search needs launcherx's home screen, so it and the redirect cannot both work; no Wireless debugging on Ethernet and port 5555 never opens; USB host-only; setupwraith owns the Wi-Fi; gdch mediaplayer is a TV_INPUT false positive; gear is keycode 83 scancode 240, not its MSC_SCAN"
+          }
+        },
+        {
+          "profile": "benq-e65-730",
+          "upstream_context": {
+            "tv": "BenQ E65-730 (Changhong AI PONT, longshan)",
+            "os": "Android TV 11",
+            "brand": "BenQ",
+            "notes": "Changhong AI PONT platform (ro.product.model reports AI PONT); Homwee store, help and app updater, recommendation rows, ambient screensaver; list adapted from `examples/chiq-ai-pont/debloat.txt`, from the owner's run reported in #2473"
+          }
+        },
+        {
+          "profile": "bpl-32h-e5341",
+          "upstream_context": {
+            "tv": "BPL 32H-E5341 (Changhong AI PONT, osaka, DVB86BL)",
+            "os": "Android TV 11 (Google TV home)",
+            "brand": "BPL",
+            "notes": "Partner auto-installs, Homwee store/help/app updater, data-saver VPN, ambient screensaver, setupwraith off; Assistant, mirroring and Play Movies left commented as personal choice; firmware updater and `com.mediatek.android.leanbacklauncher.partnercustomizer` kept; no network-debugging toggle, USB debugging opens port 5555"
+          }
+        },
+        {
+          "profile": "chiq-ai-pont",
+          "upstream_context": {
+            "tv": "CHiQ AI PONT (DVB93CQ); also OK. ODL 43951UC-TAB (DVB93KO), Changhong AI PONT (ikebukuro)",
+            "os": "Android TV 11",
+            "brand": "CHiQ",
+            "notes": "Anoki ACR, FAST channels, AI PONT, Homwee services; [same-firmware OK. and ikebukuro unit notes and test limits](chiq-ai-pont/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-gtvu65",
+          "upstream_context": {
+            "tv": "CHiQ AI PONT (Changhong GTVU65, dangni, MediaTek mt5867); also CHiQ L32FM10V",
+            "os": "Google TV 14",
+            "brand": "CHiQ",
+            "notes": "Google ad services and auto-installs, Anoki ACR opt-in, Homwee store/help; 1 GB; setupwraith must go (RecoveryActivity component cannot be disabled alone); MediaTek partnercustomizer safe to disable (reboot-checked); [L32FM10V second unit: Wireless debugging only, Canali TV as Live TV, gear-key trade](chiq-gtvu65/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-m75q10s",
+          "upstream_context": {
+            "tv": "CHiQ M75Q10S 75\" 4K (Changhong \"AI PONT MAX FF\", G4FFDVB87, ventura, MediaTek mt5889)",
+            "os": "Google TV 14",
+            "brand": "CHiQ",
+            "notes": "Homwee vendor layer on CVTE/MediaTek mt5889, same UKNV firmware family as sharp-aquos-tve23a: Anoki ACR, ad services, Homwee store/help, partnercustomizer and partnersetup, calendar/health/dynsystem/wallpaperbackup/tts; setupwraith must go with launcherx (RecoveryActivity); 19 packages; [same-day notes: Wi-Fi owned by the system user, gear and app keys die with launcherx, nothing re-enabled at boot](chiq-m75q10s/README.md)"
+          }
+        },
+        {
+          "profile": "chiq-u43qm8v",
+          "upstream_context": {
+            "tv": "CHiQ U43QM8V 43\" (Changhong AI PONT, DVB99CQ, changi)",
+            "os": "Google TV 11",
+            "brand": "CHiQ",
+            "notes": "Android 11 changi build with the launcherx Home, unlike chiq-ai-pont: Homwee store/help and the app updater (com.homwee.upgrade, a different package from the kept firmware updater com.homwee.dmt.upgrade), Google partner auto-installs, feedback, calendar sync, Prime Video, WBD, iQIYI, YouTube Music and Play Games; Assistant and setupwraith off, Chromecast, mirroring, ambient screensaver, Netflix, YouTube and Disney+ kept; 13 packages; no Anoki ACR, FAST channel app or AI PONT portal on this unit; setupwraith owned the saved Wi-Fi until the network was re-joined; gear prints MSC_SCAN 000c009f and settings_key_keycodes [83] opened Settings"
+          }
+        },
+        {
+          "profile": "dexp-a651",
+          "upstream_context": {
+            "tv": "DEXP A651 (Changhong AI PONT, longshan); also Hyundai AI PONT (H-LED50QBU7500)",
+            "os": "Android TV 14",
+            "brand": "DEXP",
+            "notes": "Anoki ACR, FAST channels, AI PONT, Homwee store/help, partner setup; homwee.upgrade kept as the RuStore installer, and the factory RuStore 1.36 shows an empty catalog until updated from rustore.ru; `com.google.android.tv.remote.service` kept, it is the voice remote's mic bridge; HomeKeyService (power_on_home) costs volume key repeat: [notes, same-firmware Hyundai units and their test limits](dexp-a651/README.md)"
+          }
+        },
+        {
+          "profile": "engy-ai-pont",
+          "upstream_context": {
+            "tv": "ENGY AI PONT (DVB64; Changhong build, set reports CHiQ, device alimos)",
+            "os": "Google TV 14",
+            "brand": "ENGY",
+            "notes": "Changhong AI PONT platform, sibling of the RCA, Aiwa and CHiQ sets; Homwee store and help, Anoki ACR, Play Games, karaoke, the SABA downloader and setupwraith off; firmware updates, screen mirroring, Assistant, Chromecast, Live TV and the input menu kept"
+          }
+        },
+        {
+          "profile": "impex-evoq-4k",
+          "upstream_context": {
+            "tv": "Impex evoQ 4K (Changhong, GTVU64IP, board alimos, MediaTek mt5896), India",
+            "os": "Google TV 14",
+            "brand": "Impex",
+            "notes": "Same board as benq-e55-760 on UKN3 firmware; Anoki ACR, Google ad services and auto-installs, feedback, Homwee store/help, Ginga; setupwraith owns the Wi-Fi; Wireless debugging only; IR gear button is evdev 498, and a key helper costs the volume ramp; AdGuard DNS validates; reboot-checked"
+          }
+        },
+        {
+          "profile": "kogan-gtvu65kg",
+          "upstream_context": {
+            "tv": "Kogan Google TV (Changhong CHiQ AI PONT, GTVU65KG, dangni, MediaTek mt5867), Australia",
+            "os": "Google TV 14",
+            "brand": "Kogan",
+            "notes": "Same board as chiq-gtvu65 on UKN3 firmware; Google ad services and auto-installs, feedback, Homwee store/help; Homwee screenshare packages are the AirPlay receiver (keep for iPhones); Chromecast, voice, OTA kept; AdGuard DNS validates; debloat only; reboot-checked"
+          }
+        },
+        {
+          "profile": "kunft-k8415h40f",
+          "upstream_context": {
+            "tv": "KUNFT K8415H40F (Changhong AI PONT, redwood, DVB92KT)",
+            "os": "Android TV 11",
+            "brand": "KUNFT",
+            "notes": "Homwee portal/store/tools and installers, recommendations; no ACR or FAST app on this build; partnercustomizer, imageplayer (AirPlay) and both updaters kept; cold boot opens Live TV, fixed with power_on_home_always + key_filter false (held volume keeps ramping)"
+          }
+        },
+        {
+          "profile": "liberton-ltv-24h01at",
+          "upstream_context": {
+            "tv": "Liberton LTV 24H01AT (Liberton, built by Changhong, device redwood), Ukraine",
+            "os": "Android TV 11",
+            "brand": "Liberton",
+            "notes": "Homwee-layer redwood list adapted from `rca-ai-pont` for a tvlauncher build: brand portal, store, silent installer, TV Manager, vendor updaters kept (commented out), sponsored rows, Google feedback, Alexa, preloads; voice assistant and Chromecast kept; `com.google.android.marvin.talkback` is refused by the firmware (SecurityException, left enabled); Input, mic and all remote buttons work; cold boot opens Live TV, standby wake goes Home; config.json dock: Kyivstar TV, Netflix, YouTube, Spotify; reboot-checked"
+          }
+        },
+        {
+          "profile": "noblex-db58x7550",
+          "upstream_context": {
+            "tv": "Noblex DB58X7550 (Changhong AI PONT, ISDB93CH, sindorim, MediaTek m7322), Argentina",
+            "os": "Android TV 11",
+            "brand": "Noblex",
+            "notes": "Based on chiq-ai-pont; AI PONT portal, recommendation rows, partner auto-installs, Homwee store/help/app updater and TV Manager; no ACR on this firmware; partnercustomizer and the firmware updater kept; casting and streaming apps left as comments; power_on_home_always with key_filter false, same-day test: [notes](noblex-db58x7550/README.md)"
+          }
+        },
+        {
+          "profile": "ok-ai-pont-ikebukuro",
+          "upstream_context": {
+            "tv": "OK. AI PONT (Changhong, ikebukuro, MediaTek), Italy; also Nikkei DVB91NK; also Saba SA40S67A9",
+            "os": "Android TV 11",
+            "brand": "OK.",
+            "notes": "Same platform as chiq-ai-pont: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Chromecast, Miracast and unused streaming apps off by choice; 720p, 0.9 GB; setupwraith does not claim HOME here and is left alone; remote buttons work without tvlauncher; config.json has the dock; `com.homwee.dmt.upgrade` crashes on its own (firmware), kept; reboot-checked; second unit Nikkei DVB91NK, same firmware, batch 5 and README.md; Saba re-badge: smaller subset, Disney+ and Multi Screen Share retained ([notes](ok-ai-pont-ikebukuro/README.md#saba-sa40s67a9-re-badge-unit))"
+          }
+        },
+        {
+          "profile": "peaq-ptv43aqu-5023c",
+          "upstream_context": {
+            "tv": "PEAQ PTV 43AQU-5023C (Changhong, reports OK. AI PONT, dundas, MediaTek m7332)",
+            "os": "Android TV 11",
+            "brand": "PEAQ",
+            "notes": "First PEAQ list, same platform as ok-ai-pont-ikebukuro: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Ambient, Prime Video and Media Player off by choice; Chromecast and Miracast kept; 1080p, 1.3 GB; setupwraith owns the Wi-Fi network and does not claim HOME, left alone; remote buttons work without tvlauncher; config.json has the dock; reboot-checked; a TD Systems re-badge (dundas, RTM7.230903.112) with no Anoki package ran the list with Chromecast and mirroring off as well, reboot-checked"
+          }
+        },
+        {
+          "profile": "rca-ai-pont",
+          "upstream_context": {
+            "tv": "RCA AI PONT SA (Changhong, redwood, ISDB92RC; also sold as realme 40-inch, AIWA AW32B4SMG, CHiQ AI PONT DVB92CQ and ERGO DVB92YC)",
+            "os": "Android 14",
+            "brand": "RCA",
+            "notes": "Homwee store/tools (incl. chtvmanager) and installers, Anoki ACR, FAST channels (re-enabled by firmware at boot); keep partnercustomizer (crash-loops tv.service); 1 GB; AIWA variant notes (updaters kept, Live TVx back at every boot, config.json); CHiQ DVB92CQ variant: Wi-Fi owner android.uid.system (setupwraith stays), OTA/USB/mirroring/TTS kept, cold boot Live TV fixed with power_on_home (#1445), cltv.fast returns on boot; ERGO DVB92YC variant: setupwraith owned the Wi-Fi (kept), Bluetooth LE remote, power_on_home, memory before/after"
+          }
+        },
+        {
+          "profile": "strong-srt-43ud6593",
+          "upstream_context": {
+            "tv": "STRONG SRT 43UD6593 (Changhong, reports AI PONT, dundas, MediaTek m7332)",
+            "os": "Android TV 11",
+            "brand": "STRONG",
+            "notes": "Same platform and firmware as peaq-ptv43aqu-5023c: Anoki ACR, AI PONT portal, Google recommendations, partner auto-installs, Homwee store/help, Google preloads; Assistant, Prime Video, Chromecast and Miracast kept; 1080p, 1.3 GB; setupwraith owns the Wi-Fi network and is left alone; config.json has the dock; reboot-checked"
+          }
+        },
+        {
+          "profile": "tdsystems-ch17f40s-redwood",
+          "upstream_context": {
+            "tv": "TD Systems (Changhong, redwood, DVB92TD, CH17F40S)",
+            "os": "Android 14",
+            "brand": "TD Systems",
+            "notes": "Homwee store/tools (incl. chtvmanager), Anoki ACR, FAST channels; stock tvlauncher; Live TV is com.mediatek.wwtv.tvcenter; firmware updates and Miracast kept; AdGuard Private DNS supported"
+          }
+        },
+        {
+          "profile": "tuvio-td43ufbcv5",
+          "upstream_context": {
+            "tv": "Tuvio TD43UFBCV5 / TD50UFBCV5 (Changhong AI PONT, DVB96, MediaTek m7632), Russia",
+            "os": "Google TV 14",
+            "brand": "Tuvio",
+            "notes": "Same platform and firmware as the BenQ E55-735: Anoki ACR, adservices/federated compute, Google feedback, Homwee store/help, Google TV recommendations (TD43 only) and dreamx; Netflix, Prime Video, YouTube Music off by choice on both units; casting/mirroring and USB media kept on TD43, off by choice on TD50, all optional entries commented out; partnersetup off on TD50 only (optional); voice, Play Store, Live TV, HDMI and remote pairing kept; setupwraith owned the saved Wi-Fi (forget and re-join first); Home moves only once launcherx is disabled; MediaTek partnercustomizer re-enabled by the TD43 firmware, left enabled on TD50; Settings scancode 498, key helper left off to keep volume repeat; AdGuard DNS tested on TD43 only; 1.9 / 1.8 GB; both reboot-checked; TD50 config.json dock and unit notes in README.md"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://www.benq.com/zh-tw/tv/4k-qled/e55-750/spec.html"
+      ],
+      "primary_evidence_limit": "BenQ specifies Google Play Store on E55-750 but does not map either exact Homwee package or document removal/dependency/recovery behavior. Exact-package searches did not find primary implementation evidence; absence in search is not proof of absence.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
     }
   }
 }
