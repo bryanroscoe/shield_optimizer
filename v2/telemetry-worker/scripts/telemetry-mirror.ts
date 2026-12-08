@@ -67,6 +67,7 @@ async function d1(sql: string, params: (string | number)[] = []): Promise<Row[]>
   return body.result[0].results;
 }
 
+process.umask(0o077);
 const db = new DatabaseSync(out);
 chmodSync(out, 0o600);
 db.exec("CREATE TABLE IF NOT EXISTS _mirror_schema (name TEXT PRIMARY KEY, sql TEXT NOT NULL)");
@@ -122,6 +123,10 @@ for (const table of ["agg_device_daily", "agg_error_daily"] as const) {
   const rows = await d1(`SELECT * FROM ${table} WHERE day >= ?1`, [from]);
   db.prepare(`DELETE FROM ${table} WHERE day >= ?`).run(from);
   insert(table, rows);
+  // The storage budget may delete the oldest aggregate days; drop them here too.
+  const first = (await d1(`SELECT day FROM ${table} ORDER BY day LIMIT 1`))[0]?.day ?? null;
+  if (first == null) db.exec(`DELETE FROM ${table}`);
+  else db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(first);
   console.error(`${table}: ${rows.length} rows from ${from || "the start"}`);
 }
 
