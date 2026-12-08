@@ -49,6 +49,11 @@ Shipped in 2.5.0 or live on the server side:
   their Send logs uploads are marked `-dev` and they send no automatic reports); repo secret `TELEMETRY_ADMIN_TOKEN` feeds the workflows below.
   Production details, where the secrets live (1Password item names only) and how to redeploy or
   rotate: [`v2/telemetry-worker/README.md`](v2/telemetry-worker/README.md#production).
+  **Never explore telemetry with SQL against the live D1.** Each aggregate over `events` reads
+  ~50k rows, the free plan allows 5M a day for the account, and running out stops ingest for the
+  rest of the UTC day (it happened on 2026-12-07). Copy it with
+  `v2/telemetry-worker/scripts/telemetry-mirror.ts` and query the copy
+  ([why and how](v2/telemetry-worker/README.md#analysis-queries-use-a-local-copy)).
 - **Device support tiers, anonymous telemetry and structured error codes** in both apps (#266).
   The tier list has one source of truth, `v2/crates/core/data/device-support.json`: the
   `support-tiers-sync` workflow pushes it live on merge, and the weekly `device-support-report`
