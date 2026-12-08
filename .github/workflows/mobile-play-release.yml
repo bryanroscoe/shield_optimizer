@@ -104,9 +104,9 @@ on:
         type: string
         default: ''
       rollout:
-        description: 'promote: percent of users (100 = everyone; less = staged, not for the first release). rollout: a higher percent, complete, halt or resume'
+        description: 'promote: percent of users (blank or 100 = everyone; less = staged, not for the first release). rollout (required): a higher percent, complete, halt or resume'
         type: string
-        default: '100'
+        default: ''
 
 permissions:
   contents: read
@@ -596,7 +596,11 @@ jobs:
             echo "::error::version_code must be a number or blank"
             exit 1
           fi
-          if [[ ! "$ROLLOUT" =~ ^([0-9]+(\.[0-9]+)?%?|complete|halt|resume)$ ]]; then
+          if [[ "$COMMAND" == rollout && -z "$ROLLOUT" ]]; then
+            echo "::error::Mode rollout needs rollout: a higher percentage, complete, halt or resume"
+            exit 1
+          fi
+          if [[ -n "$ROLLOUT" && ! "$ROLLOUT" =~ ^([0-9]+(\.[0-9]+)?%?|complete|halt|resume)$ ]]; then
             echo "::error::rollout must be a percentage, complete, halt or resume"
             exit 1
           fi
@@ -606,7 +610,7 @@ jobs:
           SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [[ "$COMMAND" == promote ]]; then
-            args=(promote --rollout "$ROLLOUT")
+            args=(promote --rollout "${ROLLOUT:-100}")
             if [[ -n "$VERSION_CODE" ]]; then args+=(--version-code "$VERSION_CODE"); fi
           else
             args=(rollout "$ROLLOUT")

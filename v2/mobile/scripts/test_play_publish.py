@@ -1037,8 +1037,9 @@ class SetNotes(unittest.TestCase):
 class FakeProduction(FakeTracks):
     """FakeTracks plus per-track country lists and Play's 'not sent for review' commit refusal."""
 
-    def __init__(self, tracks, countries=None, pending_console_changes=False, **kwargs):
+    def __init__(self, tracks, countries=None, pending_console_changes=False, in_review=False, **kwargs):
         super().__init__(tracks, **kwargs)
+        self.in_review = in_review
         self.countries = {'production': WORLD, 'alpha': WORLD} if countries is None else countries
         self.pending = pending_console_changes
         self.commit_queries = []
@@ -1053,6 +1054,9 @@ class FakeProduction(FakeTracks):
             if ':commit' in path:
                 query = path.split('?', 1)[1] if '?' in path else ''
                 self.commit_queries.append(query)
+                if self.in_review:
+                    self.requests.append((method, url, headers, body))
+                    return 400, json.dumps({'error': {'message': 'The app has changes in review.'}}).encode()
                 if self.pending and 'changesNotSentForReview=true' not in query:
                     self.requests.append((method, url, headers, body))
                     return 400, json.dumps({'error': {'message': 'Changes cannot be sent for review automatically. '
@@ -1085,7 +1089,7 @@ class Promote(unittest.TestCase):
         self.assertEqual(writes, [('POST', 'edits'), ('PUT', 'edits/e1/tracks/production'),
                                   ('POST', 'edits/e1:validate'), ('POST', 'edits/e1:commit'),
                                   ('POST', 'edits'), ('DELETE', 'edits/e2')])
-        self.assertEqual(fake.commit_queries, [''])
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW'])
         report = '\n'.join(lines)
         self.assertIn("promote '0.1.8 (1027)' [completed, versionCodes 1027] from alpha to production at 100%", report)
         self.assertIn('production now: no releases', report)
@@ -1156,6 +1160,7 @@ class Promote(unittest.TestCase):
 
     def test_bad_input_is_refused_before_any_request(self):
         for kwargs, pattern in [(dict(rollout='0'), 'above 0'), (dict(rollout='101'), 'at most 100'),
+                                (dict(rollout='0.001'), 'too close'), (dict(rollout='99.999'), 'too close'),
                                 (dict(rollout='lots'), 'not a percentage'), (dict(from_track='alpha,beta'), 'one testing'),
                                 (dict(from_track='production'), 'testing tracks first'),
                                 (dict(version_code=0), 'outside')]:
@@ -1172,8 +1177,32 @@ class Promote(unittest.TestCase):
         self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
         fake = FakeProduction(tester_tracks(), pending_console_changes=True)
         _, result = play.promote(client(fake), 1027, not_sent_for_review=True)
-        self.assertEqual(fake.commit_queries, ['changesNotSentForReview=true'])
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW&changesNotSentForReview=true'])
         self.assertIn('not sent for review: send it from Play Console', result)
+        self.assertEqual(fake.track('production')['releases'][0]['status'], 'completed')
+
+    def test_a_review_in_progress_changes_nothing(self):
+        fake = FakeProduction(tester_tracks(), in_review=True)
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed"):
+            play.promote(client(fake), 1027)
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_server_error_on_commit_is_an_unknown_outcome(self):
+        fake = FakeProduction(tester_tracks(), fail=lambda method, path: ':commit' in path)
+        with self.assertRaisesRegex(play.PlayError, 'whether Play applied the commit is unknown'):
+            play.promote(client(fake), 1027)
+
+    def test_a_failed_reread_after_the_commit_says_it_was_committed(self):
+        fake = FakeProduction(tester_tracks())
+
+        def fail_after_commit(method, url, headers, body, timeout):
+            if fake.commits and url.endswith('/edits') and method == 'POST':
+                raise OSError('network down')
+            return fake(method, url, headers, body, timeout)
+        with self.assertRaisesRegex(play.VerifyError, 'commit succeeded, but re-reading production failed'):
+            play.promote(play.Play(ACCOUNT, http=fail_after_commit, sign=lambda k, m: b's', clock=lambda: 1000), 1027)
         self.assertEqual(fake.track('production')['releases'][0]['status'], 'completed')
 
     def test_verification_failure_is_reported(self):
@@ -1235,6 +1264,16 @@ class Rollout(unittest.TestCase):
                                              (staged(), 'resume', 'not halted; nothing to resume')]:
             fake, _, result = self.run_rollout(production, action)
             self.assertEqual((result, fake.commits), (expected, 0))
+
+    def test_a_halted_full_release_can_only_resume(self):
+        full = [release('0.1.9 (1031)', [1031], 'halted')]
+        fake, _, _ = self.run_rollout(full, 'resume')
+        self.assertEqual(fake.track('production')['releases'], [release('0.1.9 (1031)', [1031])])
+        for action in ['50', 'complete']:
+            fake = FakeProduction([track('production', *full)])
+            with self.subTest(action=action), self.assertRaisesRegex(play.PlayError, 'halted full release'):
+                play.rollout(client(fake), action)
+            self.assertEqual(fake.commits, 0)
 
     def test_refusals_change_nothing(self):
         for production, action, pattern in [(staged(), '10', 'only goes up'), (staged(), '20', 'only goes up'),

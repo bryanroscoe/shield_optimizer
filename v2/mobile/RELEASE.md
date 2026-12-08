@@ -47,17 +47,20 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
 
 ### Production releases
 
-Production gets only a build the testers were sent: a release **completed on `alpha`**, promoted
-with the same versionCode, name and What's new, never rebuilt or uploaded again. It runs over the
+Production gets only a build the testers were sent: a release **completed on `alpha`** that
+Google has approved, promoted with the same versionCode, name and What's new, never rebuilt or
+uploaded again. It runs over the
 Play Developer API (`play-publish.py promote`), so no Play Console step is needed. Bryan decides
 when a build goes to production; any agent may run the promotion when he asks.
 
 ```sh
 # Play validates it, nothing is committed:
 gh workflow run mobile-play-release.yml --ref main -f mode=promote-dry-run -f version_code=1027
-# Release it: rollout 100 is everyone; less is a staged rollout (not for the app's first release).
-gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1027 -f rollout=20
-# A staged rollout afterwards: a higher percentage, complete, halt or resume.
+# Release it to everyone (rollout blank or 100). The app's first production release must be 100.
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1027
+# A later release can start staged, for example at 20%:
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1031 -f rollout=20
+# Then move it: a higher percentage, complete, halt or resume (required for mode rollout).
 gh workflow run mobile-play-release.yml --ref main -f mode=rollout -f rollout=50
 ```
 
@@ -70,11 +73,17 @@ locally with the service-account file:
   its own list in Play Console). A staged rollout keeps the release production serves now for
   everyone else; a new promotion replaces a staged or halted one.
 - The commit sends the release for Google's review, and it goes live when approved (managed
-  publishing is off). When Play Console holds changes nobody sent for review, Play refuses to
+  publishing is off). It asks Play to refuse while anything is still in review
+  (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`): Play's default would cancel that review and
+  resubmit it with production, so a tag's `alpha` release still in review could reach production
+  before Google approved it for testers. On that refusal nothing changes; run it again once
+  Publishing overview shows the review done. When Play Console holds changes nobody sent for review, Play refuses to
   send an API edit on its own; the error says so. Send or remove those changes in **Publishing
   overview**, or run the local command with `--not-sent-for-review` and then send everything from
   Publishing overview.
-- After a commit, a fresh edit re-reads production to confirm the release and its status.
+- After a commit, a fresh edit re-reads production to confirm the release and its status. A
+  server error on the commit, or a failed re-read, is reported as an unknown or committed outcome,
+  never as nothing done: re-running `promote` is safe (it refuses a build production already holds).
 - The service account needs Play's *Release to production, exclude devices, and use Play App
   Signing* permission (One-time setup, step 2). Without it Play answers "The caller does not have
   permission".

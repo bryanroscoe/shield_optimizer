@@ -164,7 +164,10 @@ class WorkflowCoverage(unittest.TestCase):
         self.assertIn('environment: google-play', production)
         self.assertIn('persist-credentials: false', production)
         self.assertIn('git merge-base --is-ancestor HEAD FETCH_HEAD', production)
-        self.assertIn('args=(promote --rollout "$ROLLOUT")', production)
+        self.assertIn('args=(promote --rollout "${ROLLOUT:-100}")', production)
+        self.assertIn('if [[ "$COMMAND" == rollout && -z "$ROLLOUT" ]]; then', production)
+        rollout_input = workflow.split('      rollout:\n', 1)[1].split('\n\n', 1)[0]
+        self.assertIn("default: ''", rollout_input)
         self.assertIn('args=(rollout "$ROLLOUT")', production)
         self.assertIn("DRY_RUN: ${{ endsWith(inputs.mode, '-dry-run') }}", production)
         for absent in ['build-play-release.py', 'play-publish.py upload', 'KEYSTORE', 'android-release-toolchain']:

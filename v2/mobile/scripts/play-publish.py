@@ -667,22 +667,27 @@ def geo_check(play):
 PRODUCTION = 'production'
 STAGED = ('inProgress', 'halted')
 NOT_SENT_FOR_REVIEW = 'changesNotSentForReview'
+# Play's default for a commit cancels whatever is in review and resubmits it with this edit, which
+# would send production a build Google hasn't approved for testers yet. Refuse instead.
+IN_REVIEW = 'changesInReviewBehavior=ERROR_IF_IN_REVIEW'
 
 
 def parse_percent(value):
-    """A rollout percentage (0 < p <= 100) as Play's userFraction-ready float, or PlayError."""
+    """A rollout percentage (0 < p <= 100) that Play can take as a userFraction, or PlayError."""
     try:
         percent = float(str(value).strip().rstrip('%'))
     except ValueError:
         raise PlayError(f'Rollout {value!r} is not a percentage (for example 20 or 100)') from None
     if not 0 < percent <= 100:
         raise PlayError(f'Rollout {value!r} must be above 0 and at most 100')
+    if percent < 100 and not 0 < round(percent / 100, 4) < 1:
+        raise PlayError(f'Rollout {value!r} is too close to 0 or 100 for a staged rollout')
     return percent
 
 
 def commit_edit(play, edit, not_sent_for_review=False, retry_hint=''):
-    """Commit an edit, explaining the two outcomes a person has to act on."""
-    query = f'?{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else ''
+    """Commit an edit without disturbing a review in progress, explaining what a person must do."""
+    query = f'?{IN_REVIEW}' + (f'&{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else '')
     try:
         play.call('POST', f'edits/{edit}:commit{query}')
     except PlayError as error:
@@ -691,11 +696,26 @@ def commit_edit(play, edit, not_sent_for_review=False, retry_hint=''):
                             'cannot be sent on its own: open Publishing overview and send or remove them, then run '
                             'again (or run again with --not-sent-for-review and send everything for review from '
                             'Publishing overview)', error.status) from None
+        if error.status is not None and error.status >= 500:
+            raise PlayError(f'{error}; whether Play applied the commit is unknown. {retry_hint}', error.status) from None
+        if error.status == 400 and any(word in str(error).lower() for word in ('review', 'precondition')):
+            raise PlayError(f'{error}. Something is still in Google\'s review (Publishing overview), such as the '
+                            'testing release itself; nothing was committed. Run again once the review is done',
+                            error.status) from None
         raise
     except Exception as error:
         # A timeout or dropped connection can arrive after Play applied the commit.
         raise PlayError(f'The commit request failed ({error}); whether Play applied it is unknown. '
                         f'{retry_hint}') from None
+
+
+def reread_production(play, lines):
+    """Production's releases through a fresh edit; after a commit, a failed read is no failed release."""
+    try:
+        return production_snapshot(play).get(PRODUCTION, {}).get('releases', [])
+    except Exception as error:
+        raise VerifyError(f'The commit succeeded, but re-reading production failed ({error}). Read it again '
+                          'before changing anything', lines) from None
 
 
 def production_snapshot(play):
@@ -716,6 +736,8 @@ def promote(play, version_code=None, from_track='alpha', rollout=100, dry_run=Fa
     Play allows no staged rollout for an app's first production release. Refused: a build that
     isn't completed on from_track, one at or below what production holds, and a production country
     list missing an EU state. Play validates the edit; dry_run discards it there, so nothing changes.
+    The commit fails, changing nothing, while anything is in Google's review, the testing release
+    included: production gets only a build Google has approved for testers.
     """
     sources = parse_tracks(from_track)
     if len(sources) != 1:
@@ -788,7 +810,7 @@ def promote(play, version_code=None, from_track='alpha', rollout=100, dry_run=Fa
     finally:
         if not committed:
             play.discard_edit(edit)
-    fresh = production_snapshot(play).get(PRODUCTION, {}).get('releases', [])
+    fresh = reread_production(play, lines)
     landed = [r for r in fresh if holds(r, codes[0])]
     if not landed or landed[0].get('status') != release['status']:
         raise VerifyError('The commit succeeded, but re-reading production through a fresh edit shows '
@@ -817,6 +839,8 @@ def rollout(play, action, dry_run=False, not_sent_for_review=False):
             raise PlayError(f'Production has no staged rollout to change (it has {held})')
         target = staged[0]
         before = describe_release(target) + (f' at {target["userFraction"]:.0%}' if target.get('userFraction') else '')
+        if target['status'] == 'halted' and not target.get('userFraction') and action not in ('halt', 'resume'):
+            raise PlayError(f'{before} is a halted full release: resume it, or promote a newer build')
         if action == 'complete' or percent == 100:
             target['status'] = 'completed'
             target.pop('userFraction', None)
@@ -828,12 +852,12 @@ def rollout(play, action, dry_run=False, not_sent_for_review=False):
         elif action == 'resume':
             if target['status'] != 'halted':
                 return [f'production: {before}'], 'not halted; nothing to resume'
-            target['status'] = 'inProgress'
+            target['status'] = 'inProgress' if target.get('userFraction') else 'completed'
         else:
             fraction = round(percent / 100, 4)
             if fraction <= float(target.get('userFraction') or 0):
-                raise PlayError(f'{before}: a rollout only goes up; give more than {float(target["userFraction"]):.0%}, '
-                                'or halt it')
+                raise PlayError(f'{before}: a rollout only goes up; give more than '
+                                f'{float(target.get("userFraction") or 0):.0%}, or halt it')
             target['userFraction'] = fraction
             target['status'] = 'inProgress'
         after = describe_release(target) + (f' at {target["userFraction"]:.0%}' if target.get('userFraction') else '')
@@ -848,7 +872,7 @@ def rollout(play, action, dry_run=False, not_sent_for_review=False):
         if not committed:
             play.discard_edit(edit)
     code = str(target['versionCodes'][0])
-    landed = [r for r in production_snapshot(play).get(PRODUCTION, {}).get('releases', []) if holds(r, code)]
+    landed = [r for r in reread_production(play, lines) if holds(r, code)]
     if not landed or landed[0].get('status') != target['status'] or \
             landed[0].get('userFraction') != target.get('userFraction'):
         raise VerifyError('The commit succeeded, but re-reading production through a fresh edit shows '
