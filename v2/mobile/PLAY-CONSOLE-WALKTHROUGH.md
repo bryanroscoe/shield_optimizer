@@ -709,17 +709,20 @@ Help: <https://support.google.com/googleplay/android-developer/answer/14151465>
 **Done when:** Google approves (usually within 7 days). If it asks for more testing, keep the
 closed track running.
 
-### 6.2 Release to production. OWNER, with an AGENT build
+### 6.2 Release to production. AGENT, when the OWNER asks
 
-1. AGENT: build a fresh AAB with a new `versionCode` if anything changed (RELEASE.md).
-2. **Test and release > Production > Create new release** > add the AAB > notes > **Next** >
-   **Save** > send for review. Choose a staged rollout percentage if offered. For a first
-   production release the button reads **Start rollout to production**.
-3. **Production > Countries / regions**: add all countries, at minimum all 27 EU states (EU
-   geo-blocking, requirements table). Production keeps its own list: on 2026-11-22 the API showed
-   `alpha` with 177 countries and `production` with none, because nothing had been released there.
-   After the rollout starts, run **Actions > Play EU geo-blocking check** and confirm it passes.
-4. Watch the pre-launch report and **Order management** for the first real orders.
+1. OWNER, once: give the service account *Release to production, exclude devices, and use Play
+   App Signing* (Users and permissions → the service account → App permissions → ATV Optimizer).
+2. OWNER, once: **Production > Countries / regions**: all countries, at minimum all 27 EU states
+   (EU geo-blocking, requirements table). Production keeps its own list, separate from `alpha`'s.
+   Done by 2026-12-08: the API showed 177 countries, every EU state included.
+3. AGENT: promote the build testers have, over the API (RELEASE.md, Production releases):
+   `mode=promote-dry-run`, then `mode=promote` with its versionCode. No new AAB: production gets
+   the bundle already completed on `alpha`. Play allows no staged rollout for the app's first
+   production release; later ones can start at a percentage and move with `mode=rollout`.
+4. AGENT: after the rollout starts, run **Actions > Play EU geo-blocking check** and confirm it
+   passes.
+5. Watch the pre-launch report and **Order management** for the first real orders.
 
 **Done when:** the listing is live and a non-tester account can buy Pro.
 

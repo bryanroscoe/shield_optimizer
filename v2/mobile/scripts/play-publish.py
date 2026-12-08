@@ -14,6 +14,10 @@ Subcommands:
             Validate the "What's new" files in v2/mobile/store-listing/whats-new (one version's,
             which must then exist, or all of them).
   geo-check Read-only: fail when a track or an active one-time product leaves out an EU state.
+  promote   Release a build already released to testers (completed on `alpha`) to production, with its
+            name and What's new, at 100% or as a staged rollout; no rebuild or upload.
+            `--dry-run` has Play validate it and commits nothing.
+  rollout   Change production's staged rollout: raise the percentage, complete, halt or resume.
   listing   Compare the store listing in v2/mobile/store-listing with Play (`listing diff`, read-only),
             or apply only what differs and commit it (`listing publish --confirm PACKAGE`).
 
@@ -298,7 +302,7 @@ def parse_tracks(track):
         if not re.fullmatch(r'[a-z0-9:_-]+', name):
             raise PlayError(f'Unexpected track id {name!r}: give track ids separated by commas, no spaces')
         if name == 'production' or name.endswith(':production'):
-            raise PlayError('This tool does not release to production; promote a tested release in Play Console')
+            raise PlayError('Builds go to testing tracks first; release a tested one to production with promote')
     if len(set(tracks)) != len(tracks):
         raise PlayError('A Play track is listed twice')
     return tracks
@@ -660,6 +664,198 @@ def geo_check(play):
     return lines, problems
 
 
+PRODUCTION = 'production'
+STAGED = ('inProgress', 'halted')
+NOT_SENT_FOR_REVIEW = 'changesNotSentForReview'
+
+
+def parse_percent(value):
+    """A rollout percentage (0 < p <= 100) as Play's userFraction-ready float, or PlayError."""
+    try:
+        percent = float(str(value).strip().rstrip('%'))
+    except ValueError:
+        raise PlayError(f'Rollout {value!r} is not a percentage (for example 20 or 100)') from None
+    if not 0 < percent <= 100:
+        raise PlayError(f'Rollout {value!r} must be above 0 and at most 100')
+    return percent
+
+
+def commit_edit(play, edit, not_sent_for_review=False, retry_hint=''):
+    """Commit an edit, explaining the two outcomes a person has to act on."""
+    query = f'?{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else ''
+    try:
+        play.call('POST', f'edits/{edit}:commit{query}')
+    except PlayError as error:
+        if NOT_SENT_FOR_REVIEW in str(error) and not not_sent_for_review:
+            raise PlayError(f'{error}. Play Console holds changes that were not sent for review, so this edit '
+                            'cannot be sent on its own: open Publishing overview and send or remove them, then run '
+                            'again (or run again with --not-sent-for-review and send everything for review from '
+                            'Publishing overview)', error.status) from None
+        raise
+    except Exception as error:
+        # A timeout or dropped connection can arrive after Play applied the commit.
+        raise PlayError(f'The commit request failed ({error}); whether Play applied it is unknown. '
+                        f'{retry_hint}') from None
+
+
+def production_snapshot(play):
+    edit = play.open_edit()
+    try:
+        return {t.get('track'): t for t in play.call('GET', f'edits/{edit}/tracks').get('tracks', [])}
+    finally:
+        play.discard_edit(edit)
+
+
+def promote(play, version_code=None, from_track='alpha', rollout=100, dry_run=False, not_sent_for_review=False):
+    """Release a build already released to testers to production, without rebuilding or uploading.
+
+    The build is the release holding version_code (default: the newest completed one) on
+    from_track, a testing track it was rolled out on, completed. Its name and What's new go with it.
+    rollout 100 releases it to everyone (status completed); below 100 is a staged rollout
+    (inProgress at that fraction) that keeps the release production serves now for everyone else.
+    Play allows no staged rollout for an app's first production release. Refused: a build that
+    isn't completed on from_track, one at or below what production holds, and a production country
+    list missing an EU state. Play validates the edit; dry_run discards it there, so nothing changes.
+    """
+    sources = parse_tracks(from_track)
+    if len(sources) != 1:
+        raise PlayError('Promote from one testing track')
+    source = sources[0]
+    percent = parse_percent(rollout)
+    if version_code is not None and not 0 < int(version_code) <= MAX_VERSION_CODE:
+        raise PlayError(f'versionCode {version_code} is outside 1..{MAX_VERSION_CODE}')
+    edit = play.open_edit()
+    committed = False
+    try:
+        listed = {t.get('track'): t for t in play.call('GET', f'edits/{edit}/tracks').get('tracks', [])}
+        tested = [r for r in listed.get(source, {}).get('releases', []) if r.get('status') == 'completed']
+        if version_code is None:
+            if not tested:
+                raise PlayError(f'Track {source} has no completed release to promote')
+            chosen = max(tested, key=lambda r: max(int(c) for c in r.get('versionCodes', ['0'])))
+        else:
+            code = str(int(version_code))
+            matched = [r for r in listed.get(source, {}).get('releases', []) if holds(r, code)]
+            if not matched:
+                held = '; '.join(describe_release(r) for r in listed.get(source, {}).get('releases', [])) or 'no releases'
+                raise PlayError(f'Track {source} has no release with versionCode {code} (it has {held}). Release it '
+                                'to testers first: a mobile-v* tag does that')
+            chosen = matched[0]
+            if chosen.get('status') != 'completed':
+                raise PlayError(f'{describe_release(chosen)} on {source} is not completed: testers do not all have '
+                                'it yet, so it cannot go to production')
+        codes = [str(c) for c in chosen.get('versionCodes', [])]
+        top = max(int(c) for c in codes)
+        current = listed.get(PRODUCTION, {}).get('releases', [])
+        live = [int(c) for r in current for c in r.get('versionCodes', [])]
+        if live and top <= max(live):
+            raise PlayError(f'Production already holds versionCode {max(live)} ({"; ".join(describe_release(r) for r in current)}); '
+                            f'{top} is not newer. Use rollout to change a release already on production')
+        serving = [r for r in current if r.get('status') == 'completed']
+        if percent < 100 and not serving:
+            raise PlayError("Play allows no staged rollout for an app's first production release: use rollout 100")
+        gaps = play.eu_gaps(edit, PRODUCTION)
+        if gaps is None:
+            raise PlayError('Production has no country list. Set Test and release > Production > Countries / regions '
+                            '(at least every EU state) in Play Console first')
+        if gaps:
+            raise PlayError(f'Production is not available in {", ".join(gaps)}. The EU geo-blocking rule needs every '
+                            'EU state: add them in Play Console > Test and release > Production > Countries / regions')
+        release = {'name': chosen.get('name') or f'{codes[0]}', 'versionCodes': codes}
+        if chosen.get('releaseNotes'):
+            release['releaseNotes'] = copy.deepcopy(chosen['releaseNotes'])
+        if percent == 100:
+            release['status'] = 'completed'
+            releases = [release]
+        else:
+            release['status'] = 'inProgress'
+            release['userFraction'] = round(percent / 100, 4)
+            releases = [release] + [copy.deepcopy(r) for r in serving[:1]]
+        lines = [f'promote {describe_release(chosen)} from {source} to production at {percent:g}%']
+        lines += [f'production now: {describe_release(r)}' for r in current] or ['production now: no releases']
+        lines += [f'production after: {describe_release(r)}' + (f' at {r["userFraction"]:.0%}' if r.get('userFraction') else '')
+                  for r in releases]
+        notes = current_notes(release)
+        lines.append(f"What's new {NOTES_LANGUAGE}: " + (f'{notes_length(notes)} characters, from the {source} release'
+                                                         if notes else 'none'))
+        play.call('PUT', f'edits/{edit}/tracks/{PRODUCTION}', {'track': PRODUCTION, 'releases': releases})
+        play.call('POST', f'edits/{edit}:validate')
+        if dry_run:
+            return lines, 'dry run: Play validated the release; nothing was committed'
+        commit_edit(play, edit, not_sent_for_review,
+                    'Run promote --dry-run or read production before trying again')
+        committed = True
+    finally:
+        if not committed:
+            play.discard_edit(edit)
+    fresh = production_snapshot(play).get(PRODUCTION, {}).get('releases', [])
+    landed = [r for r in fresh if holds(r, codes[0])]
+    if not landed or landed[0].get('status') != release['status']:
+        raise VerifyError('The commit succeeded, but re-reading production through a fresh edit shows '
+                          f'{"; ".join(describe_release(r) for r in fresh) or "no releases"}', lines)
+    sent = ('committed, not sent for review: send it from Play Console > Publishing overview'
+            if not_sent_for_review else 'committed and sent for review; it goes live once Google approves it')
+    return lines, sent
+
+
+def rollout(play, action, dry_run=False, not_sent_for_review=False):
+    """Change production's staged rollout: a percentage (raise it), complete, halt or resume.
+
+    Acts on the one release that is inProgress or halted; the completed release serving everyone
+    else is kept, and dropped only when the staged one completes.
+    """
+    action = str(action).strip().lower()
+    percent = None if action in ('complete', 'halt', 'resume') else parse_percent(action)
+    edit = play.open_edit()
+    committed = False
+    try:
+        body = copy.deepcopy(next((t for t in play.call('GET', f'edits/{edit}/tracks').get('tracks', [])
+                                   if t.get('track') == PRODUCTION), {'track': PRODUCTION, 'releases': []}))
+        staged = [r for r in body.get('releases', []) if r.get('status') in STAGED]
+        if len(staged) != 1:
+            held = '; '.join(describe_release(r) for r in body.get('releases', [])) or 'no releases'
+            raise PlayError(f'Production has no staged rollout to change (it has {held})')
+        target = staged[0]
+        before = describe_release(target) + (f' at {target["userFraction"]:.0%}' if target.get('userFraction') else '')
+        if action == 'complete' or percent == 100:
+            target['status'] = 'completed'
+            target.pop('userFraction', None)
+            body['releases'] = [target]
+        elif action == 'halt':
+            if target['status'] == 'halted':
+                return [f'production: {before}'], 'already halted'
+            target['status'] = 'halted'
+        elif action == 'resume':
+            if target['status'] != 'halted':
+                return [f'production: {before}'], 'not halted; nothing to resume'
+            target['status'] = 'inProgress'
+        else:
+            fraction = round(percent / 100, 4)
+            if fraction <= float(target.get('userFraction') or 0):
+                raise PlayError(f'{before}: a rollout only goes up; give more than {float(target["userFraction"]):.0%}, '
+                                'or halt it')
+            target['userFraction'] = fraction
+            target['status'] = 'inProgress'
+        after = describe_release(target) + (f' at {target["userFraction"]:.0%}' if target.get('userFraction') else '')
+        lines = [f'production: {before} -> {after}']
+        play.call('PUT', f'edits/{edit}/tracks/{PRODUCTION}', body)
+        play.call('POST', f'edits/{edit}:validate')
+        if dry_run:
+            return lines, 'dry run: Play validated the change; nothing was committed'
+        commit_edit(play, edit, not_sent_for_review, 'Run rollout --dry-run or read production before trying again')
+        committed = True
+    finally:
+        if not committed:
+            play.discard_edit(edit)
+    code = str(target['versionCodes'][0])
+    landed = [r for r in production_snapshot(play).get(PRODUCTION, {}).get('releases', []) if holds(r, code)]
+    if not landed or landed[0].get('status') != target['status'] or \
+            landed[0].get('userFraction') != target.get('userFraction'):
+        raise VerifyError('The commit succeeded, but re-reading production through a fresh edit shows '
+                          f'{describe_release(landed[0]) if landed else "the release gone"}', lines)
+    return lines, 'committed; a fresh edit shows the change'
+
+
 LISTING_DIR = MOBILE_DIR / 'store-listing'
 TEXT_LIMITS = {'title': 30, 'shortDescription': 80, 'fullDescription': 4000}
 IMAGE_TYPES = ['icon', 'featureGraphic', 'phoneScreenshots']
@@ -862,7 +1058,7 @@ def main(argv=None):
                                                      'exist), or every file in the folder')
     check.add_argument('--version')
     check.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
-    for name in ['highest', 'next-code', 'upload', 'geo-check', 'notes']:
+    for name in ['highest', 'next-code', 'upload', 'geo-check', 'notes', 'promote', 'rollout']:
         sub = commands.add_parser(name)
         sub.add_argument('--service-account', type=Path, required=True)
         sub.add_argument('--package', default=PACKAGE)
@@ -884,13 +1080,29 @@ def main(argv=None):
     up.add_argument('--expected-aab-sha256', help='Reject changed bytes before opening a Play edit')
     nts = commands.choices['notes']
     nts.description = set_release_notes.__doc__
-    nts.add_argument('--track', required=True, help='Track id(s), comma-separated; production is refused')
+    nts.add_argument('--track', required=True, help='Testing track id(s), comma-separated; production is refused')
     nts.add_argument('--version', help="App version: picks whats-new/<version>.txt and, without "
                                        "--version-code, the tag release named '<version> (<code>)'")
     nts.add_argument('--version-code', type=int, help='The versionCode of the release(s) to change')
     nts.add_argument('--notes-file', type=Path, help="Text to set instead of the version's whats-new file")
     nts.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
     nts.add_argument('--dry-run', action='store_true', help='Read only: print what would change, commit nothing')
+    pro = commands.choices['promote']
+    pro.description = promote.__doc__
+    pro.add_argument('--version-code', type=int, help='The build to release (default: the newest completed '
+                                                       'release on --from-track)')
+    pro.add_argument('--from-track', default='alpha', help='The testing track it was released on (default alpha)')
+    pro.add_argument('--rollout', default='100', help='Percent of users: 100 releases to everyone (default); '
+                                                      'less is a staged rollout (not for the first release)')
+    pro.add_argument('--dry-run', action='store_true', help='Play validates the release; nothing is committed')
+    pro.add_argument('--not-sent-for-review', action='store_true',
+                     help='Commit without sending for review (Play asks for this when Play Console holds '
+                          'unsent changes); then send it from Publishing overview')
+    rol = commands.choices['rollout']
+    rol.description = rollout.__doc__
+    rol.add_argument('action', help='A higher percentage (for example 50), complete, halt or resume')
+    rol.add_argument('--dry-run', action='store_true', help='Play validates the change; nothing is committed')
+    rol.add_argument('--not-sent-for-review', action='store_true', help='As for promote')
     store = commands.add_parser('listing', help='diff (default, read-only) or publish the store listing')
     store.add_argument('action', nargs='?', choices=['diff', 'publish'], default='diff')
     store.add_argument('--service-account', type=Path, required=True)
@@ -926,6 +1138,20 @@ def main(argv=None):
                 raise
             print('\n'.join(lines))
             print(f'Notes: {result}')
+            return 0
+        if args.command in ('promote', 'rollout'):
+            production_play = Play.from_file(args.service_account, package=args.package)
+            try:
+                if args.command == 'promote':
+                    lines, result = promote(production_play, args.version_code, args.from_track, args.rollout,
+                                            args.dry_run, args.not_sent_for_review)
+                else:
+                    lines, result = rollout(production_play, args.action, args.dry_run, args.not_sent_for_review)
+            except VerifyError as error:
+                print('\n'.join(error.lines))
+                raise
+            print('\n'.join(lines))
+            print(f'{args.command.capitalize()}: {result}')
             return 0
         if args.command == 'notes-check':
             if args.version:
