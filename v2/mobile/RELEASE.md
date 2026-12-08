@@ -42,7 +42,53 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
    Google's review and reaches the tester group (`atv-optimizer-testers@googlegroups.com`) as
    soon as it is approved, because managed publishing is off (owner decision, 2026-11-21). To stop
    a closed release still in review: Play Console → Publishing overview → **Remove changes**.
-   Pushing the tag is the release decision; merging to `main` is not.
+   Pushing the tag is the release decision; merging to `main` is not. Production is never part of
+   a tag: see [Production releases](#production-releases).
+
+### Production releases
+
+Production gets only a build the testers were sent: a release **completed on `alpha`** that
+Google has approved, promoted with the same versionCode, name and What's new, never rebuilt or
+uploaded again. It runs over the
+Play Developer API (`play-publish.py promote`), so no Play Console step is needed. Bryan decides
+when a build goes to production; any agent may run the promotion when he asks.
+
+```sh
+# Play validates it, nothing is committed:
+gh workflow run mobile-play-release.yml --ref main -f mode=promote-dry-run -f version_code=1027
+# Release it to everyone (rollout blank or 100). The app's first production release must be 100.
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1027
+# A later release can start staged, for example at 20%:
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1031 -f rollout=20
+# Then move it: a higher percentage, complete, halt or resume (required for mode rollout).
+gh workflow run mobile-play-release.yml --ref main -f mode=rollout -f rollout=50
+```
+
+A blank `version_code` takes the newest completed release on `alpha`. The same commands run
+locally with the service-account file:
+`python3 v2/mobile/scripts/play-publish.py promote --service-account ~/.config/atv-optimizer/play-service-account.json --version-code 1027 --dry-run`.
+
+- `promote` refuses a build that is not completed on `alpha`, one that is not newer than what
+  production holds, and a production country list that leaves out an EU state (production keeps
+  its own list in Play Console). A staged rollout keeps the release production serves now for
+  everyone else; a new promotion replaces a staged or halted one.
+- The commit sends the release for Google's review, and it goes live when approved (managed
+  publishing is off). It asks Play to refuse while anything is still in review
+  (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`): Play's default would cancel that review and
+  resubmit it with production, so a tag's `alpha` release still in review could reach production
+  before Google approved it for testers. On that refusal nothing changes; run it again once
+  Publishing overview shows the review done. When Play Console holds changes nobody sent for review, Play refuses to
+  send an API edit on its own; the error says so. Send or remove those changes in **Publishing
+  overview**, or run the local command with `--not-sent-for-review` and then send everything from
+  Publishing overview.
+- After a commit, a fresh edit re-reads production to confirm the release and its status. A
+  server error on the commit, or a failed re-read, is reported as an unknown or committed outcome,
+  never as nothing done: re-running `promote` is safe (it refuses a build production already holds).
+- The service account needs Play's *Release to production, exclude devices, and use Play App
+  Signing* permission (One-time setup, step 2). Without it Play answers "The caller does not have
+  permission".
+- After the first production rollout, run **Actions → Play EU geo-blocking check** and confirm it
+  passes; it also runs weekly.
 
 ### Internal builds: the `mobile-internal` branch
 
@@ -82,9 +128,10 @@ advance the branch after merging an Android change.
 
 **Run workflow** (Actions → Mobile Play release) offers the same job by hand: mode `build` (signed
 and verified, no upload), `publish` (one track or several comma-separated: `internal`, `alpha` for the default
-Closed testing track, or a custom closed track id; and `draft` or `completed`) or `smoke`. The `production`
-track is refused (including form-factor ids such as `tv:production`): promote a tested release to
-production in Play Console. A versionCode override is there for re-spinning one version; it must
+Closed testing track, or a custom closed track id; and `draft` or `completed`) or `smoke`. Uploading to the
+`production` track is refused (including form-factor ids such as `tv:production`): modes `promote`,
+`rollout` and their `-dry-run` forms release a tested build there instead
+([Production releases](#production-releases)). A versionCode override is there for re-spinning one version; it must
 still be above everything on Play. A manual `publish` uses the version's What's new when the file
 exists. Modes `notes` and `notes-dry-run` change only the What's new of a release already on Play
 (see below).
@@ -153,9 +200,9 @@ pre-launch report, ARM64 runtime, the phone/TV matrix or the purchase script; th
    Developer API* → IAM → Service accounts → create one (no Cloud roles) → Keys → Add key → JSON.
    Save it as `~/.config/atv-optimizer/play-service-account.json` (mode 600) and in 1Password.
    Then Play Console → **Users and permissions** → Invite new users → the service account's email
-   → App permissions → ATV Optimizer → grant *View app information* and *Release apps to testing
-   tracks*. CI never releases to production, so it does not need *Release to production*. Access
-   can take a few minutes to apply.
+   → App permissions → ATV Optimizer → grant *View app information*, *Release apps to testing
+   tracks* and, for [Production releases](#production-releases), *Release to production, exclude
+   devices, and use Play App Signing*. Access can take a few minutes to apply.
 3. **Load the environment.** `mobile/scripts/setup-play-ci.sh --dry-run` prints what it will set;
    without `--dry-run` it creates the `google-play` environment (deploys only from `main` and
    `mobile-v*` tags) and sets, from the same local files `build-play-release.py` reads:
@@ -576,7 +623,8 @@ Starting state: Free (the account doesn't own `atvopt_pro`).
 3. Complete Data safety from the verified final artifact, actual data inventory and owner-approved
    disclosures; see `DATA-INVENTORY.md`. Do not reuse preset LAN-only/no-backend/no-analytics
    answers. Include user-initiated external navigation and review the resolved SDK graph.
-4. Promote internal → closed → production once a real device has been exercised end to end.
+4. Promote a build to production only after a real device has exercised it end to end; see
+   [Production releases](#production-releases).
 
 ## Publish the store listing
 
