@@ -138,8 +138,9 @@ class WorkflowCoverage(unittest.TestCase):
     def test_notes_mode_sets_whats_new_without_building(self):
         root = Path(__file__).resolve().parents[3]
         workflow = (root / '.github/workflows/mobile-play-release.yml').read_text()
-        self.assertIn('options: [build, publish, smoke, notes, notes-dry-run]', workflow)
-        notes = workflow.split('\n  notes:\n', 1)[1]
+        self.assertIn('options: [build, publish, smoke, notes, notes-dry-run, promote, promote-dry-run, '
+                      'rollout, rollout-dry-run]', workflow)
+        notes = workflow.split('\n  notes:\n', 1)[1].split('\n  production:\n', 1)[0]
         self.assertIn("if: github.event_name == 'workflow_dispatch' && "
                       "(inputs.mode == 'notes' || inputs.mode == 'notes-dry-run')", notes)
         self.assertIn('environment: google-play', notes)
@@ -153,6 +154,28 @@ class WorkflowCoverage(unittest.TestCase):
                 self.assertNotIn(absent, notes)
         smoke = workflow.split('  smoke:\n', 1)[1].split('  release:\n', 1)[0]
         self.assertNotIn('notes', smoke.split('    steps:', 1)[0])
+
+    def test_production_only_promotes_a_tested_build_from_main(self):
+        root = Path(__file__).resolve().parents[3]
+        workflow = (root / '.github/workflows/mobile-play-release.yml').read_text()
+        production = workflow.split('\n  production:\n', 1)[1]
+        self.assertIn("(inputs.mode == 'promote' || inputs.mode == 'promote-dry-run' ||\n"
+                      "       inputs.mode == 'rollout' || inputs.mode == 'rollout-dry-run')", production)
+        self.assertIn('environment: google-play', production)
+        self.assertIn('persist-credentials: false', production)
+        self.assertIn('git merge-base --is-ancestor HEAD FETCH_HEAD', production)
+        self.assertIn('args=(promote --rollout "${ROLLOUT:-100}")', production)
+        self.assertIn('if [[ "$COMMAND" == rollout && -z "$ROLLOUT" ]]; then', production)
+        rollout_input = workflow.split('      rollout:\n', 1)[1].split('\n\n', 1)[0]
+        self.assertIn("default: ''", rollout_input)
+        self.assertIn('args=(rollout "$ROLLOUT")', production)
+        self.assertIn("DRY_RUN: ${{ endsWith(inputs.mode, '-dry-run') }}", production)
+        for absent in ['build-play-release.py', 'play-publish.py upload', 'KEYSTORE', 'android-release-toolchain']:
+            with self.subTest(absent=absent):
+                self.assertNotIn(absent, production)
+        release = workflow.split('  release:\n', 1)[1].split('\n  notes:\n', 1)[0]
+        self.assertIn('if [[ "$track" == production || "$track" == *:production ]]; then', release)
+        self.assertIn("(inputs.mode == 'build' || inputs.mode == 'publish')", release)
 
     def test_whats_new_files_are_checked_in_preflight_and_skip_the_smoke_build(self):
         root = Path(__file__).resolve().parents[3]

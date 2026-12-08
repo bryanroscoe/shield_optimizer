@@ -330,15 +330,45 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_beta_promotions_2026_12_07_match_their_exact_strings() {
+        // Manufacturer, model and device as TVs reported them in raw
+        // telemetry, 2026-11-07 to 2026-12-07 (PR #478). Philips TPM191E's
+        // codename was redacted, so its rule has no device.
+        let rows = [
+            ("Sony", "BRAVIA 4K VH22", "BRAVIA_VH22"),
+            ("Philips", "TPM191E", ""),
+            ("Sony", "BRAVIA 4K GB", "BRAVIA_ATV2"),
+            ("Expressluck", "Thomson TV", "guandu"),
+            ("Haier", "Haier Android TV DVB2K", "broadway"),
+            ("Hisense", "HiSmartTV A4", "xiaoyushan"),
+            ("KTC", "2K SMART TV", "jagalchi"),
+        ];
+        let rules = embedded();
+        for (manufacturer, model, device) in rows {
+            let info = classify_support(Some(&props(manufacturer, "", model, device)), &rules);
+            assert_eq!(
+                info.tier,
+                SupportTier::Beta,
+                "{manufacturer} {model} {device}"
+            );
+            assert!(info.note.is_some(), "{manufacturer} {model} {device}");
+        }
+    }
+
+    #[test]
     fn device_report_rows_left_out_of_beta_stay_unknown() {
-        // Rows from the 2026-12-01 report that did not qualify for beta keep
-        // claiming nothing.
+        // Rows from the 2026-12-01 report that did not qualify for beta, and
+        // the 2026-12-07 rows held back once every old launcher failure
+        // without a reason counts against the TV, keep claiming nothing.
         let rows = [
             ("Xiaomi", "MiTV-MSSP1", "nino"),
-            ("Sony", "BRAVIA 4K GB", "BRAVIA_ATV2"),
             ("Google", "Pixel 11 Pro XL", "kodiak"),
             ("Xiaomi", "MiTV-MSSP0", "amelie"),
             ("Amazon", "<id>", "karat"),
+            ("Sony", "BRAVIA 4K VH21", "BRAVIA_VH21"),
+            ("Xiaomi", "MiTV-MOOR2", "venom"),
+            ("Sony", "BRAVIA 4K AE1", "BRAVIA_AE_M6L"),
+            ("Sony", "BRAVIA 4K 2015", "SVP-DTV15"),
         ];
         let rules = embedded();
         for (manufacturer, model, device) in rows {

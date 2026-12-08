@@ -1031,7 +1031,265 @@ class SetNotes(unittest.TestCase):
             code = play.main(['notes', '--service-account', 'unused.json', '--track', 'production',
                               '--version', '0.1.7', '--notes-dir', str(self.dir)])
         self.assertEqual(code, 1)
-        self.assertIn('does not release to production', err.getvalue())
+        self.assertIn('release a tested one to production with promote', err.getvalue())
+
+
+class FakeProduction(FakeTracks):
+    """FakeTracks plus per-track country lists and Play's 'not sent for review' commit refusal."""
+
+    def __init__(self, tracks, countries=None, pending_console_changes=False, in_review=False, **kwargs):
+        super().__init__(tracks, **kwargs)
+        self.in_review = in_review
+        self.countries = {'production': WORLD, 'alpha': WORLD} if countries is None else countries
+        self.pending = pending_console_changes
+        self.commit_queries = []
+
+    def __call__(self, method, url, headers, body, timeout):
+        if url != play.TOKEN_URL:
+            path = url.split('/applications/com.atvoptimizer.mobile/')[1]
+            if path.split('/')[-1].startswith('countryAvailability') or '/countryAvailability/' in path:
+                self.requests.append((method, url, headers, body))
+                codes = self.countries.get(path.rsplit('/', 1)[1], [])
+                return 200, json.dumps({'countries': [{'countryCode': c} for c in codes]} if codes else {}).encode()
+            if ':commit' in path:
+                query = path.split('?', 1)[1] if '?' in path else ''
+                self.commit_queries.append(query)
+                if self.in_review:
+                    self.requests.append((method, url, headers, body))
+                    return 400, json.dumps({'error': {'message': 'The app has changes in review.'}}).encode()
+                if self.pending and 'changesNotSentForReview=true' not in query:
+                    self.requests.append((method, url, headers, body))
+                    return 400, json.dumps({'error': {'message': 'Changes cannot be sent for review automatically. '
+                                                      'Please set the query parameter changesNotSentForReview to '
+                                                      'true.'}}).encode()
+                url = url.split('?', 1)[0]
+        return super().__call__(method, url, headers, body, timeout)
+
+
+NOTES_018 = [{'language': 'en-US', 'text': "New: things.\n\nFixes: more things."}]
+
+
+def tester_tracks(production=(), alpha=None):
+    alpha = alpha if alpha is not None else [release('0.1.8 (1027)', [1027], releaseNotes=NOTES_018),
+                                             release('0.1.7 (1021)', [1021], 'completed')]
+    return [track('alpha', *alpha), track('internal', release('0.1.8+internal.1030 (1030)', [1030])),
+            track('production', *production)]
+
+
+class Promote(unittest.TestCase):
+    def test_first_release_goes_to_everyone_with_the_tested_name_and_notes(self):
+        fake = FakeProduction(tester_tracks())
+        lines, result = play.promote(client(fake), 1027)
+        self.assertIn('sent for review', result)
+        self.assertEqual(fake.track('production')['releases'],
+                         [{'name': '0.1.8 (1027)', 'versionCodes': ['1027'], 'releaseNotes': NOTES_018,
+                           'status': 'completed'}])
+        self.assertEqual(fake.track('alpha'), tester_tracks()[0])
+        writes = [c for c in fake.calls() if c[0] != 'GET']
+        self.assertEqual(writes, [('POST', 'edits'), ('PUT', 'edits/e1/tracks/production'),
+                                  ('POST', 'edits/e1:validate'), ('POST', 'edits/e1:commit'),
+                                  ('POST', 'edits'), ('DELETE', 'edits/e2')])
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW'])
+        report = '\n'.join(lines)
+        self.assertIn("promote '0.1.8 (1027)' [completed, versionCodes 1027] from alpha to production at 100%", report)
+        self.assertIn('production now: no releases', report)
+        self.assertIn("What's new en-US: 33 characters, from the alpha release", report)
+
+    def test_without_a_code_takes_the_newest_completed_alpha_release(self):
+        fake = FakeProduction(tester_tracks(alpha=[release('0.1.9 (1031)', [1031], 'draft'),
+                                                   release('0.1.8 (1027)', [1027]), release('0.1.7 (1021)', [1021])]))
+        play.promote(client(fake))
+        self.assertEqual(fake.track('production')['releases'][0]['versionCodes'], ['1027'])
+
+    def test_staged_update_keeps_the_release_production_serves(self):
+        fake = FakeProduction(tester_tracks(production=[release('0.1.7 (1021)', [1021])]))
+        lines, _ = play.promote(client(fake), 1027, rollout='20%')
+        self.assertEqual(fake.track('production')['releases'],
+                         [{'name': '0.1.8 (1027)', 'versionCodes': ['1027'], 'releaseNotes': NOTES_018,
+                           'status': 'inProgress', 'userFraction': 0.2},
+                          release('0.1.7 (1021)', [1021])])
+        self.assertIn("production after: '0.1.8 (1027)' [inProgress, versionCodes 1027] at 20%", '\n'.join(lines))
+
+    def test_a_new_release_replaces_a_halted_or_staged_one(self):
+        fake = FakeProduction(tester_tracks(
+            alpha=[release('0.1.9 (1031)', [1031])],
+            production=[release('0.1.8 (1027)', [1027], 'halted', userFraction=0.1), release('0.1.7 (1021)', [1021])]))
+        play.promote(client(fake), 1031, rollout=50)
+        self.assertEqual([(r['versionCodes'], r['status']) for r in fake.track('production')['releases']],
+                         [(['1031'], 'inProgress'), (['1021'], 'completed')])
+
+    def test_dry_run_has_play_validate_and_commits_nothing(self):
+        fake = FakeProduction(tester_tracks())
+        before = json.loads(json.dumps(fake.live))
+        lines, result = play.promote(client(fake), 1027, dry_run=True)
+        self.assertEqual(result, 'dry run: Play validated the release; nothing was committed')
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertEqual([c for c in fake.calls() if c[0] != 'GET'],
+                         [('POST', 'edits'), ('PUT', 'edits/e1/tracks/production'), ('POST', 'edits/e1:validate'),
+                          ('DELETE', 'edits/e1')])
+
+    def test_refusals_change_nothing(self):
+        cases = [
+            (dict(version_code=1030), tester_tracks(), r'Track alpha has no release with versionCode 1030 .*tag'),
+            (dict(version_code=1027), tester_tracks(alpha=[release('0.1.8 (1027)', [1027], 'inProgress',
+                                                                   userFraction=0.5)]), 'is not completed'),
+            (dict(), tester_tracks(alpha=[release('0.1.8 (1027)', [1027], 'draft')]), 'no completed release'),
+            (dict(version_code=1021), tester_tracks(production=[release('0.1.8 (1027)', [1027])]),
+             'Production already holds versionCode 1027.*not newer'),
+            (dict(version_code=1027), tester_tracks(production=[release('0.1.8 (1027)', [1027])]),
+             'Production already holds versionCode 1027'),
+            (dict(version_code=1027, rollout=20), tester_tracks(), 'no staged rollout for an app.s first production'),
+        ]
+        for kwargs, tracks, pattern in cases:
+            fake = FakeProduction(tracks)
+            before = json.loads(json.dumps(fake.live))
+            with self.subTest(kwargs=kwargs, pattern=pattern), self.assertRaisesRegex(play.PlayError, pattern):
+                play.promote(client(fake), **kwargs)
+            self.assertEqual((fake.live, fake.commits), (before, 0))
+            self.assertFalse(any(m == 'PUT' for m, _ in fake.calls()))
+            self.assertEqual(fake.calls()[-1][0], 'DELETE')
+
+    def test_production_must_cover_every_eu_state(self):
+        for countries, pattern in [({'production': ['US', 'DE']}, r'not available in AT, BE'),
+                                   ({}, 'Production has no country list')]:
+            fake = FakeProduction(tester_tracks(), countries=countries)
+            with self.subTest(countries=countries), self.assertRaisesRegex(play.PlayError, pattern):
+                play.promote(client(fake), 1027)
+            self.assertEqual(fake.commits, 0)
+            self.assertFalse(any(m == 'PUT' for m, _ in fake.calls()))
+
+    def test_bad_input_is_refused_before_any_request(self):
+        for kwargs, pattern in [(dict(rollout='0'), 'above 0'), (dict(rollout='101'), 'at most 100'),
+                                (dict(rollout='0.001'), 'too close'), (dict(rollout='99.999'), 'too close'),
+                                (dict(rollout='lots'), 'not a percentage'), (dict(from_track='alpha,beta'), 'one testing'),
+                                (dict(from_track='production'), 'testing tracks first'),
+                                (dict(version_code=0), 'outside')]:
+            fake = FakeProduction(tester_tracks())
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(play.PlayError, pattern):
+                play.promote(client(fake), **kwargs)
+            self.assertEqual(fake.requests, [])
+
+    def test_unsent_console_changes_explain_what_to_do(self):
+        fake = FakeProduction(tester_tracks(), pending_console_changes=True)
+        with self.assertRaisesRegex(play.PlayError, 'Publishing overview.*--not-sent-for-review'):
+            play.promote(client(fake), 1027)
+        self.assertEqual(fake.commits, 0)
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+        fake = FakeProduction(tester_tracks(), pending_console_changes=True)
+        _, result = play.promote(client(fake), 1027, not_sent_for_review=True)
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW&changesNotSentForReview=true'])
+        self.assertIn('not sent for review: send it from Play Console', result)
+        self.assertEqual(fake.track('production')['releases'][0]['status'], 'completed')
+
+    def test_a_review_in_progress_changes_nothing(self):
+        fake = FakeProduction(tester_tracks(), in_review=True)
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed"):
+            play.promote(client(fake), 1027)
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_server_error_on_commit_is_an_unknown_outcome(self):
+        fake = FakeProduction(tester_tracks(), fail=lambda method, path: ':commit' in path)
+        with self.assertRaisesRegex(play.PlayError, 'whether Play applied the commit is unknown'):
+            play.promote(client(fake), 1027)
+
+    def test_a_failed_reread_after_the_commit_says_it_was_committed(self):
+        fake = FakeProduction(tester_tracks())
+
+        def fail_after_commit(method, url, headers, body, timeout):
+            if fake.commits and url.endswith('/edits') and method == 'POST':
+                raise OSError('network down')
+            return fake(method, url, headers, body, timeout)
+        with self.assertRaisesRegex(play.VerifyError, 'commit succeeded, but re-reading production failed'):
+            play.promote(play.Play(ACCOUNT, http=fail_after_commit, sign=lambda k, m: b's', clock=lambda: 1000), 1027)
+        self.assertEqual(fake.track('production')['releases'][0]['status'], 'completed')
+
+    def test_verification_failure_is_reported(self):
+        fake = FakeProduction(tester_tracks())
+
+        def drop_on_commit(method, url, headers, body, timeout):
+            status, payload = fake(method, url, headers, body, timeout)
+            if ':commit' in url:
+                fake.track('production')['releases'] = []
+            return status, payload
+        with self.assertRaisesRegex(play.VerifyError, 'fresh edit shows no releases'):
+            play.promote(play.Play(ACCOUNT, http=drop_on_commit, sign=lambda k, m: b's', clock=lambda: 1000), 1027)
+
+    def test_command_prints_the_plan_and_result(self):
+        fake = FakeProduction(tester_tracks())
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: client(fake))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = play.main(['promote', '--service-account', 'unused.json', '--version-code', '1027', '--dry-run'])
+        self.assertEqual(code, 0)
+        self.assertIn('Promote: dry run: Play validated the release', out.getvalue())
+        self.assertEqual(fake.commits, 0)
+
+
+def staged(status='inProgress', fraction=0.2):
+    return [release('0.1.9 (1031)', [1031], status, userFraction=fraction), release('0.1.8 (1027)', [1027])]
+
+
+class Rollout(unittest.TestCase):
+    def run_rollout(self, production, action, **kwargs):
+        fake = FakeProduction([track('production', *production)])
+        lines, result = play.rollout(client(fake), action, **kwargs)
+        return fake, lines, result
+
+    def test_raises_the_percentage_and_keeps_the_serving_release(self):
+        fake, lines, result = self.run_rollout(staged(), '50')
+        self.assertEqual(fake.track('production')['releases'], [release('0.1.9 (1031)', [1031], 'inProgress', userFraction=0.5),
+                                                                release('0.1.8 (1027)', [1027])])
+        self.assertEqual(lines, ["production: '0.1.9 (1031)' [inProgress, versionCodes 1031] at 20% -> "
+                                 "'0.1.9 (1031)' [inProgress, versionCodes 1031] at 50%"])
+        self.assertEqual(result, 'committed; a fresh edit shows the change')
+
+    def test_complete_and_100_drop_the_old_release(self):
+        for action in ['complete', '100']:
+            fake, _, _ = self.run_rollout(staged(), action)
+            with self.subTest(action=action):
+                self.assertEqual(fake.track('production')['releases'], [release('0.1.9 (1031)', [1031])])
+
+    def test_halt_and_resume(self):
+        fake, _, _ = self.run_rollout(staged(), 'halt')
+        self.assertEqual(fake.track('production')['releases'][0]['status'], 'halted')
+        self.assertEqual(fake.track('production')['releases'][1], release('0.1.8 (1027)', [1027]))
+        fake, _, _ = self.run_rollout(staged('halted'), 'resume')
+        self.assertEqual(fake.track('production')['releases'][0],
+                         release('0.1.9 (1031)', [1031], 'inProgress', userFraction=0.2))
+        for production, action, expected in [(staged('halted'), 'halt', 'already halted'),
+                                             (staged(), 'resume', 'not halted; nothing to resume')]:
+            fake, _, result = self.run_rollout(production, action)
+            self.assertEqual((result, fake.commits), (expected, 0))
+
+    def test_a_halted_full_release_can_only_resume(self):
+        full = [release('0.1.9 (1031)', [1031], 'halted'), release('0.1.8 (1027)', [1027])]
+        fake, _, _ = self.run_rollout(full, 'resume')
+        self.assertEqual(fake.track('production')['releases'], [release('0.1.9 (1031)', [1031])])
+        for action in ['50', 'complete']:
+            fake = FakeProduction([track('production', *full)])
+            with self.subTest(action=action), self.assertRaisesRegex(play.PlayError, 'halted full release'):
+                play.rollout(client(fake), action)
+            self.assertEqual(fake.commits, 0)
+
+    def test_refusals_change_nothing(self):
+        for production, action, pattern in [(staged(), '10', 'only goes up'), (staged(), '20', 'only goes up'),
+                                            ([release('0.1.8 (1027)', [1027])], '50', 'no staged rollout'),
+                                            ([], 'complete', 'no staged rollout'), (staged(), 'soon', 'not a percentage')]:
+            fake = FakeProduction([track('production', *production)])
+            before = json.loads(json.dumps(fake.live))
+            with self.subTest(action=action), self.assertRaisesRegex(play.PlayError, pattern):
+                play.rollout(client(fake), action)
+            self.assertEqual((fake.live, fake.commits), (before, 0))
+
+    def test_dry_run_commits_nothing(self):
+        fake, _, result = self.run_rollout(staged(), 'complete', dry_run=True)
+        self.assertEqual(result, 'dry run: Play validated the change; nothing was committed')
+        self.assertEqual(fake.commits, 0)
+        self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
 
 
 if __name__ == '__main__':

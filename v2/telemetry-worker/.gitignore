@@ -1,3 +1,6 @@
 node_modules/
 .wrangler/
 .dev.vars
+# Local telemetry copies (scripts/telemetry-mirror.ts) hold raw events.
+*.sqlite
+*.sqlite-journal

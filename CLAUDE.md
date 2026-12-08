@@ -5,7 +5,7 @@ Two products live in this tree:
 - **v1** — PowerShell debloater (`Shield-Optimizer.ps1` at the root). Released by running `release.sh` at the repo root, which tags the commit and calls `gh release create` directly. No release workflow — only `tests.yml` (CI tests). **Legacy**: serious bug fixes only, no new features. User docs live in `docs/LEGACY-V1.md`, not the README.
 - **v2** — Tauri 2 + Rust + Svelte 5 desktop app (`v2/`), the official product, shipped as **ATV Optimizer**. Released on `v2-*` tags via `.github/workflows/v2-release.yml`. The root `README.md` is the user-facing page for it; `v2/README.md` is the developer guide.
 
-- **Android app** — `v2/mobile/`, shipped on Google Play. Released on `mobile-v*` tags via `.github/workflows/mobile-play-release.yml`, which releases each tag as completed on Internal testing and on the Closed testing track `alpha` (testers get it once Google approves); see `v2/mobile/RELEASE.md`. Production is reached by promoting a tested closed-track release in Play Console (the workflow refuses `production`; RELEASE.md "Production releases"). Play's "What's new" for each version is `v2/mobile/store-listing/whats-new/<version>.txt` (plain text, at most 500 characters): a tag whose version has no valid file fails before it builds, so write it before tagging; mode `notes` of the same workflow changes the text on a release already on Play. Pushing a `main` commit to the `mobile-internal` branch (`git push origin origin/main:mobile-internal`) publishes it to Internal testing only, which reaches Bryan's phone and not the testers. After merging a change to the Android app or the shared code it builds from, advance `mobile-internal` to that merge so Bryan can try it before a tag ships it.
+- **Android app** — `v2/mobile/`, shipped on Google Play. Released on `mobile-v*` tags via `.github/workflows/mobile-play-release.yml`, which releases each tag as completed on Internal testing and on the Closed testing track `alpha` (testers get it once Google approves); see `v2/mobile/RELEASE.md`. Production gets a build only when Bryan asks: the same workflow's mode `promote` releases a build already completed on `alpha` to production over the Play API, and mode `rollout` moves a staged rollout (RELEASE.md "Production releases"); normally no Play Console step. Play's "What's new" for each version is `v2/mobile/store-listing/whats-new/<version>.txt` (plain text, at most 500 characters): a tag whose version has no valid file fails before it builds, so write it before tagging; mode `notes` of the same workflow changes the text on a release already on Play. Pushing a `main` commit to the `mobile-internal` branch (`git push origin origin/main:mobile-internal`) publishes it to Internal testing only, which reaches Bryan's phone and not the testers. After merging a change to the Android app or the shared code it builds from, advance `mobile-internal` to that merge so Bryan can try it before a tag ships it.
 
 The release tracks are intentionally separate. Don't mix tag namespaces and don't edit one track's workflow when shipping another.
 
@@ -49,6 +49,11 @@ Shipped in 2.5.0 or live on the server side:
   their Send logs uploads are marked `-dev` and they send no automatic reports); repo secret `TELEMETRY_ADMIN_TOKEN` feeds the workflows below.
   Production details, where the secrets live (1Password item names only) and how to redeploy or
   rotate: [`v2/telemetry-worker/README.md`](v2/telemetry-worker/README.md#production).
+  **Never explore telemetry with SQL against the live D1.** Each aggregate over `events` reads
+  ~50k rows, the free plan allows 5M a day for the account, and running out stops ingest for the
+  rest of the UTC day (it happened on 2026-12-07). Copy it with
+  `v2/telemetry-worker/scripts/telemetry-mirror.ts` and query the copy
+  ([why and how](v2/telemetry-worker/README.md#analysis-queries-use-a-local-copy)).
 - **Device support tiers, anonymous telemetry and structured error codes** in both apps (#266).
   The tier list has one source of truth, `v2/crates/core/data/device-support.json`: the
   `support-tiers-sync` workflow pushes it live on merge, and the weekly `device-support-report`
@@ -68,13 +73,13 @@ Shipped in 2.5.0 or live on the server side:
 
 Play production: the developer account is personal and new, so Google required a closed test (12
 testers opted in for 14 consecutive days) before production access. It ran on the closed track
-`alpha`; production access was applied for on 2026-12-07 and the app went live on
+`alpha`; production access was applied for on 2026-12-07, granted on 2026-12-08, and the app went live on
 [Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile) on
 `<<launch date>>`. Public copy no longer recruits testers, and the setup guide
 (`v2/mobile/SETUP-GUIDE.md`, published at bryanroscoe.com/atv-optimizer/testing/) replaced the
 tester guide. Releases didn't change: every `mobile-v*` tag still goes to Internal and `alpha`, so
-existing closed testers get each build first, and production gets one only when Bryan promotes it
-in Play Console. Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
+existing closed testers get each build first, and production gets one only when Bryan asks for it
+(mode `promote`, over the Play API). Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
 [`v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md`](v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md). Play `0.1.1`
 was installed from Google Play on a Pixel 10 Pro on 2026-11-05 and its startup and LAN discovery
 passed; phone-to-TV authorization, connected features and Play billing purchases are still

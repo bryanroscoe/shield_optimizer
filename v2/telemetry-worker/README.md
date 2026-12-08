@@ -536,6 +536,37 @@ that would cross a cap is refused whole. A refused request writes nothing, so re
 floods of made-up install ids cost row reads (5 million a day) rather than the much smaller
 write quota.
 
+### Analysis queries: use a local copy
+
+The Worker reads about 60,000-100,000 rows a day. The row-read limit is for the whole account, and
+an analysis query can spend that much at once: D1 counts every row a query scans, and an
+aggregate over `events` scans all of it (about 50,000 rows with 30 days kept), whatever it
+returns. On 2026-12-07, about 120 exploratory queries against production for the tier review
+read 6.9 million rows. Reads stopped at 5 million, so ingest failed for the rest of that UTC day
+and its events were lost.
+
+So don't run exploratory or repeated SQL against the remote database, through `wrangler d1
+execute`, the REST API or the dashboard. Copy the tables once and query the copy:
+
+```sh
+export CLOUDFLARE_API_TOKEN="$(cat ~/.config/cloudflare/api-token)"   # or op read, as above
+export CLOUDFLARE_ACCOUNT_ID=<account id>                             # npx wrangler whoami
+node scripts/telemetry-mirror.ts "$TMPDIR/atv-telemetry.sqlite"
+sqlite3 "$TMPDIR/atv-telemetry.sqlite" "SELECT kind, COUNT(*) FROM events GROUP BY kind"
+```
+
+It copies `events` by id range and the aggregate tables by day, so a first run reads about 60,000
+rows and a rerun on the same file only what arrived since plus `agg_device_installs` (about 5,500
+on 2026-12-08), and prints what it read. The copy holds raw events: keep it outside the repo and
+delete it when you are done.
+
+One-off checks against D1 itself are fine when they read little: the admin routes, the support
+lookup, `sql/device-report.sql` (aggregates only) and one run of `sql/event-volume.sql`. When
+writing one, note that `SELECT MIN(id), MAX(id) FROM events` scans the whole table while a lone
+`MIN` or `MAX`, or `ORDER BY id LIMIT 1`, reads one row, and that a correlated subquery over
+`events` scans it once per outer row. D1's per-query numbers are in
+`npx wrangler d1 insights telemetry --sort-by reads`.
+
 ### Storage budget
 
 Production is on the Workers Free plan, where one D1 database stops accepting writes at 500 MB.

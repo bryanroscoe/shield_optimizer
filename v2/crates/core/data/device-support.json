@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-07",
   "rules": [
     {
       "match": { "manufacturer": "NVIDIA", "model_prefix": "SHIELD" },
@@ -216,6 +216,41 @@
       "match": { "manufacturer": "onn", "model_prefix": "onn. Full HD Streaming Device", "device": "XNA" },
       "tier": "beta",
       "note": "Early reports from 3 installs: 91.7% of 12 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K VH22", "device": "BRAVIA_VH22" },
+      "tier": "beta",
+      "note": "Early reports from 8 installs: 89.3% of 149 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Philips", "model_prefix": "TPM191E" },
+      "tier": "beta",
+      "note": "Early reports from 6 installs: 100% of 27 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Sony", "model_prefix": "BRAVIA 4K GB", "device": "BRAVIA_ATV2" },
+      "tier": "beta",
+      "note": "Early reports from 6 installs: 86.8% of 38 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Expressluck", "model_prefix": "Thomson TV", "device": "guandu" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 90.9% of 22 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Haier", "model_prefix": "Haier Android TV DVB2K", "device": "broadway" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 100% of 24 actions worked."
+    },
+    {
+      "match": { "manufacturer": "Hisense", "model_prefix": "HiSmartTV A4", "device": "xiaoyushan" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 95.5% of 44 actions worked."
+    },
+    {
+      "match": { "manufacturer": "KTC", "model_prefix": "2K SMART TV", "device": "jagalchi" },
+      "tier": "beta",
+      "note": "Early reports from 3 installs: 80% of 20 actions worked."
     },
     {
       "match": { "manufacturer": "TCL" },

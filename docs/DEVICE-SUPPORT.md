@@ -197,6 +197,10 @@ To undo a change, revert the PR. The revert is a change too, so it needs today's
   evidence, but says so plainly in the body and leaves the merge to the owner.
 - Don't touch the live Worker directly and don't widen a rule beyond the TVs the report shows
   (a bare `manufacturer` rule covers every model that brand ever makes).
+- To dig into raw events beyond the report, copy them with `v2/telemetry-worker/scripts/telemetry-mirror.ts` and
+  query the copy. Don't run analysis queries against the live D1: each one scans the whole
+  `events` table, and a day of them used up the account's read quota on 2026-12-07 and stopped
+  ingest ([details](../v2/telemetry-worker/README.md#analysis-queries-use-a-local-copy)).
 - Don't create the issue by hand or edit its body; comment on it instead.
 - `updated` is today's date (UTC), the test uses the report's exact strings, and the PR follows the
   repo's evidence checklist.

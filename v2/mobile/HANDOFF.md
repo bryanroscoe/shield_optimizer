@@ -75,10 +75,11 @@ describe the connection as fixed.
 
 2026-12-07: production access applied for in Play Console, after the closed test Google requires
 of a new personal account ran on the closed track `alpha` (tester Google Group
-`atv-optimizer-testers`). Google approved it and the production rollout went live on
+`atv-optimizer-testers`). Google granted it on 2026-12-08, and the production rollout went live on
 `<<launch date>>`. The release path is unchanged: every `mobile-v*` tag still goes to Internal and
 `alpha`, so the closed testers keep getting each build first, and production gets a release only
-when the owner promotes a tested one in Play Console (`RELEASE.md`, "Production releases"). Public
+when the owner asks: an agent promotes the tested build over the Play API (mode `promote` of
+`mobile-play-release.yml`; `RELEASE.md`, "Production releases"). Public
 copy no longer recruits testers; the user guide is [`SETUP-GUIDE.md`](SETUP-GUIDE.md) (formerly
 `TESTER-GUIDE.md`), published at <https://bryanroscoe.com/atv-optimizer/testing/>.
 
@@ -374,7 +375,7 @@ deferred.
   Ko-fi donors. Past Ko-fi supporters get Play promo codes. Since 2026-12-05
   other regions pay purchasing-power local prices (`store-listing/pricing/`); the ~$1 beta offer
   `beta-test-80` ended 2026-12-04. The closed test Google requires before production ran on
-  `alpha`, and production access was applied for on 2026-12-07 (see Status). Steps: `RELEASE.md`
+  `alpha`; production access was applied for on 2026-12-07 and granted on 2026-12-08 (see Status). Steps: `RELEASE.md`
   and `PLAY-CONSOLE-WALKTHROUGH.md`.
 - EU Geo-blocking Regulation (EU) 2018/302 (Play Console notice, 2026-11-22): the app and Pro stay
   available in every EU country, and nothing in the app gates features or purchases on country,
