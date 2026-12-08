@@ -1266,7 +1266,7 @@ class Rollout(unittest.TestCase):
             self.assertEqual((result, fake.commits), (expected, 0))
 
     def test_a_halted_full_release_can_only_resume(self):
-        full = [release('0.1.9 (1031)', [1031], 'halted')]
+        full = [release('0.1.9 (1031)', [1031], 'halted'), release('0.1.8 (1027)', [1027])]
         fake, _, _ = self.run_rollout(full, 'resume')
         self.assertEqual(fake.track('production')['releases'], [release('0.1.9 (1031)', [1031])])
         for action in ['50', 'complete']:

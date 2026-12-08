@@ -698,7 +698,8 @@ def commit_edit(play, edit, not_sent_for_review=False, retry_hint=''):
                             'Publishing overview)', error.status) from None
         if error.status is not None and error.status >= 500:
             raise PlayError(f'{error}; whether Play applied the commit is unknown. {retry_hint}', error.status) from None
-        if error.status == 400 and any(word in str(error).lower() for word in ('review', 'precondition')):
+        if error.status == 400 and NOT_SENT_FOR_REVIEW not in str(error) and \
+                any(word in str(error).lower() for word in ('review', 'precondition')):
             raise PlayError(f'{error}. Something is still in Google\'s review (Publishing overview), such as the '
                             'testing release itself; nothing was committed. Run again once the review is done',
                             error.status) from None
@@ -853,6 +854,8 @@ def rollout(play, action, dry_run=False, not_sent_for_review=False):
             if target['status'] != 'halted':
                 return [f'production: {before}'], 'not halted; nothing to resume'
             target['status'] = 'inProgress' if target.get('userFraction') else 'completed'
+            if target['status'] == 'completed':
+                body['releases'] = [target]
         else:
             fraction = round(percent / 100, 4)
             if fraction <= float(target.get('userFraction') or 0):
