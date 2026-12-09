@@ -689,8 +689,8 @@ def parse_percent(value):
 def commit_edit(play, edit, not_sent_for_review=None, retry_hint='', cancel_review=None):
     """Commit an edit without disturbing a review in progress, explaining what a person must do.
 
-    not_sent_for_review and cancel_review are None for a command that has no such option, so the
-    error never suggests one; False when it has the option and it wasn't given.
+    not_sent_for_review and cancel_review are None for a command that has no such option and False
+    when it has the option but it wasn't given; an error suggests an option only when it is False.
     """
     query = f'?{CANCEL_REVIEW if cancel_review else IN_REVIEW}' + \
         (f'&{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else '')
@@ -707,6 +707,10 @@ def commit_edit(play, edit, not_sent_for_review=None, retry_hint='', cancel_revi
             raise PlayError(f'{error}; whether Play applied the commit is unknown. {retry_hint}', error.status) from None
         if error.status == 400 and NOT_SENT_FOR_REVIEW not in str(error) and \
                 any(word in str(error).lower() for word in ('review', 'precondition')):
+            if cancel_review:
+                raise PlayError(f'{error}. Play refused to withdraw the review in progress (Publishing overview) '
+                                'even when asked to; nothing was committed. Run again once the review is done',
+                                error.status) from None
             raise PlayError(f'{error}. Something is still in Google\'s review (Publishing overview), such as a '
                             'production or testing release or a listing change; nothing was committed. Run again '
                             'once the review is done' + ('' if cancel_review is None else ', or run again with '

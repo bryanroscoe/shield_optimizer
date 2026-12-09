@@ -278,6 +278,19 @@ class Publish(unittest.TestCase):
             play.upload(client(reviewing(fake)), self.aab, 'internal,alpha', 'completed', 1003, 'x')
         self.assertEqual(fake.calls()[-2:], [('POST', COMMIT), ('DELETE', 'edits/e1')])
 
+    def test_a_refusal_despite_cancel_review_does_not_suggest_it_again(self):
+        fake = FakePlay(uploaded_code=1003)
+
+        def refuse(method, url, headers, body, timeout):
+            if ':commit' in url:
+                fake.requests.append((method, url, headers, body))
+                return 400, json.dumps({'error': {'message': 'Precondition check failed.'}}).encode()
+            return fake(method, url, headers, body, timeout)
+        with self.assertRaisesRegex(play.PlayError, 'refused to withdraw the review.*nothing was committed') as caught:
+            play.upload(client(refuse), self.aab, 'internal', 'completed', 1003, 'x', cancel_review=True)
+        self.assertNotIn('--cancel-review', str(caught.exception))
+        self.assertEqual(fake.calls()[-2:], [('POST', f'edits/e1:commit?{CANCEL}'), ('DELETE', 'edits/e1')])
+
     def test_upload_cancels_a_review_only_when_asked(self):
         fake = FakePlay(uploaded_code=1003)
         play.upload(client(fake), self.aab, 'internal', 'completed', 1003, 'x', cancel_review=True)
@@ -1360,6 +1373,15 @@ class Rollout(unittest.TestCase):
         self.assertEqual(result, 'dry run: Play validated the change; nothing was committed')
         self.assertEqual(fake.commits, 0)
         self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_a_review_in_progress_changes_nothing_and_never_offers_to_cancel(self):
+        fake = FakeProduction([track('production', *staged())], in_review=True)
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed") as caught:
+            play.rollout(client(fake), '50')
+        self.assertNotIn('--cancel-review', str(caught.exception))
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW'])
+        self.assertEqual((fake.live, fake.commits), (before, 0))
 
 
 if __name__ == '__main__':

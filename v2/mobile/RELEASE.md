@@ -48,15 +48,19 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
 ### While Google is reviewing a change
 
 Every Play commit these scripts make (a tag or `mobile-internal` upload, mode `notes`, `listing
-publish`, `promote` and `rollout`) asks Play to refuse while anything is still in Google's review
+publish`, `promote`, `rollout` and `Promote verified mobile candidate`) asks Play to refuse while
+anything is still in Google's review
 (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`). Play's default withdraws whatever is in review (a
 production release, a tag's `alpha` release, a listing change) and sends it again with the new
 edit, so its review starts over. On that refusal nothing is committed and the run fails saying
 so: run it again once Publishing overview shows the review done. A tag or `mobile-internal` push
 during a review fails the same way; re-run it from the Actions page afterwards. To publish anyway,
-dispatch mode `publish` or `notes` with **cancel_review** ticked (locally, `--cancel-review` on
-`upload`, `notes` or `listing publish`): the review in progress starts over with the new change
-included. `promote` and `rollout` never cancel a review.
+tick **cancel_review** on a dispatch of mode `publish` or `notes` (or of `Promote verified mobile
+candidate`), or pass `--cancel-review` to `upload`, `notes` or `listing publish` locally: the
+review in progress starts over with the new change included. A dispatch takes the form's own
+values, not the push's: to redo a refused tag release, dispatch mode `publish` on the tag with
+track `internal,alpha` and status `completed`; for a refused `mobile-internal` build, on that
+branch with track `internal` and status `completed`. `promote` and `rollout` never cancel a review.
 
 ### Production releases
 
