@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-07",
+  "updated_at": "2026-12-08",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -2508,6 +2508,554 @@
       ],
       "primary_evidence_limit": "BenQ specifies Google Play Store on E55-750 but does not map either exact Homwee package or document removal/dependency/recovery behavior. Exact-package searches did not find primary implementation evidence; absence in search is not proof of absence.",
       "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agents agree HOLD."
+    },
+    "com.sony.dtv.imanual": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-08",
+      "reconsider_after": "2027-01-07",
+      "reason": "Pinned source calls this i-Manual, but Sony's Help Guide documentation does not map the exact package or establish components/callers, Settings/HELP integration, complete disable/uninstall consequences, recovery or enforceable firmware scope. Help Guide can provide a recovery route when HOME fails; this is a concrete concern, not proof this ID implements that route on every firmware.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-08.md",
+      "original_profile_counts": {
+        "active_profiles": 22,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb-us/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb/debloat.txt#L96",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-43x8000g/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8000g-hk/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8307c/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x80j/debloat.txt#L97",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8509c/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xe8596/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf7596/debloat.txt#L102",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55xf8096/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x9300d/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w800d/debloat.txt#L61",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w800c/debloat.txt#L53",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w805c/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kj-55x9300d/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x805g-br/debloat.txt#L68",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850c/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850d/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-65x900f/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x805g-sa/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-x900e/debloat.txt#L55"
+      ],
+      "source_profile_context": [
+        {
+          "profile": "sony-bravia-4k-gb-us",
+          "upstream_context": {
+            "tv": "Sony BRAVIA 4K GB (BRAVIA_ATV2_UC, MediaTek mt5891)",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same platform as the X900E: Samba TV, Sony promos/Select/Discover, device agents; Chromecast, mirroring off by choice, DLNA kept; \"ADB debugging\" label"
+          }
+        },
+        {
+          "profile": "sony-bravia-4k-gb",
+          "upstream_context": {
+            "tv": "Sony BRAVIA 4K GB (KD-75XE8596, KD-55XE9005, KD-65XD7505, XBR-49X705D; BRAVIA_ATV2_EU, BRAVIA_ATV2_BR, BRAVIA_ATV2_SA)",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Samba TV ACR, Sony Select/promos/Discover, demo mode, device agents; same firmware as the X900E; Chromecast, mirroring, DLNA and USB media kept on purpose. KD-55XE9005 Italy: build PTT1.190515.001.S54 / 672201; conservative four-package setup including stock launcher, with Live TV, EPG, HbbTV and HDMI-CEC verified after reboot. See debloat.txt for details."
+          }
+        },
+        {
+          "profile": "sony-kd-43x8000g",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-43X8000G (2019, BRAVIA_ATV3_4K, MediaTek), APAC",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Samba TV ACR, Sony promos/Select, B2B services, MediaTek agents; Action Menu (TvDotAction), tuner (TVX), HDMI 1-4, Bravia Sync, USB media kept; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-kd-49x8000g-hk",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-49X8000G (2019, BRAVIA_ATV3_4K, MediaTek), Hong Kong",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Samba TV ACR, Sony promos/Select, B2B services, MediaTek agents, 3 screen-mirroring apps; Mango TV, the Taiwan anime app and other unused streaming apps are off on this set by choice, left commented in the list; Action Menu (TvDotAction), tuner (TVX), HDMI 1-4, Netflix/YouTube/Disney+/Spotify/Assistant kept; reference launcher installed as Home; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-kd-49x8307c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-49X8307C (2015, \"BRAVIA 4K 2015\", SVP-DTV15, MediaTek), EU firmware",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "MediaTek MT5890 platform: Qterics/Sony device agents, Discover/BIVL recommendation services, Sony shelf, retail demo, help apps, Play Movies; stock launcher is `com.google.android.leanbacklauncher`, not tvlauncher, so pass it to `restore.sh`; `com.sony.dtv.tvx` also plays every HDMI input, keep it; voice and YouView off by choice; 1.5 GB RAM, free RAM increased from ~120 MB to ~500 MB; reboot-checked; list only, the launcher needs Android 8 (minSdk 26, see #146)"
+          }
+        },
+        {
+          "profile": "sony-kd-55x8000c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55X8000C (2015, \"BRAVIA 4K 2015\", SVP-DTV15, MediaTek), China firmware",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "China firmware without Google services (no Play Store, katniss, YouView): Sony's preloaded \u5e94\u7528\u4e2d\u5fc3 (`com.sony.dangbeimarket`) is what fills the home's paid-app \u63a8\u8350 row, disabled here; \u534e\u6570TV and QQ\u97f3\u4e50 off; \u5c4f\u5e55\u955c\u50cf kept because the Inputs menu carries a fixed entry for it (a dead source otherwise); debloat only out of the box, the launcher needs Android 8 (minSdk 26), but the minSdk 24 build from #608 installs, runs and takes Home here"
+          }
+        },
+        {
+          "profile": "sony-kd-55x80j",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55X80J (2021, BRAVIA_VH2, MediaTek), China",
+            "os": "Android 12 (no Play Store)",
+            "brand": "Sony",
+            "notes": "28 packages: China retail set with no Play Store and no Google apps, so the stock home is Dangbei ChinaHome; Sony device agents, promo and help tiles, the Dangbei app store, hotel-mode services, retail demo and sensing packages off; \u4e50\u64ad\u6295\u5c4f (HappyCast) kept as the only casting path; setupwraith off for a custom launcher; disabled and reboot-checked on 2026-11-01"
+          }
+        },
+        {
+          "profile": "sony-kd-55x8509c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55X8509C (2015, \"BRAVIA 4K 2015\", SVP-DTV15, MediaTek), EU firmware",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "Oldest chip in the Sony lists: Qterics/Sony device agents, Discover/BIVL and the recommendation services, Sony Select/shelf, retail demo, help apps, dead Video Unlimited; the stock launcher is `com.google.android.leanbacklauncher`, not tvlauncher, so pass it to `restore.sh`; `com.sony.dtv.tvx` also plays every HDMI input, keep it; voice and YouView off by choice; 1.5 GB, 1,144 \u2192 991 MB used RAM; list only, the launcher half needs Android 8 (minSdk 26, see #146)"
+          }
+        },
+        {
+          "profile": "sony-kd-55xe8596",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55XE8596 (2017, \"BRAVIA 4K GB\", BRAVIA_ATV2_EU, MediaTek MT5891), UK",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same product as `sony-bravia-4k-gb/` on the older S52 build: Samba TV ACR, Sony/Qterics agents, Sony Select/promos/Discover, recommendation rows, partner auto-installs, demo mode, hotel/pro-mode b2b packages; Chromecast, mirroring, DLNA, USB media, Assistant and phone remote kept; UK Live TV hands over to YouView, so launch `com.sony.dtv.tvx`; webapi kept for Home Assistant"
+          }
+        },
+        {
+          "profile": "sony-kd-55xf7596",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55XF7596 (2018, \"BRAVIA 4K GB ATV3\", BRAVIA_ATV3_4K_EU, MediaTek MT5891), EU",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same build as the X900F (ATV3) plus the XE8596 leftovers: Samba TV ACR, Sony/Qterics agents, Sony Select/promos/Discover, launcher customizer, recommendation rows, partner auto-installs, demo mode, hotel/pro-mode b2b; Assistant, USB players, dead Play Music off by choice; Chromecast, mirroring, DLNA, phone remote, Prime Video, firmware updates, Sony IP control and vendorprotocol kept; smarthomesettings is a TV_INPUT_HARDWARE false positive; launcher works; reboot-checked. A 65-inch EU set of the same fingerprint (en-GB, 3840x2160) also runs the launcher as Home; its disabled packages are a subset and that unit was not reboot-checked; a third 65-inch EU unit ran the list (plus DLNA and the phone remote) and the launcher, reboot-checked; a fourth 43-inch EU unit confirmed the HOME priority clamp (priority 2 vs 0) and Google media debloat: [notes](sony-kd-55xf7596/README.md)"
+          }
+        },
+        {
+          "profile": "sony-kd-55xf8096",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-55XF8096 (2018, \"BRAVIA 4K GB ATV3\", BRAVIA_ATV3_4K_EU, MediaTek MT5891), Spain; second unit KD-43XF8096, Ukraine",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same hardware as `sony-kd-55xe8596/` on the S54 build (ATV3 vs ATV2): Samba TV ACR, Sony/Qterics agents, Sony Select/promos/Discover, Discover feeds (bivlinfo), Alexa setup (smarthomesettings, runs at boot), recommendation rows, partner auto-installs, demo mode, hotel/pro-mode b2b packages; DLNA, IR universal remote and HbbTV (red button) kept; webapi kept for Home Assistant; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-kd-65x9300d",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KD-65X9300D (2016, SVP-DTV15, MediaTek), Asia-Pacific",
+            "os": "Android TV 8.0",
+            "brand": "Sony",
+            "notes": "No Samba TV; Sony Select/Discover/BIVL, launcher customizer, Sony/Qterics device agents, SDDP vendorprotocol, tutorials, dead Play Music/Movies; DLNA, USB media, Vewd, Japanese keyboard off by choice; Chromecast, voice, Prime Video, HbbTV kept; 32-bit, 1.5 GB; Inputs lists HDMI 1-4 with CEC names; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-kdl-43w800d",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KDL-43W800D (2015, \"BRAVIA 2015\", SVP-DTV15, MediaTek), India/Pan-Asia firmware",
+            "os": "Android TV 8.0",
+            "brand": "Sony",
+            "notes": "Qterics/Sony device agents, Discover/BIVL, Sony Select and its overlay, the India Meta recommendation feed, partner auto-install, retail demo and help apps; every streaming app, voice search, Chromecast, mirroring and updates kept; launcher installed and took Home (API 26 = minSdk 26); reboot-checked. The com.sony.dtv.b2b.* hotel packages must NOT be disabled on this platform: Sony's Settings reads their hotel_mode content provider while building its UI, and without it Settings opens and closes again without ever taking focus"
+          }
+        },
+        {
+          "profile": "sony-kdl-43w950d",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KDL-43W950D (2015/2016, SVP-DTV15, MediaTek), India (\"PA\") firmware",
+            "os": "Android TV 8.0.0",
+            "brand": "Sony",
+            "notes": "Same build (6.827) as `sony-xbr-55x850d`; Sony Select/Discover/BIVL/India meta-recommendation, generic ad-tracking \"Hisense Odin\" browser, device agents, help/tutorials/demo, hotel/pro-mode b2b (minus hotelmode, confirmed load-bearing for Settings on this board); every streaming/utility/casting/voice app off by owner choice (installs own apps afterwards); stock-launcher chain (leanbacklauncher, setupwraith, tvrecommendations, tvtutorials, backdrop) deferred until the new launcher was confirmed Home; setupwraith owned no saved Wi-Fi network; firmware updates kept; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-kdl-55w800c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KDL-55W800C (2015, \"BRAVIA 2015\", SVP-DTV15, MediaTek), Taiwan firmware",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "Qterics/Sony device agents, Discover/BIVL and the recommendation services, Sony Select, retail demo, help apps, Prime Video by choice; `com.sony.dtv.sonyshelf` is leanbacklauncher's partner customization and feeds both the Featured apps row and the Home inputs row, so with it off HDMI is reached with the Input button; voice, Chromecast, mirroring and updates kept; reboot-checked; list only, the launcher needs Android 8 (minSdk 26)"
+          }
+        },
+        {
+          "profile": "sony-kdl-55w805c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KDL-55W805C (2015, \"BRAVIA 2015\", SVP-DTV15, MediaTek), EU firmware",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "Sony/Qterics device agents, Discover/BIVL, the Featured apps row (`sonyshelf`) and the recommendation services, Sony Select, retail demo, help apps, B2B extras; mirroring, DLNA, the USB players and the Netflix button left as comments (off on this set by choice); `b2b.hotelmode` and `tvx` kept; a week of use, reboot-checked; [README](sony-kdl-55w805c/README.md): a minSdk 24 launcher build as Home, Album and the Inputs row, HbbTV off over ADB, a USB soundbar, AirPlay"
+          }
+        },
+        {
+          "profile": "sony-kj-55x9300d",
+          "upstream_context": {
+            "tv": "Sony BRAVIA KJ-55X9300D (2016, SVP-DTV15, MediaTek mt5890), Japan",
+            "os": "Android TV 7.0",
+            "brand": "Sony",
+            "notes": "Japan firmware, no 8.0 update; Sony Select/Discover/BIVL, My BRAVIA promo row, Sony/Qterics device agents, SDDP vendorprotocol, tutorials, dead Play Music/Movies; USB media off by choice; Japanese keyboard kept; DLNA, Chromecast, voice kept; debloat only: the reference launcher needs Android 8.0 and does not run on 7.0, so leanbacklauncher keeps Home and there is no config.json; Google Play button is keycode 195; wait ~30 s before rebooting; reboot-checked"
+          }
+        },
+        {
+          "profile": "sony-xbr-55x805g-br",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-55X805G (2019, BRAVIA_ATV3_4K_BR, MediaTek MT5891), Brazil",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same S54 build as the X900F and X8000G (ATV3): Samba TV ACR, Sony Select/Discover, recommendation rows, partner auto-installs, demo mode, Sony/Qterics agents, help apps, hotel/pro-mode b2b; mirroring, DLNA, USB players and the Vewd browser off by choice, the phone remote left as a comment; Assistant, Chromecast, Alexa setup and firmware updates kept; ISDB-T via BrzTunerInputService; launcher works; the Apps button needs HomeKeyService, which costs the held-volume repeat here; reboot-checked, same day"
+          }
+        },
+        {
+          "profile": "sony-xbr-55x850c",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-55X850C and XBR-75X850C (2015, \"BRAVIA 4K 2015\", SVP-DTV15, MediaTek), US firmware",
+            "os": "Android TV 8.0",
+            "brand": "Sony",
+            "notes": "Same build as the KD-65X9300D; Samba TV, Sony Select/Discover/BIVL, launcher customizer, Sony/Qterics device agents, SDDP vendorprotocol, tutorials, dead Play Music/Movies; voice and unused streaming apps off by choice; Chromecast, mirroring, updates kept; 1.5 GB; Inputs lists HDMI 1-4 with CEC names; reboot-checked; 75-inch second unit as a display for an Apple TV: [debloat-display-only.txt](sony-xbr-55x850c/debloat-display-only.txt) adds Sony's interactive-TV measurement plugins (Kantar/Kuyun/ShopTv) and log collectors, the Sony Firebase push listener, Backdrop, DLNA/DIAL/Miracast/Chromecast and the USB players, with the streaming apps and the phone-remote service left as a choice"
+          }
+        },
+        {
+          "profile": "sony-xbr-55x850d",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-55X850D (Android model \"BRAVIA 4K 2015\"), firmware 6.827",
+            "os": "Android TV 8.0.0",
+            "brand": "Sony",
+            "notes": "19 reversible disables, Roku-primary; TVX/HDMI, CEC, casting and updates preserved; new Home survives reboot; owner-reported 26-second start after >24-hour standby, separate 48-second unplug/replug start; [test notes](sony-xbr-55x850d/README.md)"
+          }
+        },
+        {
+          "profile": "sony-xbr-65x900f",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-65X900F (2018, BRAVIA_ATV3_4K, MediaTek MT5891), US/Canada",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same build as the X900E on the next platform (ATV3); Samba TV, Sony Select/promos/Discover, Google recommendation rows, demo mode, device agents, Alexa setup app; Assistant, mirroring, DLNA, phone remote, USB players off by choice; Chromecast kept; the sponsored banner is the stock launcher's own"
+          }
+        },
+        {
+          "profile": "sony-xbr-x805g-sa",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-x805G (BRAVIA_ATV3_4K, MediaTek MT5891), Latin America",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Same S54 build as the X900F on ATV3 SA firmware; Samba TV, Sony Select/Discover, demo and hotel/B2B, device agents, MediaTek agents, help apps, unused Google preloads, USB players, browser shell, mirroring/DLNA/DIAL; Chromecast, AirPlay (vewd.core.service), Assistant and firmware updates kept; reboot once after Home switch for HDMI; lived with overnight"
+          }
+        },
+        {
+          "profile": "sony-xbr-x900e",
+          "upstream_context": {
+            "tv": "Sony BRAVIA XBR-65X900E (2017, BRAVIA_ATV2)",
+            "os": "Android TV 9",
+            "brand": "Sony",
+            "notes": "Samba TV ACR, Sony Select, My BRAVIA promos, Discover, device agents; Chromecast, DLNA, mirroring off by choice"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://www.sony.com/electronics/support/articles/00175354"
+      ],
+      "primary_evidence_limit": "User-facing vendor documentation does not establish exact-package removal safety. Exact-ID searches found no primary implementation evidence; search absence is not proof of absence.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agree HOLD."
+    },
+    "com.tcl.copydatatotv": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-08",
+      "reconsider_after": "2027-01-07",
+      "reason": "Pinned source describes phone-to-TV migration/setup and boot behavior, with kept/commented and already-off observations. TCL documents phone-assisted setup but does not map this exact ID or establish setup/account/network dependencies, complete disable/uninstall consequences, recovery or enforceable scope. Whole-list reboot reports do not resolve these gaps.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-08.md",
+      "original_profile_counts": {
+        "active_profiles": 22,
+        "commented_profiles": 2,
+        "note_profiles": 6
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-cdh-le32smart21/debloat.txt#L71",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32l5a/debloat.txt#L17",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s334/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L81",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-40s5400a/debloat.txt#L225",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43ep660/debloat.txt#L58",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43p615/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s434/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s5400a/debloat.txt#L53",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep660/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50j7000a/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50p615/debloat.txt#L71",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c715/debloat.txt#L75",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c815/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55ep640/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65ep640/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65ep68/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65x10/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv-jp/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-android-11/debloat.txt#L115",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-latin-america/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-latin-america/debloat.txt#L85",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-es560/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g06-google-tv-indonesia/debloat.txt#L46",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g06-us-google-tv/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-uniontv-latin-america/debloat.txt#L128",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-uniontv-latin-america/debloat.txt#L181",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-32he5800/debloat.txt#L38"
+      ],
+      "source_profile_context": [
+        {
+          "profile": "hitachi-cdh-le32smart21",
+          "upstream_context": {
+            "tv": "Hitachi CDH-LE32SMART21 (TCL-built C06, C06_2K_GB, MediaTek MT9221, 1 GB), Argentina",
+            "os": "Android TV 11",
+            "brand": "Hitachi",
+            "notes": "TCL promo/portal/popups, TGuard (memory manager keeps running), Google feedback and recommendation rows; same platform as the TCL 40S5400A; ttvs is the firmware updater, keep it; /data nearly full blocks installs, low RAM makes TGuard kill Play mid-install; Prime Video, Chromecast, USB players off by choice"
+          }
+        },
+        {
+          "profile": "tcl-32l5a",
+          "upstream_context": {
+            "tv": "TCL 32L5A (C06, model \"Smart TV\", 1 GB)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same C06 platform as `tcl-32s5400a/` (SDK 30, build AR2101); TCL account, TGuard cleaner, promo rows, TCL Channel waterfall, store demo sticker, browser, feedback and Google TV recommendations; custom Apple TV style launcher installed as default home (`com.gathin.tvhome`), stock launcher `com.google.android.tvlauncher` disabled; Live TV `com.tcl.tv` and inputs `com.tcl.tvinput` kept; reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-32s334",
+          "upstream_context": {
+            "tv": "TCL 32S334 (BeyondTV5, North America, Realtek RTD2851)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "TCL analytics, demo stickers, cleaner and transfer utility; Google recommendation/feedback services; YouTube, Google Assistant and the TCL Assistant bridge off by choice; Chromecast and firmware updater kept; SmartAlexa re-enables at reboot"
+          }
+        },
+        {
+          "profile": "tcl-32s5400a",
+          "upstream_context": {
+            "tv": "TCL 32S5400A (C06, C06_2K_GB, MediaTek MT9221, 1 GB), 2023",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same C06 platform as `tcl-40s5400a/`, but older AR2101 / V8-T221T05-LF1V005 firmware and SonyLIV/YuppTV preloads; TCL account/TGuard/promos, Google extras, regional preloads; firmware updater kept (ttvs is the updater); stock launcher priority 2, keep the remote/BT/TCL settings packages; a second unit on V8-T221T01-LF1V121 needs 500 MB free before any install (`pm trim-caches`); a third unit (AR2101 / AR19) reboot-checked with the launcher as Home, usercenter back on after reboot"
+          }
+        },
+        {
+          "profile": "tcl-40s5400a",
+          "upstream_context": {
+            "tv": "TCL 40S5400A (C06, C06_2K_GB, MediaTek MT9221, 1 GB)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "TCL account/TGuard/promo rows, USB players, voice and photo screensaver off by choice; ttvs is the firmware updater, keep it; stock launcher has HOME priority 2, so it must be disabled; also a Brazilian unit (TCL-LA-MT9221-01, \"TV+ OS\"), where usercenter and smartalexa come back at boot and disables need about a minute before a reboot; on an Asia-Pacific unit (TCL-AP-MT9221-01) usercenter stayed off and network ADB closed only after unplugging the TV; a second Brazilian unit (TCL-LA-MT9221-01, \"TV+ OS\") on the newer V034 build (AR2101 / AR34) of the same model, which disabled the same TCL block, voice and Google extras, installed launcher/ as Home, kept the TV input and Cast packages, and accepted Live TV at boot because neither power_on_home nor power_on_home_always held"
+          }
+        },
+        {
+          "profile": "tcl-43ep660",
+          "upstream_context": {
+            "tv": "TCL 43EP660 (Europe, BeyondTV, Realtek rtd285o, V8-R851T02-LF1V378)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "TCL BI analytics, user center, TCL Channel, message box, stickers, TV Guard, T-Cast, app store, USB players; voice and Miracast off by choice, Chromecast and updaters kept; stock launcher has HOME priority 2, so it must be disabled; setupwraith owns the setup Wi-Fi and does not claim HOME, so it stays; `StartandroidService` kept (device authentication)"
+          }
+        },
+        {
+          "profile": "tcl-43p615",
+          "upstream_context": {
+            "tv": "TCL 43P615 (Europe, BeyondTV, Realtek RTD2851, AR06)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Sibling of the BeyondTV2 Android 11 above (AR05); same TCL set plus dashboard, useragreement, copydatatotv and notereminder; **`com.google.android.videos` re-enables on every boot** (and YouTube came back via a Play update), `usercenter` stays off unlike the Android 9 RTD2851 sets; 2 HDMI + AV through TvInputManager, Inputs pill works, setupwraith does not claim HOME; voice, Miracast/MagiConnect, stock screensaver and TCL Dashboard off by choice, Chromecast, OTA and phone remote kept; launcher installed and reboot-checked, TV Bro replaces a Play-installed white-label browser"
+          }
+        },
+        {
+          "profile": "tcl-43s434",
+          "upstream_context": {
+            "tv": "TCL 43S434 (4-Series, C02_4K_US, BeyondTV, Realtek), US AP12 build",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "US 4-Series C02_4K_US on Android TV 9, started from `tcl-32s334/`: 23 packages (TCL and Google telemetry, TCL Channel, promos, recommendation rows, TCL store and account, voice assistants) off; stock `tvlauncher` replaced by `launcher/` with remote Home, app, Input and Settings buttons still working, no key helper needed; setupwraith left on (owns Wi-Fi); `com.tcl.xian.StartandroidService` kept because System update fails without it; firmware updater and Chromecast kept; reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-43s5400a",
+          "upstream_context": {
+            "tv": "TCL 43S5400A (C06, C06_2K_GB, MediaTek MT9221, 1 GB)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "43\" variant of the C06 platform; TCL account/TGuard/promo rows, stock players, voice and photo screensaver off by choice; ttvs kept for OTA updates; CleanYourTV replaces stock launcher (HOME priority 2); Live TV `com.tcl.tv` and inputs `com.tcl.tvinput` kept"
+          }
+        },
+        {
+          "profile": "tcl-50ep660",
+          "upstream_context": {
+            "tv": "TCL 50EP660 (France, BeyondTV, Realtek RTD2851, AP06)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Same platform as the 43EP660: TCL BI analytics, user center, TCL Channel, message box, TV Guard, T-Cast, app store, USB players; voice, Miracast and T-Cast off on the tested set, left commented out, Chromecast and updaters kept; remote buttons all work after the stock launcher is disabled, no key helper"
+          }
+        },
+        {
+          "profile": "tcl-50ep680",
+          "upstream_context": {
+            "tv": "TCL 50EP680 (Europe, BeyondTV, Realtek rtd285o)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "TCL analytics + content feed, giftbox dashboard, partner customizer, preloaded games/news; UK Freeview apps already off at the factory; voice off by choice; launcher works (stock `com.google.android.tvlauncher`, Live TV `com.tcl.tv`)"
+          }
+        },
+        {
+          "profile": "tcl-50j7000a",
+          "upstream_context": {
+            "tv": "TCL 50J7000A (Thailand, BeyondTV, Realtek RT2851 / rtd285o, AR04, V8-R851T02-LF1V674)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same AR04 build as `tcl-55ep640/` on Asia-Pacific firmware (TCL-AP-RT2851-S1) with AIS PLAY preloaded; TCL analytics, home-content push, TCL Channel, promos, message box, sticker, Google feedback/partner setup and recommendation rows off; Prime Video, Play Movies/Games, YouTube Music and preloaded games off by choice, voice off by choice; Chromecast, Miracast/MagiConnect, USB media, TCL Browser and the firmware updater kept; Live TV `com.tcl.tv` kept; launcher installed, reboot-checked, lived with for four days"
+          }
+        },
+        {
+          "profile": "tcl-50p615",
+          "upstream_context": {
+            "tv": "TCL 50P615 (Greece and T\u00fcrkiye, BeyondTV, Realtek RTD2851 / rtd285o, AR05)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same series as `tcl-43p615/` and the same AR05 firmware as the BeyondTV2 Android 11 list; ships `tclhome_master` (absent on the 43P615); TCL analytics, promos, TCL Channel, TGuard and USB media centre off; voice off by choice, Chromecast, Miracast/MagiConnect, OTA, the phone remote and AirScreen (AirPlay) kept; nothing re-enabled after a reboot, but the kept TCL updater re-enabled TCL Channel on a second unit by updating it; HDMI 1-3, AV and Live TV through TvInputManager, launcher installed and every real remote button checked"
+          }
+        },
+        {
+          "profile": "tcl-55c715",
+          "upstream_context": {
+            "tv": "TCL 55C715 QLED (Europe, BeyondTV2, Realtek RTD2851, V8-R851T02-LF1V606); also TCL 55C718 (Finland, same build)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Same firmware as the EU RT2851 BeyondTV list: TCL BI analytics, promo rows/partner customizer, cyberui, TV Guard and store, user center (re-enabled at every boot, so is Rakuten), TalkBack, Ambient Mode; USB media, mirroring, voice and firmware updater off by choice, Chromecast kept; partnercustomizer also holds the stock home's Inputs icon; launcher works (Live TV `com.tcl.tv`), reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-55c815",
+          "upstream_context": {
+            "tv": "TCL 55C815 (2020, Europe/Denmark, BeyondTV2, Realtek rtd285o)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "TCL analytics, content feeds (TCL Channel), message box, sticker, Google recommendation rows, Play Movies/Games; voice, Chromecast, mirroring and updates kept by choice; setupwraith owns a setup Wi-Fi network, so it stays; TCL's updater re-enabled TCL Channel by pushing an update after a reboot (also hide it in the launcher); launcher works (stock `com.google.android.tvlauncher`, Live TV `com.tcl.tv`); reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-55ep640",
+          "upstream_context": {
+            "tv": "TCL 55EP640 (Greece, BeyondTV, Realtek RTD2851 / rtd285o, AR04)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same hardware and package set as `tcl-50p615/` (AR05) plus `com.tcl.dashboard`; a saved Wi-Fi network belongs to setupwraith, so it stays enabled; TCL analytics, promos, TCL Channel, TGuard, dashboard and USB media centre off; voice, Spotify, TuneIn and a Play-installed file manager off by choice, Chromecast, Miracast/MagiConnect, OTA and the phone remote kept; nothing re-enabled after a reboot; HDMI 1-3, AV and Live TV through TvInputManager, launcher installed and every real remote button checked"
+          }
+        },
+        {
+          "profile": "tcl-65ep640",
+          "upstream_context": {
+            "tv": "TCL 65EP640 (Finland, BeyondTV, Realtek RTD2851 / rtd285o, AP06)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Same board as `tcl-55ep640/` on older firmware with its own package set: TCL analytics, promos, TV Guard cleaner, TCL app store and content service off; voice, Play Music, Play Games, Miracast/MagiConnect and the phone remote off by choice, Chromecast and the TV, remote and soundbar updaters kept; nothing re-enabled after a reboot; HDMI 1-3 and AV through TvInputManager, launcher installed and every real remote button checked"
+          }
+        },
+        {
+          "profile": "tcl-65ep68",
+          "upstream_context": {
+            "tv": "TCL 65EP68 (Europe, BeyondTV, Realtek RTD2851 / rtd285o, V8-R851T02-LF1V722)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "TCL analytics, content feed, dashboard, waterfall promos, partner customizer, stickers, message box and consent screen; RLZ, recommendation rows, Backdrop, feedback, Play Games, talkback and TTS off; voice assistant, casting, Miracast and every streaming app but the Nordic ones off by choice; `com.tcl.tv` stays because it is the only handler of the channel MIME type the Inputs menu needs, and `com.tcl.tvinput` carries the HDMI/AV and tuner inputs; firmware updater, Play, the Wi-Fi that setupwraith owns and the phone remote kept; 15 uk.co.freeview.* apps already off at the factory; config.json has the dock"
+          }
+        },
+        {
+          "profile": "tcl-65x10",
+          "upstream_context": {
+            "tv": "TCL 65X10 QLED (France, BeyondTV2, Realtek RTD2851, V8-R851T02-LF1V363)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Same platform as [tcl-55c715](tcl-55c715/) on older AP03 firmware: TCL BI analytics, promo rows/partner customizer, cyberui, user center, Alexa, note reminder and Rakuten (all five re-enabled at every boot, hide the tiles with `hidden_apps`), TV Guard and store, Play Movies/Games/Music, TalkBack, Ambient Mode; voice off by choice, firmware updater kept, USB media, mirroring and Chromecast kept; launcher works (Live TV `com.tcl.tv`, HDMI CEC names in Inputs), reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-beyondtv-jp",
+          "upstream_context": {
+            "tv": "TCL 50P8S (BeyondTV), Japan (Realtek RTD2851, V8-R851T03-LF1V153)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Japan firmware (TCL-JP-RT2851-S1) with a smaller TCL set than the EU list; TCL BI analytics, TCL Channel, promos, stickers, e-warranty screen, TV Guard, Google feedback/partner setup and recommendation rows; Ambient Mode off; Japanese streaming apps and MagiConnect left on (commented out); broadcast TV, Chromecast, Assistant and the firmware updater kept; stock launcher has HOME priority 2, so it must be disabled; `power_on_home` works; reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-beyondtv2-android-11",
+          "upstream_context": {
+            "tv": "TCL BeyondTV2, Android 11 build (AR05, Realtek rtd285o); also sold as the Hitachi CDH-LE554KSMART22 (Argentina); also the TCL 65P615 (product BeyondTV, ME firmware) and the TCL 43A8 (product BeyondTV, AR04)",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Different package set from the Android 9 BeyondTV2 above (adds `overseasappshow`, `usercenter`, MagiConnect, `notereminder`); **`com.tcl.overseasappshow` re-enables MagiConnect, notereminder and tclhome_master on every boot**, so it is the key entry; partnercustomizer kept (it carries the remote's TKey activity on this unit); voice, mirroring, phone remote and backdrop off by choice, OTA kept; 3 HDMI ports, TvInputManager works, setupwraith safe; confirmed on a second, re-badged unit where `smartalexa` and `smartconnect.tv` came enabled and disabling `overseasappshow` first kept the list off across reboots"
+          }
+        },
+        {
+          "profile": "tcl-beyondtv2-latin-america",
+          "upstream_context": {
+            "tv": "TCL BeyondTV2 (Latin America / Brazil, Realtek RTD2851); also confirmed on a 55\" unit",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "TCL analytics, boot content feed, account/setup screens, Samba, extra content rows; voice (Google Assistant, TCL's Alexa) and Chromecast off by choice; `com.tcl.notereminder`, `smartalexa`, `tclhome_master` and `usercenter` get restored by the firmware on their own; `com.tcl.esticker` sticks disabled on the second unit but not the first; UK Freeview apps already off at the factory; [draw-cost notes](../docs/devices/tcl-beyondtv2-v660.md)"
+          }
+        },
+        {
+          "profile": "tcl-es560",
+          "upstream_context": {
+            "tv": "TCL ES560, likely 32ES560 (TCL-built UnionTV, Realtek RT2841, TCL-EU-RT2841-S1)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "Same build as the TCL UnionTV and Thomson 32HE5800 lists, EU firmware line; TCL BI analytics, promo rows/partner customizer, TCL Channel, app store, cleaner, user center; Ambient Mode, TTS and TalkBack off; Assistant, Chromecast and firmware updater kept; user center comes back on by itself; size from the TV's config file, type plate not read"
+          }
+        },
+        {
+          "profile": "tcl-g06-google-tv-indonesia",
+          "upstream_context": {
+            "tv": "TCL 40\" Smart TV (G06, MediaTek MT9221 / T221, AR2101, V8-T221T02-LF1V058), Indonesia",
+            "os": "Google TV 11",
+            "brand": "TCL",
+            "notes": "First T02 (Indonesia) firmware: TCL promos, popups, dashboard, TGuard, hotel menu, Google partner plumbing, voice assistant, Chromecast, USB player and unused preloads (Prime Video, WeTV, OTTPlay, File Commander) off; YouTube, Netflix, Vidio, launcherx, ttvs and the phone remote kept; usercenter comes back at every boot; debloat only, from Termux on a phone"
+          }
+        },
+        {
+          "profile": "tcl-g06-us-google-tv",
+          "upstream_context": {
+            "tv": "TCL Smart TV (G06, G06_2K_US, MediaTek MT9221 / T221, AR2101, V8-T221T04-LF1V122), US firmware",
+            "os": "Google TV 11",
+            "brand": "TCL",
+            "notes": "Same G06 board as the Indonesia list, US T04 firmware, with the launcher half: TCL promos, popups, dashboard, TGuard, Google partner plumbing, TCL Live/Channel/TV+, Play Movies, Play Games and TalkBack off; ttvs, Chromecast (still casts with setupwraith off), voice and Prime Video kept, Netflix commented out (off on this set); USB debugging alone opens ADB; setupwraith owned the Wi-Fi (forget and re-join); launcherx kept behind stock_home_redirect so the YouTube and Prime Video buttons and the volume ramp work; config.json dock; reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-uniontv-latin-america",
+          "upstream_context": {
+            "tv": "TCL UnionTV, Latin America (TCL-built like Thomson 32HE5800, Realtek RT2841); also confirmed on a TCL 32S6500S and L40S6500 (persist.tcl.client_type TCL-LA-RT41KB-S1), a TCL-CA-RT41KA-S1 unit and the EU TCL 32S5209K and 32S615 (TCL-EU-RT2841-S1)",
+            "os": "Android TV 9",
+            "brand": "TCL",
+            "notes": "TCL BI analytics, promo rows/partner customizer, app store, cleaner, user center; Ambient Mode, TTS, TalkBack and voice off; Chromecast and firmware updater kept; standby (STR) takes Ethernet down, no network wake"
+          }
+        },
+        {
+          "profile": "thomson-32he5800",
+          "upstream_context": {
+            "tv": "Thomson 32HE5800 (TCL-built UnionTV, Realtek RT2841), Spain",
+            "os": "Android TV 9",
+            "brand": "Thomson",
+            "notes": "TCL BI analytics, TCL app store/user center, TV Guard cleaner, Google recommendation rows, TCL content app (waterfall); 1.4 GB low-RAM; GalaView tile is partnercustomizer (keep, hide in launcher); voice, USB media players off by choice"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://support.tcl.com/en_US/us-googletv-setup-configuration/set-up-your-tcl-google-tv-device-remote",
+        "https://support.tcl.com/us-androidtv-setup-configuration/614297"
+      ],
+      "primary_evidence_limit": "User-facing vendor documentation does not establish exact-package removal safety. Exact-ID searches found no primary implementation evidence; search absence is not proof of absence.",
+      "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agree HOLD."
     }
   }
 }

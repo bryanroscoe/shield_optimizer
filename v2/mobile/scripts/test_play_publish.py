@@ -13,6 +13,8 @@ play = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(play)
 
 ACCOUNT = {'client_email': 'ci@example.iam.gserviceaccount.com', 'private_key': 'PEM'}
+COMMIT = 'edits/e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW'
+IN_REVIEW_ERROR = json.dumps({'error': {'message': 'The app has changes in review.'}}).encode()
 
 
 class FakePlay:
@@ -81,6 +83,19 @@ def product(product_id, regions, state='ACTIVE'):
 
 def client(fake):
     return play.Play(ACCOUNT, http=fake, sign=lambda key, message: b'signature', clock=lambda: 1000)
+
+
+def reviewing(fake):
+    """fake's http, except that Play refuses a commit asking it to keep a review that is in progress."""
+    def http(method, url, headers, body, timeout):
+        if ':commit' in url and 'ERROR_IF_IN_REVIEW' in url:
+            fake.requests.append((method, url, headers, body))
+            return 400, IN_REVIEW_ERROR
+        return fake(method, url, headers, body, timeout)
+    return http
+
+
+CANCEL = 'changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT'
 
 
 class Version(unittest.TestCase):
@@ -198,7 +213,7 @@ class Publish(unittest.TestCase):
         calls = fake.calls()
         self.assertIn(('POST', 'edits/e1/bundles?uploadType=media'), calls)
         self.assertEqual(calls[-3:], [('PUT', 'edits/e1/tracks/internal'), ('POST', 'edits/e1:validate'),
-                                      ('POST', 'edits/e1:commit')])
+                                      ('POST', COMMIT)])
         track = next(json.loads(b) for m, u, _, b in fake.requests if m == 'PUT')
         self.assertEqual(track, {'track': 'internal', 'releases': [
             {'name': '0.1.2 (1002)', 'versionCodes': ['1002'], 'status': 'draft'}]})
@@ -211,7 +226,7 @@ class Publish(unittest.TestCase):
         calls = fake.calls()
         self.assertEqual(sum(1 for m, u in calls if m == 'POST' and 'bundles' in u), 1)
         self.assertEqual(calls[-4:], [('PUT', 'edits/e1/tracks/internal'), ('PUT', 'edits/e1/tracks/alpha'),
-                                      ('POST', 'edits/e1:validate'), ('POST', 'edits/e1:commit')])
+                                      ('POST', 'edits/e1:validate'), ('POST', COMMIT)])
         bodies = [json.loads(b) for m, u, _, b in fake.requests if m == 'PUT']
         self.assertEqual([b['track'] for b in bodies], ['internal', 'alpha'])
         for body in bodies:
@@ -239,7 +254,7 @@ class Publish(unittest.TestCase):
                               (FakePlay(uploaded_code=1002, uploaded_sha='0' * 64), 'SHA-256')]:
             with self.assertRaisesRegex(play.PlayError, pattern):
                 play.upload(client(fake), self.aab, 'internal', 'draft', 1002, 'x')
-            self.assertFalse(any(u.endswith(':commit') for _, u in fake.calls()))
+            self.assertFalse(any(':commit' in u for _, u in fake.calls()))
             self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
 
     def test_api_error_message_surfaces_and_edit_is_discarded(self):
@@ -257,10 +272,44 @@ class Publish(unittest.TestCase):
         self.assertFalse(any(m == 'PUT' for m, _ in calls))
         self.assertEqual(calls[-1], ('DELETE', 'edits/e1'))
 
+    def test_upload_refuses_while_something_is_in_review(self):
+        fake = FakePlay(uploaded_code=1003)
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed.*--cancel-review"):
+            play.upload(client(reviewing(fake)), self.aab, 'internal,alpha', 'completed', 1003, 'x')
+        self.assertEqual(fake.calls()[-2:], [('POST', COMMIT), ('DELETE', 'edits/e1')])
+
+    def test_a_refusal_despite_cancel_review_does_not_suggest_it_again(self):
+        fake = FakePlay(uploaded_code=1003)
+
+        def refuse(method, url, headers, body, timeout):
+            if ':commit' in url:
+                fake.requests.append((method, url, headers, body))
+                return 400, json.dumps({'error': {'message': 'Precondition check failed.'}}).encode()
+            return fake(method, url, headers, body, timeout)
+        with self.assertRaisesRegex(play.PlayError, 'refused to withdraw the review.*nothing was committed') as caught:
+            play.upload(client(refuse), self.aab, 'internal', 'completed', 1003, 'x', cancel_review=True)
+        self.assertNotIn('--cancel-review', str(caught.exception))
+        self.assertEqual(fake.calls()[-2:], [('POST', f'edits/e1:commit?{CANCEL}'), ('DELETE', 'edits/e1')])
+
+    def test_upload_cancels_a_review_only_when_asked(self):
+        fake = FakePlay(uploaded_code=1003)
+        play.upload(client(fake), self.aab, 'internal', 'completed', 1003, 'x', cancel_review=True)
+        self.assertEqual(fake.calls()[-1], ('POST', f'edits/e1:commit?{CANCEL}'))
+        fake = FakePlay(uploaded_code=1003)
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: client(fake))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = play.main(['upload', '--service-account', 'unused.json', '--aab', str(self.aab), '--track',
+                              'internal', '--status', 'completed', '--version-code', '1003', '--release-name', 'x',
+                              '--cancel-review'])
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.calls()[-1], ('POST', f'edits/e1:commit?{CANCEL}'))
+
     def test_upload_passes_eu_wide_track_and_internal_without_a_list(self):
         fake = FakePlay(uploaded_code=1003, countries={'alpha': WORLD})
         play.upload(client(fake), self.aab, 'internal,alpha', 'completed', 1003, 'x')
-        self.assertEqual(fake.calls()[-1], ('POST', 'edits/e1:commit'))
+        self.assertEqual(fake.calls()[-1], ('POST', COMMIT))
 
     def test_geo_check_passes_when_everything_covers_the_eu(self):
         fake = FakePlay(
@@ -276,7 +325,7 @@ class Publish(unittest.TestCase):
         self.assertIn('product atvopt_pro/pro-unlock: all EU states', lines)
         self.assertIn('product atvopt_pro_support_1/pro-unlock: INACTIVE, skipped', lines)
         self.assertEqual(fake.calls()[-3], ('DELETE', 'edits/e1'))
-        self.assertFalse(any(u.endswith(':commit') for _, u in fake.calls()))
+        self.assertFalse(any(':commit' in u for _, u in fake.calls()))
 
     def test_geo_check_reports_every_gap(self):
         regions = {c: 'AVAILABLE' for c in WORLD}
@@ -476,6 +525,7 @@ class Listing(unittest.TestCase):
         fake = self.store(text={**TEXT, 'shortDescription': 'Old'}, shots=self.shots[:2])
         lines, result = play.listing_publish(client(fake), self.local(), 'com.atvoptimizer.mobile')
         self.assertIn('fresh edit matches', result)
+        self.assertIn(('POST', COMMIT), fake.calls())
         calls = [(m, u.split('?')[0].split('/androidpublisher/v3/applications/')[-1]) for m, u in fake.calls()]
         writes = [c for c in calls if c[0] in ('PUT', 'DELETE', 'POST') and c[1] != 'edits']
         self.assertEqual(writes, [
@@ -491,6 +541,22 @@ class Listing(unittest.TestCase):
         self.assertEqual(fake.live['listing'], {'language': 'en-US', **TEXT})
         self.assertEqual(fake.live['images']['phoneScreenshots'], [sha(s) for s in self.shots])
         self.assertEqual(fake.commits, 1)
+
+    def test_publish_refuses_while_something_is_in_review(self):
+        fake = self.store(text={**TEXT, 'title': 'Old'})
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*--cancel-review"):
+            play.listing_publish(client(reviewing(fake)), self.local(), 'com.atvoptimizer.mobile')
+        self.assertEqual((fake.commits, fake.live['listing']['title']), (0, 'Old'))
+        self.assertEqual(fake.calls()[-2:], [('POST', COMMIT), ('DELETE', 'edits/e1')])
+        out = io.StringIO()
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: client(fake))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        with contextlib.redirect_stdout(out):
+            code = play.main(['listing', 'publish', '--service-account', 'unused.json', '--listing-dir', str(self.dir),
+                              '--confirm', 'com.atvoptimizer.mobile', '--cancel-review'])
+        self.assertEqual((code, fake.commits), (0, 1))
+        self.assertIn(('POST', f'edits/e2:commit?{CANCEL}'), fake.calls())
 
     def test_publish_in_sync_commits_nothing(self):
         fake = self.store()
@@ -528,7 +594,7 @@ class Listing(unittest.TestCase):
         with self.assertRaisesRegex(play.PlayError, 'HTTP 500.*backend error'):
             play.listing_publish(client(fake), self.local(), 'com.atvoptimizer.mobile')
         self.assertEqual(fake.commits, 0)
-        self.assertFalse(any(u.endswith(':commit') for _, u in fake.calls()))
+        self.assertFalse(any(':commit' in u for _, u in fake.calls()))
         self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
         self.assertEqual(fake.live['listing']['title'], 'Old')
 
@@ -538,7 +604,7 @@ class Listing(unittest.TestCase):
 
         def drop_title_on_commit(method, url, headers, body, timeout):
             status, payload = original(method, url, headers, body, timeout)
-            if url.endswith(':commit'):
+            if ':commit' in url:
                 fake.live['listing']['title'] = 'Old'
             return status, payload
         with self.assertRaisesRegex(play.VerifyError, 'commit succeeded, but re-reading.*title') as caught:
@@ -563,7 +629,7 @@ class Listing(unittest.TestCase):
         original = fake.__call__
 
         def timeout_on_commit(method, url, headers, body, timeout):
-            if url.endswith(':commit'):
+            if ':commit' in url:
                 original(method, url, headers, body, timeout)
                 raise TimeoutError('timed out')
             return original(method, url, headers, body, timeout)
@@ -821,7 +887,7 @@ class FakeTracks:
         if url == play.TOKEN_URL:
             return 200, json.dumps({'access_token': 'token'}).encode()
         assert headers['Authorization'] == 'Bearer token'
-        path = url.split('/applications/com.atvoptimizer.mobile/')[1]
+        path = url.split('/applications/com.atvoptimizer.mobile/')[1].split('?')[0]
         if self.fail and self.fail(method, path):
             return 500, json.dumps({'error': {'message': 'backend error'}}).encode()
         if method == 'POST' and path == 'edits':
@@ -887,7 +953,7 @@ class SetNotes(unittest.TestCase):
         self.assertEqual(fake.commits, 1)
         writes = [c for c in fake.calls() if c[0] != 'GET']
         self.assertEqual(writes, [('POST', 'edits'), ('PUT', 'edits/e1/tracks/internal'), ('PUT', 'edits/e1/tracks/alpha'),
-                                  ('POST', 'edits/e1:validate'), ('POST', 'edits/e1:commit'),
+                                  ('POST', 'edits/e1:validate'), ('POST', COMMIT),
                                   ('POST', 'edits'), ('DELETE', 'edits/e2')])
         alpha, internal = fake.track('alpha'), fake.track('internal')
         expected_alpha = json.loads(json.dumps(before[0]))
@@ -959,6 +1025,22 @@ class SetNotes(unittest.TestCase):
                 play.set_release_notes(client(fake), 'internal,alpha', version='0.1.7', notes_dir=self.dir)
             self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
 
+    def test_refuses_while_something_is_in_review_unless_asked_to_cancel(self):
+        fake = self.play_tracks()
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*--cancel-review"):
+            play.set_release_notes(client(reviewing(fake)), 'internal,alpha', version='0.1.7', notes_dir=self.dir)
+        self.assertEqual((fake.live, fake.commits), (before, 0))
+        self.assertEqual(fake.calls()[-2:], [('POST', COMMIT), ('DELETE', 'edits/e1')])
+        original = play.Play.from_file
+        play.Play.from_file = classmethod(lambda cls, path, **kw: client(fake))
+        self.addCleanup(setattr, play.Play, 'from_file', original)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = play.main(['notes', '--service-account', 'unused.json', '--track', 'internal,alpha',
+                              '--version', '0.1.7', '--notes-dir', str(self.dir), '--cancel-review'])
+        self.assertEqual((code, fake.commits), (0, 1))
+        self.assertIn(('POST', f'edits/e2:commit?{CANCEL}'), fake.calls())
+
     def test_same_text_commits_nothing(self):
         fake = FakeTracks([track('internal', release('0.1.7 (1021)', [1021],
                                                      releaseNotes=[{'language': 'en-US', 'text': NOTES}]))])
@@ -993,7 +1075,7 @@ class SetNotes(unittest.TestCase):
         fake = self.play_tracks()
 
         def timeout_on_commit(method, url, headers, body, timeout):
-            if url.endswith(':commit'):
+            if ':commit' in url:
                 raise TimeoutError('timed out')
             return fake(method, url, headers, body, timeout)
         with self.assertRaisesRegex(play.PlayError, 'whether Play applied it is unknown.*--dry-run'):
@@ -1006,7 +1088,7 @@ class SetNotes(unittest.TestCase):
 
         def lose_notes_on_commit(method, url, headers, body, timeout):
             status, payload = fake(method, url, headers, body, timeout)
-            if url.endswith(':commit'):
+            if ':commit' in url:
                 fake.track('alpha')['releases'][0]['releaseNotes'] = []
             return status, payload
         with self.assertRaisesRegex(play.VerifyError, "commit succeeded, but .* What's new text on alpha") as caught:
@@ -1184,8 +1266,9 @@ class Promote(unittest.TestCase):
     def test_a_review_in_progress_changes_nothing(self):
         fake = FakeProduction(tester_tracks(), in_review=True)
         before = json.loads(json.dumps(fake.live))
-        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed"):
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed") as caught:
             play.promote(client(fake), 1027)
+        self.assertNotIn('--cancel-review', str(caught.exception))
         self.assertEqual((fake.live, fake.commits), (before, 0))
         self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
 
@@ -1290,6 +1373,15 @@ class Rollout(unittest.TestCase):
         self.assertEqual(result, 'dry run: Play validated the change; nothing was committed')
         self.assertEqual(fake.commits, 0)
         self.assertEqual(fake.calls()[-1], ('DELETE', 'edits/e1'))
+
+    def test_a_review_in_progress_changes_nothing_and_never_offers_to_cancel(self):
+        fake = FakeProduction([track('production', *staged())], in_review=True)
+        before = json.loads(json.dumps(fake.live))
+        with self.assertRaisesRegex(play.PlayError, "still in Google's review.*nothing was committed") as caught:
+            play.rollout(client(fake), '50')
+        self.assertNotIn('--cancel-review', str(caught.exception))
+        self.assertEqual(fake.commit_queries, ['changesInReviewBehavior=ERROR_IF_IN_REVIEW'])
+        self.assertEqual((fake.live, fake.commits), (before, 0))
 
 
 if __name__ == '__main__':
