@@ -95,6 +95,6 @@ Something else? Email **bryanroscoe+atv@gmail.com**.
 
 The public version of this guide is https://bryanroscoe.com/atv-optimizer/testing/ (source: the bryanroscoe.com repository; the URL kept its tester-era path); keep the two in step.
 
-Every `mobile-v*` tag still releases to Internal testing and the closed track `alpha` first. The tester Google Group stays open, so anyone in it gets each build once Google approves it, before production does. Production gets a release only when you promote a tested one in Play Console ([RELEASE.md, Production releases](RELEASE.md#production-releases)): run the release checks on the Internal or closed-track copy first. This guide is preparation, not a claim that those checks passed.
+Every `mobile-v*` tag still releases to Internal testing and the closed track `alpha` first. The tester Google Group stays open, so anyone in it gets each build once Google approves it, before production does. Production gets a release only when you promote a tested one with the release workflow's mode `promote`, over the Play API ([RELEASE.md, Production releases](RELEASE.md#production-releases)): run the release checks on the Internal or closed-track copy first. This guide is preparation, not a claim that those checks passed.
 
 Purchase tests run only on accounts in Play Console's **License testing**, with Google's test payment methods, following the [purchase test script](RELEASE.md#purchase-test-script-license-tester-closed-or-internal-track-build-installed-from-play). The reviewer access code is reserved for Google.
