@@ -45,6 +45,19 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
    Pushing the tag is the release decision; merging to `main` is not. Production is never part of
    a tag: see [Production releases](#production-releases).
 
+### While Google is reviewing a change
+
+Every Play commit these scripts make (a tag or `mobile-internal` upload, mode `notes`, `listing
+publish`, `promote` and `rollout`) asks Play to refuse while anything is still in Google's review
+(`changesInReviewBehavior=ERROR_IF_IN_REVIEW`). Play's default withdraws whatever is in review (a
+production release, a tag's `alpha` release, a listing change) and sends it again with the new
+edit, so its review starts over. On that refusal nothing is committed and the run fails saying
+so: run it again once Publishing overview shows the review done. A tag or `mobile-internal` push
+during a review fails the same way; re-run it from the Actions page afterwards. To publish anyway,
+dispatch mode `publish` or `notes` with **cancel_review** ticked (locally, `--cancel-review` on
+`upload`, `notes` or `listing publish`): the review in progress starts over with the new change
+included. `promote` and `rollout` never cancel a review.
+
 ### Production releases
 
 Production gets only a build the testers were sent: a release **completed on `alpha`** that
@@ -657,7 +670,9 @@ fails if the text or any image SHA-256 still differs; that failure means the com
 only the re-read disagreed. If the commit request itself fails, its outcome is unknown: run `diff`
 before publishing again. The images API carries no alt text, so after a publish that replaces
 screenshots, add or re-check each one's alt text from `listing.json` in Play Console. A committed
-listing change goes through Google's review before the public page shows it.
+listing change goes through Google's review before the public page shows it. Like every commit,
+`listing publish` refuses while something else is in review
+([While Google is reviewing a change](#while-google-is-reviewing-a-change)).
 
 ## Testing-candidate gates
 

@@ -308,7 +308,8 @@ def parse_tracks(track):
     return tracks
 
 
-def upload(play, aab, track, status, version_code, release_name, notes=None, expected_sha256=None):
+def upload(play, aab, track, status, version_code, release_name, notes=None, expected_sha256=None,
+           cancel_review=False):
     if status not in ['draft', 'completed']:
         raise PlayError('Release status must be draft or completed')
     tracks = parse_tracks(track)
@@ -344,7 +345,8 @@ def upload(play, aab, track, status, version_code, release_name, notes=None, exp
         for name in tracks:
             play.call('PUT', f'edits/{edit}/tracks/{name}', {'track': name, 'releases': [release]})
         play.call('POST', f'edits/{edit}:validate')
-        play.call('POST', f'edits/{edit}:commit')
+        commit_edit(play, edit, retry_hint='Run highest before publishing again: Play may already hold this '
+                    'versionCode', cancel_review=cancel_review)
         committed = True
     finally:
         if not committed:
@@ -511,7 +513,7 @@ def describe_release(release):
 
 
 def set_release_notes(play, track, version=None, version_code=None, notes_file=None,
-                      notes_dir=WHATS_NEW_DIR, dry_run=False):
+                      notes_dir=WHATS_NEW_DIR, dry_run=False, cancel_review=False):
     """Set What's new on the releases holding version_code on each track, and nothing else.
 
     A release is matched by versionCode, which names exactly one build; release names are free
@@ -599,12 +601,8 @@ def set_release_notes(play, track, version=None, version_code=None, notes_file=N
         for name, body in bodies.items():
             play.call('PUT', f'edits/{edit}/tracks/{name}', body)
         play.call('POST', f'edits/{edit}:validate')
-        try:
-            play.call('POST', f'edits/{edit}:commit')
-        except Exception as error:
-            # A timeout or dropped connection can arrive after Play applied the commit.
-            raise PlayError(f'The commit request failed ({error}); whether Play applied it is unknown. '
-                            'Run notes --dry-run to see the live state before trying again') from None
+        commit_edit(play, edit, retry_hint='Run notes --dry-run to see the live state before trying again',
+                    cancel_review=cancel_review)
         committed = True
     finally:
         if not committed:
@@ -667,9 +665,12 @@ def geo_check(play):
 PRODUCTION = 'production'
 STAGED = ('inProgress', 'halted')
 NOT_SENT_FOR_REVIEW = 'changesNotSentForReview'
-# Play's default for a commit cancels whatever is in review and resubmits it with this edit, which
-# would send production a build Google hasn't approved for testers yet. Refuse instead.
+# Play's default for a commit cancels whatever is in review (a production release, a listing change)
+# and resubmits it with this edit, so its review starts over; for promote it would also send
+# production a build Google hasn't approved for testers yet. Every commit refuses instead, unless a
+# person asks to cancel (`cancel_review`, never offered by promote or rollout).
 IN_REVIEW = 'changesInReviewBehavior=ERROR_IF_IN_REVIEW'
+CANCEL_REVIEW = 'changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT'
 
 
 def parse_percent(value):
@@ -685,24 +686,32 @@ def parse_percent(value):
     return percent
 
 
-def commit_edit(play, edit, not_sent_for_review=False, retry_hint=''):
-    """Commit an edit without disturbing a review in progress, explaining what a person must do."""
-    query = f'?{IN_REVIEW}' + (f'&{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else '')
+def commit_edit(play, edit, not_sent_for_review=None, retry_hint='', cancel_review=None):
+    """Commit an edit without disturbing a review in progress, explaining what a person must do.
+
+    not_sent_for_review and cancel_review are None for a command that has no such option, so the
+    error never suggests one; False when it has the option and it wasn't given.
+    """
+    query = f'?{CANCEL_REVIEW if cancel_review else IN_REVIEW}' + \
+        (f'&{NOT_SENT_FOR_REVIEW}=true' if not_sent_for_review else '')
     try:
         play.call('POST', f'edits/{edit}:commit{query}')
     except PlayError as error:
         if NOT_SENT_FOR_REVIEW in str(error) and not not_sent_for_review:
             raise PlayError(f'{error}. Play Console holds changes that were not sent for review, so this edit '
                             'cannot be sent on its own: open Publishing overview and send or remove them, then run '
-                            'again (or run again with --not-sent-for-review and send everything for review from '
-                            'Publishing overview)', error.status) from None
+                            'again' + ('' if not_sent_for_review is None else ' (or run again with '
+                            '--not-sent-for-review and send everything for review from Publishing overview)'),
+                            error.status) from None
         if error.status is not None and error.status >= 500:
             raise PlayError(f'{error}; whether Play applied the commit is unknown. {retry_hint}', error.status) from None
         if error.status == 400 and NOT_SENT_FOR_REVIEW not in str(error) and \
                 any(word in str(error).lower() for word in ('review', 'precondition')):
-            raise PlayError(f'{error}. Something is still in Google\'s review (Publishing overview), such as the '
-                            'testing release itself; nothing was committed. Run again once the review is done',
-                            error.status) from None
+            raise PlayError(f'{error}. Something is still in Google\'s review (Publishing overview), such as a '
+                            'production or testing release or a listing change; nothing was committed. Run again '
+                            'once the review is done' + ('' if cancel_review is None else ', or run again with '
+                            '--cancel-review to withdraw what is in review and send it again together with this '
+                            'change (its review starts over)'), error.status) from None
         raise
     except Exception as error:
         # A timeout or dropped connection can arrive after Play applied the commit.
@@ -805,7 +814,7 @@ def promote(play, version_code=None, from_track='alpha', rollout=100, dry_run=Fa
         play.call('POST', f'edits/{edit}:validate')
         if dry_run:
             return lines, 'dry run: Play validated the release; nothing was committed'
-        commit_edit(play, edit, not_sent_for_review,
+        commit_edit(play, edit, bool(not_sent_for_review),
                     'Run promote --dry-run or read production before trying again')
         committed = True
     finally:
@@ -869,7 +878,8 @@ def rollout(play, action, dry_run=False, not_sent_for_review=False):
         play.call('POST', f'edits/{edit}:validate')
         if dry_run:
             return lines, 'dry run: Play validated the change; nothing was committed'
-        commit_edit(play, edit, not_sent_for_review, 'Run rollout --dry-run or read production before trying again')
+        commit_edit(play, edit, bool(not_sent_for_review),
+                    'Run rollout --dry-run or read production before trying again')
         committed = True
     finally:
         if not committed:
@@ -1024,7 +1034,7 @@ def listing_diff(play, local):
     return differences, describe_differences(play, local, differences)
 
 
-def listing_publish(play, local, confirm):
+def listing_publish(play, local, confirm, cancel_review=False):
     """Apply only what differs in one edit, commit it, then verify through a fresh edit."""
     if confirm != play.package:
         raise PlayError(f'--confirm must be the package name ({play.package}); nothing was sent to Play')
@@ -1052,12 +1062,8 @@ def listing_publish(play, local, confirm):
                 if sha and sha != image['sha256']:
                     raise PlayError(f'Play reports a different SHA-256 for {image["file"]}')
         play.call('POST', f'edits/{edit}:validate')
-        try:
-            play.call('POST', f'edits/{edit}:commit')
-        except Exception as error:
-            # A timeout or dropped connection can arrive after Play applied the commit.
-            raise PlayError(f'The commit request failed ({error}); whether Play applied it is unknown. '
-                            'Run `listing diff` to see the live state before publishing again') from None
+        commit_edit(play, edit, retry_hint='Run `listing diff` to see the live state before publishing again',
+                    cancel_review=cancel_review)
         committed = True
     finally:
         if not committed:
@@ -1105,6 +1111,9 @@ def main(argv=None):
     up.add_argument('--release-name', required=True)
     up.add_argument('--notes-file', type=Path, help="The release's What's new (validated before any request)")
     up.add_argument('--expected-aab-sha256', help='Reject changed bytes before opening a Play edit')
+    cancel_help = ('Commit even while something is in Google\'s review: Play withdraws it and sends it again '
+                   'with this change, so its review starts over (default: refuse and commit nothing)')
+    up.add_argument('--cancel-review', action='store_true', help=cancel_help)
     nts = commands.choices['notes']
     nts.description = set_release_notes.__doc__
     nts.add_argument('--track', required=True, help='Testing track id(s), comma-separated; production is refused')
@@ -1114,6 +1123,7 @@ def main(argv=None):
     nts.add_argument('--notes-file', type=Path, help="Text to set instead of the version's whats-new file")
     nts.add_argument('--notes-dir', type=Path, default=WHATS_NEW_DIR)
     nts.add_argument('--dry-run', action='store_true', help='Read only: print what would change, commit nothing')
+    nts.add_argument('--cancel-review', action='store_true', help=cancel_help)
     pro = commands.choices['promote']
     pro.description = promote.__doc__
     pro.add_argument('--version-code', type=int, help='The build to release (default: the newest completed '
@@ -1137,6 +1147,7 @@ def main(argv=None):
     store.add_argument('--listing-dir', type=Path, default=LISTING_DIR)
     store.add_argument('--language', help="Default: listing.json's language, else en-US")
     store.add_argument('--confirm', help='publish only: the package name, to show you mean the live store page')
+    store.add_argument('--cancel-review', action='store_true', help='publish only: ' + cancel_help)
     args = parser.parse_args(argv)
     try:
         if args.command == 'listing':
@@ -1148,7 +1159,7 @@ def main(argv=None):
                 print('\n'.join(listing_diff(store_play, local)[1]))
             else:
                 try:
-                    lines, result = listing_publish(store_play, local, args.confirm)
+                    lines, result = listing_publish(store_play, local, args.confirm, args.cancel_review)
                 except VerifyError as error:
                     print('\n'.join(error.lines))
                     raise
@@ -1159,7 +1170,7 @@ def main(argv=None):
             notes_play = Play.from_file(args.service_account, package=args.package)
             try:
                 lines, result = set_release_notes(notes_play, args.track, args.version, args.version_code,
-                                                  args.notes_file, args.notes_dir, args.dry_run)
+                                                  args.notes_file, args.notes_dir, args.dry_run, args.cancel_review)
             except VerifyError as error:
                 print('\n'.join(error.lines))
                 raise
@@ -1213,7 +1224,8 @@ def main(argv=None):
         else:
             notes = load_notes(args.notes_file) if args.notes_file else None
             result = upload(Play.from_file(args.service_account, package=args.package), args.aab,
-                            args.track, args.status, args.version_code, args.release_name, notes, args.expected_aab_sha256)
+                            args.track, args.status, args.version_code, args.release_name, notes, args.expected_aab_sha256,
+                            args.cancel_review)
             print(json.dumps(result, indent=2))
     except (PlayError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'Play {args.command} failed: {error}', file=sys.stderr)
