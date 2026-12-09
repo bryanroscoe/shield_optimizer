@@ -30,6 +30,10 @@
 # and the closed-test Google Group gets it as soon as Google approves the review, because managed
 # publishing is off. Merging to main is therefore not a release; pushing the tag is. To stop a
 # closed release that is still in review, Play Console > Publishing overview > Remove changes.
+# Every Play commit refuses while something is in Google's review (a production release, a tag's
+# alpha release, a listing change), because Play's default would withdraw it and restart its review:
+# such a run fails having committed nothing; re-run it once the review is done, or dispatch
+# publish/notes with cancel_review to withdraw and resubmit (v2/mobile/RELEASE.md).
 # The release job refuses revisions that are not on main (mobile-internal included: advance it to
 # a main commit, `git push origin origin/main:mobile-internal`), a tag that disagrees with
 # tauri.conf.json, a publish to a tester track whose version is not above every release active on
@@ -107,6 +111,10 @@ on:
         description: 'promote: percent of users (blank or 100 = everyone; less = staged, not for the first release). rollout (required): a higher percent, complete, halt or resume'
         type: string
         default: ''
+      cancel_review:
+        description: 'publish and notes: commit even while something is in Google review (a production release, a listing change). Play withdraws it and sends it again with this change, so its review starts over. Off: the run fails and commits nothing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -470,6 +478,7 @@ jobs:
         env:
           SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           NOTES_FILE: ${{ steps.version.outputs.notes }}
+          CANCEL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.cancel_review }}
         run: |
           set -o pipefail
           umask 077
@@ -480,6 +489,7 @@ jobs:
           printf '%s' "$SERVICE_ACCOUNT" > "$account"
           notes=()
           if [[ -n "$NOTES_FILE" ]]; then notes=(--notes-file "$NOTES_FILE"); fi
+          if [[ "$CANCEL_REVIEW" == true ]]; then notes+=(--cancel-review); fi
           python3 v2/mobile/scripts/play-publish.py upload \
             --service-account "$account" \
             --aab "$OUTPUTS/bundle/universalRelease/app-universal-release.aab" \
@@ -526,6 +536,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       VERSION_CODE: ${{ inputs.version_code }}
       DRY_RUN: ${{ inputs.mode == 'notes-dry-run' }}
+      CANCEL_REVIEW: ${{ inputs.cancel_review }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -549,6 +560,7 @@ jobs:
           if [[ -n "$VERSION" ]]; then args+=(--version "$VERSION"); fi
           if [[ -n "$VERSION_CODE" ]]; then args+=(--version-code "$VERSION_CODE"); fi
           if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+          if [[ "$CANCEL_REVIEW" == true && "$DRY_RUN" != true ]]; then args+=(--cancel-review); fi
           umask 077
           account="$RUNNER_TEMP/notes-account.json"
           trap 'rm -f "$account"' EXIT
