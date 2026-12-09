@@ -1,5 +1,6 @@
 import argparse
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +15,11 @@ spec.loader.exec_module(gate)
 
 CERT = 'AB:' * 31 + 'AB'
 HEX = 'ab' * 32
+R8_METADATA = {'version': '8.13.4',
+               'options': {'isOptimizationsEnabled': True, 'isShrinkingEnabled': True,
+                           'isObfuscationEnabled': True},
+               'stats': {'noObfuscationPercentage': 20.07, 'noOptimizationPercentage': 21.11,
+                         'noShrinkingPercentage': 20.43}}
 
 
 class BundleGate(unittest.TestCase):
@@ -35,10 +41,11 @@ class BundleGate(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def write_bundle(self, mapping=b'example.Class -> a.b:\n'):
+    def write_bundle(self, mapping=b'example.Class -> a.b:\n', **metadata):
+        r8 = dict(R8_METADATA, **metadata)
         with zipfile.ZipFile(self.aab, 'w') as archive:
             archive.writestr('base/dex/classes.dex', b'dex')
-            archive.writestr(gate.R8_METADATA, b'{"version":"8.11.23"}')
+            archive.writestr(gate.R8_METADATA, json.dumps(r8))
             if mapping is not None:
                 archive.writestr(gate.R8_MAPPING, mapping)
 
@@ -84,7 +91,8 @@ class BundleGate(unittest.TestCase):
     def test_accepts_expected_bundle(self):
         result = gate.verify(self.args(), run=self.fake_run)
         self.assertEqual(result['upload_certificate_sha256'], HEX)
-        self.assertEqual(result['dex'], {'uncompressed_bytes': 3, 'r8_version': '8.11.23'})
+        self.assertEqual(result['dex'], {'uncompressed_bytes': 3, 'r8_version': '8.13.4',
+                                         'r8_stats': R8_METADATA['stats']})
         self.assertEqual([a['apk'] for a in result['apks']], ['bundletool-universal.apk'])
         self.assertTrue(any('validate' in a for a in self.calls))
         self.assertFalse(any('secret' in str(a) for call in self.calls for a in call))
@@ -96,6 +104,24 @@ class BundleGate(unittest.TestCase):
         self.write_bundle(mapping=b'example.Class -> example.Class:\n')
         with self.assertRaisesRegex(ValueError, 'no renamed classes'):
             gate.verify(self.args(), run=self.fake_run)
+
+    def test_rejects_untrusted_or_weak_r8_metadata(self):
+        cases = [({'version': '8.11.18'}, 'statistics Play ignores'),
+                 ({'version': '8.9.40'}, 'statistics Play ignores'),
+                 ({'version': 'dev'}, 'unreadable version'),
+                 ({'options': {'isOptimizationsEnabled': False, 'isShrinkingEnabled': True,
+                               'isObfuscationEnabled': True}}, 'without isOptimizationsEnabled'),
+                 ({'stats': {'noOptimizationPercentage': 80, 'noShrinkingPercentage': 20,
+                             'noObfuscationPercentage': 20}}, 'noOptimizationPercentage is 80'),
+                 ({'stats': {}}, 'noOptimizationPercentage is None')]
+        for metadata, pattern in cases:
+            with self.subTest(pattern=pattern):
+                self.write_bundle(**metadata)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    gate.verify(self.args(), run=self.fake_run)
+        for version in ('8.14.0', '9.0.12'):
+            self.write_bundle(version=version)
+            self.assertEqual(gate.verify(self.args(), run=self.fake_run)['dex']['r8_version'], version)
 
     def test_rejections(self):
         cases = [('jar', 'jar is unsigned.', 'jarsigner'),
