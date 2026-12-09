@@ -16,9 +16,9 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 
 <p align="center">
   <img src="v2/mobile/store-listing/screenshots/01-hero.png" alt="Dashboard connected to an NVIDIA SHIELD TV" width="23%" />
-  <img src="v2/mobile/store-listing/screenshots/04-launcher.png" alt="Launcher screen with Projectivy Launcher set as Home" width="23%" />
-  <img src="v2/mobile/store-listing/screenshots/05-tweaks.png" alt="Tweaks screen for HDMI-CEC, frame rate and audio" width="23%" />
-  <img src="v2/mobile/store-listing/screenshots/07-diagnostics.png" alt="Live RAM, storage and temperature diagnostics" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/05-launcher.png" alt="Launcher screen with Projectivy Launcher set as Home" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/06-tweaks.png" alt="Tweaks screen for HDMI-CEC, frame rate and audio" width="23%" />
+  <img src="v2/mobile/store-listing/screenshots/08-diagnostics.png" alt="Live RAM, storage and temperature diagnostics" width="23%" />
 </p>
 <p align="center"><sub>Screenshots show demo data, not a live TV.</sub></p>
 
