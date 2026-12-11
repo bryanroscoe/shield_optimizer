@@ -18,7 +18,9 @@
     stopOnQuit,
     toggleStopOnQuit,
   } from "$lib/stop-adb-on-quit.svelte";
-  import type { AdbEngine, AdbEngineStatus, AdbStatus } from "$lib/types";
+  import type { AdbEngine, AdbEngineStatus, AdbStatus, ScanNetworks } from "$lib/types";
+  import { getScanNetwork, setScanNetwork } from "$lib/prefs";
+  import { optionForSaved, scanNetworkOptions } from "$lib/scan-networks";
   import {
     formatSupportId,
     NOTICE_TEXT,
@@ -164,6 +166,34 @@
   const engineLocked = $derived(engine?.source === "env");
   const engineFellBack = $derived(!!engine?.active && engine.selected !== engine.active);
 
+  let scanNetworks = $state<ScanNetworks | null>(null);
+  let scanNetworksError = $state("");
+  let scanNetwork = $state<string | null>(getScanNetwork());
+  const scanNetworkChoices = $derived(scanNetworkOptions(scanNetworks?.networks ?? []));
+  /// A saved choice the computer isn't on right now still shows, so the
+  /// select never claims a different value than the one Scan LAN uses.
+  const savedNetworkMissing = $derived(
+    !!scanNetwork && !!scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork) === null,
+  );
+  const scanNetworkValue = $derived(
+    (scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork)) ?? scanNetwork ?? "",
+  );
+
+  async function loadScanNetworks() {
+    try {
+      scanNetworks = await api.listScanNetworks();
+      scanNetworksError = "";
+    } catch (e) {
+      scanNetworksError = String(e);
+    }
+  }
+
+  function chooseScanNetwork(e: Event) {
+    const value = (e.currentTarget as HTMLSelectElement).value;
+    scanNetwork = value || null;
+    setScanNetwork(scanNetwork);
+  }
+
   async function loadEngine() {
     try {
       engine = await api.adbEngine();
@@ -256,6 +286,7 @@
     void loadReports();
     void loadAdb();
     void loadEngine();
+    void loadScanNetworks();
     void loadLogs();
     void refreshStopOnQuit();
   });
@@ -576,6 +607,61 @@
     {/if}
     <div class="row">
       <div class="row-text">
+        <HelpTip label="Scan LAN networks" forId="scan-network">
+          <p>
+            All networks checks port 5555 on up to four of this computer's network adapters. VPN,
+            virtual machine, bridge and container adapters are left out, but you can choose one
+            here.
+          </p>
+          <p>
+            Choose one network if your TVs are always on it, or if a scan reaches a network you
+            don't want checked. TVs that announce themselves are found on any network either way.
+          </p>
+          <p>To set the network for one launch, set <code>ATV_OPTIMIZER_SUBNET</code>, for example <code>192.168.1</code>.</p>
+        </HelpTip>
+        {#if scanNetworks?.overridden}
+          <p class="row-note" data-scan-network-locked>Set by ATV_OPTIMIZER_SUBNET for this launch.</p>
+        {:else if scanNetworksError}
+          <p class="row-note" role="status">
+            Couldn't list networks.
+            <button class="inline-link" onclick={loadScanNetworks}>Check again</button>
+          </p>
+        {:else if savedNetworkMissing}
+          <p class="row-note" role="status">Not connected now. Scan LAN checks every network.</p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_local_lan"}
+          <p class="row-note" role="status" data-scan-network-skipped>
+            Your default route leaves the local network (a VPN?), so All networks checks none.
+          </p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_detected"}
+          <p class="row-note" role="status" data-scan-network-skipped>No local network found.</p>
+        {/if}
+      </div>
+      <div class="row-control">
+        <select
+          id="scan-network"
+          value={scanNetworkValue}
+          disabled={!scanNetworks || scanNetworks.overridden}
+          onchange={chooseScanNetwork}
+        >
+          <option value="">All networks</option>
+          {#each scanNetworkChoices.filter((choice) => choice.automatic) as choice (choice.value)}
+            <option value={choice.value}>{choice.label}</option>
+          {/each}
+          {#if scanNetworkChoices.some((choice) => !choice.automatic)}
+            <optgroup label="Not in All networks">
+              {#each scanNetworkChoices.filter((choice) => !choice.automatic) as choice (choice.value)}
+                <option value={choice.value}>{choice.label}</option>
+              {/each}
+            </optgroup>
+          {/if}
+          {#if savedNetworkMissing && scanNetwork}
+            <option value={scanNetwork}>{scanNetwork}.0/24</option>
+          {/if}
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
         <HelpTip label="ADB">
           {#if nativeAdb}
             Built-in ADB is included with this app. Manage connections on Devices.
@@ -817,6 +903,15 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
+  }
+  #scan-network {
+    max-width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .row-control:has(#scan-network) {
+    min-width: 0;
+    max-width: 100%;
   }
   .row-control input[type="checkbox"] {
     width: 1.1rem;

@@ -596,22 +596,20 @@ async fn prepare_upload(
     let reports_enabled = telemetry.settings().enabled;
 
     let adb = state.adb_snapshot().await;
+    let survey = crate::adb::scan_networks().await;
     let gateway = if crate::adb::subnet_overridden() {
         Gateway::Override
+    } else if survey.gateway == crate::adb::GatewayPlace::NotDetected {
+        Gateway::NotDetected
     } else {
         Gateway::Detected
     };
-    let swept = crate::adb::local_subnet_prefix().await;
-    let diag = host_diag(
-        &*adb,
-        swept,
-        Some(if swept.is_some() {
-            gateway
-        } else {
-            Gateway::NotDetected
-        }),
-    )
-    .await;
+    let swept = survey
+        .networks
+        .iter()
+        .find(|n| n.automatic)
+        .and_then(|n| n.prefix());
+    let diag = host_diag(&*adb, swept, Some(gateway)).await;
     let devices_l = adb
         .raw(&["devices", "-l"])
         .await

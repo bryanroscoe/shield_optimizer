@@ -465,6 +465,11 @@ jobs:
         working-directory: v2
         run: npm run test:version-compare
 
+      # Settings lists one Scan LAN choice per adapter.
+      - name: Scan networks
+        working-directory: v2
+        run: npm run test:scan-networks
+
       # Add by IP accepts IPv6: the last group of `fd00::1` is not a port.
       - name: Connect address
         working-directory: v2

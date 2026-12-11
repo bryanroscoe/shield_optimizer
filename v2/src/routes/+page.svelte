@@ -31,7 +31,7 @@
   import { buildNativeDiscoveryRows, discoveryAddressUsable } from "$lib/native-discovery-rows";
   import NativeConnectionChoices from "$lib/components/NativeConnectionChoices.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { getOpenNonTvIds, setOpenNonTv, idKey } from "$lib/prefs";
+  import { getOpenNonTvIds, getScanNetwork, setOpenNonTv, idKey } from "$lib/prefs";
   import {
     QUIT_ADB_TIP,
     stopOnQuit,
@@ -438,7 +438,7 @@
     if (adbBackend === "direct") monitorNativeConnections();
     scanMessage = "Scanning local network…";
     try {
-      const r = await api.scanNetwork();
+      const r = await api.scanNetwork(getScanNetwork());
       if (disposed) return;
       scanMessage = r.message;
       scanDetails = r.details ?? [];

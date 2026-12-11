@@ -254,6 +254,9 @@ pub struct SweepDiag {
     pub timeouts: u32,
     pub refused: u32,
     pub ms: u64,
+    /// How many /24s the sweep covered.
+    #[serde(default)]
+    pub networks: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -728,6 +731,7 @@ pub fn sweep_diag(
     timeouts: usize,
     refused: usize,
     elapsed: std::time::Duration,
+    networks: usize,
 ) -> SweepDiag {
     SweepDiag {
         probed: count(probed),
@@ -735,6 +739,7 @@ pub fn sweep_diag(
         timeouts: count(timeouts),
         refused: count(refused),
         ms: ms(elapsed.as_millis()),
+        networks: count(networks),
     }
 }
 
@@ -1145,8 +1150,10 @@ mod tests {
             250,
             1,
             std::time::Duration::from_secs(86_400),
+            2,
         );
         assert_eq!(s.probed, MAX_COUNT as u32);
+        assert_eq!(s.networks, 2);
         assert_eq!(s.ms, MAX_MS);
         let many: Vec<String> = (0..50).map(|i| format!("error {i} timed out")).collect();
         assert!(error_codes(many.iter().map(String::as_str)).len() <= MAX_CODES);

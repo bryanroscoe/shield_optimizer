@@ -279,6 +279,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         quit::get_stop_adb_on_quit,
         quit::set_stop_adb_on_quit,
         scan::scan_network,
+        scan::list_scan_networks,
         launcher::list_launchers,
         launcher::current_launcher,
         launcher::channel_provider_disabled,
