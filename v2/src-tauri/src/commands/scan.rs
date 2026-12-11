@@ -12,7 +12,7 @@ use crate::adb::{
     subnet_overridden, AdbDriver, MdnsService, SweepStats, ADB_NETWORK_PORT,
 };
 use atv_optimizer_core::adb::{
-    native_mdns_services, AdbError, NativeDiscoveryReport, ScanConnectOutcome,
+    endpoint_preference, native_mdns_services, AdbError, NativeDiscoveryReport, ScanConnectOutcome,
 };
 use atv_optimizer_core::engine::telemetry_diag::{
     connect_diag, error_codes, sweep_diag, DiagReason, Gateway,
@@ -311,10 +311,19 @@ fn merge_scan_targets(
     // Only report pairing for a device we have no way to reach otherwise;
     // an already-paired TV advertises both services and needs no code.
     let mut needs_pairing: Vec<String> = Vec::new();
-    for service in services.iter().filter(|s| s.is_pairing()) {
+    let mut pairing_instances: Vec<String> = Vec::new();
+    let mut pairing: Vec<&MdnsService> = services.iter().filter(|s| s.is_pairing()).collect();
+    // One row per pairing advertisement, at its most preferred address.
+    pairing.sort_by_key(|service| endpoint_preference(&service.endpoint()));
+    for service in pairing {
         if advertised_hosts.contains(&service.host.as_str()) {
             continue;
         }
+        let instance = service.instance.to_ascii_lowercase();
+        if pairing_instances.contains(&instance) {
+            continue;
+        }
+        pairing_instances.push(instance);
         let endpoint = service.endpoint();
         if !needs_pairing.contains(&endpoint) {
             needs_pairing.push(endpoint);
@@ -535,6 +544,36 @@ fn native_route_group(target: &str, services: &[MdnsService]) -> (String, String
             )
         })
         .unwrap_or_else(|| (target.to_string(), String::new()))
+}
+
+/// The routes of one advertisement are one TV. A route that failed is
+/// forgotten when another route answered or is still connecting; when every
+/// route failed, only the most preferred keeps its row. Answered and pending
+/// routes are always kept: a pending one may be waiting for a scan slot, and
+/// forgetting it would cancel the IPv4 attempt the order exists to favor.
+/// Returns the kept attempts and the failed routes to forget.
+fn settle_route_group(
+    attempts: Vec<(String, Result<ScanConnectOutcome, String>)>,
+) -> (NativeAttempts, Vec<String>) {
+    let any_live = attempts.iter().any(|(_, attempt)| attempt.is_ok());
+    let failed_row = if any_live {
+        None
+    } else {
+        attempts
+            .iter()
+            .min_by_key(|(target, _)| endpoint_preference(target))
+            .map(|(target, _)| target.clone())
+    };
+    let mut kept = NativeAttempts::new();
+    let mut forgotten = Vec::new();
+    for (target, attempt) in attempts {
+        if attempt.is_ok() || failed_row.as_ref() == Some(&target) {
+            kept.insert(target, attempt);
+        } else {
+            forgotten.push(target);
+        }
+    }
+    (kept, forgotten)
 }
 
 async fn native_route_in_use(
@@ -929,11 +968,7 @@ async fn scan_command_stage_with_attempts(
         }
         targets
             .connect
-            .sort_by_key(|target| match target.parse::<std::net::SocketAddr>() {
-                Ok(std::net::SocketAddr::V4(_)) => 0,
-                Ok(std::net::SocketAddr::V6(_)) => 1,
-                Err(_) => 2,
-            });
+            .sort_by_key(|target| endpoint_preference(target));
     }
     let (held_ready, held_unauthorized) =
         split_already_attached(&targets.already_attached, &services, &attached_with_status);
@@ -987,6 +1022,7 @@ async fn scan_command_stage_with_attempts(
     } else {
         Vec::new()
     };
+    let mut forgotten_routes = 0;
     let mut native_attempts = if host_server {
         NativeAttempts::new()
     } else {
@@ -1027,7 +1063,7 @@ async fn scan_command_stage_with_attempts(
             let services = &services;
             let confirmed = &confirmed;
             async move {
-                let mut attempts = NativeAttempts::new();
+                let mut attempts = Vec::new();
                 for target in routes {
                     if native_route_in_use(adb, &target, services, confirmed).await {
                         continue;
@@ -1038,20 +1074,30 @@ async fn scan_command_stage_with_attempts(
                         attempt,
                         Ok(ScanConnectOutcome::Ready | ScanConnectOutcome::NotAllowed)
                     );
-                    attempts.insert(target, attempt);
+                    attempts.push((target, attempt));
                     if answered {
                         break;
                     }
                 }
-                attempts
+                let (kept, forgotten) = settle_route_group(attempts);
+                // A failed fallback route is not another TV. Forget only the
+                // failed attempt so it leaves no row; sessions stay as they are.
+                for target in &forgotten {
+                    adb.forget_failed_scan_connect(target).await;
+                }
+                (kept, forgotten.len())
             }
         }))
         .buffer_unordered(4)
         .collect::<Vec<_>>()
-        .await
-        .into_iter()
-        .flatten()
-        .collect::<NativeAttempts>();
+        .await;
+        let new_attempts = new_attempts
+            .into_iter()
+            .flat_map(|(kept, forgotten)| {
+                forgotten_routes += forgotten;
+                kept
+            })
+            .collect::<NativeAttempts>();
         if !early_attempts.is_empty() {
             let progress = adb.scan_connection_progress().await;
             for (target, attempt) in &mut early_attempts {
@@ -1175,7 +1221,7 @@ async fn scan_command_stage_with_attempts(
 
     let facts = StageFacts {
         startup_error: startup_error.clone(),
-        attempted: targets.connect.len(),
+        attempted: targets.connect.len() + forgotten_routes,
         failure_details: failure_details.clone(),
     };
     let (message, details) = if host_server {
@@ -1951,6 +1997,100 @@ mod tests {
         let msg = summary_message("10.0.0", 1, &["10.0.0.5".into()], &[], &[]);
         assert_eq!(msg, "Scanned 10.0.0.x — found 1 device, connected 1.");
     }
+
+    #[test]
+    fn a_tv_reached_on_one_route_leaves_no_failed_row_for_its_other_routes() {
+        let ula = "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555".to_string();
+        let link = "[fe80::1309:97cb:80f6:19b7%17]:5555".to_string();
+        let (kept, superseded) = settle_route_group(vec![
+            (ula.clone(), Err("os error 10049".into())),
+            (link.clone(), Ok(ScanConnectOutcome::Ready)),
+        ]);
+        assert_eq!(
+            kept.into_iter().collect::<Vec<_>>(),
+            [(link, Ok(ScanConnectOutcome::Ready))]
+        );
+        assert_eq!(superseded, [ula]);
+    }
+
+    #[test]
+    fn a_tv_no_route_reached_is_one_failed_row_at_its_preferred_route() {
+        let v4 = "192.168.15.139:5555".to_string();
+        let ula = "[fdbc::710]:5555".to_string();
+        let (kept, superseded) = settle_route_group(vec![
+            (v4.clone(), Err("timed out".into())),
+            (ula.clone(), Err("refused".into())),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&v4]);
+        assert_eq!(superseded, std::slice::from_ref(&ula));
+        let (kept, superseded) = settle_route_group(vec![
+            (v4.clone(), Err("timed out".into())),
+            (ula.clone(), Ok(ScanConnectOutcome::Pending)),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&ula]);
+        assert_eq!(superseded, [v4]);
+    }
+
+    #[test]
+    fn a_pending_route_is_kept_beside_the_route_that_answered() {
+        let v4 = "192.168.15.139:5555".to_string();
+        let link = "[fe80::1%17]:5555".to_string();
+        let (kept, forgotten) = settle_route_group(vec![
+            (v4.clone(), Ok(ScanConnectOutcome::Pending)),
+            (link.clone(), Ok(ScanConnectOutcome::Ready)),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&v4, &link]);
+        assert!(forgotten.is_empty());
+    }
+
+    #[test]
+    fn when_every_route_failed_the_most_preferred_keeps_the_row() {
+        // A previous success on link-local is tried first, but the failed row
+        // belongs at the IPv4 route.
+        let v4 = "192.168.15.139:5555".to_string();
+        let link = "[fe80::1%17]:5555".to_string();
+        let (kept, forgotten) = settle_route_group(vec![
+            (link.clone(), Err("gone".into())),
+            (v4.clone(), Err("timed out".into())),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&v4]);
+        assert_eq!(forgotten, [link]);
+    }
+
+    #[test]
+    fn a_pairing_advertisement_on_several_addresses_is_one_row_at_ipv4() {
+        let services = vec![
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fe80::1%17]",
+                37000,
+            ),
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fdbc::1]",
+                37000,
+            ),
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "192.168.15.139",
+                37000,
+            ),
+            service(
+                "adb-TV2-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fdbc::2]",
+                37001,
+            ),
+        ];
+        let targets = merge_scan_targets(&[], &services, &[]);
+        assert_eq!(
+            targets.needs_pairing,
+            ["192.168.15.139:37000", "[fdbc::2]:37001"]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2401,6 +2541,8 @@ mod command_stage_tests {
         delay: Duration,
         active: std::sync::atomic::AtomicUsize,
         peak: std::sync::atomic::AtomicUsize,
+        /// Routes still connecting when the scan asks.
+        pending_routes: Vec<String>,
     }
 
     impl NativeScanFake {
@@ -2414,6 +2556,7 @@ mod command_stage_tests {
                 }),
                 progress: Default::default(),
                 delay: Duration::ZERO,
+                pending_routes: Vec::new(),
                 active: std::sync::atomic::AtomicUsize::new(0),
                 peak: std::sync::atomic::AtomicUsize::new(0),
             }
@@ -2444,6 +2587,14 @@ mod command_stage_tests {
             self.progress.clone()
         }
 
+        async fn forget_failed_scan_connect(&self, address: &str) {
+            self.adb
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("forget {address}"));
+        }
+
         async fn raw(&self, args: &[&str]) -> AdbResult<AdbOutput> {
             assert!(
                 !matches!(args, ["start-server"] | ["kill-server"] | ["mdns", ..]),
@@ -2458,6 +2609,9 @@ mod command_stage_tests {
             valid_for: Duration,
         ) -> AdbResult<ScanConnectOutcome> {
             assert!(!valid_for.is_zero());
+            if self.pending_routes.iter().any(|route| route == address) {
+                return Ok(ScanConnectOutcome::Pending);
+            }
             if !self.delay.is_zero() {
                 let active = self
                     .active
@@ -3088,8 +3242,62 @@ mod command_stage_tests {
             .to_vec();
         let result = scan_command_stage(&fake, "192.0.2", &[]).await.unwrap();
         assert_eq!(result.connected, ["[fe80::1%7]:5555"]);
-        assert_eq!(result.failed, ["192.0.2.1:5555"]);
+        // The failed IPv4 route is the same TV, not a second failed row.
+        assert!(result.failed.is_empty());
+        assert_eq!(result.found, ["[fe80::1%7]:5555"]);
         assert_eq!(fake.adb.count("connect [fe80::1%7]:5555"), 1);
+        assert_eq!(fake.adb.count("forget 192.0.2.1:5555"), 1);
+        assert_eq!(fake.adb.count("disconnect 192.0.2.1:5555"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_pending_ipv4_route_is_kept_when_another_route_answers() {
+        // The IPv4 attempt may only be waiting for a scan slot; forgetting it
+        // would cancel the route the scan prefers.
+        let mut fake = NativeScanFake::new(
+            ScanFake::default()
+                .on(
+                    &["connect", "[fe80::1%7]:5555"],
+                    &[Ok("connected to [fe80::1%7]:5555")],
+                )
+                .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")]),
+        );
+        fake.pending_routes.push("192.0.2.1:5555".into());
+        fake.report.as_mut().unwrap().advertisements = ["192.0.2.1:5555", "[fe80::1%7]:5555"]
+            .map(|address| native_advertisement(address, NativeServiceKind::LegacyAdb))
+            .to_vec();
+        let (result, facts) =
+            scan_command_stage_with_attempts(&fake, "192.0.2", &[], None, NativeAttempts::new())
+                .await
+                .unwrap();
+        assert_eq!(result.connected, ["[fe80::1%7]:5555"]);
+        assert_eq!(result.pending, ["192.0.2.1:5555"]);
+        assert_eq!(fake.adb.count("forget 192.0.2.1:5555"), 0);
+        assert_eq!(fake.adb.count("disconnect 192.0.2.1:5555"), 0);
+        assert_eq!(facts.attempted, 2);
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_route_still_counts_as_attempted() {
+        let mut fake = NativeScanFake::new(
+            ScanFake::default()
+                .on(&["connect", "192.0.2.1:5555"], &[Err("route unavailable")])
+                .on(
+                    &["connect", "[fe80::1%7]:5555"],
+                    &[Ok("connected to [fe80::1%7]:5555")],
+                )
+                .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")]),
+        );
+        fake.report.as_mut().unwrap().advertisements = ["192.0.2.1:5555", "[fe80::1%7]:5555"]
+            .map(|address| native_advertisement(address, NativeServiceKind::LegacyAdb))
+            .to_vec();
+        let (result, facts) =
+            scan_command_stage_with_attempts(&fake, "192.0.2", &[], None, NativeAttempts::new())
+                .await
+                .unwrap();
+        assert_eq!(result.connected, ["[fe80::1%7]:5555"]);
+        assert_eq!(fake.adb.count("forget 192.0.2.1:5555"), 1);
+        assert_eq!(facts.attempted, 2);
     }
 
     #[tokio::test]
@@ -3112,8 +3320,10 @@ mod command_stage_tests {
             .to_vec();
         let result = scan_command_stage(&fake, "192.0.2", &[]).await.unwrap();
         assert_eq!(result.connected, ["192.0.2.1:5555"]);
-        assert_eq!(result.failed, ["[fe80::1%7]:5555"]);
+        assert!(result.failed.is_empty());
         assert_eq!(fake.adb.count("connect 192.0.2.1:5555"), 1);
+        assert_eq!(fake.adb.count("forget [fe80::1%7]:5555"), 1);
+        assert_eq!(fake.adb.count("disconnect [fe80::1%7]:5555"), 0);
     }
 
     #[tokio::test(start_paused = true)]
