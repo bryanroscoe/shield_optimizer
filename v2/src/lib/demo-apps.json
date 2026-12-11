@@ -2486,5 +2486,25 @@
     "device_scope": [
       "shield"
     ]
+  },
+  {
+    "package": "com.nvidia.bbciplayer",
+    "name": "BBC iPlayer (Shield)",
+    "method": "disable",
+    "risk": "safe",
+    "optimize_description": "Nvidia's Shield build of BBC iPlayer, preinstalled on some Shields. Disable or uninstall it if nobody here watches iPlayer \u2014 you can reinstall it from the Play Store anytime.",
+    "restore_description": "Restores the BBC iPlayer app.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-11",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.nvidia.bbciplayer",
+      "https://github.com/bryanroscoe/shield_optimizer/issues/489"
+    ],
+    "device_scope": [
+      "shield"
+    ]
   }
 ]

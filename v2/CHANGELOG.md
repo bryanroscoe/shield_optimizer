@@ -23,6 +23,7 @@ this file and shows the newest few sections, dated, from its version button.
 ## Unreleased
 
 - Desktop: **Scan LAN checks every network the computer is on** (#492), up to four, starting with the default gateway's. VPN, virtual machine and container adapters are skipped. Settings › ADB › Scan LAN networks can limit it to one network, and the scan result names the networks it checked. `ATV_OPTIMIZER_SUBNET` still overrides both.
+- Desktop and Android: **BBC iPlayer for Shield is in the app list** (#489). `com.nvidia.bbciplayer` is now Safe to remove if unused instead of Unknown, with no default selection.
 - Desktop: **Retry transient Health app-list failures** (#452). Health retries a failed installed-package lookup once and records the fallback in the debug session log instead of silently labeling running processes as `not a package`.
 - Desktop and Android: **25 more TVs show Beta** instead of Not verified from anonymous reports (#273), and standalone report error events no longer inflate unsupported-TV percentages.
 - Android: **Disconnect from the Dashboard TV menu now asks first** (#460), matching Devices and More.
