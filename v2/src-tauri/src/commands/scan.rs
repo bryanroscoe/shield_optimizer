@@ -592,13 +592,33 @@ pub struct ScanNetworks {
     pub networks: Vec<crate::adb::ScanNetwork>,
     /// `ATV_OPTIMIZER_SUBNET` chose the network for this launch.
     pub overridden: bool,
+    /// Why "All networks" sweeps nothing: `not_local_lan` (the default route
+    /// leads off the LAN) or `not_detected`.
+    pub skipped: Option<&'static str>,
 }
 
 #[tauri::command]
-pub async fn list_scan_networks() -> ScanNetworks {
-    ScanNetworks {
-        networks: crate::adb::scan_networks().await.unwrap_or_default(),
+pub async fn list_scan_networks() -> Result<ScanNetworks, String> {
+    let survey = crate::adb::scan_networks().await;
+    Ok(ScanNetworks {
+        skipped: survey.skip().map(|skip| match skip {
+            crate::adb::SubnetSkip::NotLocalLan => "not_local_lan",
+            crate::adb::SubnetSkip::NotDetected => "not_detected",
+        }),
+        networks: survey.networks,
         overridden: subnet_overridden(),
+    })
+}
+
+/// The gateway as telemetry reports it: whether one was read, not whether a
+/// network was swept.
+fn gateway_diag(place: crate::adb::GatewayPlace) -> Gateway {
+    if subnet_overridden() {
+        Gateway::Override
+    } else if place == crate::adb::GatewayPlace::NotDetected {
+        Gateway::NotDetected
+    } else {
+        Gateway::Detected
     }
 }
 
@@ -701,7 +721,8 @@ pub async fn scan_network(
 ) -> Result<ScanResult, String> {
     let adb = state.adb_snapshot().await;
     let started = Instant::now();
-    let plan = crate::adb::sweep_plan(network.as_deref()).await;
+    let (survey, plan) = crate::adb::sweep_plan(network.as_deref()).await;
+    let gateway = gateway_diag(survey.gateway);
     let skipped_because = match plan {
         Err(crate::adb::SubnetSkip::NotLocalLan) => {
             "The default route leads off the local network (a VPN, for example), so the port 5555 subnet scan was skipped. Use Add by IP for TVs that do not advertise."
@@ -793,7 +814,9 @@ pub async fn scan_network(
             state.inner(),
             ScanReport {
                 reason,
+                gateway,
                 swept,
+                networks: prefixes.len(),
                 sweep: swept.map(|_| sweep),
                 stage: Some(stage),
                 result: Some(&result),
@@ -830,7 +853,10 @@ struct StageFacts {
 
 struct ScanReport<'a> {
     reason: DiagReason,
+    gateway: Gateway,
     swept: Option<[u8; 3]>,
+    /// How many /24s were swept.
+    networks: usize,
     sweep: Option<SweepStats>,
     stage: Option<StageFacts>,
     result: Option<&'a ScanResult>,
@@ -844,14 +870,17 @@ async fn report_scan(state: &AppState, report: ScanReport<'_>) {
     if !state.telemetry.is_active() {
         return;
     }
-    let gateway = match (report.swept, subnet_overridden()) {
-        (None, _) => Gateway::NotDetected,
-        (Some(_), true) => Gateway::Override,
-        (Some(_), false) => Gateway::Detected,
-    };
-    let sweep = report
-        .sweep
-        .map(|s| sweep_diag(s.probed, s.open, s.timeouts, s.refused, s.elapsed));
+    let gateway = report.gateway;
+    let sweep = report.sweep.map(|s| {
+        sweep_diag(
+            s.probed,
+            s.open,
+            s.timeouts,
+            s.refused,
+            s.elapsed,
+            report.networks,
+        )
+    });
     let stage = report.stage.unwrap_or_default();
     let connect = report.result.map(|r| {
         let details: Vec<&str> = stage.failure_details.iter().map(String::as_str).collect();
@@ -1582,6 +1611,7 @@ mod tests {
             interface: interface.into(),
             subnet: subnet.into(),
             gateway: false,
+            automatic: true,
         };
         let one = [network("Ethernet", "192.168.15")];
         let two = [

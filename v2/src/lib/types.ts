@@ -422,12 +422,16 @@ export interface ScanNetwork {
   /// First three octets, e.g. "192.168.15".
   subnet: string;
   gateway: boolean;
+  /// "All networks" sweeps it; otherwise only when chosen.
+  automatic: boolean;
 }
 
 export interface ScanNetworks {
   networks: ScanNetwork[];
   /// ATV_OPTIMIZER_SUBNET chose the network for this launch.
   overridden: boolean;
+  /// Why "All networks" sweeps nothing.
+  skipped: "not_local_lan" | "not_detected" | null;
 }
 
 export interface ScanResult {

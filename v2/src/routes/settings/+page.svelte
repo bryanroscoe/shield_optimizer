@@ -20,6 +20,7 @@
   } from "$lib/stop-adb-on-quit.svelte";
   import type { AdbEngine, AdbEngineStatus, AdbStatus, ScanNetworks } from "$lib/types";
   import { getScanNetwork, setScanNetwork } from "$lib/prefs";
+  import { optionForSaved, scanNetworkOptions } from "$lib/scan-networks";
   import {
     formatSupportId,
     NOTICE_TEXT,
@@ -168,10 +169,14 @@
   let scanNetworks = $state<ScanNetworks | null>(null);
   let scanNetworksError = $state("");
   let scanNetwork = $state<string | null>(getScanNetwork());
+  const scanNetworkChoices = $derived(scanNetworkOptions(scanNetworks?.networks ?? []));
   /// A saved choice the computer isn't on right now still shows, so the
   /// select never claims a different value than the one Scan LAN uses.
   const savedNetworkMissing = $derived(
-    !!scanNetwork && !!scanNetworks && !scanNetworks.networks.some((n) => n.subnet === scanNetwork),
+    !!scanNetwork && !!scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork) === null,
+  );
+  const scanNetworkValue = $derived(
+    (scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork)) ?? scanNetwork ?? "",
   );
 
   async function loadScanNetworks() {
@@ -604,8 +609,9 @@
       <div class="row-text">
         <HelpTip label="Scan LAN networks" forId="scan-network">
           <p>
-            Scan LAN checks port 5555 on up to four networks this computer is on. VPN, virtual
-            machine and container adapters are skipped.
+            All networks checks port 5555 on up to four of this computer's network adapters. VPN,
+            virtual machine, bridge and container adapters are left out, but you can choose one
+            here.
           </p>
           <p>
             Choose one network if your TVs are always on it, or if a scan reaches a network you
@@ -622,19 +628,32 @@
           </p>
         {:else if savedNetworkMissing}
           <p class="row-note" role="status">Not connected now. Scan LAN checks every network.</p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_local_lan"}
+          <p class="row-note" role="status" data-scan-network-skipped>
+            Your default route leaves the local network (a VPN?), so All networks checks none.
+          </p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_detected"}
+          <p class="row-note" role="status" data-scan-network-skipped>No local network found.</p>
         {/if}
       </div>
       <div class="row-control">
         <select
           id="scan-network"
-          value={scanNetwork ?? ""}
+          value={scanNetworkValue}
           disabled={!scanNetworks || scanNetworks.overridden}
           onchange={chooseScanNetwork}
         >
           <option value="">All networks</option>
-          {#each scanNetworks?.networks ?? [] as network (network.subnet)}
-            <option value={network.subnet}>{network.interface} · {network.subnet}.0/24</option>
+          {#each scanNetworkChoices.filter((choice) => choice.automatic) as choice (choice.value)}
+            <option value={choice.value}>{choice.label}</option>
           {/each}
+          {#if scanNetworkChoices.some((choice) => !choice.automatic)}
+            <optgroup label="Not in All networks">
+              {#each scanNetworkChoices.filter((choice) => !choice.automatic) as choice (choice.value)}
+                <option value={choice.value}>{choice.label}</option>
+              {/each}
+            </optgroup>
+          {/if}
           {#if savedNetworkMissing && scanNetwork}
             <option value={scanNetwork}>{scanNetwork}.0/24</option>
           {/if}
@@ -884,6 +903,15 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
+  }
+  #scan-network {
+    max-width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .row-control:has(#scan-network) {
+    min-width: 0;
+    max-width: 100%;
   }
   .row-control input[type="checkbox"] {
     width: 1.1rem;

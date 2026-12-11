@@ -9,6 +9,7 @@ Help for finding your TV, approving debugging, and pairing on Android 11+. For m
 - **How discovery works:**
   - **Android app:** discovers TVs advertised over mDNS on your local network. For older TVs that don't advertise over mDNS (such as legacy port-5555 Network debugging), enter the TV's IP address manually.
   - **Desktop app:** sweeps your local subnet on port 5555 *and* listens for mDNS announcements (used by Android 11+ Wireless debugging).
+- **Computer on more than one network (desktop).** Scan LAN sweeps up to four networks your computer's network adapters are on, the default gateway's first. VPN, virtual machine, bridge and container adapters are left out. If your TV is on one of those, or a scan reaches a network you don't want checked, pick the network in **Settings › ADB › Scan LAN networks**. With a full-tunnel VPN on, the VPN's network is never swept. `ATV_OPTIMIZER_SUBNET` (for example `192.168.1`) overrides the setting for one launch.
 - **Wake a sleeping TV.** Saved TVs are dialled directly on launch. If a saved TV says **Didn't answer**, wake it with its physical remote and tap/click **Connect**.
 - **Different device at the same IP.** Saved TVs match on verified hardware ID (`ro.serialno`), never IP address alone. If DHCP assigns an old IP to a different device, the app shows **Different device** instead of silently connecting to the wrong TV.
 

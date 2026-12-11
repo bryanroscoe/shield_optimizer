@@ -962,10 +962,12 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "list_scan_networks":
       return {
         networks: [
-          { interface: "Wi-Fi", subnet: "192.168.1", gateway: true },
-          { interface: "Ethernet 2", subnet: "192.168.15", gateway: false },
+          { interface: "Wi-Fi", subnet: "192.168.1", gateway: true, automatic: true },
+          { interface: "Ethernet 2", subnet: "192.168.15", gateway: false, automatic: true },
+          { interface: "vEthernet (External)", subnet: "192.168.50", gateway: false, automatic: false },
         ],
         overridden: false,
+        skipped: null,
       };
     case "scan_network": {
       approvalDemo.scanned = true;

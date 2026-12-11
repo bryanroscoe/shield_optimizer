@@ -106,5 +106,5 @@ pub use driver::{cached_adb_binary, discover_adb_binary, forget_cached_adb_binar
 pub use install::{adb_path_in_install_root, install_platform_tools, InstallError};
 pub use scan::{
     scan_networks, scan_subnet_hits, scan_subnet_with_stats, subnet_overridden, sweep_plan,
-    ScanHit, ScanNetwork, SubnetSkip, SweepPlan, SweepStats, ADB_NETWORK_PORT,
+    GatewayPlace, ScanHit, ScanNetwork, SubnetSkip, SweepPlan, SweepStats, ADB_NETWORK_PORT,
 };

@@ -465,6 +465,11 @@ jobs:
         working-directory: v2
         run: npm run test:version-compare
 
+      # Settings lists one Scan LAN choice per adapter.
+      - name: Scan networks
+        working-directory: v2
+        run: npm run test:scan-networks
+
       # The release workflow never publishes an updater manifest that is not
       # newer than the live one.
       - name: Release version gate

@@ -29,15 +29,27 @@ const PROBE_CONCURRENCY: usize = 64;
 /// ADB-over-network listening port.
 pub const ADB_NETWORK_PORT: u16 = 5555;
 
-/// Why the gateway's /24 was not swept.
+/// Why no network was swept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubnetSkip {
-    /// No IPv4 default gateway could be read.
+    /// No local network qualified and no IPv4 default gateway was read.
     NotDetected,
     /// The default route leads somewhere other than a LAN on a local
-    /// interface — typically a full-tunnel VPN. Sweeping it would probe
-    /// port 5555 across someone else's network.
+    /// interface (typically a full-tunnel VPN), and no other local network
+    /// qualified. Sweeping it would probe port 5555 across someone else's
+    /// network.
     NotLocalLan,
+}
+
+/// Where the IPv4 default gateway is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GatewayPlace {
+    /// On the network of a local LAN adapter.
+    OnLan,
+    /// Somewhere else: a full-tunnel VPN, say.
+    OffLan,
+    NotDetected,
 }
 
 /// At most this many /24s are swept per scan, gateway's first.
@@ -52,20 +64,45 @@ pub struct ScanNetwork {
     pub subnet: String,
     /// The default gateway is on this network.
     pub gateway: bool,
+    /// "All networks" sweeps it. Otherwise it is only swept when chosen in
+    /// Settings: a bridge, a VM switch or an adapter that may be a VPN.
+    pub automatic: bool,
 }
 
 impl ScanNetwork {
-    fn new(interface: &str, ip: std::net::Ipv4Addr, gateway: bool) -> Self {
+    fn new(interface: &str, ip: std::net::Ipv4Addr, gateway: bool, automatic: bool) -> Self {
         let [a, b, c, _] = ip.octets();
         Self {
             interface: interface.into(),
             subnet: format!("{a}.{b}.{c}"),
             gateway,
+            automatic,
         }
     }
 
     pub fn prefix(&self) -> Option<[u8; 3]> {
         parse_prefix(&self.subnet)
+    }
+}
+
+/// The networks this computer is on, and where its default gateway is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkSurvey {
+    /// Gateway's network first, then the automatic ones, then the rest.
+    pub networks: Vec<ScanNetwork>,
+    pub gateway: GatewayPlace,
+}
+
+impl NetworkSurvey {
+    /// Why "All networks" sweeps nothing, if it does.
+    pub fn skip(&self) -> Option<SubnetSkip> {
+        if self.networks.iter().any(|n| n.automatic) {
+            None
+        } else if self.gateway == GatewayPlace::OffLan {
+            Some(SubnetSkip::NotLocalLan)
+        } else {
+            Some(SubnetSkip::NotDetected)
+        }
     }
 }
 
@@ -77,91 +114,173 @@ pub struct SweepPlan {
     pub note: Option<String>,
 }
 
-/// The networks Scan LAN can sweep on this computer, gateway's first.
+/// The networks Scan LAN can sweep on this computer.
 /// `ATV_OPTIMIZER_SUBNET` (or its old name `SHIELD_OPTIMIZER_SUBNET`, e.g.
 /// `"192.168.42"`, like v1's `-Subnet` flag) replaces the list.
-pub async fn scan_networks() -> Result<Vec<ScanNetwork>, SubnetSkip> {
+pub async fn scan_networks() -> NetworkSurvey {
     if let Some(prefix) = crate::rename::subnet_override().and_then(|s| parse_prefix(&s)) {
         let [a, b, c] = prefix;
-        return Ok(vec![ScanNetwork {
-            interface: "ATV_OPTIMIZER_SUBNET".into(),
-            subnet: format!("{a}.{b}.{c}"),
-            gateway: false,
-        }]);
+        return NetworkSurvey {
+            networks: vec![ScanNetwork::new(
+                "ATV_OPTIMIZER_SUBNET",
+                [a, b, c, 0].into(),
+                false,
+                true,
+            )],
+            gateway: GatewayPlace::NotDetected,
+        };
     }
     let gateway = match detect_default_gateway().await {
         Some(IpAddr::V4(v4)) => Some(v4),
         // ADB-over-network is IPv4-only in practice.
         Some(IpAddr::V6(_)) | None => None,
     };
-    networks_from(gateway, local_interfaces().as_deref())
+    survey(
+        gateway,
+        local_interfaces().as_deref(),
+        &AdapterCheck::current(),
+    )
 }
 
-/// What to sweep for `choice` (a subnet from [`scan_networks`], or `None` for
-/// all of them).
-pub async fn sweep_plan(choice: Option<&str>) -> Result<SweepPlan, SubnetSkip> {
-    Ok(plan_for(scan_networks().await?, choice))
+/// What to sweep for `choice`, a subnet from [`scan_networks`] or `None` for
+/// every automatic network. `ATV_OPTIMIZER_SUBNET` outranks the choice.
+pub async fn sweep_plan(choice: Option<&str>) -> (NetworkSurvey, Result<SweepPlan, SubnetSkip>) {
+    let choice = choice.filter(|_| !subnet_overridden());
+    let survey = scan_networks().await;
+    let plan = plan_for(&survey, choice);
+    (survey, plan)
 }
 
-/// The gateway's network first, then every other eligible network. The
-/// gateway only counts when it sits inside the subnet of an up, non-tunnel
-/// local interface, whatever its address range; when it leads off the LAN
-/// (a full-tunnel VPN), nothing is swept. When the interface list cannot be
-/// read, the gateway's /24 is swept as before.
-fn networks_from(
+/// How a physical adapter is told from a VPN, VM switch or bridge.
+enum AdapterCheck {
+    /// macOS and Linux name adapters by kind (`en0`, `utun3`, `docker0`).
+    #[cfg_attr(windows, allow(dead_code))]
+    ByName,
+    /// Windows names them after the connection ("Ethernet 2", VPNs included),
+    /// so the IP Helper hardware flag decides: the indexes of hardware
+    /// adapters, or `None` when they could not be read.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Hardware(Option<std::collections::HashSet<u32>>),
+}
+
+impl AdapterCheck {
+    fn current() -> Self {
+        #[cfg(windows)]
+        {
+            Self::Hardware(windows_hardware::interface_indexes())
+        }
+        #[cfg(not(windows))]
+        {
+            Self::ByName
+        }
+    }
+
+    /// A real network adapter: swept by "All networks" when its address is
+    /// private.
+    fn is_physical(&self, iface: &LocalInterface) -> bool {
+        if !is_lan_interface(iface) || is_virtual_adapter_name(&iface.name) {
+            return false;
+        }
+        match self {
+            Self::ByName => true,
+            Self::Hardware(Some(hardware)) => iface.index.is_some_and(|i| hardware.contains(&i)),
+            Self::Hardware(None) => false,
+        }
+    }
+}
+
+/// The gateway's network first, when the gateway is on a LAN adapter; then
+/// each other network with a private address. Physical adapters are swept by
+/// "All networks"; bridges, VM switches and possible VPNs are listed only for
+/// an explicit choice. A gateway off the LAN (a full-tunnel VPN) is never
+/// swept, but the physical adapters still are. When the interface list cannot
+/// be read, only the gateway's /24 is listed, as before.
+fn survey(
     gateway: Option<std::net::Ipv4Addr>,
     interfaces: Option<&[LocalInterface]>,
-) -> Result<Vec<ScanNetwork>, SubnetSkip> {
+    check: &AdapterCheck,
+) -> NetworkSurvey {
     let Some(interfaces) = interfaces else {
-        return gateway
-            .map(|gw| vec![ScanNetwork::new("default gateway", gw, true)])
-            .ok_or(SubnetSkip::NotDetected);
+        return match gateway {
+            Some(gw) => NetworkSurvey {
+                networks: vec![ScanNetwork::new("default gateway", gw, true, true)],
+                gateway: GatewayPlace::OnLan,
+            },
+            None => NetworkSurvey {
+                networks: Vec::new(),
+                gateway: GatewayPlace::NotDetected,
+            },
+        };
     };
-    let mut networks = Vec::new();
-    if let Some(gw) = gateway {
-        let Some(iface) = interfaces
+    let mut networks: Vec<ScanNetwork> = Vec::new();
+    let place = match gateway {
+        None => GatewayPlace::NotDetected,
+        Some(gw) => match interfaces
             .iter()
             .find(|iface| is_lan_interface(iface) && same_network(iface, gw))
-        else {
-            tracing::info!(%gw, "default gateway is not on a local interface; subnet sweep skipped");
-            return Err(SubnetSkip::NotLocalLan);
-        };
-        networks.push(ScanNetwork::new(&iface.name, gw, true));
-    }
-    for iface in interfaces {
-        let eligible = is_lan_interface(iface)
-            && is_private_lan_address(iface.ip)
-            && !is_virtual_adapter_name(&iface.name);
-        let network = ScanNetwork::new(&iface.name, iface.ip, false);
-        if eligible
-            && !networks
-                .iter()
-                .any(|n: &ScanNetwork| n.subnet == network.subnet)
         {
-            networks.push(network);
+            Some(iface) => {
+                networks.push(ScanNetwork::new(&iface.name, gw, true, true));
+                GatewayPlace::OnLan
+            }
+            None => {
+                tracing::info!(%gw, "default gateway is not on a local LAN adapter; its network is not swept");
+                GatewayPlace::OffLan
+            }
+        },
+    };
+    for iface in interfaces {
+        let listable = iface.up
+            && !iface.point_to_point
+            && !iface.ip.is_loopback()
+            && is_private_lan_address(iface.ip);
+        if !listable {
+            continue;
+        }
+        let network = ScanNetwork::new(&iface.name, iface.ip, false, check.is_physical(iface));
+        match networks.iter_mut().find(|n| n.subnet == network.subnet) {
+            Some(listed) => listed.automatic |= network.automatic,
+            None => networks.push(network),
         }
     }
-    if networks.is_empty() {
-        return Err(SubnetSkip::NotDetected);
+    // Gateway's network, then automatic, then choose-only; stable otherwise.
+    networks.sort_by_key(|n| (!n.gateway, !n.automatic));
+    NetworkSurvey {
+        networks,
+        gateway: place,
     }
-    Ok(networks)
 }
 
-fn plan_for(networks: Vec<ScanNetwork>, choice: Option<&str>) -> SweepPlan {
-    if let Some(subnet) = choice {
-        if let Some(chosen) = networks.iter().find(|n| n.subnet == subnet) {
-            return SweepPlan {
-                networks: vec![chosen.clone()],
-                note: None,
-            };
-        }
+fn plan_for(survey: &NetworkSurvey, choice: Option<&str>) -> Result<SweepPlan, SubnetSkip> {
+    if let Some(chosen) =
+        choice.and_then(|subnet| survey.networks.iter().find(|n| n.subnet == subnet))
+    {
+        // An adapter wider than /24 holds two of them: the gateway's and its
+        // own. Choosing the adapter sweeps both.
+        return Ok(SweepPlan {
+            networks: survey
+                .networks
+                .iter()
+                .filter(|n| n.interface == chosen.interface)
+                .cloned()
+                .collect(),
+            note: None,
+        });
+    }
+    if let Some(skip) = survey.skip() {
+        return Err(skip);
     }
     let note = choice.map(|subnet| {
         format!("{subnet}.0/24, chosen in Settings, isn't connected, so every network was scanned.")
     });
-    let mut networks = networks;
-    networks.truncate(MAX_SWEPT_NETWORKS);
-    SweepPlan { networks, note }
+    let networks = survey
+        .networks
+        .iter()
+        .filter(|n| n.automatic)
+        .take(MAX_SWEPT_NETWORKS)
+        .cloned()
+        .collect();
+    Ok(SweepPlan { networks, note })
 }
 
 /// RFC 1918 space. Link-local 169.254/16 is not, and neither is anything a
@@ -198,6 +317,9 @@ fn is_virtual_adapter_name(name: &str) -> bool {
         || ["veth", "br-", "cni", "flannel", "bridge"]
             .iter()
             .any(|prefix| name.starts_with(prefix))
+        || name
+            .strip_prefix("br")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +329,8 @@ struct LocalInterface {
     prefixlen: u8,
     up: bool,
     point_to_point: bool,
+    /// The OS interface index, which the Windows hardware flags are keyed on.
+    index: Option<u32>,
 }
 
 /// `None` when the interface list cannot be read.
@@ -227,11 +351,49 @@ fn local_interfaces() -> Option<Vec<LocalInterface>> {
                 prefixlen: v4.prefixlen,
                 up: iface.is_oper_up(),
                 point_to_point: iface.is_p2p(),
+                index: iface.index,
             }),
             if_addrs::IfAddr::V6(_) => None,
         })
         .collect();
     Some(v4)
+}
+
+#[cfg(windows)]
+mod windows_hardware {
+    use std::collections::HashSet;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+    };
+
+    /// Indexes of the interfaces Windows marks `HardwareInterface`, the first
+    /// bit of `InterfaceAndOperStatusFlags`. VPN, TAP, Hyper-V and loopback
+    /// adapters are software. `None` when the table cannot be read.
+    pub(super) fn interface_indexes() -> Option<HashSet<u32>> {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        // SAFETY: GetIfTable2 allocates the table and writes its pointer;
+        // on success it is read within its NumEntries and freed once.
+        let status = unsafe { GetIfTable2(&mut table) };
+        if status != 0 || table.is_null() {
+            tracing::warn!(
+                status,
+                "could not read adapter flags; sweeping the gateway's network only"
+            );
+            return None;
+        }
+        let indexes = unsafe {
+            let count = (*table).NumEntries as usize;
+            let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), count);
+            let hardware = rows
+                .iter()
+                .filter(|row| row.InterfaceAndOperStatusFlags._bitfield & 1 != 0)
+                .map(|row| row.InterfaceIndex)
+                .collect();
+            FreeMibTable(table.cast());
+            hardware
+        };
+        Some(indexes)
+    }
 }
 
 fn is_tunnel_name(name: &str) -> bool {
@@ -526,13 +688,48 @@ mod tests {
             prefixlen,
             up: true,
             point_to_point,
+            index: None,
         }
+    }
+
+    fn indexed(name: &str, ip: [u8; 4], index: u32) -> LocalInterface {
+        LocalInterface {
+            index: Some(index),
+            ..iface(name, ip, 24, false)
+        }
+    }
+
+    fn by_name(gateway: Option<[u8; 4]>, list: Option<&[LocalInterface]>) -> NetworkSurvey {
+        survey(gateway.map(Into::into), list, &AdapterCheck::ByName)
+    }
+
+    fn all(survey: &NetworkSurvey) -> Result<Vec<(&str, &str)>, SubnetSkip> {
+        plan_for(survey, None).map(|plan| {
+            plan.networks
+                .iter()
+                .map(|n| {
+                    let listed = survey
+                        .networks
+                        .iter()
+                        .find(|l| l.subnet == n.subnet)
+                        .unwrap();
+                    (listed.interface.as_str(), listed.subnet.as_str())
+                })
+                .collect()
+        })
+    }
+
+    fn subnets(networks: &[ScanNetwork]) -> Vec<(&str, &str)> {
+        networks
+            .iter()
+            .map(|n| (n.interface.as_str(), n.subnet.as_str()))
+            .collect()
     }
 
     #[test]
     fn a_gateway_on_a_real_local_interface_is_swept() {
         let on = |gw: [u8; 4], list: &[LocalInterface]| {
-            networks_from(Some(gw.into()), Some(list)).is_ok()
+            by_name(Some(gw), Some(list)).gateway == GatewayPlace::OnLan
         };
         let wifi = iface("en0", [192, 168, 42, 50], 24, false);
         let vpn = iface("utun4", [10, 8, 0, 6], 24, true);
@@ -540,7 +737,15 @@ mod tests {
         // Full-tunnel VPN: the default route goes through the tunnel.
         assert!(!on([10, 8, 0, 1], &[wifi.clone(), vpn]));
         // A tunnel without the point-to-point flag is still recognised by name.
-        for name in ["utun3", "wg0", "tailscale0", "tun0", "ppp0", "ipsec0"] {
+        for name in [
+            "utun3",
+            "wg0",
+            "tailscale0",
+            "tun0",
+            "tap0",
+            "ppp0",
+            "ipsec0",
+        ] {
             assert!(
                 !on([10, 8, 0, 1], &[iface(name, [10, 8, 0, 6], 24, false)]),
                 "{name}"
@@ -565,10 +770,6 @@ mod tests {
             [169, 254, 1, 1],
             &[iface("en0", [169, 254, 1, 20], 16, false)]
         ));
-        assert!(on(
-            [10, 0, 0, 1],
-            &[iface("eth0", [10, 0, 5, 9], 16, false)]
-        ));
         // A gateway outside every local subnet is not swept.
         assert!(!on([10, 9, 9, 1], std::slice::from_ref(&wifi)));
         // A down interface does not count.
@@ -578,80 +779,120 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_interface_list_still_sweeps() {
-        assert_eq!(
-            networks_from(Some([192, 168, 42, 1].into()), None),
-            Ok(vec![ScanNetwork {
-                interface: "default gateway".into(),
-                subnet: "192.168.42".into(),
-                gateway: true,
-            }])
-        );
-        assert_eq!(networks_from(None, None), Err(SubnetSkip::NotDetected));
-    }
-
-    fn subnets(networks: &[ScanNetwork]) -> Vec<(&str, &str)> {
-        networks
-            .iter()
-            .map(|n| (n.interface.as_str(), n.subnet.as_str()))
-            .collect()
+    fn an_unreadable_interface_list_sweeps_the_gateway_network_only() {
+        let survey = by_name(Some([192, 168, 42, 1]), None);
+        assert_eq!(all(&survey), Ok(vec![("default gateway", "192.168.42")]));
+        assert_eq!(all(&by_name(None, None)), Err(SubnetSkip::NotDetected));
     }
 
     #[test]
     fn every_real_private_network_is_swept_gateway_first() {
         // #492: the gateway is on one adapter and the TVs on another.
         let list = [
-            iface("Ethernet", [192, 168, 15, 20], 24, false),
-            iface("Wi-Fi", [192, 168, 100, 7], 24, false),
-            iface("Ethernet 3", [10, 0, 5, 9], 16, false),
+            iface("eth0", [192, 168, 15, 20], 24, false),
+            iface("wlan0", [192, 168, 100, 7], 24, false),
+            iface("eth1", [10, 0, 5, 9], 24, false),
         ];
-        let networks = networks_from(Some([192, 168, 100, 1].into()), Some(&list)).unwrap();
+        let survey = by_name(Some([192, 168, 100, 1]), Some(&list));
         assert_eq!(
-            subnets(&networks),
-            [
-                ("Wi-Fi", "192.168.100"),
-                ("Ethernet", "192.168.15"),
-                ("Ethernet 3", "10.0.5"),
-            ]
+            all(&survey),
+            Ok(vec![
+                ("wlan0", "192.168.100"),
+                ("eth0", "192.168.15"),
+                ("eth1", "10.0.5"),
+            ])
         );
-        assert!(networks[0].gateway);
-        assert!(!networks[1].gateway);
+        assert!(survey.networks[0].gateway);
+        assert!(!survey.networks[1].gateway);
     }
 
     #[test]
-    fn virtual_tunnel_link_local_and_public_adapters_are_left_out() {
-        let mut down = iface("Ethernet 4", [192, 168, 77, 2], 24, false);
+    fn virtual_and_bridge_adapters_are_listed_but_not_swept_by_default() {
+        let mut down = iface("eth4", [192, 168, 77, 2], 24, false);
         down.up = false;
         let list = [
-            iface("Ethernet", [192, 168, 15, 20], 24, false),
-            iface("vEthernet (WSL)", [172, 25, 160, 1], 20, false),
-            iface("vEthernet (Default Switch)", [172, 30, 0, 1], 20, false),
-            iface("VirtualBox Host-Only Network", [192, 168, 56, 1], 24, false),
-            iface(
-                "VMware Network Adapter VMnet8",
-                [192, 168, 200, 1],
-                24,
-                false,
-            ),
+            iface("eth0", [192, 168, 15, 20], 24, false),
             iface("docker0", [172, 17, 0, 1], 16, false),
             iface("br-1a2b3c4d5e6f", [172, 18, 0, 1], 16, false),
             iface("vboxnet0", [192, 168, 57, 1], 24, false),
             iface("virbr0", [192, 168, 122, 1], 24, false),
             iface("bridge100", [192, 168, 64, 1], 24, false),
-            iface("Cisco AnyConnect VPN", [10, 9, 0, 4], 24, false),
+            iface("br0", [192, 168, 1, 4], 24, false),
+            iface("bridge0", [192, 168, 2, 4], 24, false),
             iface("utun4", [10, 8, 0, 6], 24, false),
+            iface("wg0", [10, 9, 0, 6], 24, false),
             iface("ppp0", [10, 64, 0, 2], 32, true),
-            iface("Ethernet 2", [169, 254, 3, 9], 16, false),
+            iface("eth2", [169, 254, 3, 9], 16, false),
             iface("eth1", [203, 0, 113, 9], 24, false),
             iface("lo", [127, 0, 0, 1], 8, false),
             down,
         ];
-        let networks = networks_from(None, Some(&list)).unwrap();
-        assert_eq!(subnets(&networks), [("Ethernet", "192.168.15")]);
-        // A real bridge named br0 holds a server's LAN and stays.
-        let networks =
-            networks_from(None, Some(&[iface("br0", [192, 168, 1, 4], 24, false)])).unwrap();
-        assert_eq!(subnets(&networks), [("br0", "192.168.1")]);
+        let survey = by_name(None, Some(&list));
+        assert_eq!(all(&survey), Ok(vec![("eth0", "192.168.15")]));
+        let listed = subnets(&survey.networks);
+        for name in [
+            "bridge100",
+            "br0",
+            "bridge0",
+            "virbr0",
+            "docker0",
+            "utun4",
+            "wg0",
+        ] {
+            assert!(listed.iter().any(|(n, _)| *n == name), "{name} is listed");
+        }
+        for name in ["ppp0", "eth2", "eth1", "lo", "eth4"] {
+            assert!(
+                !listed.iter().any(|(n, _)| *n == name),
+                "{name} is not listed"
+            );
+        }
+        // Chosen in Settings, a bridge is swept.
+        let chosen = plan_for(&survey, Some("192.168.64")).unwrap();
+        assert_eq!(subnets(&chosen.networks), [("bridge100", "192.168.64")]);
+        // A server whose LAN and gateway are on br0 still sweeps it.
+        let server = by_name(
+            Some([192, 168, 1, 1]),
+            Some(&[iface("br0", [192, 168, 1, 4], 24, false)]),
+        );
+        assert_eq!(all(&server), Ok(vec![("br0", "192.168.1")]));
+    }
+
+    #[test]
+    fn on_windows_only_hardware_adapters_join_all_networks() {
+        // Windows names every adapter after its connection: a corporate VPN
+        // is "Ethernet 2" with a 10.x address and no point-to-point flag.
+        let list = [
+            indexed("Wi-Fi", [192, 168, 100, 7], 12),
+            indexed("Ethernet", [192, 168, 15, 20], 7),
+            indexed("Ethernet 2", [10, 20, 30, 40], 23),
+            indexed("Ethernet 3", [172, 16, 9, 2], 31),
+            indexed("vEthernet (External)", [192, 168, 50, 2], 40),
+        ];
+        let hardware = AdapterCheck::Hardware(Some([12, 7].into()));
+        let survey = survey(Some([192, 168, 100, 1].into()), Some(&list), &hardware);
+        assert_eq!(
+            all(&survey),
+            Ok(vec![("Wi-Fi", "192.168.100"), ("Ethernet", "192.168.15")])
+        );
+        // The software adapters stay choosable.
+        let chosen = plan_for(&survey, Some("10.20.30")).unwrap();
+        assert_eq!(subnets(&chosen.networks), [("Ethernet 2", "10.20.30")]);
+        let chosen = plan_for(&survey, Some("192.168.50")).unwrap();
+        assert_eq!(
+            subnets(&chosen.networks),
+            [("vEthernet (External)", "192.168.50")]
+        );
+        // Flags unreadable: only the gateway's network.
+        let unknown = super::survey(
+            Some([192, 168, 100, 1].into()),
+            Some(&list),
+            &AdapterCheck::Hardware(None),
+        );
+        assert_eq!(all(&unknown), Ok(vec![("Wi-Fi", "192.168.100")]));
+        // ...and without a gateway, nothing by default.
+        let unknown = super::survey(None, Some(&list), &AdapterCheck::Hardware(None));
+        assert_eq!(all(&unknown), Err(SubnetSkip::NotDetected));
     }
 
     #[test]
@@ -660,52 +901,77 @@ mod tests {
             iface("en0", [100, 64, 1, 20], 24, false),
             iface("en1", [192, 168, 15, 20], 24, false),
         ];
-        let networks = networks_from(Some([100, 64, 1, 1].into()), Some(&list)).unwrap();
+        let survey = by_name(Some([100, 64, 1, 1]), Some(&list));
         assert_eq!(
-            subnets(&networks),
-            [("en0", "100.64.1"), ("en1", "192.168.15")]
+            all(&survey),
+            Ok(vec![("en0", "100.64.1"), ("en1", "192.168.15")])
         );
     }
 
     #[test]
-    fn a_full_tunnel_vpn_still_skips_every_sweep() {
+    fn a_full_tunnel_vpn_skips_its_network_but_sweeps_physical_adapters() {
         let list = [
-            iface("Ethernet", [192, 168, 15, 20], 24, false),
-            iface("wg0", [10, 8, 0, 6], 24, false),
+            iface("en0", [192, 168, 15, 20], 24, false),
+            iface("utun4", [10, 8, 0, 6], 24, false),
         ];
-        assert_eq!(
-            networks_from(Some([10, 8, 0, 1].into()), Some(&list)),
-            Err(SubnetSkip::NotLocalLan)
-        );
-        assert_eq!(
-            networks_from(None, Some(&[iface("wg0", [10, 8, 0, 6], 24, false)])),
-            Err(SubnetSkip::NotDetected)
-        );
+        let survey = by_name(Some([10, 8, 0, 1]), Some(&list));
+        assert_eq!(survey.gateway, GatewayPlace::OffLan);
+        assert_eq!(all(&survey), Ok(vec![("en0", "192.168.15")]));
+        // Only a tunnel: nothing to sweep, and that is the reason.
+        let tunnel_only = by_name(Some([10, 8, 0, 1]), Some(&[list[1].clone()]));
+        assert_eq!(all(&tunnel_only), Err(SubnetSkip::NotLocalLan));
+        assert_eq!(tunnel_only.skip(), Some(SubnetSkip::NotLocalLan));
+        // ...but a network chosen in Settings is honored.
+        let chosen = plan_for(&tunnel_only, Some("10.8.0")).unwrap();
+        assert_eq!(subnets(&chosen.networks), [("utun4", "10.8.0")]);
+        // No gateway at all: physical adapters only.
+        let none = by_name(None, Some(&list));
+        assert_eq!(none.gateway, GatewayPlace::NotDetected);
+        assert_eq!(all(&none), Ok(vec![("en0", "192.168.15")]));
     }
 
     #[test]
     fn two_adapters_on_one_network_sweep_it_once() {
         let list = [
-            iface("Ethernet", [192, 168, 15, 20], 24, false),
-            iface("Wi-Fi", [192, 168, 15, 21], 24, false),
+            iface("eth0", [192, 168, 15, 20], 24, false),
+            iface("wlan0", [192, 168, 15, 21], 24, false),
         ];
-        let networks = networks_from(Some([192, 168, 15, 1].into()), Some(&list)).unwrap();
-        assert_eq!(subnets(&networks), [("Ethernet", "192.168.15")]);
+        let survey = by_name(Some([192, 168, 15, 1]), Some(&list));
+        assert_eq!(all(&survey), Ok(vec![("eth0", "192.168.15")]));
+    }
+
+    #[test]
+    fn an_adapter_wider_than_a_24_sweeps_the_gateway_and_its_own_24() {
+        let list = [iface("eth0", [10, 0, 5, 9], 16, false)];
+        let survey = by_name(Some([10, 0, 0, 1]), Some(&list));
+        assert_eq!(
+            all(&survey),
+            Ok(vec![("eth0", "10.0.0"), ("eth0", "10.0.5")])
+        );
+        // Choosing either /24 chooses the adapter, and sweeps both.
+        for subnet in ["10.0.0", "10.0.5"] {
+            let chosen = plan_for(&survey, Some(subnet)).unwrap();
+            assert_eq!(
+                subnets(&chosen.networks),
+                [("eth0", "10.0.0"), ("eth0", "10.0.5")]
+            );
+        }
     }
 
     #[test]
     fn a_chosen_network_is_swept_alone_and_all_networks_are_capped() {
-        let networks: Vec<ScanNetwork> = (1..=6)
-            .map(|n| ScanNetwork::new(&format!("Ethernet {n}"), [192, 168, n, 2].into(), n == 1))
+        let list: Vec<LocalInterface> = (1..=6)
+            .map(|n| iface(&format!("eth{n}"), [192, 168, n, 2], 24, false))
             .collect();
-        let all = plan_for(networks.clone(), None);
-        assert_eq!(all.networks.len(), MAX_SWEPT_NETWORKS);
-        assert_eq!(all.networks[0].subnet, "192.168.1");
-        assert_eq!(all.note, None);
-        let chosen = plan_for(networks.clone(), Some("192.168.6"));
-        assert_eq!(subnets(&chosen.networks), [("Ethernet 6", "192.168.6")]);
+        let survey = by_name(Some([192, 168, 1, 1]), Some(&list));
+        let every = plan_for(&survey, None).unwrap();
+        assert_eq!(every.networks.len(), MAX_SWEPT_NETWORKS);
+        assert_eq!(every.networks[0].subnet, "192.168.1");
+        assert_eq!(every.note, None);
+        let chosen = plan_for(&survey, Some("192.168.6")).unwrap();
+        assert_eq!(subnets(&chosen.networks), [("eth6", "192.168.6")]);
         assert_eq!(chosen.note, None);
-        let gone = plan_for(networks, Some("192.168.9"));
+        let gone = plan_for(&survey, Some("192.168.9")).unwrap();
         assert_eq!(gone.networks.len(), MAX_SWEPT_NETWORKS);
         assert!(gone.note.unwrap().contains("192.168.9.0/24"));
     }
