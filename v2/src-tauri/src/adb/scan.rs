@@ -363,7 +363,7 @@ fn local_interfaces() -> Option<Vec<LocalInterface>> {
 mod windows_hardware {
     use std::collections::HashSet;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
-        FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+        FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2,
     };
 
     /// Indexes of the interfaces Windows marks `HardwareInterface`, the first
@@ -383,7 +383,8 @@ mod windows_hardware {
         }
         let indexes = unsafe {
             let count = (*table).NumEntries as usize;
-            let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), count);
+            let first = std::ptr::addr_of!((*table).Table).cast::<MIB_IF_ROW2>();
+            let rows = std::slice::from_raw_parts(first, count);
             let hardware = rows
                 .iter()
                 .filter(|row| row.InterfaceAndOperStatusFlags._bitfield & 1 != 0)
