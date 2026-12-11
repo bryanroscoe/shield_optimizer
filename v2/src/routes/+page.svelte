@@ -25,6 +25,7 @@
   } from "$lib/local-network.svelte";
   import LocalNetworkNotice from "$lib/components/LocalNetworkNotice.svelte";
   import { instanceSerial } from "$lib/mdns";
+  import { connectKey, explicitConnectPort } from "$lib/connect-address";
   import { deviceTypeLabel } from "$lib/types";
   import { nativeScanRows, type DeviceRow } from "$lib/native-scan-rows";
   import { buildNativeDiscoveryRows, discoveryAddressUsable } from "$lib/native-discovery-rows";
@@ -334,13 +335,6 @@
     connectError = { raw: explained.raw, summary: explained.summary, localNetwork: explained.localNetwork };
   }
 
-  /// The adb transport key `adb connect <address>` registers: a bare host
-  /// gets the backend's `:5555` default.
-  function connectKey(address: string): string {
-    const a = address.trim();
-    return /:\d+$/.test(a) ? a : `${a}:5555`;
-  }
-
   async function connect() {
     const address = connectAddress.trim();
     if (directUnavailable || connectBusy || scanBusy || restartBusy || !address || nativePairNeedsPort) return;
@@ -419,13 +413,6 @@
   /// is waiting for the separate connect port (#88).
   let pairNextStep = $state(false);
   const nativePairNeedsPort = $derived(adbBackend !== "subprocess" && pairNextStep && !explicitConnectPort(connectAddress.trim()));
-
-  function explicitConnectPort(address: string): boolean {
-    const port = address.startsWith("[")
-      ? /^\[[^\]]+\]:(\d+)$/.exec(address)?.[1]
-      : /^[^:\s]+:(\d+)$/.exec(address)?.[1];
-    return port !== undefined && Number(port) > 0 && Number(port) <= 65535;
-  }
 
   /// The host part of a pairing address, without its port. The connect port
   /// is a different one, so only the host carries over.

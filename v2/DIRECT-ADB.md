@@ -263,8 +263,13 @@ TV connected, lost framing drops it.
 
 **Discovery** recognizes `_adb._tcp`, `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`
 separately and keeps their exact ports. An advertisement is not a verified TV: names, addresses
-and service instances never merge rows. Cached or stale records are never dialled, numeric IPv6
-scope is kept, and unusable routes are rejected rather than guessed.
+and service instances never merge device rows, which merge only on `ro.serialno`. Cached or stale
+records are never dialled, numeric IPv6 scope is kept on link-local fe80:: addresses only (a zone
+on a ULA or global address makes Windows refuse the connect, so it is dropped), and unusable
+routes are rejected rather than guessed. An advertisement groups routes, never devices: its
+addresses are tried IPv4 first, then routable IPv6, then link-local, and a failed route is
+forgotten when another route of the same advertisement answered or is still connecting. Forgetting
+drops only that failed scan attempt; it never cancels a pending route or closes a connection.
 
 **Not yet verified on hardware**, beyond Bryan's 2026-11-08 macOS run (scans, Request approval,
 engine switch; archived in `docs/ARCHIVE-INDEX.md` under `v2/NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN

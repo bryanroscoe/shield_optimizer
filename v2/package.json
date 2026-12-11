@@ -24,6 +24,7 @@
     "test:updater-signatures": "node tests/updater-signatures.mjs",
     "test:version-compare": "node tests/version-compare.mjs",
     "test:scan-networks": "node tests/scan-networks.mjs",
+    "test:connect-address": "node tests/connect-address.mjs",
     "test:update-notes-dialog": "node tests/update-notes-dialog.mjs",
     "test:notes-seen": "node tests/notes-seen.mjs",
     "test:history-keys": "node tests/history-keys.mjs",
