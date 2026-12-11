@@ -465,6 +465,11 @@ jobs:
         working-directory: v2
         run: npm run test:version-compare
 
+      # Add by IP accepts IPv6: the last group of `fd00::1` is not a port.
+      - name: Connect address
+        working-directory: v2
+        run: npm run test:connect-address
+
       # The release workflow never publishes an updater manifest that is not
       # newer than the live one.
       - name: Release version gate

@@ -228,6 +228,10 @@ impl AdbDriver for LeasedAdb {
         self.inner.scan_connection_progress().await
     }
 
+    async fn forget_failed_scan_connect(&self, address: &str) {
+        self.inner.forget_failed_scan_connect(address).await
+    }
+
     async fn request_approval(&self, address: &str) -> AdbResult<super::ApprovalRequestOutcome> {
         self.inner.request_approval(address).await
     }
@@ -557,6 +561,9 @@ mod tests {
             self.note("scan_connection_progress");
             super::super::ScanConnectionProgress::default()
         }
+        async fn forget_failed_scan_connect(&self, _: &str) {
+            self.note("forget_failed_scan_connect");
+        }
         async fn request_approval(
             &self,
             _: &str,
@@ -644,6 +651,7 @@ mod tests {
         let _ = driver.discover_network().await;
         let _ = driver.scan_connect("s", Duration::from_secs(1)).await;
         let _ = driver.scan_connection_progress().await;
+        driver.forget_failed_scan_connect("s").await;
         let _ = driver.request_approval("s").await;
         let _ = driver.cancel_approval("s").await;
         let _ = driver.raw(&[]).await;
@@ -679,6 +687,7 @@ mod tests {
                 "discover_network",
                 "scan_connect",
                 "scan_connection_progress",
+                "forget_failed_scan_connect",
                 "request_approval",
                 "cancel_approval",
                 "raw",

@@ -1465,9 +1465,7 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
             None => (address.to_string(), "5555"),
         }
     };
-    if let Some(error) = ipv6_zone_error(&host) {
-        return Err(error);
-    }
+    let host = drop_needless_ipv6_zone(host);
 
     // The phone sends `host:port`, so a MAC typed as the host arrives here.
     if is_mac_address(&host) {
@@ -1491,24 +1489,41 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
     }
 }
 
+/// `host:port` for [`normalize_connect_address`]. A bare IPv6 host is
+/// bracketed, zone and all: `fd00::1` and 5555 joined plainly would read as
+/// the address `fd00::1:5555`.
+pub fn join_host_port(host: &str, port: u16) -> String {
+    let host = host.trim();
+    if is_bare_ipv6(host) {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 /// An unbracketed IPv6 literal, with or without a zone (`fe80::1%17`).
 fn is_bare_ipv6(text: &str) -> bool {
-    let address = text.split_once('%').map_or(text, |(address, _)| address);
-    address.parse::<std::net::Ipv6Addr>().is_ok()
+    crate::adb::split_ipv6_zone(text).is_some()
 }
 
 /// A zone (`%17`, `%en0`) names the interface, which only a link-local
-/// fe80:: address needs. On any other address Windows refuses the connect.
-fn ipv6_zone_error(host: &str) -> Option<String> {
-    let inner = host.strip_prefix('[')?.strip_suffix(']')?;
-    let (address, zone) = inner.split_once('%')?;
-    let ip = address.parse::<std::net::Ipv6Addr>().ok()?;
-    if zone.is_empty() {
-        return Some(format!("{inner} is missing the interface after %"));
+/// fe80:: address needs; on any other address Windows refuses the connect
+/// (os error 10049). Earlier builds saved such zones, so drop it quietly
+/// rather than refuse a saved TV.
+fn drop_needless_ipv6_zone(host: String) -> String {
+    let Some(inner) = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    else {
+        return host;
+    };
+    match crate::adb::split_ipv6_zone(inner) {
+        Some((ip, Some(_))) if !crate::adb::is_ipv6_link_local(&ip) => {
+            tracing::debug!(%ip, "dropped the zone from an IPv6 address that is not link-local");
+            format!("[{ip}]")
+        }
+        _ => host,
     }
-    (!crate::adb::is_ipv6_link_local(&ip)).then(|| {
-        format!("%{zone} only goes on a link-local fe80:: address. Remove it: [{address}]")
-    })
 }
 
 /// Six two-character groups joined by `:` or `-`: a MAC address, often typed
@@ -2804,22 +2819,59 @@ mod tests {
     }
 
     #[test]
-    fn add_by_ip_rejects_a_zone_on_an_address_that_is_not_link_local() {
-        for typed in [
-            "[fdbc:b438:15c8:4921:5d54:fed3:357c:710%17]:5555",
-            "fdbc:b438:15c8:4921:5d54:fed3:357c:710%19",
-            "[2001:db8::7%en0]",
+    fn a_zone_on_an_address_that_is_not_link_local_is_dropped() {
+        // 2.6.0 could save a zoned ULA address; its redial must still work.
+        for (typed, expected) in [
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710%17]:5555",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710%19",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            ("[2001:db8::7%en0]", "[2001:db8::7]:5555"),
+            ("[fe80::1%en0]:41541", "[fe80::1%en0]:41541"),
         ] {
-            let error = normalize_connect_address(typed).unwrap_err();
-            assert!(error.contains("link-local fe80::"), "{typed}: {error}");
-            assert!(
-                !error.contains('%') || error.contains("Remove it"),
-                "{error}"
+            assert_eq!(
+                normalize_connect_address(typed).as_deref(),
+                Ok(expected),
+                "{typed}"
             );
         }
-        assert!(normalize_connect_address("[fe80::1%]:5555")
-            .unwrap_err()
-            .contains("missing the interface"));
+    }
+
+    #[test]
+    fn a_host_and_port_join_into_the_address_that_was_meant() {
+        for (host, expected) in [
+            ("fd00::1", "[fd00::1]:5555"),
+            (" fe80::1%17 ", "[fe80::1%17]:5555"),
+            ("[fd00::1]", "[fd00::1]:5555"),
+            ("192.168.1.8", "192.168.1.8:5555"),
+        ] {
+            let joined = join_host_port(host, 5555);
+            assert_eq!(joined, expected, "{host}");
+            assert_eq!(
+                normalize_connect_address(&joined).as_deref(),
+                Ok(expected),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_zone_must_be_an_interface_name_or_number() {
+        for typed in [
+            "[fe80::1%]:5555",
+            "fe80::1%17:5555",
+            "[fe80::1%17:5555]:5555",
+            "[fe80::1%e n0]:5555",
+            "fe80::1%/x",
+        ] {
+            assert!(normalize_connect_address(typed).is_err(), "{typed}");
+        }
+        assert!(!crate::adb::is_network_endpoint("[fe80::1%17:5555]:5555"));
+        assert!(crate::adb::is_network_endpoint("[fe80::1%en0.5_a-b]:5555"));
         assert!(normalize_connect_address("fdbc::zz").is_err());
         assert!(normalize_connect_address("[fdbc::1]:0").is_err());
     }

@@ -22,8 +22,8 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
-- Built-in ADB: **Scan LAN connects over IPv4 when a TV advertises it, and IPv6 works** (#491). A TV heard on two network adapters is no longer skipped over IPv4, ULA and global IPv6 addresses no longer get an interface zone (Windows refused them with os error 10049), and a TV reached on one address no longer leaves failed rows for its others.
-- Desktop and Android: **Add by IP accepts IPv6** (#491): `fd00::1`, `[fd00::1]` or `[fd00::1]:5555`. A zone such as `%17` is accepted only on a link-local `fe80::` address.
+- Built-in ADB: **Scan LAN connects over IPv4 when a TV advertises it, and IPv6 works** (#491). A TV heard on two network adapters is no longer skipped over IPv4, ULA and global IPv6 addresses no longer get an interface zone (Windows refused them with os error 10049), and a TV reached on one address no longer leaves failed rows for its others. An address still connecting, and any open connection, is left alone.
+- Desktop and Android: **Add by IP accepts IPv6** (#491): `fd00::1` or `[fd00::1]`, and on desktop `[fd00::1]:5555`. A zone such as `%17` is kept on a link-local `fe80::` address and dropped from any other, so a TV saved with one still reconnects.
 - Desktop and Android: **BBC iPlayer for Shield is in the app list** (#489). `com.nvidia.bbciplayer` is now Safe to remove if unused instead of Unknown, with no default selection.
 - Desktop: **Retry transient Health app-list failures** (#452). Health retries a failed installed-package lookup once and records the fallback in the debug session log instead of silently labeling running processes as `not a package`.
 - Desktop and Android: **25 more TVs show Beta** instead of Not verified from anonymous reports (#273), and standalone report error events no longer inflate unsupported-TV percentages.

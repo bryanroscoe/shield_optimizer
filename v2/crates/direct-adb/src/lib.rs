@@ -71,7 +71,7 @@ use atv_optimizer_core::adb::{
     is_reportable_instance_name, AdbByteStream, AdbDriver, AdbError, AdbOutput, AdbResult, Lease,
     Leases,
 };
-use atv_optimizer_core::commands::devices::normalize_connect_address;
+use atv_optimizer_core::commands::devices::{join_host_port, normalize_connect_address};
 use serde::Serialize;
 
 const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -807,7 +807,7 @@ impl WirelessAdb {
     ) -> Result<Paired, String> {
         // The same checks and tidying as connecting: a MAC typed as the host
         // gets its hint, and `192.168.1.8.` pairs with `192.168.1.8`.
-        let target = normalize_connect_address(&format!("{host}:{port}"))?;
+        let target = normalize_connect_address(&join_host_port(host, port))?;
         let addr: SocketAddr = target
             .parse()
             .map_err(|e| format!("invalid pairing address {target}: {e}"))?;
@@ -987,8 +987,8 @@ impl WirelessAdb {
             .map_err(ConnectFailure::Failed)?;
         // Connect to the tidied address (`192.168.1.8.` typed on the phone is
         // `192.168.1.8`), and name the transport by it.
-        let target =
-            normalize_connect_address(&format!("{host}:{port}")).map_err(ConnectFailure::Failed)?;
+        let target = normalize_connect_address(&join_host_port(host, port))
+            .map_err(ConnectFailure::Failed)?;
         let tidied_host = target
             .rsplit_once(':')
             .map_or(host, |(tidied, _)| tidied)

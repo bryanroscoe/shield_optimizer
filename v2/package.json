@@ -23,6 +23,7 @@
     "test:release-notes": "node tests/release-notes.mjs",
     "test:updater-signatures": "node tests/updater-signatures.mjs",
     "test:version-compare": "node tests/version-compare.mjs",
+    "test:connect-address": "node tests/connect-address.mjs",
     "test:update-notes-dialog": "node tests/update-notes-dialog.mjs",
     "test:notes-seen": "node tests/notes-seen.mjs",
     "test:history-keys": "node tests/history-keys.mjs",

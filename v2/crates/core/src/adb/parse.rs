@@ -93,9 +93,27 @@ pub fn is_network_endpoint(serial: &str) -> bool {
     let Some((host, port)) = rest.split_once("]:") else {
         return false;
     };
-    // A scoped link-local address carries `%iface`, which Ipv6Addr rejects.
-    let bare = host.split('%').next().unwrap_or(host);
-    bare.parse::<std::net::Ipv6Addr>().is_ok() && port.parse::<u16>().is_ok_and(|p| p > 0)
+    split_ipv6_zone(host).is_some() && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+/// An IPv6 literal and its zone, if any (`fe80::1%17`, `fe80::1%en0`). A zone
+/// is an interface name or number: letters, digits, `_`, `.` and `-`, never
+/// a colon, so `fe80::1%17:5555` is not an address.
+pub fn split_ipv6_zone(text: &str) -> Option<(std::net::Ipv6Addr, Option<&str>)> {
+    let (address, zone) = match text.split_once('%') {
+        Some((address, zone)) => (address, Some(zone)),
+        None => (text, None),
+    };
+    let valid_zone = zone.map_or(true, |zone| {
+        !zone.is_empty()
+            && zone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    });
+    if !valid_zone {
+        return None;
+    }
+    Some((address.parse().ok()?, zone))
 }
 
 /// See [`MdnsService::instance_serial`].
