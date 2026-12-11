@@ -558,11 +558,47 @@ trait Sweeper: Send + Sync {
     fn sweep<'s>(&self, stats: &'s mut SweepStats) -> BoxStream<'s, String>;
 }
 
-struct SubnetSweeper([u8; 3]);
+struct SubnetSweeper(Vec<[u8; 3]>);
 
 impl Sweeper for SubnetSweeper {
     fn sweep<'s>(&self, stats: &'s mut SweepStats) -> BoxStream<'s, String> {
-        scan_subnet_hits(self.0, stats).map(|hit| hit.ip).boxed()
+        scan_subnet_hits(&self.0, stats).map(|hit| hit.ip).boxed()
+    }
+}
+
+/// The swept subnets as messages name them, before their final `.x`:
+/// `192.168.15`, or `192.168.15.x and 192.168.100`.
+fn sweep_label(networks: &[crate::adb::ScanNetwork]) -> String {
+    let subnets: Vec<&str> = networks.iter().map(|n| n.subnet.as_str()).collect();
+    match subnets.split_last() {
+        Some((last, [])) => (*last).to_string(),
+        Some((last, rest)) => format!("{}.x and {last}", rest.join(".x, ")),
+        None => String::new(),
+    }
+}
+
+/// `Ethernet 2 192.168.15.0/24, Wi-Fi 192.168.100.0/24`
+fn swept_networks_detail(networks: &[crate::adb::ScanNetwork]) -> String {
+    let list: Vec<String> = networks
+        .iter()
+        .map(|n| format!("{} {}.0/24", n.interface, n.subnet))
+        .collect();
+    format!("Scanned for port 5555: {}.", list.join(", "))
+}
+
+/// Every network Scan LAN can sweep on this computer, for Settings.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanNetworks {
+    pub networks: Vec<crate::adb::ScanNetwork>,
+    /// `ATV_OPTIMIZER_SUBNET` chose the network for this launch.
+    pub overridden: bool,
+}
+
+#[tauri::command]
+pub async fn list_scan_networks() -> ScanNetworks {
+    ScanNetworks {
+        networks: crate::adb::scan_networks().await.unwrap_or_default(),
+        overridden: subnet_overridden(),
     }
 }
 
@@ -656,37 +692,47 @@ async fn progressive_native_scan_with_facts(
 /// `scan_network` — sweep the local /24 for ADB-listening devices and try
 /// `adb connect` against each responder. Returns a structured summary so the
 /// UI can render counts and any per-IP failures.
+/// `network` is a subnet from [`list_scan_networks`] chosen in Settings, or
+/// `None` to sweep every network.
 #[tauri::command]
-pub async fn scan_network(state: State<'_, AppState>) -> Result<ScanResult, String> {
+pub async fn scan_network(
+    state: State<'_, AppState>,
+    network: Option<String>,
+) -> Result<ScanResult, String> {
     let adb = state.adb_snapshot().await;
     let started = Instant::now();
-    let subnet = crate::adb::local_subnet().await;
-    let prefix = subnet.ok();
-    let skipped_because = match subnet {
+    let plan = crate::adb::sweep_plan(network.as_deref()).await;
+    let skipped_because = match plan {
         Err(crate::adb::SubnetSkip::NotLocalLan) => {
             "The default route leads off the local network (a VPN, for example), so the port 5555 subnet scan was skipped. Use Add by IP for TVs that do not advertise."
         }
-        _ => "Could not detect the default gateway; the port 5555 subnet scan was skipped. Use Add by IP for TVs that do not advertise.",
+        _ => "Could not detect a local network; the port 5555 subnet scan was skipped. Use Add by IP for TVs that do not advertise.",
     };
+    let plan = plan.ok();
+    let prefixes: Vec<[u8; 3]> = plan
+        .iter()
+        .flat_map(|plan| plan.networks.iter().filter_map(|n| n.prefix()))
+        .collect();
     tracing::debug!(
         elapsed_ms = started.elapsed().as_millis() as u64,
-        detected = prefix.is_some(),
+        networks = prefixes.len(),
         "scan subnet detection complete"
     );
     let mut sweep = SweepStats::default();
-    let (result, stage) = if let Some(prefix) = prefix {
-        let subnet_label = format!("{}.{}.{}", prefix[0], prefix[1], prefix[2]);
-        if !adb.uses_host_server() {
+    let (result, stage) = if let Some(plan) = plan.as_ref().filter(|_| !prefixes.is_empty()) {
+        let subnet_label = sweep_label(&plan.networks);
+        tracing::info!(networks = %swept_networks_detail(&plan.networks), "scan sweeping");
+        let (mut result, stage) = if !adb.uses_host_server() {
             let (result, stage, stats) = progressive_native_scan_with_facts(
                 adb.as_ref(),
                 &subnet_label,
-                &SubnetSweeper(prefix),
+                &SubnetSweeper(prefixes.clone()),
             )
             .await?;
             sweep = stats;
             (result, stage)
         } else {
-            let (hits, stats) = scan_subnet_with_stats(prefix).await;
+            let (hits, stats) = scan_subnet_with_stats(&prefixes).await;
             sweep = stats;
             let swept: Vec<String> = hits.into_iter().map(|hit| hit.ip).collect();
             scan_command_stage_with_attempts(
@@ -697,7 +743,16 @@ pub async fn scan_network(state: State<'_, AppState>) -> Result<ScanResult, Stri
                 NativeAttempts::new(),
             )
             .await?
+        };
+        if plan.networks.len() > 1 || plan.note.is_some() {
+            result
+                .details
+                .insert(0, swept_networks_detail(&plan.networks));
         }
+        if let Some(note) = &plan.note {
+            result.details.insert(0, note.clone());
+        }
+        (result, stage)
     } else if !adb.uses_host_server() {
         let (mut result, stage) = scan_command_stage_with_attempts(
             adb.as_ref(),
@@ -732,13 +787,14 @@ pub async fn scan_network(state: State<'_, AppState>) -> Result<ScanResult, Stri
         )
     };
     drop(adb);
+    let swept = prefixes.first().copied();
     if let Some(reason) = scan_report_reason(&result) {
         report_scan(
             state.inner(),
             ScanReport {
                 reason,
-                swept: prefix,
-                sweep: prefix.map(|_| sweep),
+                swept,
+                sweep: swept.map(|_| sweep),
                 stage: Some(stage),
                 result: Some(&result),
                 started,
@@ -1518,6 +1574,39 @@ mod tests {
             vec!["adb-SERIALA-abc._adb-tls-connect._tcp".to_string()]
         );
         assert!(stale_aliases_for("192.168.1.30:5555", &services, &offline).is_empty());
+    }
+
+    #[test]
+    fn the_scan_message_names_every_swept_network() {
+        let network = |interface: &str, subnet: &str| crate::adb::ScanNetwork {
+            interface: interface.into(),
+            subnet: subnet.into(),
+            gateway: false,
+        };
+        let one = [network("Ethernet", "192.168.15")];
+        let two = [
+            network("Wi-Fi", "192.168.100"),
+            network("Ethernet", "192.168.15"),
+        ];
+        let three = [
+            two[0].clone(),
+            two[1].clone(),
+            network("Ethernet 3", "10.0.5"),
+        ];
+        assert_eq!(sweep_label(&one), "192.168.15");
+        assert_eq!(sweep_label(&two), "192.168.100.x and 192.168.15");
+        assert_eq!(
+            sweep_label(&three),
+            "192.168.100.x, 192.168.15.x and 10.0.5"
+        );
+        assert_eq!(
+            summary_message(&sweep_label(&two), 1, &["192.168.15.139".into()], &[], &[]),
+            "Scanned 192.168.100.x and 192.168.15.x — found 1 device, connected 1."
+        );
+        assert_eq!(
+            swept_networks_detail(&two),
+            "Scanned for port 5555: Wi-Fi 192.168.100.0/24, Ethernet 192.168.15.0/24."
+        );
     }
 
     #[test]

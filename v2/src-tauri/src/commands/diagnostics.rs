@@ -601,7 +601,8 @@ async fn prepare_upload(
     } else {
         Gateway::Detected
     };
-    let swept = crate::adb::local_subnet_prefix().await;
+    let networks = crate::adb::scan_networks().await.unwrap_or_default();
+    let swept = networks.first().and_then(|n| n.prefix());
     let diag = host_diag(
         &*adb,
         swept,

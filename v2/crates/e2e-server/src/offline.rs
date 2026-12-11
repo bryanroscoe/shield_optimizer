@@ -47,6 +47,8 @@ pub fn allowed(command: &str) -> bool {
             | "adb_engine"
             | "set_adb_engine"
             | "scan_network"
+            // Reads interface addresses; the fixture subnet override answers it.
+            | "list_scan_networks"
             | "list_launchers"
             | "current_launcher"
             | "channel_provider_disabled"

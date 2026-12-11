@@ -18,7 +18,8 @@
     stopOnQuit,
     toggleStopOnQuit,
   } from "$lib/stop-adb-on-quit.svelte";
-  import type { AdbEngine, AdbEngineStatus, AdbStatus } from "$lib/types";
+  import type { AdbEngine, AdbEngineStatus, AdbStatus, ScanNetworks } from "$lib/types";
+  import { getScanNetwork, setScanNetwork } from "$lib/prefs";
   import {
     formatSupportId,
     NOTICE_TEXT,
@@ -164,6 +165,30 @@
   const engineLocked = $derived(engine?.source === "env");
   const engineFellBack = $derived(!!engine?.active && engine.selected !== engine.active);
 
+  let scanNetworks = $state<ScanNetworks | null>(null);
+  let scanNetworksError = $state("");
+  let scanNetwork = $state<string | null>(getScanNetwork());
+  /// A saved choice the computer isn't on right now still shows, so the
+  /// select never claims a different value than the one Scan LAN uses.
+  const savedNetworkMissing = $derived(
+    !!scanNetwork && !!scanNetworks && !scanNetworks.networks.some((n) => n.subnet === scanNetwork),
+  );
+
+  async function loadScanNetworks() {
+    try {
+      scanNetworks = await api.listScanNetworks();
+      scanNetworksError = "";
+    } catch (e) {
+      scanNetworksError = String(e);
+    }
+  }
+
+  function chooseScanNetwork(e: Event) {
+    const value = (e.currentTarget as HTMLSelectElement).value;
+    scanNetwork = value || null;
+    setScanNetwork(scanNetwork);
+  }
+
   async function loadEngine() {
     try {
       engine = await api.adbEngine();
@@ -256,6 +281,7 @@
     void loadReports();
     void loadAdb();
     void loadEngine();
+    void loadScanNetworks();
     void loadLogs();
     void refreshStopOnQuit();
   });
@@ -574,6 +600,47 @@
     {#if engineError}
       <ErrorNotice error={engineError} action="Change ADB engine" />
     {/if}
+    <div class="row">
+      <div class="row-text">
+        <HelpTip label="Scan LAN networks" forId="scan-network">
+          <p>
+            Scan LAN checks port 5555 on up to four networks this computer is on. VPN, virtual
+            machine and container adapters are skipped.
+          </p>
+          <p>
+            Choose one network if your TVs are always on it, or if a scan reaches a network you
+            don't want checked. TVs that announce themselves are found on any network either way.
+          </p>
+          <p>To set the network for one launch, set <code>ATV_OPTIMIZER_SUBNET</code>, for example <code>192.168.1</code>.</p>
+        </HelpTip>
+        {#if scanNetworks?.overridden}
+          <p class="row-note" data-scan-network-locked>Set by ATV_OPTIMIZER_SUBNET for this launch.</p>
+        {:else if scanNetworksError}
+          <p class="row-note" role="status">
+            Couldn't list networks.
+            <button class="inline-link" onclick={loadScanNetworks}>Check again</button>
+          </p>
+        {:else if savedNetworkMissing}
+          <p class="row-note" role="status">Not connected now. Scan LAN checks every network.</p>
+        {/if}
+      </div>
+      <div class="row-control">
+        <select
+          id="scan-network"
+          value={scanNetwork ?? ""}
+          disabled={!scanNetworks || scanNetworks.overridden}
+          onchange={chooseScanNetwork}
+        >
+          <option value="">All networks</option>
+          {#each scanNetworks?.networks ?? [] as network (network.subnet)}
+            <option value={network.subnet}>{network.interface} · {network.subnet}.0/24</option>
+          {/each}
+          {#if savedNetworkMissing && scanNetwork}
+            <option value={scanNetwork}>{scanNetwork}.0/24</option>
+          {/if}
+        </select>
+      </div>
+    </div>
     <div class="row">
       <div class="row-text">
         <HelpTip label="ADB">

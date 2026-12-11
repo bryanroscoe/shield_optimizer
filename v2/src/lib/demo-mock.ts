@@ -959,6 +959,14 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return adbEngineStatus().active === "builtin"
         ? demoDevices().filter((d) => d.connection !== "usb")
         : demoDevices();
+    case "list_scan_networks":
+      return {
+        networks: [
+          { interface: "Wi-Fi", subnet: "192.168.1", gateway: true },
+          { interface: "Ethernet 2", subnet: "192.168.15", gateway: false },
+        ],
+        overridden: false,
+      };
     case "scan_network": {
       approvalDemo.scanned = true;
       const connected = demoDevices().filter(d => d.connection === "network").map(d => d.serial);
