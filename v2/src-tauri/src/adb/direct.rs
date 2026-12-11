@@ -3048,7 +3048,6 @@ mod tests {
                 port,
                 scope.map(|_| "en0".to_string()),
                 scope,
-                false,
             )],
             observed,
         }

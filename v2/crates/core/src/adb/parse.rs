@@ -207,16 +207,34 @@ pub fn render_mdns_services(services: &[MdnsService]) -> String {
     out
 }
 
+/// How strongly an endpoint is preferred when one advertisement carries
+/// several addresses: IPv4 first (what platform-tools connects to), then
+/// routable IPv6, then link-local IPv6, which only works with a zone.
+pub fn endpoint_preference(endpoint: &str) -> u8 {
+    match endpoint.parse::<std::net::SocketAddr>() {
+        Ok(std::net::SocketAddr::V4(_)) => 0,
+        Ok(std::net::SocketAddr::V6(v6)) if !is_ipv6_link_local(v6.ip()) => 1,
+        Ok(std::net::SocketAddr::V6(_)) => 2,
+        Err(_) => 3,
+    }
+}
+
+/// fe80::/10, the only IPv6 range whose address needs a zone (`%17`).
+pub fn is_ipv6_link_local(ip: &std::net::Ipv6Addr) -> bool {
+    (ip.segments()[0] & 0xffc0) == 0xfe80
+}
+
 /// The usable services in a native discovery snapshot `elapsed` after it was
 /// received: observed in that browse window, younger than the observation
 /// limit, and with an endpoint the snapshot validated. The host keeps the
-/// numeric IPv6 scope from that endpoint.
+/// numeric IPv6 scope from that endpoint. Each endpoint is listed once, and
+/// the addresses of one advertisement come in [`endpoint_preference`] order.
 pub fn native_mdns_services(
     report: &super::NativeDiscoveryReport,
     elapsed: std::time::Duration,
 ) -> Vec<MdnsService> {
     use super::NativeServiceKind;
-    report
+    let mut services = report
         .advertisements
         .iter()
         .filter(|row| {
@@ -249,7 +267,18 @@ pub fn native_mdns_services(
                 port: row.port,
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+    // The same routable address heard on two interfaces is one endpoint.
+    let mut seen = std::collections::HashSet::new();
+    services.retain(|s| {
+        seen.insert((
+            s.instance.to_ascii_lowercase(),
+            s.service.clone(),
+            s.endpoint(),
+        ))
+    });
+    services.sort_by_key(|s| endpoint_preference(&s.endpoint()));
+    services
 }
 
 /// Parse `adb devices` output into a structured list.

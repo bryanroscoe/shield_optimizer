@@ -1390,7 +1390,13 @@ fn normalize_pairing_address(address: &str) -> Result<String, String> {
         return Err(MAC_ADDRESS_HINT.to_string());
     }
     let bracketed_port = address.ends_with(']') && !address.starts_with('[');
-    if !address.contains(':') && !bracketed_port {
+    // An IPv6 address carries colons without a port: only `]:port` has one.
+    let has_port = if address.starts_with('[') || address.matches(':').count() > 1 {
+        address.contains("]:")
+    } else {
+        address.contains(':')
+    };
+    if !has_port && !bracketed_port {
         return Err("pairing address must include the port shown on the TV".to_string());
     }
     normalize_connect_address(address)
@@ -1407,7 +1413,9 @@ const MAC_ADDRESS_HINT: &str =
 ///   right for legacy network debugging and wrong for Android 11+. Discovery
 ///   supplies the real port, so this default is a last resort for hand-typed
 ///   input rather than something the app relies on.
-/// - `[IPv6]:port` — bracketed, as adb and every URL parser expect.
+/// - `[IPv6]:port` — bracketed, as adb and every URL parser expect. A bare
+///   or bracketed IPv6 address without a port defaults to 5555 too. A zone
+///   (`%17`) is accepted only on a link-local fe80:: address.
 /// - `adb-XXXX-YYYY._adb-tls-connect._tcp[:port]` — an mDNS service name.
 ///   The daemon resolves these itself; rejecting them would stop a user
 ///   pasting what discovery has just shown them (GitHub #88).
@@ -1447,12 +1455,19 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
             },
             None => return Err(format!("unterminated IPv6 address: {address}")),
         }
+    } else if is_bare_ipv6(address) {
+        // A bare IPv6 literal: every colon is its own, so there is no port to
+        // split off. A port needs brackets: `[fd00::1]:5555`.
+        (format!("[{address}]"), "5555")
     } else {
         match address.rsplit_once(':') {
             Some((h, p)) => (h.to_string(), p),
             None => (address.to_string(), "5555"),
         }
     };
+    if let Some(error) = ipv6_zone_error(&host) {
+        return Err(error);
+    }
 
     // The phone sends `host:port`, so a MAC typed as the host arrives here.
     if is_mac_address(&host) {
@@ -1474,6 +1489,26 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         Ok(_) => Ok(format!("{host}:{port}")),
         Err(_) => Err(format!("invalid port: {port}")),
     }
+}
+
+/// An unbracketed IPv6 literal, with or without a zone (`fe80::1%17`).
+fn is_bare_ipv6(text: &str) -> bool {
+    let address = text.split_once('%').map_or(text, |(address, _)| address);
+    address.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+/// A zone (`%17`, `%en0`) names the interface, which only a link-local
+/// fe80:: address needs. On any other address Windows refuses the connect.
+fn ipv6_zone_error(host: &str) -> Option<String> {
+    let inner = host.strip_prefix('[')?.strip_suffix(']')?;
+    let (address, zone) = inner.split_once('%')?;
+    let ip = address.parse::<std::net::Ipv6Addr>().ok()?;
+    if zone.is_empty() {
+        return Some(format!("{inner} is missing the interface after %"));
+    }
+    (!crate::adb::is_ipv6_link_local(&ip)).then(|| {
+        format!("%{zone} only goes on a link-local fe80:: address. Remove it: [{address}]")
+    })
 }
 
 /// Six two-character groups joined by `:` or `-`: a MAC address, often typed
@@ -2726,6 +2761,77 @@ mod tests {
         assert_eq!(
             asked.lock().unwrap().clone(),
             [Ipv4Addr::new(192, 168, 42, 143)]
+        );
+    }
+
+    #[test]
+    fn add_by_ip_accepts_ipv6_with_or_without_brackets_and_port() {
+        for (typed, expected) in [
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:41541",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:41541",
+            ),
+            ("2001:db8::7", "[2001:db8::7]:5555"),
+            (" [2001:db8::7]:5555 ", "[2001:db8::7]:5555"),
+            (
+                "fe80::1309:97cb:80f6:19b7%17",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            (
+                "[fe80::1309:97cb:80f6:19b7%17]",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            (
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            ("fe80::1", "[fe80::1]:5555"),
+        ] {
+            assert_eq!(
+                normalize_connect_address(typed).as_deref(),
+                Ok(expected),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn add_by_ip_rejects_a_zone_on_an_address_that_is_not_link_local() {
+        for typed in [
+            "[fdbc:b438:15c8:4921:5d54:fed3:357c:710%17]:5555",
+            "fdbc:b438:15c8:4921:5d54:fed3:357c:710%19",
+            "[2001:db8::7%en0]",
+        ] {
+            let error = normalize_connect_address(typed).unwrap_err();
+            assert!(error.contains("link-local fe80::"), "{typed}: {error}");
+            assert!(
+                !error.contains('%') || error.contains("Remove it"),
+                "{error}"
+            );
+        }
+        assert!(normalize_connect_address("[fe80::1%]:5555")
+            .unwrap_err()
+            .contains("missing the interface"));
+        assert!(normalize_connect_address("fdbc::zz").is_err());
+        assert!(normalize_connect_address("[fdbc::1]:0").is_err());
+    }
+
+    #[test]
+    fn pairing_an_ipv6_address_still_needs_the_port_from_the_tv() {
+        for typed in ["fd00::1", "[fd00::1]", "fe80::1%17"] {
+            assert!(normalize_pairing_address(typed).is_err(), "{typed}");
+        }
+        assert_eq!(
+            normalize_pairing_address("[fd00::1]:37000").as_deref(),
+            Ok("[fd00::1]:37000")
         );
     }
 

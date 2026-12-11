@@ -26,10 +26,11 @@ pub use driver::{
 };
 pub use lifetimes::{Lease, Leases, TrackedChild};
 pub use parse::{
-    instance_serial, is_network_endpoint, is_reportable_instance_name, kb_to_mb,
-    native_mdns_services, package_for_process, pair_output_guid, parse_active_audio_device,
-    parse_current_webview_package, parse_default_input_method, parse_device_list,
-    parse_disabled_packages_output, parse_display_mode, parse_display_modes, parse_dumpsys_meminfo,
+    endpoint_preference, instance_serial, is_ipv6_link_local, is_network_endpoint,
+    is_reportable_instance_name, kb_to_mb, native_mdns_services, package_for_process,
+    pair_output_guid, parse_active_audio_device, parse_current_webview_package,
+    parse_default_input_method, parse_device_list, parse_disabled_packages_output,
+    parse_display_mode, parse_display_modes, parse_dumpsys_meminfo,
     parse_hardware_properties_reading, parse_hardware_properties_temp,
     parse_installed_packages_output, parse_ls_output, parse_mdns_services, parse_meminfo_summary,
     parse_net_dev, parse_permission_granted, parse_proc_stat, parse_pss_by_process,

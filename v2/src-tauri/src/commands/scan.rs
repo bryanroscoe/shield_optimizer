@@ -12,7 +12,7 @@ use crate::adb::{
     subnet_overridden, AdbDriver, MdnsService, SweepStats, ADB_NETWORK_PORT,
 };
 use atv_optimizer_core::adb::{
-    native_mdns_services, AdbError, NativeDiscoveryReport, ScanConnectOutcome,
+    endpoint_preference, native_mdns_services, AdbError, NativeDiscoveryReport, ScanConnectOutcome,
 };
 use atv_optimizer_core::engine::telemetry_diag::{
     connect_diag, error_codes, sweep_diag, DiagReason, Gateway,
@@ -311,10 +311,19 @@ fn merge_scan_targets(
     // Only report pairing for a device we have no way to reach otherwise;
     // an already-paired TV advertises both services and needs no code.
     let mut needs_pairing: Vec<String> = Vec::new();
-    for service in services.iter().filter(|s| s.is_pairing()) {
+    let mut pairing_instances: Vec<String> = Vec::new();
+    let mut pairing: Vec<&MdnsService> = services.iter().filter(|s| s.is_pairing()).collect();
+    // One row per pairing advertisement, at its most preferred address.
+    pairing.sort_by_key(|service| endpoint_preference(&service.endpoint()));
+    for service in pairing {
         if advertised_hosts.contains(&service.host.as_str()) {
             continue;
         }
+        let instance = service.instance.to_ascii_lowercase();
+        if pairing_instances.contains(&instance) {
+            continue;
+        }
+        pairing_instances.push(instance);
         let endpoint = service.endpoint();
         if !needs_pairing.contains(&endpoint) {
             needs_pairing.push(endpoint);
@@ -535,6 +544,39 @@ fn native_route_group(target: &str, services: &[MdnsService]) -> (String, String
             )
         })
         .unwrap_or_else(|| (target.to_string(), String::new()))
+}
+
+/// One advertisement is one TV, so its routes settle to one row: the route
+/// that answered, else any still connecting, else the most preferred route
+/// that failed. Returns the kept attempts and the routes to forget.
+fn settle_route_group(
+    attempts: Vec<(String, Result<ScanConnectOutcome, String>)>,
+) -> (NativeAttempts, Vec<String>) {
+    let answered = |attempt: &Result<ScanConnectOutcome, String>| {
+        matches!(
+            attempt,
+            Ok(ScanConnectOutcome::Ready | ScanConnectOutcome::NotAllowed)
+        )
+    };
+    let any_answered = attempts.iter().any(|(_, attempt)| answered(attempt));
+    let any_pending = attempts.iter().any(|(_, attempt)| attempt.is_ok());
+    let mut kept = NativeAttempts::new();
+    let mut superseded = Vec::new();
+    for (index, (target, attempt)) in attempts.into_iter().enumerate() {
+        let keep = if any_answered {
+            answered(&attempt)
+        } else if any_pending {
+            attempt.is_ok()
+        } else {
+            index == 0
+        };
+        if keep {
+            kept.insert(target, attempt);
+        } else {
+            superseded.push(target);
+        }
+    }
+    (kept, superseded)
 }
 
 async fn native_route_in_use(
@@ -929,11 +971,7 @@ async fn scan_command_stage_with_attempts(
         }
         targets
             .connect
-            .sort_by_key(|target| match target.parse::<std::net::SocketAddr>() {
-                Ok(std::net::SocketAddr::V4(_)) => 0,
-                Ok(std::net::SocketAddr::V6(_)) => 1,
-                Err(_) => 2,
-            });
+            .sort_by_key(|target| endpoint_preference(target));
     }
     let (held_ready, held_unauthorized) =
         split_already_attached(&targets.already_attached, &services, &attached_with_status);
@@ -1027,7 +1065,7 @@ async fn scan_command_stage_with_attempts(
             let services = &services;
             let confirmed = &confirmed;
             async move {
-                let mut attempts = NativeAttempts::new();
+                let mut attempts = Vec::new();
                 for target in routes {
                     if native_route_in_use(adb, &target, services, confirmed).await {
                         continue;
@@ -1038,12 +1076,18 @@ async fn scan_command_stage_with_attempts(
                         attempt,
                         Ok(ScanConnectOutcome::Ready | ScanConnectOutcome::NotAllowed)
                     );
-                    attempts.insert(target, attempt);
+                    attempts.push((target, attempt));
                     if answered {
                         break;
                     }
                 }
-                attempts
+                let (kept, superseded) = settle_route_group(attempts);
+                // A failed fallback route is not another TV: forget it so it
+                // leaves no row behind.
+                for target in superseded {
+                    let _ = adb.raw(&["disconnect", &target]).await;
+                }
+                kept
             }
         }))
         .buffer_unordered(4)
@@ -1951,6 +1995,74 @@ mod tests {
         let msg = summary_message("10.0.0", 1, &["10.0.0.5".into()], &[], &[]);
         assert_eq!(msg, "Scanned 10.0.0.x — found 1 device, connected 1.");
     }
+
+    #[test]
+    fn a_tv_reached_on_one_route_leaves_no_failed_row_for_its_other_routes() {
+        let ula = "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555".to_string();
+        let link = "[fe80::1309:97cb:80f6:19b7%17]:5555".to_string();
+        let (kept, superseded) = settle_route_group(vec![
+            (ula.clone(), Err("os error 10049".into())),
+            (link.clone(), Ok(ScanConnectOutcome::Ready)),
+        ]);
+        assert_eq!(
+            kept.into_iter().collect::<Vec<_>>(),
+            [(link, Ok(ScanConnectOutcome::Ready))]
+        );
+        assert_eq!(superseded, [ula]);
+    }
+
+    #[test]
+    fn a_tv_no_route_reached_is_one_failed_row_at_its_preferred_route() {
+        let v4 = "192.168.15.139:5555".to_string();
+        let ula = "[fdbc::710]:5555".to_string();
+        let (kept, superseded) = settle_route_group(vec![
+            (v4.clone(), Err("timed out".into())),
+            (ula.clone(), Err("refused".into())),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&v4]);
+        assert_eq!(superseded, std::slice::from_ref(&ula));
+        let (kept, superseded) = settle_route_group(vec![
+            (v4.clone(), Err("timed out".into())),
+            (ula.clone(), Ok(ScanConnectOutcome::Pending)),
+        ]);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), [&ula]);
+        assert_eq!(superseded, [v4]);
+    }
+
+    #[test]
+    fn a_pairing_advertisement_on_several_addresses_is_one_row_at_ipv4() {
+        let services = vec![
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fe80::1%17]",
+                37000,
+            ),
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fdbc::1]",
+                37000,
+            ),
+            service(
+                "adb-TV1-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "192.168.15.139",
+                37000,
+            ),
+            service(
+                "adb-TV2-p",
+                crate::adb::MDNS_SERVICE_PAIRING,
+                "[fdbc::2]",
+                37001,
+            ),
+        ];
+        let targets = merge_scan_targets(&[], &services, &[]);
+        assert_eq!(
+            targets.needs_pairing,
+            ["192.168.15.139:37000", "[fdbc::2]:37001"]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2638,7 +2750,8 @@ mod command_stage_tests {
                         &["connect", "[fe80::1%7]:5555"],
                         &[Ok("connected to [fe80::1%7]:5555")],
                     )
-                    .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")]),
+                    .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")])
+                    .on(&["disconnect", "192.0.2.1:5555"], &[Ok("disconnected")]),
             );
             if recent {
                 fake.progress.not_allowed.push("192.0.2.1:5555".into());
@@ -3081,15 +3194,19 @@ mod command_stage_tests {
                     &["connect", "[fe80::1%7]:5555"],
                     &[Ok("connected to [fe80::1%7]:5555")],
                 )
-                .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")]),
+                .on(&["-s", "[fe80::1%7]:5555", "get-state"], &[Ok("device")])
+                .on(&["disconnect", "192.0.2.1:5555"], &[Ok("disconnected")]),
         );
         fake.report.as_mut().unwrap().advertisements = ["192.0.2.1:5555", "[fe80::1%7]:5555"]
             .map(|address| native_advertisement(address, NativeServiceKind::LegacyAdb))
             .to_vec();
         let result = scan_command_stage(&fake, "192.0.2", &[]).await.unwrap();
         assert_eq!(result.connected, ["[fe80::1%7]:5555"]);
-        assert_eq!(result.failed, ["192.0.2.1:5555"]);
+        // The failed IPv4 route is the same TV, not a second failed row.
+        assert!(result.failed.is_empty());
+        assert_eq!(result.found, ["[fe80::1%7]:5555"]);
         assert_eq!(fake.adb.count("connect [fe80::1%7]:5555"), 1);
+        assert_eq!(fake.adb.count("disconnect 192.0.2.1:5555"), 1);
     }
 
     #[tokio::test]
@@ -3104,7 +3221,8 @@ mod command_stage_tests {
                     &["connect", "192.0.2.1:5555"],
                     &[Ok("connected to 192.0.2.1:5555")],
                 )
-                .on(&["-s", "192.0.2.1:5555", "get-state"], &[Ok("device")]),
+                .on(&["-s", "192.0.2.1:5555", "get-state"], &[Ok("device")])
+                .on(&["disconnect", "[fe80::1%7]:5555"], &[Ok("disconnected")]),
         );
         fake.progress.ready.push("[fe80::1%7]:5555".into());
         fake.report.as_mut().unwrap().advertisements = ["192.0.2.1:5555", "[fe80::1%7]:5555"]
@@ -3112,8 +3230,9 @@ mod command_stage_tests {
             .to_vec();
         let result = scan_command_stage(&fake, "192.0.2", &[]).await.unwrap();
         assert_eq!(result.connected, ["192.0.2.1:5555"]);
-        assert_eq!(result.failed, ["[fe80::1%7]:5555"]);
+        assert!(result.failed.is_empty());
         assert_eq!(fake.adb.count("connect 192.0.2.1:5555"), 1);
+        assert_eq!(fake.adb.count("disconnect [fe80::1%7]:5555"), 1);
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,6 +1,7 @@
 //! Observation-only mDNS snapshots. No endpoint is dialed by this module.
 use atv_optimizer_core::adb::{
-    AdbError, AdbResult, Lease, NativeAdvertisement, NativeDiscoveryReport, NativeServiceKind,
+    is_ipv6_link_local, AdbError, AdbResult, Lease, NativeAdvertisement, NativeDiscoveryReport,
+    NativeServiceKind,
 };
 use mdns_sd::{DaemonEvent, DaemonStatus, ScopedIp, ServiceDaemon, ServiceEvent};
 use std::{
@@ -73,9 +74,11 @@ pub(crate) fn row(
     port: u16,
     name: Option<String>,
     index: Option<u32>,
-    ambiguous: bool,
 ) -> NativeAdvertisement {
-    let scope = if ip.is_ipv6() { index } else { None };
+    // Only a link-local address names its interface. A zone on a ULA or
+    // global address makes Windows refuse the connect (os error 10049).
+    let link_local_v6 = matches!(ip, IpAddr::V6(v6) if is_ipv6_link_local(&v6));
+    let scope = if link_local_v6 { index } else { None };
     let invalid = ip.is_unspecified() || ip.is_multicast() || ip.is_loopback();
     let (endpoint, warning) = if invalid {
         (
@@ -84,14 +87,14 @@ pub(crate) fn row(
         )
     } else {
         match ip {
-            IpAddr::V4(ip) if ip.is_link_local() || ambiguous => (
+            IpAddr::V4(ip) if ip.is_link_local() => (
                 None,
                 Some(
                     "This address needs interface selection that Built-in ADB can't preserve."
                         .into(),
                 ),
             ),
-            IpAddr::V6(ip) if (ip.segments()[0] & 0xffc0) == 0xfe80 && index.unwrap_or(0) == 0 => (
+            IpAddr::V6(_) if link_local_v6 && index.unwrap_or(0) == 0 => (
                 None,
                 Some("IPv6 scope is unavailable for this address.".into()),
             ),
@@ -100,7 +103,7 @@ pub(crate) fn row(
                 None,
             ),
             IpAddr::V6(ip) => (
-                Some(SocketAddrV6::new(ip, port, 0, index.unwrap_or(0)).to_string()),
+                Some(SocketAddrV6::new(ip, port, 0, scope.unwrap_or(0)).to_string()),
                 None,
             ),
         }
@@ -145,7 +148,6 @@ fn resolved(service: &mdns_sd::ResolvedService, observed: Instant) -> Option<Dis
                         service.port,
                         None,
                         None,
-                        false,
                     ));
                 }
                 for id in ids.iter().take(8) {
@@ -156,7 +158,6 @@ fn resolved(service: &mdns_sd::ResolvedService, observed: Instant) -> Option<Dis
                         service.port,
                         interface_name(&id.name),
                         (id.index != 0).then_some(id.index),
-                        ids.len() > 1,
                     ));
                 }
             }
@@ -169,7 +170,6 @@ fn resolved(service: &mdns_sd::ResolvedService, observed: Instant) -> Option<Dis
                     service.port,
                     interface_name(&id.name),
                     (id.index != 0).then_some(id.index),
-                    false,
                 ));
             }
             _ => {}
@@ -644,7 +644,6 @@ mod tests {
                             5555,
                             Some("en0".into()),
                             Some(7),
-                            false,
                         )],
                         observed,
                     });
@@ -719,15 +718,7 @@ mod tests {
         address: &str,
         port: u16,
     ) -> NativeAdvertisement {
-        row(
-            kind,
-            name,
-            address.parse().unwrap(),
-            port,
-            None,
-            None,
-            false,
-        )
+        row(kind, name, address.parse().unwrap(), port, None, None)
     }
     fn event(
         kind: NativeServiceKind,
@@ -882,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_scope_and_ambiguous_interfaces_are_not_guessed() {
+    fn discovery_scope_is_only_for_link_local_and_is_never_guessed() {
         let invalid = row(
             NativeServiceKind::LegacyAdb,
             "loopback",
@@ -890,7 +881,6 @@ mod tests {
             5555,
             None,
             None,
-            false,
         );
         assert!(invalid.connect_address.is_none());
         assert!(invalid
@@ -905,7 +895,6 @@ mod tests {
             39001,
             Some("en-fixture".into()),
             Some(17),
-            false,
         );
         assert_eq!(
             scoped.connect_address.as_deref(),
@@ -925,19 +914,19 @@ mod tests {
             39001,
             None,
             None,
-            false,
         );
         assert!(missing.connect_address.is_none());
-        let ambiguous = row(
+        // A routable IPv4 address is routed by the OS, whichever interface
+        // heard it, as platform-tools does.
+        let routed = row(
             NativeServiceKind::LegacyAdb,
             "v4",
             "192.0.2.1".parse().unwrap(),
             5555,
             None,
             Some(17),
-            true,
         );
-        assert!(ambiguous.connect_address.is_none());
+        assert_eq!(routed.connect_address.as_deref(), Some("192.0.2.1:5555"));
         let linklocal = row(
             NativeServiceKind::LegacyAdb,
             "v4link",
@@ -945,7 +934,6 @@ mod tests {
             5555,
             None,
             Some(17),
-            false,
         );
         assert!(linklocal.connect_address.is_none());
         let other = row(
@@ -955,9 +943,85 @@ mod tests {
             39001,
             None,
             Some(18),
-            false,
         );
         assert_ne!(other.connect_address, scoped.connect_address);
+        // Windows numbers interfaces; a ULA or global address heard on
+        // interface 17 or 19 must not carry that zone (os error 10049).
+        for (address, index, expected) in [
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710",
+                17,
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710",
+                19,
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            ("2001:db8::7", 19, "[2001:db8::7]:5555"),
+        ] {
+            let routable = row(
+                NativeServiceKind::LegacyAdb,
+                "v6",
+                address.parse().unwrap(),
+                5555,
+                Some("Ethernet".into()),
+                Some(index),
+            );
+            assert_eq!(routable.connect_address.as_deref(), Some(expected));
+            assert_eq!(routable.scope_id, None);
+            assert_eq!(routable.interface_index, Some(index));
+        }
+        let no_index = row(
+            NativeServiceKind::LegacyAdb,
+            "v6",
+            "fdbc::1".parse().unwrap(),
+            5555,
+            None,
+            None,
+        );
+        assert_eq!(no_index.connect_address.as_deref(), Some("[fdbc::1]:5555"));
+    }
+
+    #[test]
+    fn one_advertisement_heard_on_two_interfaces_lists_each_endpoint_once_ipv4_first() {
+        use atv_optimizer_core::adb::native_mdns_services;
+        let instance = "adb-TV1-abc._adb._tcp.local.";
+        let heard = |address: &str, index| {
+            row(
+                NativeServiceKind::LegacyAdb,
+                instance,
+                address.parse().unwrap(),
+                5555,
+                Some(format!("eth{index}")),
+                Some(index),
+            )
+        };
+        // In the order a Windows PC with two NICs reported them (#491).
+        let rows = vec![
+            heard("fdbc:b438:15c8:4921:5d54:fed3:357c:710", 17),
+            heard("fdbc:b438:15c8:4921:5d54:fed3:357c:710", 19),
+            heard("fe80::1309:97cb:80f6:19b7", 17),
+            heard("192.168.15.139", 17),
+            heard("192.168.15.139", 19),
+        ];
+        let report = NativeDiscoveryReport {
+            advertisements: rows,
+            warnings: Vec::new(),
+            observation_max_age_ms: 30_000,
+        };
+        let endpoints: Vec<_> = native_mdns_services(&report, Duration::ZERO)
+            .iter()
+            .map(|s| s.endpoint())
+            .collect();
+        assert_eq!(
+            endpoints,
+            [
+                "192.168.15.139:5555",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ]
+        );
     }
 
     #[test]

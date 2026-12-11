@@ -264,7 +264,11 @@ TV connected, lost framing drops it.
 **Discovery** recognizes `_adb._tcp`, `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`
 separately and keeps their exact ports. An advertisement is not a verified TV: names, addresses
 and service instances never merge rows. Cached or stale records are never dialled, numeric IPv6
-scope is kept, and unusable routes are rejected rather than guessed.
+scope is kept on link-local fe80:: addresses only (a zone on a ULA or global address makes
+Windows refuse the connect), and unusable routes are rejected rather than guessed. The addresses
+of one advertisement are routes to one TV, tried IPv4 first, then routable IPv6, then link-local;
+the scan keeps one row per advertisement and forgets the failed routes of a TV another route
+reached.
 
 **Not yet verified on hardware**, beyond Bryan's 2026-11-08 macOS run (scans, Request approval,
 engine switch; archived in `docs/ARCHIVE-INDEX.md` under `v2/NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN
