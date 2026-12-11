@@ -66,6 +66,22 @@ branch with track `internal` and status `completed`. `promote` and `rollout` nev
 
 ### Production releases
 
+Production access was granted on 2026-12-08
+([`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §6). A release reaches the public
+in three steps:
+
+1. **Tag it** as above. CI releases it, completed, to Internal testing and the closed track
+   `alpha`. The tester Google Group (`atv-optimizer-testers`) stays open, so the closed testers
+   keep getting each build early, once Google approves it.
+2. **Let it soak there.** Run the [Testing-candidate gates](#testing-candidate-gates) that the
+   change touches on the Play-installed copy (at least two TVs, and the
+   [purchase test script](#purchase-test-script-license-tester-closed-or-internal-track-build-installed-from-play)
+   for a billing change), and read the bug reports that come in.
+3. **Promote that same build** over the Play API, as below.
+
+Then watch Android vitals, the pre-launch report and **Order management** for the first days. A
+fix follows the same path: a new tag, the closed track, then promotion.
+
 Production gets only a build the testers were sent: a release **completed on `alpha`** that
 Google has approved, promoted with the same versionCode, name and What's new, never rebuilt or
 uploaded again. It runs over the
@@ -303,9 +319,9 @@ and [GitHub-hosted runner capabilities/costs](https://docs.github.com/en/actions
 
 ## First install through Google Play
 
-The owner's first Play Store install uses **Internal testing**. It does not have to wait for
-public production access or the 12-tester / 14-day closed test. Use the same package and billing
-implementation as the eventual public release; do not substitute a debug or fixture build.
+The owner's first Play Store install uses **Internal testing**, which needs no production access.
+Use the same package and billing implementation as the public release; do not substitute a debug
+or fixture build.
 
 1. Create the free app shell and configure the real per-app Play licensing public key. Set up
    the merchant profile for the Pro product; Google may require owner identity, bank/tax details
@@ -317,12 +333,12 @@ implementation as the eventual public release; do not substitute a debug or fixt
    Google Play. Verify the installed version and that Free access and recovery work.
 4. Add the owner's account to License testing before purchase tests; use Google's test payment
    instruments, not a real charge. Complete the purchase/restore/pending/refund matrix in §6.
-5. Since 2026-11-21 every `mobile-v*` tag also releases to Closed testing (see "Automated
-   release (CI)"), so the gate before inviting anyone is sharing the tester group link, not the
-   rollout. Verify two TVs plus this purchase script on the Internal copy first, then share the
-   tester group link and send testers [`TESTER-GUIDE.md`](TESTER-GUIDE.md).
-   The rest of the physical matrix is finished during the closed test; Internal availability
-   alone is not product acceptance.
+5. Every `mobile-v*` tag also releases to Closed testing (since 2026-11-21; see "Automated
+   release (CI)"), and production gets a build only by promotion
+   ([Production releases](#production-releases)), so the gate before the public sees a build is
+   that promotion. Verify two TVs plus this purchase script on the Internal or closed-track copy
+   first. Users follow [`SETUP-GUIDE.md`](SETUP-GUIDE.md). Internal availability alone is not
+   product acceptance.
 
 ## 0. Prerequisites (one time)
 
@@ -587,17 +603,15 @@ uploaded to some track.
    use test instruments ("Test instrument, always approves", "Slow test card, approves after a few
    minutes" for PENDING, "…always declines" for errors) and are never charged. Set the license
    response to RESPOND_NORMALLY.
-9. **Closed testing track.** The developer account is personal and recently created, so the
-   12-tester / 14-day rule applies: at least 12 testers must stay opted in for 14 consecutive days
-   before you can apply for production access (then about a week of review). Test and release →
-   Testing → **Closed testing**: create a track, add a Google Group or email list, and roll the
-   same AAB out to it. **Invite past Ko-fi supporters first**; they are the natural first 12+.
-   Share the opt-in link. Start this as early as possible: it is the critical path to
-   production.
+9. **Closed testing track (done).** The developer account is personal and recently created, so
+   Google required a closed test (12 testers opted in for 14 consecutive days) before production
+   access. It ran on `alpha` with the `atv-optimizer-testers` Google Group; production access
+   was applied for on 2026-12-07 and granted on 2026-12-08. The track stays: every tag still releases to it first (see
+   [Production releases](#production-releases)).
 10. **Ko-fi supporters get Pro free.** Monetize with Play → **Promo codes** → Create promo code
     for `atvopt_pro` (at most 500 codes per quarter) and send each past Ko-fi supporter one
     code. A redeemed code arrives as a normal purchase (no order id) and goes through the same verification
-    and restore. Supporters who are also closed testers can redeem their code on the closed track.
+    and restore. It works the same on a production or a closed-track install.
     No separate key, APK or bypass. Keep the supporter list and codes out of this repo.
 
 ### Purchase test script (license tester, closed or internal track build installed from Play)
@@ -720,8 +734,8 @@ No purchase, trial or pricing policy is selected. Release polish takes priority 
       in Play builds. Listing and paywall copy may promise only what is true: one-time purchase,
       no subscription, and "re-enabling apps and emergency recovery are always free". Do not
       promise free undo of settings, Home app or snapshots (tracked as unbuilt in #459).
-- [ ] Obtain the account-specific testing/verification requirements from the actual store account;
-      no account status or production-access eligibility has been verified here.
+- [ ] Check the account's current Play Console requirements and warnings before a production
+      promotion (production access was granted on 2026-12-08); none are verified here.
 
 ### Implemented, not fully physically validated
 

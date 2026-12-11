@@ -73,6 +73,16 @@ remain incomplete. A physical SHIELD received authorization requests without dis
 dialog. An owner-approved restart completed; a fresh connection is still unverified. Do not
 describe the connection as fixed.
 
+2026-12-07: production access applied for in Play Console, after the closed test Google requires
+of a new personal account ran on the closed track `alpha` (tester Google Group
+`atv-optimizer-testers`). Google granted it on 2026-12-08, and the production rollout went live on
+`<<launch date>>`. The release path is unchanged: every `mobile-v*` tag still goes to Internal and
+`alpha`, so the closed testers keep getting each build first, and production gets a release only
+when the owner asks: an agent promotes the tested build over the Play API (mode `promote` of
+`mobile-play-release.yml`; `RELEASE.md`, "Production releases"). Public
+copy no longer recruits testers; the user guide is [`SETUP-GUIDE.md`](SETUP-GUIDE.md) (formerly
+`TESTER-GUIDE.md`), published at <https://bryanroscoe.com/atv-optimizer/testing/>.
+
 A real arm64 debug APK compiled on
 2026-11-03 with JDK 21, SDK 36 and NDK 28.2, including the Kotlin Play Billing plugin. That
 qualification predates the new privacy UI bundle and is not a signed Play candidate or device
@@ -362,9 +372,11 @@ deferred.
   `_5`, `_10` and `_20` that grant nothing, shown only to Pro owners in Play builds as a quiet
   "Leave a tip" link on More's Licensing card. The tiers were never created in Play Console,
   so nobody bought one; the ids still count as Pro and stay reserved. Ko-fi stays out of the Play app; the README offers a Pro promo code to
-  Ko-fi donors. Past Ko-fi supporters get Play promo codes, and the
-  new personal developer account needs a 12-tester, 14-day closed test before production. Steps:
-  `RELEASE.md` and `PLAY-CONSOLE-WALKTHROUGH.md`.
+  Ko-fi donors. Past Ko-fi supporters get Play promo codes. Since 2026-12-05
+  other regions pay purchasing-power local prices (`store-listing/pricing/`); the ~$1 beta offer
+  `beta-test-80` ended 2026-12-04. The closed test Google requires before production ran on
+  `alpha`; production access was applied for on 2026-12-07 and granted on 2026-12-08 (see Status). Steps: `RELEASE.md`
+  and `PLAY-CONSOLE-WALKTHROUGH.md`.
 - EU Geo-blocking Regulation (EU) 2018/302 (Play Console notice, 2026-11-22): the app and Pro stay
   available in every EU country, and nothing in the app gates features or purchases on country,
   locale, SIM, network or IP. Checked 2026-11-22: the code has no such check, and the closed track

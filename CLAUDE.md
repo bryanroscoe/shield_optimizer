@@ -71,9 +71,15 @@ Shipped in 2.5.0 or live on the server side:
   offering Pro for an outside donation in-app breaks Play's payments policy. The Ko-fi link and the
   "donate, get a Pro code" offer live on the root README.
 
-Play submission path: the developer account is personal and new, so Google requires a closed test
-with at least 12 testers opted in for 14 consecutive days before production access (invite Ko-fi
-supporters first). Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
+Play production: the developer account is personal and new, so Google required a closed test (12
+testers opted in for 14 consecutive days) before production access. It ran on the closed track
+`alpha`; production access was applied for on 2026-12-07, granted on 2026-12-08, and the app went live on
+[Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile) on
+`<<launch date>>`. Public copy no longer recruits testers, and the setup guide
+(`v2/mobile/SETUP-GUIDE.md`, published at bryanroscoe.com/atv-optimizer/testing/) replaced the
+tester guide. Releases didn't change: every `mobile-v*` tag still goes to Internal and `alpha`, so
+existing closed testers get each build first, and production gets one only when Bryan asks for it
+(mode `promote`, over the Play API). Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
 [`v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md`](v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md). Play `0.1.1`
 was installed from Google Play on a Pixel 10 Pro on 2026-11-05 and its startup and LAN discovery
 passed; phone-to-TV authorization, connected features and Play billing purchases are still
