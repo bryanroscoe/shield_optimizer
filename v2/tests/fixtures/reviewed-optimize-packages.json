@@ -266,5 +266,39 @@
       "viewing history",
       "TV+ launch shortcut"
     ]
+  },
+  {
+    "package": "com.nousguide.android.rbtv",
+    "name": "Red Bull TV",
+    "consequence_fragments": [
+      "live events, on-demand sports and documentary streaming",
+      "saved-library access through this exact app"
+    ]
+  },
+  {
+    "package": "com.iqiyi.i18n.tv",
+    "name": "iQIYI Video (Android TV)",
+    "consequence_fragments": [
+      "iQIYI Android TV streaming",
+      "does not cancel a VIP subscription"
+    ]
+  },
+  {
+    "package": "com.boosteroidtv.streaming",
+    "name": "Boosteroid Cloud Gaming TV",
+    "consequence_fragments": [
+      "cloud PC game streaming",
+      "does not cancel a Boosteroid subscription"
+    ]
+  },
+  {
+    "package": "au.com.stan.and",
+    "name": "Stan.",
+    "consequence_fragments": [
+      "Stan and Stan Sport live and on-demand viewing",
+      "dedicated Stan remote button",
+      "does not cancel a Stan subscription",
+      "non-Australian TV builds ship it already disabled"
+    ]
   }
 ]
