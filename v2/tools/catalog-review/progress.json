@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-08",
+  "updated_at": "2026-12-12",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -3056,6 +3056,712 @@
       ],
       "primary_evidence_limit": "User-facing vendor documentation does not establish exact-package removal safety. Exact-ID searches found no primary implementation evidence; search absence is not proof of absence.",
       "independent_review": "Exactly one inherited-provider/model read-only reviewer independently researched the same identities, original observations, dependencies, consequences, recovery and applicability. Both agree HOLD."
+    },
+    "com.android.cts.ctsshim": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reconsider_after": "2027-01-11",
+      "reason": "AOSP /system Compatibility Test Suite shim (hasCode=false, sharedUserId, restrict-update, stub shared_library) distinct from com.android.cts.priv.ctsshim and APEX com.android.apex.cts.shim. Disabling offers no verified RAM or user benefit while OTA/APEX/PackageManager compatibility and recovery consequences across TV firmware remain unverified.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "original_profile_counts": {
+        "active_profiles": 24,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2023/debloat.txt#L142",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/cecotec-shandao/debloat.txt#L118",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/daewoo-50dm62ua-finch/debloat.txt#L29",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/dcolor-gd2/debloat.txt#L77",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/glofiish-ix40/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/indurama-google-tv-4k-ktc-hongkong/debloat.txt#L70",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-android-tv-menlo/debloat.txt#L92",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt-39vah3055/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt-43km348/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2015/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2017/debloat.txt#L72",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2019/debloat.txt#L107",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/portronics-beem-470/debloat.txt#L93",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/prosonic-bodrum-finch/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rocktek-gx1/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-2t-c43gh3000x/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-atv-r1/debloat.txt#L92",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tornado-65ua1400e/debloat.txt#L103",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-65ua2363dg/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/turbo-x-40as60t/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/vstv-mt9255t/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/wimius-g2/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-aesp0/debloat.txt#L170",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-mosr1/debloat.txt#L18"
+      ],
+      "source_profile_context": [
+        {
+          "profile": "amazon-fire-tv-stick-4k-max-2023",
+          "upstream_context": {
+            "brand": "Amazon Fire TV",
+            "notes": "Amazon telemetry, ACR, ads, Live tab, Shopping, Alexa, casting, Matter, support/SSO/Prism, Android cruft; Prime Video, Appstore, OTA, Photos screensaver, Music, Kids, Silk, settings, launcher, remote/Bluetooth kept; launcher protected, custom Home does not apply",
+            "os": "Fire OS 8.1.8.5 / Android 11",
+            "tv": "Amazon Fire TV Stick 4K Max, 2nd gen 2023 (AFTKRT, karat), Indonesia"
+          }
+        },
+        {
+          "profile": "cecotec-shandao",
+          "upstream_context": {
+            "tv": "Cecotec VQU10065S 65\" QLED (Vestel-built, shandao, MediaTek), Spain",
+            "os": "Android TV 14",
+            "brand": "Cecotec",
+            "notes": "First Vestel list: Vestel reporter/logger, the \"speed up\" cleaner and SmartCenter (no UI, holds GET_TASKS + INTERNET, 75 MB resident), Google ad services and partner auto-installs, retail demo, Freeview Play (UK-market firmware, every uk.co.freeview.* already ships disabled); backdrop and tvrecommendations off once the new launcher owns Home; MediaTek partnercustomizer kept (crash-loops tv.service); devicelockcontroller is a protected package; wwtv.mediaplayer is a TV_INPUT_HARDWARE false positive (nothing implements TvInputService, so disable.sh skips it for nothing: TVINPUT_ALLOW=1); tts, settings.intelligence and se off too; 1.8 GB; reboot-checked; also a Toshiba 65QA7D63DG (Norway, UKNV.260528.001), where tvrecommendations comes back enabled at every boot; a third unit, the Turbo-X TXV-AU4395SMT (Greece), whose retail demo app declares a receiver for the remote's Input key and stays on there, has its own list, `debloat-turbo-x-txv-au4395smt.txt`, with Live TV first for older viewers ([README](cecotec-shandao/README.md))"
+          }
+        },
+        {
+          "profile": "daewoo-50dm62ua-finch",
+          "upstream_context": {
+            "tv": "Daewoo 50DM62UA (Vestel finch)",
+            "os": "Android TV 14",
+            "brand": "Daewoo",
+            "notes": "Vestel telemetry, SpeedUp, eIB manual; Google ad services disabled; TDT LiveTV kept: [list](daewoo-50dm62ua-finch/debloat.txt)"
+          }
+        },
+        {
+          "profile": "dcolor-gd2",
+          "upstream_context": {
+            "tv": "Dcolor GD2 (YHT)",
+            "os": "Google TV 14 (SDK 34)",
+            "brand": "Dcolor",
+            "notes": "Manufacturer: SDMC; Google Play services present; came with Google TV; build: Dcolor/GD2/YHT:14/URO4.260304.027/15200246:user/release-keys; information read from the TV on 2026-10-24"
+          }
+        },
+        {
+          "profile": "glofiish-ix40",
+          "upstream_context": {
+            "tv": "Glofiish iX 40 Smart 40\" (RealtekATV, Android TV 7.1.1)",
+            "os": "Android TV 7.1.1",
+            "brand": "Glofiish",
+            "notes": "Hikeen/Zeasn firmware: Adups FOTA, Leanback partner customizers and setup pages, screensaver, AOSP gallery, Google backup/sync/telemetry off; 24 packages disabled, 29 in the list; YouTube TV, Chrome and Miracast off by the owner's choice are comments a reader can take; stock home com.hikeen.transfer kept (the launcher needs Android 8, this set is API 25, so a third-party launcher took Home); port 5555 comes back by itself after a reboot"
+          }
+        },
+        {
+          "profile": "indurama-google-tv-4k-ktc-hongkong",
+          "upstream_context": {
+            "tv": "Indurama Google TV 4K (KTC hongkong, ISDB)",
+            "os": "Google TV 14",
+            "brand": "Indurama",
+            "notes": "Same `hongkong` MediaTek board as `ktc-4k-smart-tv-hongkong/`, sold in Ecuador with LatAm preloads: Anoki ACR, Google feedback/partner/consent telemetry, Privacy Sandbox and on-device personalisation off; four KTC/MediaTek factory-menu and production packages off (never launched, only dumpsys-inspected); e-manual, retail demo, MStar disclaimer, MediaTek setup wizard and VendorWebView, esaba.downloader disabled; `com.netflix.ninja`, `com.wbd.stream` and `com.eltelon.zapping` kept (owner-tested as disabled, commented out for each owner); `com.android.mgstv` (Xuper/Magis TV) and Mercado Play kept; `com.mediatek.wwtv.tvcenter` kept (ISDB tuner); owner added the CleanYourTV launcher with `com.android.mgstv` on the remote's Netflix key (keycode 265) and the Settings key on keycode 80; reboot-checked"
+          }
+        },
+        {
+          "profile": "jvc-android-tv-menlo",
+          "upstream_context": {
+            "tv": "JVC Android TV (Vestel-built, BARTU_Jvc, menlo, MediaTek mt5867), Spain",
+            "os": "Android TV 11",
+            "brand": "JVC",
+            "notes": "Same Vestel platform as Cecotec shandao: Vestel reporter/speedup/smartcenter, Google feedback/partner setup, Vestel auto-installs; fusion.android.tv.demo KEPT (it handles the Input key here); Assistant, Mango TV, TCL Browser off by choice; USB debugging alone opens 5555; screencap blocked; also a Finlux (Norway), cleaned on Android TV 11 and updated to Android 14 (UKNV.260914.002): the update turns the disabled packages back on, so the list is applied again after it, and screencap works there"
+          }
+        },
+        {
+          "profile": "jvc-lt-39vah3055",
+          "upstream_context": {
+            "tv": "JVC LT-39VAH3055 (Vestel tokyo, MediaTek), build RTOC.250820.001",
+            "os": "Android TV 11",
+            "brand": "JVC",
+            "notes": "Vestel reporter, speed-up cleaner, demo mode, FAST ad channels (commented out), recommendation rows, Google feedback and partner setup; `com.mediatek.wwtv.mediaplayer` kept (TV_INPUT_HARDWARE guard); stock Home com.google.android.tvlauncher; one reboot held; provisional"
+          }
+        },
+        {
+          "profile": "jvc-lt-43km348",
+          "upstream_context": {
+            "tv": "JVC LT-43KM348 (KTC-built, KTC_JVC_2K_25GV1, jagalchi, MediaTek mt5867 / T56)",
+            "os": "Google TV 14",
+            "brand": "JVC",
+            "notes": "First KTC list: Anoki ACR (its CLTV free-channels app `com.cltv.hybrid` stays on in the shared list) (both talk to `*.aistrm.net`, which AdGuard Private DNS does not block; the vendor ACR HAL stays, without network), Android ad/federated services, feedback, partner setup, Health Connect and backup leftovers; Prime Video, Play Movies, Play Games, TCL Browser, e-manual off by choice; setupwraith owned the setup Wi-Fi and the Cast credentials, Chromecast off by choice; the remote's Settings button panel lives in launcherx and goes with it, colour keys and the TV key reach `InputKeyService`; `DISPLAY_SETTINGS` opens the picture/backlight panel over HDMI; Live TV needs `live_tv_action`; same board as the [Master-G 2K note](../docs/devices/master-g-2k-smart-tv.md); 0.96 GB"
+          }
+        },
+        {
+          "profile": "nvidia-shield-tv-2015",
+          "upstream_context": {
+            "tv": "NVIDIA SHIELD TV 2015 (foster)",
+            "os": "Android TV 11",
+            "brand": "NVIDIA Shield",
+            "notes": "NVIDIA and Google telemetry, promos and partner auto-installs, NVIDIA Games, factory test tools, idle CTS/GSI stubs; Assistant, Chromecast, firmware updates and the NAS/SMB packages kept (NVIDIA's Plex Media Server build uses them)"
+          }
+        },
+        {
+          "profile": "nvidia-shield-tv-2017",
+          "upstream_context": {
+            "tv": "NVIDIA SHIELD TV 2017 (darcy)",
+            "os": "Android TV 11",
+            "brand": "NVIDIA Shield",
+            "notes": "NVIDIA and Google telemetry, promos and partner auto-installs, GameStream and NVIDIA Games, factory test tools, idle CTS/MIDI/GSI stubs; Assistant, Chromecast, firmware updates and the NAS/SMB packages kept (NVIDIA's Plex Media Server build uses them)"
+          }
+        },
+        {
+          "profile": "nvidia-shield-tv-2019",
+          "upstream_context": {
+            "tv": "NVIDIA SHIELD TV 2019 tube (P3430, sif)",
+            "os": "Android TV 11",
+            "brand": "NVIDIA Shield",
+            "notes": "NVIDIA telemetry and feedback, sponsored rows and partner auto-installs, gaming leftovers, NAS/SMB shares, idle CTS and MIDI stubs; firmware updates kept (off on the first unit, left as comments), Live Channels and Backdrop off, Prime Video/Chromecast/Alexa kept; 2 GB, no USB ports and no HDMI inputs"
+          }
+        },
+        {
+          "profile": "portronics-beem-470",
+          "upstream_context": {
+            "tv": "Portronics Beem 470 Smart LED Projector (Allwinner H713, 1 GB), India",
+            "os": "Android 11",
+            "brand": "Portronics",
+            "notes": "First Portronics list: HTC stock launcher/OTA/telemetry and app store, Allwinner Live TV/media/theme apps, stock YouTube replaced by SmartTube, AOSP phone/print/cell leftovers; casting/EShare kept; HOME key needs both setup flags, and Settings needs an explicit component because the firmware answers no ACTION_SETTINGS"
+          }
+        },
+        {
+          "profile": "prosonic-bodrum-finch",
+          "upstream_context": {
+            "tv": "Prosonic Android TV (Vestel-built, BODRUM, finch, MediaTek m7332), Denmark",
+            "os": "Android TV 14",
+            "brand": "Prosonic",
+            "notes": "Same Vestel platform as Cecotec shandao and JVC menlo: Vestel reporter/logger/speedup/smartcenter and auto-installs, Google ad services, feedback and partner setup, ANT+, Health Connect, CTS shims; Netflix, Prime Video, Disney+, HBO Max, Viaplay, DR TV, YouSee (also claims HOME) and Assistant off on this set by choice, left commented in the list; fusion.android.tv.demo and partnercustomizer kept; the hotkey service starts Netflix and Prime itself, so app_keys never see those buttons; key_filter stops held volume ramping; 1.4 GB"
+          }
+        },
+        {
+          "profile": "rocktek-gx1",
+          "upstream_context": {
+            "tv": "RockTek GX1 (HPR3A1325_4K)",
+            "os": "Google TV 14",
+            "brand": "RockTek",
+            "notes": "Skyworth Realtek RTD1325 platform; Google TV 14 with 5-slot glass dock; stock launcherx and setupwraith safely disabled after Home handover; Google TV mobile remote and RockTek front panel LED control preserved; [gear button mapped to keycode 83](rocktek-gx1/README.md)"
+          }
+        },
+        {
+          "profile": "sharp-2t-c43gh3000x",
+          "upstream_context": {
+            "tv": "SHARP 2T-C43GH3000X (SHARP 2K Smart TV; Skyworth-built, umeda, MediaTek mt5867), Philippines",
+            "os": "Google TV 11",
+            "brand": "SHARP",
+            "notes": "Same board as the 32GF3265E: Skyworth activation and after-sale trackers, partner rows, retail demos, e-manual, TV Guard, Daily Key; YouTube Music and Play Games off on the tested set by choice, both left commented out in the list, Assistant and Chromecast kept; setupwraith owned a saved Wi-Fi; gear sends keycode 83, the profile button opened Daily Key; [notes](sharp-2t-c43gh3000x/README.md)"
+          }
+        },
+        {
+          "profile": "thomson-atv-r1",
+          "upstream_context": {
+            "tv": "Thomson ATV R1 (SCBC, R1, Realtek), Russia",
+            "os": "Android TV 9",
+            "brand": "Thomson",
+            "notes": "TV stick on an SCBC Realtek board, 42 packages (five streaming apps the owner doesn't use ship commented out): the `com.apps.*` SCBC preload junk (S-Channel rows, TV Booster, esticker overlay, gdpr agent, speed-test, puresound, WorldClock, Wi-Fi hotspot), the Vewd store engine (asks CAMERA and RECORD_AUDIO), partner auto-installs and attribution, Google telemetry and recommendation rows, the Leanback launcher and its partner customizer; `com.google.android.tv.remote.service` kept, its AtvSearchAssistantService answers the mic button; `com.google.android.tungsten.setupwraith` kept, the saved Wi-Fi network belongs to it and disabling it drops the TV off Wi-Fi and ADB (forget and re-join the network in Settings first, then it can go); `com.google.android.videos` kept, not asked about; the OTA updaters ship commented out (kept enabled) and this unit has them off at the owner's explicit request; the theme hides `com.rtk.engmenu` and the factory packages through library_excluded_apps, the library offers EngMenu as a plain tile and opening factory menus on these boards flips a flag adb cannot undo; reboot-checked; ADB on port 5555 closes by itself at boot once debugging is off in Developer options"
+          }
+        },
+        {
+          "profile": "tornado-65ua1400e",
+          "upstream_context": {
+            "tv": "Tornado 65UA1400E (El Araby, Skyworth-built SW4H, MediaTek m7332), Egypt",
+            "os": "Android TV 11",
+            "brand": "Tornado",
+            "notes": "Same platform as the Panasonic SW4H list: Skyworth \"Daily Play\", ACR, Shop tab customizer, e-POP player, e-manual, QJY browser, partner auto-installs; Google feedback/partner setup, recommendation rows, calendar/print/backup leftovers; every streaming app, Assistant, Chromecast, CastPlay, USB media and the \"firewall\" service kept; `fusion.android.tv.demo` receives the Input key here, keep it; Home moves only once tvlauncher is disabled; vendor forces animator scale 0.6; Live TV is `com.smartdevice.livetv`; 1.7 GB; also sold as the realme Smart TV (SW4H_FF_realme, same build): adds Coocaa `speedchannels`, and six no-permission packages need TVINPUT_ALLOW=1 (see the header)"
+          }
+        },
+        {
+          "profile": "toshiba-65ua2363dg",
+          "upstream_context": {
+            "tv": "Toshiba 65UA2363DG (Vestel-built, BODRUM_Toshiba, finch, MediaTek m7332), France",
+            "os": "Android TV 14",
+            "brand": "Toshiba",
+            "notes": "Same Vestel platform as Cecotec shandao: Vestel reporter/logger, the \"speed up\" cleaner and SmartCenter, Google ad services, partner setup and feedback, Health Connect and test shims; **keep `fusion.android.tv.demo`** (it handles the Input key here, as on JVC menlo); backdrop and tvrecommendations off once the new launcher owns Home; streaming apps, Chromecast, Assistant and the USB player kept by choice; 1.4 GB; reboot-checked; ADB closed only with the Developer options switch off; Bulgarian second unit (setupwraith owned the saved Wi-Fi, four weeks of use) in the folder's README.md"
+          }
+        },
+        {
+          "profile": "turbo-x-40as60t",
+          "upstream_context": {
+            "tv": "Turbo-X 40AS60T (Vestel-built, BARTU_TurboX, menlo, MediaTek mt5867), Greece",
+            "os": "Android TV 14",
+            "brand": "Turbo-X",
+            "notes": "Same Vestel platform as Cecotec shandao: Vestel reporter/smartlogger/speedup/smartcenter, ad services, feedback; fusion.android.tv.demo KEPT (Input key); Assistant, Chromecast, Miracast, Freeview Play off by choice; Prime Video, Google Play, Menu and star keys remapped by scancode ([README](turbo-x-40as60t/README.md))"
+          }
+        },
+        {
+          "profile": "vstv-mt9255t",
+          "upstream_context": {
+            "tv": "VSTV MT9255T (MediaTek mt5862)",
+            "os": "Android 9",
+            "brand": "VSTV",
+            "notes": "Vendor telemetry/factory tooling, AOSP dead weight and the voice/assistant stack off (18 packages, reboot-checked); the OTA path and the Play stack, off on the tested unit, stay as comments; keep `com.vstv.fbhome` (the only direct-boot-aware Home), `com.vstv.mercurylauncher`, `com.vstv.input`, `com.vstv.septembersettings` and every `com.mediatek.*`; firmware quirks in [the folder README](vstv-mt9255t/README.md)"
+          }
+        },
+        {
+          "profile": "wimius-g2",
+          "upstream_context": {
+            "tv": "WiMiUS G2 projector (SDMC, coorg, MediaTek), build UKN7.260716.024",
+            "os": "Google TV 14",
+            "brand": "WiMiUS",
+            "notes": "Google feedback and partner setup, ad services, partner rows, retail demo; keystone and SDMC remote services kept; launcherx and setupwraith left on (setupwraith owns the setup Wi-Fi), the launcher takes Home through stock_home_redirect with key_filter off; Wireless debugging only; one reboot held; provisional"
+          }
+        },
+        {
+          "profile": "xiaomi-mitv-aesp0",
+          "upstream_context": {
+            "tv": "Xiaomi Mi TV Stick, first generation 1080p (MDZ-24-AA, reports as MiTV-AESP0, aquaman, 1 GB)",
+            "os": "Android TV 9",
+            "brand": "Xiaomi",
+            "notes": "No inputs; Home key sends ALL_APPS, needs `HOME_KEY_SERVICE=1` (a French unit's remote sent HOME); Chromecast kept; the Netflix key (1001) cannot be remapped without root; only the Developer options master switch closes 5555"
+          }
+        },
+        {
+          "profile": "xiaomi-mitv-mosr1",
+          "upstream_context": {
+            "tv": "Xiaomi MiTV-MOSR1 (hermano)",
+            "os": "Android TV 11",
+            "brand": "Xiaomi",
+            "notes": "6 packages after 7 days: test shims, feedback, TalkBack, retail demo and the stock launcher, replaced by the CleanYourTV launcher; Xiaomi's own apps not tried here; exported with TiviKit; a one-session note from another unit (Xiaomi analytics and promo packages, PatchWall at power-on): [device note](../docs/devices/xiaomi-mitv-mosr1.md)"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/packages/CtsShim/build/shim/AndroidManifest.xml",
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/packages/CtsShim/build/Android.bp",
+        "https://android.googlesource.com/platform/frameworks/base/+/main/packages/CtsShim/build/README"
+      ],
+      "primary_evidence_limit": "AOSP source establishes system compatibility-shim identity and constraints, not removal safety or recovery across Android TV, Google TV and Fire OS builds.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently researched the same identity, pinned observations, AOSP source, dependencies, consequences, recovery and applicability. Both agree HOLD."
+    },
+    "com.android.backupconfirm": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reconsider_after": "2027-01-11",
+      "reason": "Core AOSP BackupRestoreConfirmation component holding BACKUP and CRYPT_KEEPER permissions (gated by CONFIRM_FULL_BACKUP) and directly invoked by UserBackupManagerService for full backup/restore confirmation and encryption prompts. Upstream tcl-32s5400a also explicitly excludes it from its recommended list. System caller and recovery implications remain unresolved.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "original_profile_counts": {
+        "active_profiles": 23,
+        "commented_profiles": 2,
+        "note_profiles": 1
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/daewoo-50dm62ua-finch/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/dcolor-gd2/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/formovie-xming-page-one-tianshan/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/indurama-google-tv-4k-ktc-hongkong/debloat.txt#L77",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-android-tv-menlo/debloat.txt#L86",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt-39vah3055/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt-43km348/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/lumio-arc-5/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nonete-portable-projector-h726/debloat.txt#L82",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-4ktv-0su/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-4ktv-3mup/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-4ktv-jup/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-kowloon/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/portronics-beem-470/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/prosonic-bodrum-finch/debloat.txt#L92",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-4k-google-tv-stick/debloat.txt#L62",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L98",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p8k/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L115",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-atv-r1/debloat.txt#L104",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tornado-65ua1400e/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/turbo-x-40as60t/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/vstv-mt9255t/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-aesp0/debloat.txt#L163",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-smart-projector-c025rgn/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-smart-projector-l1-pro-tianshan/debloat.txt#L66"
+      ],
+      "source_profile_context": [
+        {
+          "profile": "daewoo-50dm62ua-finch",
+          "upstream_context": {
+            "tv": "Daewoo 50DM62UA (Vestel finch)",
+            "os": "Android TV 14",
+            "brand": "Daewoo",
+            "notes": "Vestel telemetry, SpeedUp, eIB manual; Google ad services disabled; TDT LiveTV kept: [list](daewoo-50dm62ua-finch/debloat.txt)"
+          }
+        },
+        {
+          "profile": "dcolor-gd2",
+          "upstream_context": {
+            "tv": "Dcolor GD2 (YHT)",
+            "os": "Google TV 14 (SDK 34)",
+            "brand": "Dcolor",
+            "notes": "Manufacturer: SDMC; Google Play services present; came with Google TV; build: Dcolor/GD2/YHT:14/URO4.260304.027/15200246:user/release-keys; information read from the TV on 2026-10-24"
+          }
+        },
+        {
+          "profile": "formovie-xming-page-one-tianshan",
+          "upstream_context": {
+            "tv": "Formovie XMing Page One projector (XMM2101, tianshan, MediaTek MT9630)",
+            "os": "Google TV (Android 11)",
+            "brand": "Formovie",
+            "notes": "Light list of 14 Google telemetry, partner auto-install and unused system packages, used daily for six days, kept through a reboot; saved Wi-Fi belongs to setupwraith, so setupwraith and the stock launcherx stay enabled and the reference launcher gets Home through the Home-key redirect (HOME_KEY_SERVICE=1, config.json; Volume Up repeat is lost); com.fengmi.* (focus, keystone, BLE remote) and com.mediatek.* kept; streaming apps, Assistant, Chromecast and TalkBack kept by choice; Wi-Fi only"
+          }
+        },
+        {
+          "profile": "indurama-google-tv-4k-ktc-hongkong",
+          "upstream_context": {
+            "tv": "Indurama Google TV 4K (KTC hongkong, ISDB)",
+            "os": "Google TV 14",
+            "brand": "Indurama",
+            "notes": "Same `hongkong` MediaTek board as `ktc-4k-smart-tv-hongkong/`, sold in Ecuador with LatAm preloads: Anoki ACR, Google feedback/partner/consent telemetry, Privacy Sandbox and on-device personalisation off; four KTC/MediaTek factory-menu and production packages off (never launched, only dumpsys-inspected); e-manual, retail demo, MStar disclaimer, MediaTek setup wizard and VendorWebView, esaba.downloader disabled; `com.netflix.ninja`, `com.wbd.stream` and `com.eltelon.zapping` kept (owner-tested as disabled, commented out for each owner); `com.android.mgstv` (Xuper/Magis TV) and Mercado Play kept; `com.mediatek.wwtv.tvcenter` kept (ISDB tuner); owner added the CleanYourTV launcher with `com.android.mgstv` on the remote's Netflix key (keycode 265) and the Settings key on keycode 80; reboot-checked"
+          }
+        },
+        {
+          "profile": "jvc-android-tv-menlo",
+          "upstream_context": {
+            "tv": "JVC Android TV (Vestel-built, BARTU_Jvc, menlo, MediaTek mt5867), Spain",
+            "os": "Android TV 11",
+            "brand": "JVC",
+            "notes": "Same Vestel platform as Cecotec shandao: Vestel reporter/speedup/smartcenter, Google feedback/partner setup, Vestel auto-installs; fusion.android.tv.demo KEPT (it handles the Input key here); Assistant, Mango TV, TCL Browser off by choice; USB debugging alone opens 5555; screencap blocked; also a Finlux (Norway), cleaned on Android TV 11 and updated to Android 14 (UKNV.260914.002): the update turns the disabled packages back on, so the list is applied again after it, and screencap works there"
+          }
+        },
+        {
+          "profile": "jvc-lt-39vah3055",
+          "upstream_context": {
+            "tv": "JVC LT-39VAH3055 (Vestel tokyo, MediaTek), build RTOC.250820.001",
+            "os": "Android TV 11",
+            "brand": "JVC",
+            "notes": "Vestel reporter, speed-up cleaner, demo mode, FAST ad channels (commented out), recommendation rows, Google feedback and partner setup; `com.mediatek.wwtv.mediaplayer` kept (TV_INPUT_HARDWARE guard); stock Home com.google.android.tvlauncher; one reboot held; provisional"
+          }
+        },
+        {
+          "profile": "jvc-lt-43km348",
+          "upstream_context": {
+            "tv": "JVC LT-43KM348 (KTC-built, KTC_JVC_2K_25GV1, jagalchi, MediaTek mt5867 / T56)",
+            "os": "Google TV 14",
+            "brand": "JVC",
+            "notes": "First KTC list: Anoki ACR (its CLTV free-channels app `com.cltv.hybrid` stays on in the shared list) (both talk to `*.aistrm.net`, which AdGuard Private DNS does not block; the vendor ACR HAL stays, without network), Android ad/federated services, feedback, partner setup, Health Connect and backup leftovers; Prime Video, Play Movies, Play Games, TCL Browser, e-manual off by choice; setupwraith owned the setup Wi-Fi and the Cast credentials, Chromecast off by choice; the remote's Settings button panel lives in launcherx and goes with it, colour keys and the TV key reach `InputKeyService`; `DISPLAY_SETTINGS` opens the picture/backlight panel over HDMI; Live TV needs `live_tv_action`; same board as the [Master-G 2K note](../docs/devices/master-g-2k-smart-tv.md); 0.96 GB"
+          }
+        },
+        {
+          "profile": "lumio-arc-5",
+          "upstream_context": {
+            "tv": "Lumio Arc 5 Projector (MediaTek)",
+            "os": "Google TV",
+            "brand": "Lumio",
+            "notes": "Google TV on MediaTek board; projector safeguards for ToF autofocus, STR8 auto-keystone correction, obstacle avoidance, screen fit, and optical settings; Lumio apps (TLDR), OTA updater, and USB OTG/storage kept"
+          }
+        },
+        {
+          "profile": "nonete-portable-projector-h726",
+          "upstream_context": {
+            "tv": "Nonete portable projector (Allwinner H726, h726_p2, reports ADT-3), 1 GB, 720p",
+            "os": "Android 14",
+            "brand": "Nonete",
+            "notes": "First Nonete list and the HTC-launcher firmware on the H726 board: factory test, Office, HTC store, screensavers and the four cast receivers off (9 packages); firmware updaters, HDMI (`com.softwinner.vis`), autofocus (`com.hysd.vafocus`) and the power menu (`com.htc.closedialog`) kept; a second group applied 2026-11-12 is commented until lived with, the cast hub `com.android.toofifi` among them (seven LAN ports close with it off); Settings needs a `settings_fallback_components` entry and the phone Netflix a `library_apps` entry, both in the list header"
+          }
+        },
+        {
+          "profile": "panasonic-4ktv-0su",
+          "upstream_context": {
+            "tv": "Panasonic 4KTV-0SU (Skyworth-built SW4H, MediaTek m7332), Gulf region",
+            "os": "Android TV 10",
+            "brand": "Panasonic",
+            "notes": "Skyworth \"Daily Play\" sponsored row, ACR, Shop tab customizer, \"firewall\" service, CastPlay, shop demo and e-POP player, e-manual; Google feedback/partner setup, recommendation rows, ambient screensaver, calendar/print/backup leftovers; Assistant, Chromecast, games, Meet and unused streaming apps off by choice; 1.7 GB; setupwraith claims HOME and owns the saved Wi-Fi, keep it; Live TV is `com.smartdevice.livetv`; keep `com.mediatek.*`. Second unit (firmware G0017.75WW_01_20240410): adds OneRoom telemetry (port 33367), Sky Market and Alexa; keep partnersetup if using YouTube or Play Store"
+          }
+        },
+        {
+          "profile": "panasonic-4ktv-3mup",
+          "upstream_context": {
+            "tv": "Panasonic 4KTV-3MUP / TH-65MX660DX (MOKA R4_GTV, Realtek rtd2851m), Taiwan and India",
+            "os": "Google TV 14",
+            "brand": "Panasonic",
+            "notes": "Google TV variant of the [Acer R4G](../docs/devices/acer-r4g.md) platform on build UKR1.260308: FallbackHome re-enables a fixed list at every boot, so only packages that stay disabled are listed (Prime Video, YouTube Music, partnersetup and calendar sync come back and are left out, the two apps hidden with hidden_apps); feedback consent, Android ad services, SCBC ad-click and auto-install services, Health Connect, hotspot, backup leftovers; Disney+, CHOCO TV, Twitch, NHK World, USB media player off by choice; launcherx and setupwraith stay enabled (setupwraith owns the saved Wi-Fi); the launcher takes Home via HomeKeyService + stock_home_redirect, holding volume steps once; config.json has the dock; reboot-checked. Second unit TH-65MX660DX (India, UKR1.250803): 14 more Android/MOKA extras stay off (captive portal, cert installer, VPN dialogs, live wallpapers, partner customizer), more of the boot list comes back than the R4G note says, and the remote's Settings button (keycode 83) works with settings_key_keycodes"
+          }
+        },
+        {
+          "profile": "panasonic-4ktv-jup",
+          "upstream_context": {
+            "tv": "Panasonic 4KTV-JUP (Jupiter_PA, MediaTek)",
+            "os": "Android TV 11",
+            "brand": "Panasonic",
+            "notes": "Google recommendation rows and screensaver, Panasonic demo/hotel/help apps, calendar/print/backup leftovers; streaming apps off by choice; keep `com.mediatek.*`"
+          }
+        },
+        {
+          "profile": "panasonic-kowloon",
+          "upstream_context": {
+            "tv": "Panasonic Google TV LCD (OZUM_Panasonic, kowloon, MediaTek)",
+            "os": "Android 14",
+            "brand": "Panasonic",
+            "notes": "Streaming and music apps off, tested on this set: Netflix `com.netflix.ninja` disabled, Prime Video `com.amazon.amazonvideo.livingroom` disabled, Disney+ `com.disney.disneyplus` disabled, Viaplay `com.viaplay.android` disabled, YouTube Music `com.google.android.youtube.tvmusic` disabled, Play Games `com.google.android.play.games` disabled; a second unit (Spain, UKNV.260729.001) adds Android ad services, Google feedback, the Vestel reporter, the retail demo, the satellite wizard and TalkBack; setupwraith owns the saved Wi-Fi and is not listed (the wired second unit has it off); Assistant, Chromecast and updates kept; a third unit (Spain, same build, streaming apps in daily use) adds the report-consent screen, partner setup and federated learning, the setup and backup leftovers, the calendar provider and sync, the basic screensaver, Google TV movies, HBO Max, the e-manual and the Vewd browser, off since 24 Oct 2026 with nothing broken"
+          }
+        },
+        {
+          "profile": "portronics-beem-470",
+          "upstream_context": {
+            "tv": "Portronics Beem 470 Smart LED Projector (Allwinner H713, 1 GB), India",
+            "os": "Android 11",
+            "brand": "Portronics",
+            "notes": "First Portronics list: HTC stock launcher/OTA/telemetry and app store, Allwinner Live TV/media/theme apps, stock YouTube replaced by SmartTube, AOSP phone/print/cell leftovers; casting/EShare kept; HOME key needs both setup flags, and Settings needs an explicit component because the firmware answers no ACTION_SETTINGS"
+          }
+        },
+        {
+          "profile": "prosonic-bodrum-finch",
+          "upstream_context": {
+            "tv": "Prosonic Android TV (Vestel-built, BODRUM, finch, MediaTek m7332), Denmark",
+            "os": "Android TV 14",
+            "brand": "Prosonic",
+            "notes": "Same Vestel platform as Cecotec shandao and JVC menlo: Vestel reporter/logger/speedup/smartcenter and auto-installs, Google ad services, feedback and partner setup, ANT+, Health Connect, CTS shims; Netflix, Prime Video, Disney+, HBO Max, Viaplay, DR TV, YouSee (also claims HOME) and Assistant off on this set by choice, left commented in the list; fusion.android.tv.demo and partnercustomizer kept; the hotkey service starts Netflix and Prime itself, so app_keys never see those buttons; key_filter stops held volume ramping; 1.4 GB"
+          }
+        },
+        {
+          "profile": "skyworth-4k-google-tv-stick",
+          "upstream_context": {
+            "tv": "Skyworth 4K Google TV Stick (HP4609-Skyworth)",
+            "os": "Google TV 14",
+            "brand": "Skyworth",
+            "notes": "Google setup, ads and telemetry, Play Games, Prime Video, YouTube Music; vendor test apps"
+          }
+        },
+        {
+          "profile": "tcl-32s5400a",
+          "upstream_context": {
+            "tv": "TCL 32S5400A (C06, C06_2K_GB, MediaTek MT9221, 1 GB), 2023",
+            "os": "Android TV 11",
+            "brand": "TCL",
+            "notes": "Same C06 platform as `tcl-40s5400a/`, but older AR2101 / V8-T221T05-LF1V005 firmware and SonyLIV/YuppTV preloads; TCL account/TGuard/promos, Google extras, regional preloads; firmware updater kept (ttvs is the updater); stock launcher priority 2, keep the remote/BT/TCL settings packages; a second unit on V8-T221T01-LF1V121 needs 500 MB free before any install (`pm trim-caches`); a third unit (AR2101 / AR19) reboot-checked with the launcher as Home, usercenter back on after reboot"
+          }
+        },
+        {
+          "profile": "tcl-75p8k",
+          "upstream_context": {
+            "tv": "TCL 75P8K, Europe / Nordics (G10, G10_4K_GB / C6KS, Realtek RTD2875P / rtd6748)",
+            "os": "Google TV 12",
+            "brand": "TCL",
+            "notes": "Same G10 build as `tcl-55p8ls/` (STT2.230203.001 AS50, V8-R75PT01-LF1V534); TCL analytics (ttvs, TIAS), TGuard, account/consent prompts, TCL Channel/Live, game bar, ambient screensaver, TalkBack, print/backup stubs, and unused regional preloads (Rakuten TV, discovery+, Yle Areena, TVPlayer, Play Games) off; keep `com.tcl.suspension` (it is the Input/source picker, `VIEW_INPUTS`); Chromecast, AirPlay, phone remote and Assistant kept; setupwraith owned the setup Wi-Fi (re-join in Settings first) and claimed Home (`RecoveryActivity`) once launcherx was disabled; USB debugging opens port 5555 over Wi-Fi directly; reboot-checked"
+          }
+        },
+        {
+          "profile": "tcl-q7c-google-tv",
+          "upstream_context": {
+            "tv": "TCL Q7C (Smart TV Pro, G08, G08_4K_GB, MediaTek tcl9618), European firmware",
+            "os": "Google TV 14",
+            "brand": "TCL",
+            "notes": "Same build as the 85RM7L list (AU02), with the launcher: TCL promos, home pushes, Channel+/waterfall, account, TGuard cleaner, log capture, Android 14 ad and privacy services, manual/repair/hearing/solo apps, soundbar updater, Alexa; Assistant, AirPlay, Miracast/T-Cast, Netflix, Prime Video, Google TV and Play Games off by choice; ttvs, Chromecast, game bar and dreamx kept; launcherx and setupwraith off (Ethernet, FORCE_SETUPWRAITH=1); every remote button is scancode 240, keycodes in the README (Settings 83, YouTube 190); the debugging switch did not close port 5555, check adb_enabled; reboot-checked; a second unit, a 65Q7D Pro on Wi-Fi in Greece, is in its README (Wireless debugging only, setupwraith owned the Wi-Fi in use, the key helpers cost volume repeat); a fourth unit, a 65T8C on Wi-Fi, also in its README (Wireless debugging only, AirPlay and Prime Video kept, TCL keyboard off after Gboard); a fifth unit, an EU/UK set OTA'd from Android 12, in its README (OTA re-enabled nothing and installed channelplus; Source-key QuickPanel via suspension; keyboard and browser kept); a sixth unit, a 55C69K on Wi-Fi, in its README (port 5555 opened with USB + Network debugging; the gear button answered on Home with no key helper; Avast/Windows build notes); a ninth unit, a 98Q6C on Ethernet with the newer AU04 build, in its README (Chromecast kept with launcherx and setupwraith enabled, key_filter false keeps the volume ramp, a ttvs app update re-enabled channelplus); a tenth unit, a 55T8C on Wi-Fi, in its README (Netflix and Prime Video kept, Chromecast and YouTube Music off; setupwraith owned a second saved network); an eleventh unit, an 85QM8B in Italy on Wi-Fi, in its README (46 off: this list, the browser, Chromecast and YouTube Music, and eight streaming apps installed on that set; a dock tile opens HDMI 1 through launch_actions, and the gear key over HDMI needed HOME_KEY_SERVICE=1)"
+          }
+        },
+        {
+          "profile": "thomson-atv-r1",
+          "upstream_context": {
+            "tv": "Thomson ATV R1 (SCBC, R1, Realtek), Russia",
+            "os": "Android TV 9",
+            "brand": "Thomson",
+            "notes": "TV stick on an SCBC Realtek board, 42 packages (five streaming apps the owner doesn't use ship commented out): the `com.apps.*` SCBC preload junk (S-Channel rows, TV Booster, esticker overlay, gdpr agent, speed-test, puresound, WorldClock, Wi-Fi hotspot), the Vewd store engine (asks CAMERA and RECORD_AUDIO), partner auto-installs and attribution, Google telemetry and recommendation rows, the Leanback launcher and its partner customizer; `com.google.android.tv.remote.service` kept, its AtvSearchAssistantService answers the mic button; `com.google.android.tungsten.setupwraith` kept, the saved Wi-Fi network belongs to it and disabling it drops the TV off Wi-Fi and ADB (forget and re-join the network in Settings first, then it can go); `com.google.android.videos` kept, not asked about; the OTA updaters ship commented out (kept enabled) and this unit has them off at the owner's explicit request; the theme hides `com.rtk.engmenu` and the factory packages through library_excluded_apps, the library offers EngMenu as a plain tile and opening factory menus on these boards flips a flag adb cannot undo; reboot-checked; ADB on port 5555 closes by itself at boot once debugging is off in Developer options"
+          }
+        },
+        {
+          "profile": "tornado-65ua1400e",
+          "upstream_context": {
+            "tv": "Tornado 65UA1400E (El Araby, Skyworth-built SW4H, MediaTek m7332), Egypt",
+            "os": "Android TV 11",
+            "brand": "Tornado",
+            "notes": "Same platform as the Panasonic SW4H list: Skyworth \"Daily Play\", ACR, Shop tab customizer, e-POP player, e-manual, QJY browser, partner auto-installs; Google feedback/partner setup, recommendation rows, calendar/print/backup leftovers; every streaming app, Assistant, Chromecast, CastPlay, USB media and the \"firewall\" service kept; `fusion.android.tv.demo` receives the Input key here, keep it; Home moves only once tvlauncher is disabled; vendor forces animator scale 0.6; Live TV is `com.smartdevice.livetv`; 1.7 GB; also sold as the realme Smart TV (SW4H_FF_realme, same build): adds Coocaa `speedchannels`, and six no-permission packages need TVINPUT_ALLOW=1 (see the header)"
+          }
+        },
+        {
+          "profile": "turbo-x-40as60t",
+          "upstream_context": {
+            "tv": "Turbo-X 40AS60T (Vestel-built, BARTU_TurboX, menlo, MediaTek mt5867), Greece",
+            "os": "Android TV 14",
+            "brand": "Turbo-X",
+            "notes": "Same Vestel platform as Cecotec shandao: Vestel reporter/smartlogger/speedup/smartcenter, ad services, feedback; fusion.android.tv.demo KEPT (Input key); Assistant, Chromecast, Miracast, Freeview Play off by choice; Prime Video, Google Play, Menu and star keys remapped by scancode ([README](turbo-x-40as60t/README.md))"
+          }
+        },
+        {
+          "profile": "vstv-mt9255t",
+          "upstream_context": {
+            "tv": "VSTV MT9255T (MediaTek mt5862)",
+            "os": "Android 9",
+            "brand": "VSTV",
+            "notes": "Vendor telemetry/factory tooling, AOSP dead weight and the voice/assistant stack off (18 packages, reboot-checked); the OTA path and the Play stack, off on the tested unit, stay as comments; keep `com.vstv.fbhome` (the only direct-boot-aware Home), `com.vstv.mercurylauncher`, `com.vstv.input`, `com.vstv.septembersettings` and every `com.mediatek.*`; firmware quirks in [the folder README](vstv-mt9255t/README.md)"
+          }
+        },
+        {
+          "profile": "xiaomi-mitv-aesp0",
+          "upstream_context": {
+            "tv": "Xiaomi Mi TV Stick, first generation 1080p (MDZ-24-AA, reports as MiTV-AESP0, aquaman, 1 GB)",
+            "os": "Android TV 9",
+            "brand": "Xiaomi",
+            "notes": "No inputs; Home key sends ALL_APPS, needs `HOME_KEY_SERVICE=1` (a French unit's remote sent HOME); Chromecast kept; the Netflix key (1001) cannot be remapped without root; only the Developer options master switch closes 5555"
+          }
+        },
+        {
+          "profile": "xiaomi-smart-projector-c025rgn",
+          "upstream_context": {
+            "tv": "Xiaomi Smart Projector (C025RGN, tianshan, FORMOVIE ODM, MediaTek T32)",
+            "os": "Google TV (Android 14)",
+            "brand": "Xiaomi",
+            "readme_os": "Google TV 14",
+            "notes": "Xiaomi-branded but a FORMOVIE build on the same tianshan board as [xiaomi-smart-projector-l1-pro-tianshan](xiaomi-smart-projector-l1-pro-tianshan/), on Android 14: no `com.xiaomi.*` or `com.mitv.*` package exists on it at all, so no PatchWall, MiChannel or TV Manager to disable; 11 Google telemetry, Privacy Sandbox (Topics API, ad attribution, on-device personalisation) and Health Connect packages off, plus 6 preloads the owner does not use (GMM One HD, APKPure, TCL browser, Google TV Movies, Play Games, the Kaltura demo player), all still disabled after a reboot; `com.mediatek.wwtv.tvcenter` and YouTube Music ship disabled from the factory while Prime Video ships enabled, so Prime Video is kept here; the three `uk.co.freeview.*` services and `com.google.android.syncadapters.calendar` stay on (the L1 Pro list disables them); `com.fengmi.*` (focus, keystone, BLE remote) and `com.mediatek.*` kept, streaming apps, Assistant, Chromecast, TalkBack and the Ambient screensaver kept by choice; Android 14 resolves HOME by intent priority (launcherx 2, setupwraith 1, sideloaded 0) so `set-home-activity` prints Success and changes nothing, and the saved Wi-Fi belongs to setupwraith on a Wi-Fi-only set, so both stay enabled and the launcher takes Home through the Home-key redirect (`HOME_KEY_SERVICE=1`, config.json; Volume repeat is lost, and `build-and-install.sh` exits on its Home check after installing the APK but before enabling the helper); `pm disable-user` on `com.google.android.videos` first left it uninstalled for user 0, so it needs `pm install-existing --user 0` to come back; sideloading a HOME package works; one-session test, not a several-day soak"
+          }
+        },
+        {
+          "profile": "xiaomi-smart-projector-l1-pro-tianshan",
+          "upstream_context": {
+            "tv": "Xiaomi Smart Projector L1 Pro (C045RGN, tianshan, FORMOVIE ODM, MediaTek T32)",
+            "os": "Google TV (Android 14)",
+            "brand": "Xiaomi",
+            "readme_os": "Google TV 14",
+            "notes": "Xiaomi-branded but a FORMOVIE build on the same tianshan board as [formovie-xming-page-one-tianshan](formovie-xming-page-one-tianshan/), on Android 14: no `com.xiaomi.*` or `com.mitv.*` package exists on it at all, so no PatchWall, MiChannel, TV Manager or `com.xiaomi.tvqs*` to disable; 14 Google telemetry, Privacy Sandbox (Topics API, ad attribution, on-device personalisation) and Health Connect packages off (the three UK Freeview services are commented out; this set has them off), kept through two reboots with none re-enabled; `com.mediatek.wwtv.tvcenter` and Prime Video ship disabled from the factory; `com.fengmi.*` (focus, keystone, BLE remote) and `com.mediatek.*` kept, streaming apps, Assistant, Chromecast, TalkBack and the Ambient screensaver kept by choice; Android 14 resolves HOME by intent priority (launcherx 2, setupwraith 1, sideloaded 0) so `set-home-activity` prints Success and changes nothing, and the saved Wi-Fi belongs to setupwraith on a Wi-Fi-only set, so both stay enabled and the launcher takes Home through the Home-key redirect (`HOME_KEY_SERVICE=1`, config.json; Volume Up repeat is lost, and `build-and-install.sh` exits on its Home check after installing the APK but before enabling the helper); sideloading a HOME package works; one-session test, not a several-day soak"
+          }
+        }
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/packages/BackupRestoreConfirmation/AndroidManifest.xml",
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/backup/java/com/android/server/backup/UserBackupManagerService.java",
+        "https://android.googlesource.com/platform/frameworks/base/+/main/packages/BackupRestoreConfirmation/src/com/android/backupconfirm/BackupRestoreConfirmation.java"
+      ],
+      "primary_evidence_limit": "AOSP source confirms direct system_server dependency for full backup/restore confirmation; firmware-specific callers and full recovery are not established for removal.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently researched the same identity, pinned observations, AOSP source, dependencies, consequences, recovery and applicability. Both agree HOLD."
+    },
+    "com.nousguide.android.rbtv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reason": "Both agents agree exact Red Bull Play Store identity and optional free live/on-demand sports and documentary streaming function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep) in common.json. Exact ID only (Fire TV uses separate com.redbull.rbtv); no Safe/default promotion or model/firmware certification.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.nousguide.android.rbtv",
+        "https://www.redbull.com"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 7,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/formovie-mprojm05/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L90",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-google-tv-ta1/debloat.txt#L175",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sanyo-atv-r2/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-tl2/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-uniontv-latin-america/debloat.txt#L194",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mi-4k-laser-projector-150/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-aesp0/debloat.txt#L119"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently checked exact Play listing, original observations and optional Caution treatment; both agree ACCEPT."
+    },
+    "com.iqiyi.i18n.tv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reason": "Both agents agree exact iQIYI Android TV Play Store identity and optional Asian drama/movie/anime streaming function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep) in common.json. Exact TV ID only (distinct from mobile com.iqiyi.i18n and China TV variants); disabling does not cancel a VIP subscription; partner auto-installers may reinstall or re-offer after reset/sign-in.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.iqiyi.i18n.tv",
+        "https://www.iq.com",
+        "https://support.google.com/googleplay/answer/7018481"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 7,
+        "commented_profiles": 4,
+        "note_profiles": 3
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L62",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-gtvu65/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-u43qm8v/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/haier-hr9216eu/debloat.txt#L13",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm-lushan/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kalley-r10g/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kalley-r10g/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled820/debloat.txt#L68",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-sw-22sa/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p7k/debloat.txt#L78",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c6k-google-tv/debloat.txt#L115",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L216",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-55m550lp/debloat.txt#L68"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently checked exact Play listing, original observations (including auto-install/factory-disabled notes) and optional Caution treatment; both agree ACCEPT."
+    },
+    "com.boosteroidtv.streaming": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reason": "Both agents agree exact Boosteroid Cloud Gaming TV Play Store identity and optional remote-GPU PC game streaming function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep) in common.json. Disabling does not cancel a Boosteroid subscription; no model/firmware certification.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.boosteroidtv.streaming",
+        "https://boosteroid.com/",
+        "https://help.boosteroid.com/",
+        "https://support.google.com/googleplay/answer/7018481"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 6,
+        "commented_profiles": 2,
+        "note_profiles": 3
+      },
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pus8517/debloat.txt#L308",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled707/debloat.txt#L281",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled708/debloat.txt#L95",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65oled706/debloat.txt#L155",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65oled807/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65oled907/debloat.txt#L108",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pml9506/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus9435/debloat.txt#L103",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-google-tv-ta1/debloat.txt#L128",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-google-tv-ta1/debloat.txt#L166",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-tpm191e/debloat.txt#L233",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-tpm191e/debloat.txt#L254"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently checked exact Play listing, Boosteroid Help Center, original Philips observations and optional Caution treatment; both agree ACCEPT."
+    },
+    "au.com.stan.and": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-12",
+      "reason": "Both agents agree exact Stan Entertainment Play Store identity and optional Australian SVOD/Stan Sport live and on-demand streaming function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep) in common.json. Reviewer wording adjustments incorporated: removed Android TV offline-downloads claim, added dedicated Stan remote-button consequence, noted external subscription cancellation, factory-disabled non-AU TCL builds and potential promo reactivation via com.tcl.overseasappshow.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=au.com.stan.and",
+        "https://www.stan.com.au",
+        "https://support.google.com/googleplay/answer/7018481"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 5,
+        "commented_profiles": 10,
+        "note_profiles": 16
+      },
+      "unique_profiles": 30,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-cdh-le32smart21/debloat.txt#L106",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32es570f/debloat.txt#L71",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L105",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5k/debloat.txt#L119",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s6200/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-40s5400a/debloat.txt#L219",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43p615/debloat.txt#L5",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50c725k/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50j7000a/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50p615/debloat.txt#L14",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c815/debloat.txt#L16",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55ep640/debloat.txt#L19",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p638/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c725/debloat.txt#L81",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L140",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7k-google-tv/debloat.txt#L76",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7l-google-tv/debloat.txt#L58",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65ep640/debloat.txt#L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65ep68/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65q550g/debloat.txt#L26",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p635/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-android-11/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-latin-america/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c635/debloat.txt#L20",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c755-google-tv/debloat.txt#L76",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c845x2-google-tv/debloat.txt#L16",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c845x2-google-tv/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L268",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L98",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L127",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L144",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L175",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android12/debloat.txt#L23",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-l40s66e/debloat.txt#L96"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently checked exact Play listing, Stan Help Center, 30 unique TCL/Hitachi profiles and optional Caution treatment; both agree ACCEPT with revised wording applied."
     }
   }
 }

@@ -2270,6 +2270,95 @@
     ]
   },
   {
+    "package": "com.nousguide.android.rbtv",
+    "name": "Red Bull TV",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Red Bull TV live events, on-demand sports and documentary streaming, and saved-library access through this exact app. Keep it if anyone watches Red Bull TV.",
+    "restore_description": "Re-enables Red Bull TV if still installed. Does not restore deleted app data, sign-in state or saved library settings. Playback and regional content availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-12",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.nousguide.android.rbtv",
+      "https://www.redbull.com",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L90",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-google-tv-ta1/debloat.txt#L175",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md. Exact installed ID only (Fire TV uses separate com.redbull.rbtv); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.iqiyi.i18n.tv",
+    "name": "iQIYI Video (Android TV)",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops iQIYI Android TV streaming of dramas, movies, variety shows and anime through this exact app. Keep it if anyone uses iQIYI here. Disabling does not cancel a VIP subscription.",
+    "restore_description": "Re-enables iQIYI Video (Android TV) if still installed. Does not restore deleted app data, sign-in state or viewing preferences. Account access and regional catalog availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-12",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.iqiyi.i18n.tv",
+      "https://www.iq.com",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L216",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L62",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md. Exact installed ID only (distinct from mobile com.iqiyi.i18n and China TV variants); partner auto-installers may reinstall or re-offer after reset/sign-in; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.boosteroidtv.streaming",
+    "name": "Boosteroid Cloud Gaming TV",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Boosteroid cloud PC game streaming through this TV app. Keep it if anyone plays Boosteroid games here. Disabling does not cancel a Boosteroid subscription.",
+    "restore_description": "Re-enables Boosteroid Cloud Gaming TV if still installed. Does not restore deleted app settings, sign-in state or controller configuration. Account access, subscription status and streaming availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-12",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.boosteroidtv.streaming",
+      "https://boosteroid.com/",
+      "https://help.boosteroid.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled708/debloat.txt#L95",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-google-tv-ta1/debloat.txt#L128",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md. Exact installed TV app only; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "au.com.stan.and",
+    "name": "Stan.",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Stan and Stan Sport live and on-demand viewing through this app, and a dedicated Stan remote button will stop opening it. Keep it if anyone watches Stan here. Disabling does not cancel a Stan subscription. Some non-Australian TV builds ship it already disabled.",
+    "restore_description": "Re-enables Stan if still installed and permitted by firmware. Does not restore deleted app data, settings or sign-in state. Subscription access and regional availability outside Australia are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-12",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=au.com.stan.and",
+      "https://www.stan.com.au",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7l-google-tv/debloat.txt#L58",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L140",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android12/debloat.txt#L23",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-12.md. Exact installed ID only; firmware-disabled state or promo reactivation can vary by TV build; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
     "package": "com.nvidia.stats",
     "name": "Nvidia Telemetry",
     "method": "disable",
