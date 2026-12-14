@@ -2359,6 +2359,97 @@
     ]
   },
   {
+    "package": "com.sonypicturescore",
+    "name": "SONY PICTURES CORE",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops SONY PICTURES CORE (formerly BRAVIA CORE) movie streaming, Pure Stream and IMAX Enhanced playback, and redeeming or watching bundled movie credits or streaming packages through this app, and stops a dedicated BRAVIA CORE / SONY PICTURES CORE remote button from opening it. Keep it if anyone uses it or has redeemed titles or unredeemed credits. Disabling does not cancel an account or extend credit or streaming-package expiration dates. Some regional Sony TV builds ship it already disabled.",
+    "restore_description": "Re-enables SONY PICTURES CORE if still installed and permitted by firmware. Does not restore deleted app data, Sony Account sign-in or expired promotional credits. Regional, account and TV-model eligibility are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-14",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.sonypicturescore",
+      "https://www.sonypicturescore.com",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-ae2/debloat.txt#L72",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh2/debloat.txt#L20",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L110",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md. Exact installed TV ID only (distinct from mobile com.sonypicturescore.xperia); some regional BRAVIA builds ship it factory-disabled; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "tv.airtel.xstream.tvapp",
+    "name": "Airtel Xstream Play (Android TV)",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Airtel Xstream Play movies, series, live TV and partner-OTT streaming through this TV app. Keep it if anyone watches Airtel Xstream Play here or if an Airtel operator/Xstream box relies on it. Disabling does not cancel an Airtel Xstream Play subscription or bundled Airtel plan.",
+    "restore_description": "Re-enables Airtel Xstream Play (Android TV) if still installed. Does not restore deleted app data, Airtel account sign-in, watchlists or preferences. Plan access and regional catalog availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-14",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=tv.airtel.xstream.tvapp",
+      "https://www.airtelxstream.in",
+      "https://www.airtel.in",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/oneplus-tv-cebu/debloat.txt#L84",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/impex-evoq-4k/debloat.txt#L71",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md. Exact installed TV app ID only (distinct from mobile/legacy Airtel Xstream packages such as tv.accedo.airtel.wynk); operator-box caveat noted; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.cbs.ca",
+    "name": "Paramount+ (International)",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Paramount+ international streaming of originals, movies, series and regional live channels, and access to profiles and watchlists through this exact app (distinct from the US Paramount+ package com.cbs.ott), and stops any dedicated Paramount+ remote button from opening it. Keep it if anyone watches Paramount+ here. Disabling does not cancel a Paramount+ subscription.",
+    "restore_description": "Re-enables Paramount+ (International) if still installed. Does not restore deleted app data, sign-in state, profiles or watchlist settings. Account access, subscription status and regional catalog availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-14",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.cbs.ca",
+      "https://help.paramountplus.com",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L53",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L223",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-tpm191e/debloat.txt#L120",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md. Exact installed ID only (distinct from US Android TV com.cbs.ott and mobile com.cbs.app); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.sonyliv",
+    "name": "Sony LIV",
+    "method": "disable",
+    "risk": "medium",
+    "optimize_description": "Disabling stops Sony LIV live sports, series, TV shows, movies and live TV channels through this exact app, and stops any dedicated Sony LIV remote button from opening it. Keep it if anyone watches Sony LIV here. Disabling does not cancel a Sony LIV subscription or bundled operator plan.",
+    "restore_description": "Re-enables Sony LIV if still installed. Does not restore deleted app data, sign-in state, profiles or watchlist settings. Account access, subscription status and regional catalog availability are not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-14",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.sonyliv",
+      "https://www.sonyliv.com",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nokia-r4/debloat.txt#L58",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-axso2/debloat.txt#L25",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar32ap2841hdfl/debloat.txt#L42",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md. Exact Play Store ID only (distinct from legacy Xiaomi partner copy com.xiaomitv.sonyliv); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
     "package": "com.nvidia.stats",
     "name": "Nvidia Telemetry",
     "method": "disable",

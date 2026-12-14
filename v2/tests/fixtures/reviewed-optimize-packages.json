@@ -300,5 +300,43 @@
       "does not cancel a Stan subscription",
       "non-Australian TV builds ship it already disabled"
     ]
+  },
+  {
+    "package": "com.sonypicturescore",
+    "name": "SONY PICTURES CORE",
+    "consequence_fragments": [
+      "SONY PICTURES CORE (formerly BRAVIA CORE) movie streaming",
+      "bundled movie credits or streaming packages",
+      "dedicated BRAVIA CORE / SONY PICTURES CORE remote button",
+      "Some regional Sony TV builds ship it already disabled"
+    ]
+  },
+  {
+    "package": "tv.airtel.xstream.tvapp",
+    "name": "Airtel Xstream Play (Android TV)",
+    "consequence_fragments": [
+      "Airtel Xstream Play movies, series, live TV and partner-OTT streaming",
+      "Airtel operator/Xstream box relies on it",
+      "does not cancel an Airtel Xstream Play subscription or bundled Airtel plan"
+    ]
+  },
+  {
+    "package": "com.cbs.ca",
+    "name": "Paramount+ (International)",
+    "consequence_fragments": [
+      "Paramount+ international streaming",
+      "distinct from the US Paramount+ package com.cbs.ott",
+      "dedicated Paramount+ remote button",
+      "does not cancel a Paramount+ subscription"
+    ]
+  },
+  {
+    "package": "com.sonyliv",
+    "name": "Sony LIV",
+    "consequence_fragments": [
+      "Sony LIV live sports, series, TV shows, movies and live TV channels",
+      "dedicated Sony LIV remote button",
+      "does not cancel a Sony LIV subscription or bundled operator plan"
+    ]
   }
 ]
