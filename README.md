@@ -39,13 +39,7 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 
 ## Get the Android app
 
-ATV Optimizer for Android has finished its closed test, and its public release on Google Play is in Google's review (sent December 8, 2026; Google says reviews usually finish within 7 days). **Want it now?** Get early access through Google Play's tester sign-up (which is why Google's pages say "tester"), using the **same Google account** for all three steps:
-
-1. **[Join the tester group](https://groups.google.com/g/atv-optimizer-testers)** — click **Join group**.
-2. **[Opt in to the test](https://play.google.com/apps/testing/com.atvoptimizer.mobile)** — click **Become a tester**.
-3. **[Install from Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** on your phone or tablet.
-
-Your install and any Pro purchase carry over to the public release. For TV setup and what to try first, see the **[setup guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
+**[Get ATV Optimizer on Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** for your Android phone or tablet. It's a free download. For TV setup and what to try first, see the **[setup guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
 
 | Plan | Price | Included |
 |---|---|---|
