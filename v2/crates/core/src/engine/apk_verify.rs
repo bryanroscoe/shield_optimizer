@@ -159,7 +159,7 @@ pub fn parse_signing_block_footer(
         return Err(ApkVerifyError::MissingSignature);
     }
     let size_of_block = u64_le(footer, 0).ok_or(ApkVerifyError::MissingSignature)?;
-    if size_of_block < 24 || size_of_block > MAX_SIGNING_BLOCK_BYTES {
+    if !(24..=MAX_SIGNING_BLOCK_BYTES).contains(&size_of_block) {
         return Err(ApkVerifyError::InvalidApk(
             "APK Signing Block size is out of bounds".into(),
         ));

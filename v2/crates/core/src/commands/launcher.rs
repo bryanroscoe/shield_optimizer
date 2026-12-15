@@ -2412,7 +2412,7 @@ pub fn verify_launcher_apk_file(
         ));
     }
 
-    let tail_len = file_len.min(EOCD_SEARCH_BYTES as u64) as usize;
+    let tail_len = file_len.min(EOCD_SEARCH_BYTES) as usize;
     let tail_start = file_len - tail_len as u64;
     file.seek(SeekFrom::Start(tail_start))
         .map_err(|e| ApkVerifyError::InvalidApk(format!("seek failed: {e}")))?;
@@ -2475,14 +2475,13 @@ pub fn verify_launcher_apk_file(
         .and_then(|v| v.checked_add(local_extra_len))
         .and_then(|v| v.checked_add(entry.compressed_size))
         .ok_or_else(|| ApkVerifyError::InvalidApk("manifest entry overflow".into()))?;
-    if entry
-        .local_header_offset
-        .checked_add(slice_len)
-        .is_none_or(|end| end > layout.signing_block_offset)
-    {
-        return Err(ApkVerifyError::InvalidApk(
-            "AndroidManifest.xml runs past signed ZIP contents".into(),
-        ));
+    match entry.local_header_offset.checked_add(slice_len) {
+        Some(end) if end <= layout.signing_block_offset => {}
+        _ => {
+            return Err(ApkVerifyError::InvalidApk(
+                "AndroidManifest.xml runs past signed ZIP contents".into(),
+            ));
+        }
     }
     if slice_len > (MAX_MANIFEST_BYTES as u64) + 65_536 {
         return Err(ApkVerifyError::ManifestUnreadable);
@@ -5859,7 +5858,7 @@ mod tests {
             let serial = dev.serial.clone();
             let mut w = sim.world();
             w.add_device(dev);
-            w.attach(&serial, &serial, crate::adb::sim::TransportState::Online);
+            w.attach(&serial, &serial, crate::adb::sim::TransportState::Device);
         }
         let state = AppState::new(
             std::sync::Arc::new(sim),
@@ -6171,7 +6170,7 @@ mod tests {
             let serial = dev.serial.clone();
             let mut w = sim.world();
             w.add_device(dev);
-            w.attach(&serial, &serial, crate::adb::sim::TransportState::Online);
+            w.attach(&serial, &serial, crate::adb::sim::TransportState::Device);
         }
         let free_state = AppState::new(
             std::sync::Arc::new(sim),

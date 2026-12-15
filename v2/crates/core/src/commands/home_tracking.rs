@@ -175,10 +175,10 @@ fn fire_os_a11y_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-fn fire_os_a11y_session_map() -> &'static std::sync::Mutex<BTreeMap<(PathBuf, String), Vec<String>>>
-{
-    static MAP: std::sync::OnceLock<std::sync::Mutex<BTreeMap<(PathBuf, String), Vec<String>>>> =
-        std::sync::OnceLock::new();
+type SessionA11yMap = BTreeMap<(PathBuf, String), Vec<String>>;
+
+fn fire_os_a11y_session_map() -> &'static std::sync::Mutex<SessionA11yMap> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<SessionA11yMap>> = std::sync::OnceLock::new();
     MAP.get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
 }
 

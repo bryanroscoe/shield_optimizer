@@ -67,7 +67,10 @@ async function tiersOnTheDeviceList({ browser, base }) {
   assert.equal(await fire.locator(".support-badge").innerText(), "Not supported");
   const banner = fire.locator(".support-banner");
   assert.equal(await banner.getAttribute("role"), "alert");
-  assert.match(await banner.innerText(), /This TV isn't supported: Fire OS blocks the changes this app makes\./);
+  assert.match(
+    await banner.innerText(),
+    /This TV isn't supported: Fire OS blocks some changes; launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware\./,
+  );
   assert.equal(await fire.evaluate((el) => el.tagName), "A", "an unsupported TV is not blocked from opening");
 
   // The device page header carries the same badge and banner.
