@@ -6183,7 +6183,7 @@ mod tests {
         let err = enable_fire_os_launcher_impl(&free_state, "fire-free:5555", PROJECTIVY_PKG)
             .await
             .unwrap_err();
-        assert!(err.contains("PRO_REQUIRED"), "{err}");
+        assert!(err.starts_with("LOCKED:"), "{err}");
 
         // Undo stays ungated (free) so recovery always works.
         let undone = disable_fire_os_launcher_impl(&free_state, "fire-free:5555", PROJECTIVY_PKG)
