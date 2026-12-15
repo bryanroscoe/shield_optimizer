@@ -585,10 +585,6 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "Fire TV Settings. Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
     ),
     (
-        "com.amazon.tv.settings.core",
-        "Fire TV Settings core service. Required by Fire TV Settings; disabling can break device settings and recovery.",
-    ),
-    (
         "com.amazon.firehomestarter",
         "Fire TV Home starter. Bootstraps the Fire OS home screen at startup and is protected by Fire OS.",
     ),
@@ -1309,7 +1305,6 @@ mod tests {
         for pkg in [
             "com.amazon.tv.launcher",
             "com.amazon.tv.settings.v2",
-            "com.amazon.tv.settings.core",
             "com.amazon.firehomestarter",
             "com.amazon.tv.ime",
             "com.amazon.webview.chromium",

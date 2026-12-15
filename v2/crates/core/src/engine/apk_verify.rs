@@ -1172,4 +1172,129 @@ pub(crate) mod tests {
             Err(ApkVerifyError::InvalidApk(_))
         ));
     }
+
+    /// The signing certificate of the official Projectivy Launcher 4.74 APK
+    /// (`ProjectivyLauncher-4.74-c101-xda-release.apk` from
+    /// github.com/spocky/miproja1, APK SHA-256 754b13d8…09fc), extracted with
+    /// `keytool -printcert -rfc -jarfile` and converted to DER.
+    const PROJECTIVY_CERT: &[u8] = include_bytes!("fixtures/projectivy-signer-4.74.der");
+    const PROJECTIVY_CERT_SHA256: &str =
+        "f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd";
+    /// `apksigner`'s "public key SHA-256 digest" for the same signer.
+    const PROJECTIVY_KEY_SHA256: &str =
+        "d867e2e4bad576e2b33a4c77aca81e9337b06872146c7f3c5d6eb92cd34a68b4";
+
+    #[test]
+    fn real_projectivy_certificate_matches_the_pin_and_its_key() {
+        use rsa::pkcs8::DecodePublicKey;
+        assert_eq!(
+            hex_lower(&Sha256::digest(PROJECTIVY_CERT)),
+            PROJECTIVY_CERT_SHA256
+        );
+        let spki = extract_cert_spki(PROJECTIVY_CERT).expect("real X.509 certificate parses");
+        assert_eq!(hex_lower(&Sha256::digest(spki)), PROJECTIVY_KEY_SHA256);
+        RsaPublicKey::from_public_key_der(spki).expect("RSA public key parses");
+
+        // A signer carrying the real certificate and key passes the pin
+        // (uppercase pins are normalized) and the certificate/key match, and
+        // is then refused only because this signature is not real.
+        let signer = ParsedSigner {
+            signed_data: b"not the real signed data".to_vec(),
+            digests: vec![(SIG_RSA_PKCS1_SHA256, vec![0; 32])],
+            certificates: vec![PROJECTIVY_CERT.to_vec()],
+            signatures: vec![(SIG_RSA_PKCS1_SHA256, vec![0; 256])],
+            public_key: spki.to_vec(),
+        };
+        let digests = ApkContentDigests {
+            sha256: [0; 32],
+            sha512: [0; 64],
+        };
+        let pinned = vec![PROJECTIVY_CERT_SHA256.to_ascii_uppercase()];
+        let err = verify_signers(
+            std::slice::from_ref(&signer),
+            &digests,
+            "com.spocky.projengmenu",
+            &pinned,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, ApkVerifyError::InvalidSignature(m) if m.contains("signature verification failed")),
+            "{err:?}"
+        );
+
+        // Another pin: refused as a signer mismatch naming the real digest.
+        let err = verify_signers(
+            std::slice::from_ref(&signer),
+            &digests,
+            "com.spocky.projengmenu",
+            &["0".repeat(64)],
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ApkVerifyError::SignerMismatch {
+                expected_package: "com.spocky.projengmenu".into(),
+                actual: PROJECTIVY_CERT_SHA256.into(),
+            }
+        );
+
+        // The real certificate with some other key: refused before any
+        // signature check.
+        let mut rng = rsa::rand_core::OsRng;
+        let other = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+        let mut swapped = signer;
+        swapped.public_key = other
+            .to_public_key()
+            .to_public_key_der()
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+        let err =
+            verify_signers(&[swapped], &digests, "com.spocky.projengmenu", &pinned).unwrap_err();
+        assert!(
+            matches!(&err, ApkVerifyError::InvalidSignature(m) if m.contains("does not match certificate")),
+            "{err:?}"
+        );
+    }
+
+    /// A real APK signed by `apksigner` (build-tools 36.0.0) with APK Signature
+    /// Scheme v3 only (`--v1-signing-enabled false --v2-signing-enabled false
+    /// --v3-signing-enabled true`), from an `aapt2 link` manifest for
+    /// `com.example.v3fixture` and a throwaway RSA 2048 test key. Named
+    /// `.apkfixture` because the repo ignores `*.apk`.
+    const V3_ONLY_APK: &[u8] = include_bytes!("fixtures/v3-only-signed.apkfixture");
+    const V3_FIXTURE_CERT_SHA256: &str =
+        "ea40c9b5dc7aa42bd9ec7e2c70f1fa02e5c8c199c7019c116c2328cf81a0aae2";
+
+    #[test]
+    fn real_v3_only_signed_apk_verifies_through_the_v3_path() {
+        let pinned = vec![V3_FIXTURE_CERT_SHA256.to_string()];
+        let verified = verify_apk_bytes(V3_ONLY_APK, "com.example.v3fixture", &pinned).unwrap();
+        assert_eq!(verified.package, "com.example.v3fixture");
+        assert_eq!(verified.signer_sha256, V3_FIXTURE_CERT_SHA256);
+
+        let err = verify_apk_bytes(V3_ONLY_APK, "com.spocky.projengmenu", &pinned).unwrap_err();
+        assert_eq!(
+            err,
+            ApkVerifyError::PackageMismatch {
+                expected: "com.spocky.projengmenu".into(),
+                actual: "com.example.v3fixture".into(),
+            }
+        );
+        let err = verify_apk_bytes(
+            V3_ONLY_APK,
+            "com.example.v3fixture",
+            &[PROJECTIVY_CERT_SHA256.to_string()],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ApkVerifyError::SignerMismatch { .. }),
+            "{err:?}"
+        );
+
+        // One flipped byte inside the signed ZIP contents is refused.
+        let mut tampered = V3_ONLY_APK.to_vec();
+        tampered[40] ^= 0xff;
+        assert!(verify_apk_bytes(&tampered, "com.example.v3fixture", &pinned).is_err());
+    }
 }

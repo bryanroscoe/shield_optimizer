@@ -647,6 +647,60 @@ pub fn should_restore_accessibility_disabled(
     we_enabled_accessibility && remaining_services.is_empty()
 }
 
+/// System accessibility features (`settings secure` keys, with a readable
+/// name) that rely on `accessibility_enabled`. Undo leaves
+/// `accessibility_enabled` on while any of them is on or unreadable.
+pub const SYSTEM_ACCESSIBILITY_FEATURES: &[(&str, &str)] = &[
+    (
+        "accessibility_display_magnification_enabled",
+        "magnification",
+    ),
+    (
+        "accessibility_display_daltonizer_enabled",
+        "color correction",
+    ),
+    ("accessibility_display_inversion_enabled", "color inversion"),
+    ("high_text_contrast_enabled", "high-contrast text"),
+    ("accessibility_captioning_enabled", "captions"),
+    (
+        "accessibility_shortcut_enabled",
+        "the accessibility shortcut",
+    ),
+];
+
+/// What the system accessibility features reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemAccessibilityUse {
+    /// Every feature read back as off (`0` or unset).
+    NoneOn,
+    /// These features read back as on.
+    On(Vec<&'static str>),
+    /// These features couldn't be read, so nothing is claimed about them.
+    Unreadable(Vec<&'static str>),
+}
+
+/// Pure: classify `readings`, aligned with [`SYSTEM_ACCESSIBILITY_FEATURES`]
+/// (`None` = the read failed). `1` is on, `0` or `null` is off, and anything
+/// else is unreadable. A feature that is on wins over one that is unreadable.
+pub fn system_accessibility_use(readings: &[Option<&str>]) -> SystemAccessibilityUse {
+    let mut on = Vec::new();
+    let mut unreadable = Vec::new();
+    for (i, (_, name)) in SYSTEM_ACCESSIBILITY_FEATURES.iter().enumerate() {
+        match readings.get(i).copied().flatten().map(str::trim) {
+            Some("1") => on.push(*name),
+            Some("0") | Some("null") => {}
+            _ => unreadable.push(*name),
+        }
+    }
+    if !on.is_empty() {
+        SystemAccessibilityUse::On(on)
+    } else if !unreadable.is_empty() {
+        SystemAccessibilityUse::Unreadable(unreadable)
+    } else {
+        SystemAccessibilityUse::NoneOn
+    }
+}
+
 /// The catalog custom launcher currently active via Fire OS accessibility
 /// service, if any. Requires `accessibility_enabled == Some(true)`, the
 /// launcher package to be installed, and its exact configured component to be
@@ -1377,6 +1431,57 @@ mod tests {
             true,
             &[TALKBACK_SVC.to_string()]
         ));
+    }
+
+    #[test]
+    fn system_accessibility_features_block_turning_accessibility_off() {
+        let off = vec![
+            Some("0"),
+            Some("null"),
+            Some("0"),
+            Some("null"),
+            Some("0"),
+            Some("0"),
+        ];
+        assert_eq!(
+            system_accessibility_use(&off),
+            SystemAccessibilityUse::NoneOn
+        );
+
+        let mut magnified = off.clone();
+        magnified[0] = Some("1\n");
+        assert_eq!(
+            system_accessibility_use(&magnified),
+            SystemAccessibilityUse::On(vec!["magnification"])
+        );
+
+        let mut unread = off.clone();
+        unread[5] = None;
+        unread[3] = Some("");
+        assert_eq!(
+            system_accessibility_use(&unread),
+            SystemAccessibilityUse::Unreadable(vec![
+                "high-contrast text",
+                "the accessibility shortcut"
+            ])
+        );
+
+        // On wins over unreadable; a short reading list counts the rest as unreadable.
+        let mut mixed = unread.clone();
+        mixed[4] = Some("1");
+        assert_eq!(
+            system_accessibility_use(&mixed),
+            SystemAccessibilityUse::On(vec!["captions"])
+        );
+        assert_eq!(
+            system_accessibility_use(&[]),
+            SystemAccessibilityUse::Unreadable(
+                SYSTEM_ACCESSIBILITY_FEATURES
+                    .iter()
+                    .map(|(_, n)| *n)
+                    .collect()
+            )
+        );
     }
 
     #[test]

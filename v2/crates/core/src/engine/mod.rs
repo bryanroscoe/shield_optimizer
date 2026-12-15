@@ -39,8 +39,9 @@ pub use launcher::{
     is_valid_component_name, is_valid_package_name, launcher_rows, may_be_home_handler,
     normalize_component_name, paired_transient_holders, parse_accessibility_enabled,
     parse_accessibility_services, pick_current_home, plan_home_safe_disables,
-    remove_accessibility_service, should_restore_accessibility_disabled, FireOsLauncherConfig,
-    HomeKeepReason, HomeReading, LauncherCatalog, LauncherEntry, LauncherStatus,
+    remove_accessibility_service, should_restore_accessibility_disabled, system_accessibility_use,
+    FireOsLauncherConfig, HomeKeepReason, HomeReading, LauncherCatalog, LauncherEntry,
+    LauncherStatus, SystemAccessibilityUse, SYSTEM_ACCESSIBILITY_FEATURES,
 };
 pub use media::{
     build_capabilities, parse_media_codecs, surround_mode, video_formats, AudioPassthrough,
