@@ -72,9 +72,11 @@ async fn install_apk_impl(
 }
 
 /// `install_verified_launcher_apk` — Fire OS launcher sideload path.
-/// Verifies the picked APK's package id and APK Signature Scheme v2/v3 signing
-/// certificate against the pinned digest in `launchers.json` before invoking
-/// `install_apk_impl`. On any mismatch, nothing is installed.
+/// Copies the picked APK into an app-private staging file, verifies that copy's
+/// package id and APK Signature Scheme v2/v3 signing certificate against the
+/// pinned digest in `launchers.json`, and installs the same copy, so the file
+/// can't change between the check and the install. The copy is deleted
+/// afterwards. On any mismatch, nothing is installed.
 #[tauri::command]
 pub async fn install_verified_launcher_apk(
     state: State<'_, AppState>,
@@ -91,37 +93,59 @@ pub async fn install_verified_launcher_apk_impl(
     package: &str,
     apk_path: &str,
 ) -> Result<InstallApkResult, String> {
-    let path_buf = PathBuf::from(apk_path);
-    if !path_buf.is_file() {
-        return Ok(InstallApkResult {
+    let refused = |message: String| {
+        Ok(InstallApkResult {
             ok: false,
             path: apk_path.to_string(),
-            message: "APK file does not exist. Nothing was installed.".to_string(),
+            message,
             hint: None,
-        });
+        })
+    };
+    let source = PathBuf::from(apk_path);
+    if !source.is_file() {
+        return refused("APK file does not exist. Nothing was installed.".to_string());
     }
 
-    let verify_path = path_buf.clone();
+    let staging_dir = state.data_dir.join("sideload-staging");
     let verify_pkg = package.to_string();
-    let verified = tokio::task::spawn_blocking(move || {
-        atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
-            &verify_path,
+    let staged = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut staged = tempfile::Builder::new()
+            .prefix("launcher-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the APK: {e}. Nothing was installed."))?;
+        std::io::copy(&mut picked, staged.as_file_mut())
+            .and_then(|_| staged.as_file_mut().sync_all())
+            .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
+        let verified = atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            staged.path(),
             &verify_pkg,
-        )
+        );
+        Ok::<_, String>((staged, verified))
     })
     .await
     .map_err(|e| format!("APK verification task failed: {e}"))?;
 
+    let (staged, verified) = match staged {
+        Ok(pair) => pair,
+        Err(reason) => return refused(reason),
+    };
     if let Err(reason) = verified {
-        return Ok(InstallApkResult {
-            ok: false,
-            path: apk_path.to_string(),
-            message: reason,
-            hint: None,
-        });
+        return refused(reason);
     }
 
-    install_apk_impl(state, serial, apk_path, Some(true)).await
+    let staged_path = staged.path().to_string_lossy().into_owned();
+    let mut result = install_apk_impl(state, serial, &staged_path, Some(true)).await;
+    if let Ok(r) = result.as_mut() {
+        r.path = apk_path.to_string();
+    }
+    // `staged` is deleted when it drops here.
+    drop(staged);
+    result
 }
 
 /// Real `adb install` exits 1 on `Failure [INSTALL_FAILED_*]`, and both
@@ -681,7 +705,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let file = temp.path().join("bogus.apk");
         std::fs::write(&file, b"not a valid apk").unwrap();
-        let (state, calls) = mock_state(result("Success", "", Some(0)));
+        let (mut state, calls) = mock_state(result("Success", "", Some(0)));
+        state.data_dir = temp.path().join("data");
         let res = super::install_verified_launcher_apk_impl(
             &state,
             "mock-tv",
@@ -700,5 +725,9 @@ mod tests {
             calls.lock().unwrap().is_empty(),
             "refused APK must never reach adb install"
         );
+        // The private copy is gone afterwards.
+        let staging = state.data_dir.join("sideload-staging");
+        let left = std::fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0);
+        assert_eq!(left, 0, "staged APK copy must be deleted");
     }
 }
