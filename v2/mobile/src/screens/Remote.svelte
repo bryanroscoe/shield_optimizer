@@ -2,17 +2,30 @@
   import HelpSheet from "../components/HelpSheet.svelte";
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
+  import { normalizeHardwareId } from "../lib/identity";
+  import { readLaunchMode, setFullLaunchMode } from "../lib/launchMode";
+  import { remote2 } from "../lib/remote2.svelte";
+  import {
+    adbFeaturesAvailable,
+    canFallbackAfterRemote2Error,
+    routeFor,
+    type Remote2RouteView,
+    type RemoteTarget,
+    type SessionRouteView,
+  } from "../lib/remoteRoute";
   import { session } from "../lib/session.svelte";
   import { sameTv } from "../lib/tvTarget";
-  import type { Screen } from "../lib/router.svelte";
+  import { router, type Screen } from "../lib/router.svelte";
   import BottomTabs from "../components/BottomTabs.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import AppsSheet from "../components/AppsSheet.svelte";
+  import TvSwitcherSheet from "../components/TvSwitcherSheet.svelte";
   import { startRemoteVolume } from "../lib/remote-volume";
   import { modal } from "../lib/modal";
   import { preferences } from "../lib/preferences.svelte";
   import type { LaunchableApp } from "../lib/types";
+  import type { Remote2Id, Remote2KeyAction } from "../lib/remote2Types";
   import { appLabel, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
 
   let { navigate }: { navigate: (screen: Screen) => void } = $props();
@@ -39,6 +52,59 @@
   // Send-text failures belong inside the modal — remoteMessage renders behind it.
   let modalError = $state("");
   let powerConfirm = $state(false);
+  let switcherOpen = $state(false);
+
+  const sessionView = $derived<SessionRouteView>({
+    isConnected: session.isConnected,
+    liveness: session.liveness,
+    serial: session.serial,
+    generation: session.generation,
+    hardwareId: session.connectedDevice?.properties?.serial_number,
+  });
+  const remote2View = $derived<Remote2RouteView>({
+    status: remote2.status,
+    saved: remote2.saved,
+  });
+  const effectiveTarget = $derived<RemoteTarget>(
+    remote2.target.kind !== "none"
+      ? remote2.target
+      : session.connectedDevice
+        ? { kind: "adb" }
+        : { kind: "none" },
+  );
+  const route = $derived(
+    routeFor(
+      effectiveTarget,
+      sessionView,
+      remote2View,
+      preferences.remoteTransportPref,
+      forceShell,
+    ),
+  );
+  const hasAdbFeatures = $derived(
+    adbFeaturesAvailable(effectiveTarget, sessionView, remote2.saved),
+  );
+
+  const targetLabel = $derived.by(() => {
+    if (effectiveTarget.kind === "remote2") {
+      const cached = readLaunchMode()?.remote;
+      const saved = remote2.saved.find((t) => t.id === effectiveTarget.id);
+      if (saved) return saved.name;
+      if (cached?.id === effectiveTarget.id) return cached.name;
+      return "Remote TV";
+    }
+    if (effectiveTarget.kind === "adb") {
+      return session.deviceLabel;
+    }
+    return "Choose TV";
+  });
+
+  const isRouteLive = $derived(route.via !== "none");
+  const remote2Lost = $derived(
+    effectiveTarget.kind === "remote2" &&
+      route.via === "none" &&
+      route.reason === "lost",
+  );
 
   // Presses are serialized through one promise chain so ordering is preserved.
   let queue: Promise<void> = Promise.resolve();
@@ -59,6 +125,65 @@
       });
   }
 
+  // Cold-start queue while dialing (max 3 presses, expire at 1s, never replayed late).
+  const CONNECT_QUEUE_LIMIT = 3;
+  const CONNECT_QUEUE_TTL_MS = 1_000;
+  let connectQueue = $state<
+    { key: string; action: Remote2KeyAction; queuedAt: number }[]
+  >([]);
+  let connectExpireTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearConnectQueue() {
+    connectQueue = [];
+    if (connectExpireTimer) {
+      clearTimeout(connectExpireTimer);
+      connectExpireTimer = null;
+    }
+  }
+
+  function queueConnectingPress(key: string, action: Remote2KeyAction) {
+    if (connectQueue.length >= CONNECT_QUEUE_LIMIT) return;
+    connectQueue = [...connectQueue, { key, action, queuedAt: performance.now() }];
+    if (!connectExpireTimer) {
+      connectExpireTimer = setTimeout(() => {
+        connectExpireTimer = null;
+        if (route.via === "none" && route.reason === "connecting" && connectQueue.length > 0) {
+          connectQueue = [];
+          remoteMessage = "Not sent — still connecting.";
+        }
+      }, CONNECT_QUEUE_TTL_MS);
+    }
+  }
+
+  $effect(() => {
+    const activeRoute = route;
+    if (activeRoute.via === "none") {
+      if (activeRoute.reason !== "connecting" && connectQueue.length > 0) {
+        clearConnectQueue();
+      }
+      return;
+    }
+    const items = untrack(() => connectQueue);
+    if (items.length === 0) return;
+    untrack(() => clearConnectQueue());
+    const now = performance.now();
+    let droppedExpired = false;
+    for (const item of items) {
+      if (now - item.queuedAt > CONNECT_QUEUE_TTL_MS) {
+        droppedExpired = true;
+        continue;
+      }
+      if (activeRoute.via === "remote2") {
+        dispatchRemote2Key(activeRoute.tvId, activeRoute.generation, item.key, item.action);
+      } else if (item.action !== "up") {
+        dispatchAdbKey(activeRoute.serial, activeRoute.generation, item.key, activeRoute.forceShell);
+      }
+    }
+    if (droppedExpired) {
+      remoteMessage = "Not sent — still connecting.";
+    }
+  });
+
   function noteResult(t: "channel" | "shell" | "none", ms: number) {
     if (t === "channel" || t === "shell") {
       transport = t;
@@ -66,16 +191,13 @@
     }
   }
 
-  // The control channel starts lazily on the first press, so that press pays a
-  // multi-second cold start. Warm it as soon as the screen has a live
-  // connection: best-effort, never awaited by the input path, and the badge
-  // reports the transport the next press will really use.
+  // The ADB control channel starts lazily on the first press, so that press pays a
+  // multi-second cold start. Warm it when the active route will use ADB.
   let warmedSerial = "";
   async function warmChannel(serial: string) {
     warmedSerial = serial;
     try {
       const r = await api.remoteWarm(serial);
-      // A real press that landed while we were warming owns the badge.
       if (serial !== session.serial || latency !== null) return;
       transport = r.transport;
       if (r.transport !== "channel") remoteMessage = r.message;
@@ -88,8 +210,7 @@
   $effect(() => {
     const serial = session.serial;
     const live = session.liveness === "live";
-    // Compat mode never opens a channel; re-arm so unticking it warms again.
-    if (forceShell || !live || !serial) {
+    if (route.via !== "adb" || forceShell || !live || !serial) {
       warmedSerial = "";
       return;
     }
@@ -97,46 +218,135 @@
   });
 
   $effect(() => {
-    const generation = session.generation;
-    const serial = session.serial;
-    if (!session.isConnected || session.liveness !== "live") return;
+    const aliveRoute = route;
+    if (aliveRoute.via === "none") return;
+    const tvKey =
+      aliveRoute.via === "remote2"
+        ? `r2:${aliveRoute.tvId}:${aliveRoute.generation}`
+        : `adb:${aliveRoute.serial}:${aliveRoute.generation}`;
     return startRemoteVolume(
-      () => session.isConnected && session.liveness === "live" && session.generation === generation && session.serial === serial,
-      sendKey,
+      () => {
+        const cur = route;
+        const curKey =
+          cur.via === "remote2"
+            ? `r2:${cur.tvId}:${cur.generation}`
+            : cur.via === "adb"
+              ? `adb:${cur.serial}:${cur.generation}`
+              : "";
+        return !destroyed && curKey === tvKey;
+      },
+      (key, repeat) => sendKey(key, repeat),
     );
   });
 
-  function sendKey(key: string, repeat = false) {
-    // A repeat tick is disposable. Never let interval ticks accumulate behind
-    // a slow/falling-back request after the user's finger has moved on.
-    if (!session.isConnected || destroyed || queuedWork >= 8 || (repeat && queuedWork > 0)) return;
-    const serial = session.serial;
-    const generation = session.generation;
-    const shell = forceShell;
+  function dispatchRemote2Key(
+    tvId: Remote2Id,
+    gen: number,
+    key: string,
+    action: Remote2KeyAction,
+    repeat = false,
+  ) {
+    if (destroyed || queuedWork >= 8 || (repeat && queuedWork > 0)) return;
     enqueue(async () => {
-      if (destroyed || generation !== session.generation || !session.isConnected) return;
+      if (
+        destroyed ||
+        route.via !== "remote2" ||
+        route.tvId !== tvId ||
+        route.generation !== gen
+      ) {
+        return;
+      }
+      const r = await api.remote2SendKey(tvId, gen, key, action);
+      if (destroyed) return;
+      if (r.ok) {
+        remoteMessage = "";
+        return;
+      }
+      if (
+        action !== "up" &&
+        canFallbackAfterRemote2Error(
+          r.delivered,
+          effectiveTarget,
+          sessionView,
+          remote2.saved,
+          preferences.remoteTransportPref,
+        )
+      ) {
+        const start = performance.now();
+        const fallback = await api.sendKey(session.serial, key, forceShell);
+        noteResult(fallback.transport, Math.round(performance.now() - start));
+        remoteMessage = fallback.ok ? "" : fallback.message;
+        if (fallback.transport !== "channel") stopRepeat();
+        return;
+      }
+      remoteMessage = r.message;
+    });
+  }
+
+  function dispatchAdbKey(
+    serial: string,
+    gen: number,
+    key: string,
+    shell: boolean,
+    repeat = false,
+  ) {
+    if (!session.isConnected || destroyed || queuedWork >= 8 || (repeat && queuedWork > 0)) return;
+    enqueue(async () => {
+      if (destroyed || gen !== session.generation || !session.isConnected) return;
       const start = performance.now();
       const r = await api.sendKey(serial, key, shell);
-      if (destroyed || generation !== session.generation) return;
+      if (destroyed || gen !== session.generation) return;
       noteResult(r.transport, Math.round(performance.now() - start));
       remoteMessage = r.ok ? "" : r.message;
       if (r.transport !== "channel") stopRepeat();
     });
   }
 
-  // Hold-to-repeat for the D-pad — only armed on the fast channel, where a
-  // hold won't pile the queue up far behind the finger.
+  function sendKey(key: string, repeat = false) {
+    if (destroyed) return;
+    if (route.via === "remote2") {
+      dispatchRemote2Key(route.tvId, route.generation, key, "short", repeat);
+    } else if (route.via === "adb") {
+      dispatchAdbKey(route.serial, route.generation, key, route.forceShell, repeat);
+    } else if (route.reason === "connecting" && !repeat) {
+      queueConnectingPress(key, "short");
+    }
+  }
+
+  // D-pad hold: real down/up on Remote v2, repeat loop on fast ADB scrcpy channel.
   let repeatTimer: ReturnType<typeof setTimeout> | null = null;
   let repeatInterval: ReturnType<typeof setInterval> | null = null;
+  let heldR2Key = $state<{ key: string; tvId: Remote2Id; gen: number } | null>(null);
   function stopRepeat() {
-    if (repeatTimer) { clearTimeout(repeatTimer); repeatTimer = null; }
-    if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
+    if (repeatTimer) {
+      clearTimeout(repeatTimer);
+      repeatTimer = null;
+    }
+    if (repeatInterval) {
+      clearInterval(repeatInterval);
+      repeatInterval = null;
+    }
   }
+  function releaseHold() {
+    stopRepeat();
+    if (heldR2Key) {
+      const held = heldR2Key;
+      heldR2Key = null;
+      dispatchRemote2Key(held.tvId, held.gen, held.key, "up");
+    }
+  }
+
   let lastPointerPress = -Infinity;
   function pressStart(key: string) {
     lastPointerPress = performance.now();
+    if (route.via === "remote2") {
+      releaseHold();
+      heldR2Key = { key, tvId: route.tvId, gen: route.generation };
+      dispatchRemote2Key(route.tvId, route.generation, key, "down");
+      return;
+    }
     sendKey(key);
-    if (transport !== "channel") return;
+    if (route.via !== "adb" || transport !== "channel") return;
     stopRepeat();
     repeatTimer = setTimeout(() => {
       repeatInterval = setInterval(() => sendKey(key, true), 140);
@@ -150,7 +360,6 @@
     sendKey(key);
   }
 
-  // After modal()'s own initial focus, so typing can start at once.
   function focusOnOpen(node: HTMLElement) {
     let inner = 0;
     const outer = requestAnimationFrame(() => {
@@ -168,8 +377,6 @@
     showKeyboardModal = false;
   }
 
-  // Keep Send text centered inside the live visual viewport above the soft
-  // keyboard, so the input and Send/Cancel buttons aren't pushed underneath it.
   let viewportTop = $state(0);
   let viewportHeight = $state<number | null>(null);
   $effect(() => {
@@ -193,8 +400,6 @@
     };
   });
 
-  // As in ConfirmDialog: at large text the content scrolls inside the card
-  // and Send/Cancel stay pinned, with a divider once anything is cut off.
   let modalBody = $state<HTMLElement>();
   let modalContent = $state<HTMLElement>();
   let modalOverflowing = $state(false);
@@ -210,7 +415,7 @@
   });
 
   function toggleForceShell() {
-    stopRepeat();
+    releaseHold();
     forceShell = !forceShell;
     try {
       localStorage.setItem(FORCE_SHELL_KEY, forceShell ? "1" : "0");
@@ -221,13 +426,16 @@
     latency = null;
   }
 
-  // Send Text targets the TV it was opened on, never a TV that took its place
-  // while the dialog was up. A silent reconnect to that same TV (a liveness
-  // blip) keeps the dialog and what was typed; sending still needs a live link.
-  type TvRef = { serial: string; epoch: number };
+  type TvRef =
+    | { via: "adb"; serial: string; epoch: number }
+    | { via: "remote2"; tvId: Remote2Id; gen: number; r2Epoch: number };
   let keyboardTarget: TvRef | null = null;
   function isSameTv(target: TvRef | null): target is TvRef {
-    return target !== null && !destroyed && sameTv(target);
+    if (!target || destroyed) return false;
+    if (target.via === "remote2") {
+      return remote2.activeId === target.tvId && remote2.epoch === target.r2Epoch;
+    }
+    return sameTv({ serial: target.serial, epoch: target.epoch });
   }
 
   async function handleSendText() {
@@ -237,22 +445,39 @@
       modalError = "Not connected to the TV this was opened for. Nothing was sent.";
       return;
     }
-    if (!session.isConnected) {
-      modalError = "The TV isn't responding. Nothing was sent; your text is kept, so send it again once it reconnects.";
+    if (target.via === "adb" && !session.isConnected) {
+      modalError =
+        "The TV isn't responding. Nothing was sent; your text is kept, so send it again once it reconnects.";
+      return;
+    }
+    if (target.via === "remote2" && !remote2.live) {
+      modalError =
+        "The TV isn't responding. Nothing was sent; your text is kept, so send it again once it reconnects.";
       return;
     }
     sending = true;
     modalError = "";
     try {
-      const start = performance.now();
-      const r = await api.sendText(target.serial, textToSend, forceShell);
-      if (!isSameTv(target)) return;
-      noteResult(r.transport, Math.round(performance.now() - start));
-      if (r.ok) {
-        textToSend = "";
-        showKeyboardModal = false;
+      if (target.via === "remote2") {
+        const r = await api.remote2SendText(target.tvId, target.gen, textToSend);
+        if (!isSameTv(target)) return;
+        if (r.ok) {
+          textToSend = "";
+          showKeyboardModal = false;
+        } else {
+          modalError = r.message;
+        }
       } else {
-        modalError = r.message;
+        const start = performance.now();
+        const r = await api.sendText(target.serial, textToSend, forceShell);
+        if (!isSameTv(target)) return;
+        noteResult(r.transport, Math.round(performance.now() - start));
+        if (r.ok) {
+          textToSend = "";
+          showKeyboardModal = false;
+        } else {
+          modalError = r.message;
+        }
       }
     } catch (e) {
       if (isSameTv(target)) modalError = String(e);
@@ -262,30 +487,55 @@
   }
 
   function openKeyboard() {
+    if (route.via === "remote2") {
+      if (!remote2.status.textField) {
+        remoteMessage = "Select a text field on the TV first.";
+        return;
+      }
+      keyboardTarget = {
+        via: "remote2",
+        tvId: route.tvId,
+        gen: route.generation,
+        r2Epoch: remote2.epoch,
+      };
+      modalError = "";
+      showKeyboardModal = true;
+      return;
+    }
     if (!session.isConnected) {
       remoteMessage = "Not connected to a TV.";
       return;
     }
-    keyboardTarget = { serial: session.serial, epoch: session.deviceEpoch };
+    keyboardTarget = { via: "adb", serial: session.serial, epoch: session.deviceEpoch };
     modalError = "";
     showKeyboardModal = true;
   }
 
-  // Switching to another TV (or to none) closes what was opened for the old
-  // one. A reconnect to the same verified TV does not: it would throw away
-  // text the person typed (a long Wi-Fi password) over a harmless blip.
-  let watched = session.deviceEpoch;
+  let watchedSessionEpoch = session.deviceEpoch;
+  let watchedR2Epoch = remote2.epoch;
   $effect(() => {
-    const key = session.deviceEpoch;
-    if (key === watched) return;
-    watched = key;
+    const adbEpoch = session.deviceEpoch;
+    const r2Epoch = remote2.epoch;
+    if (adbEpoch === watchedSessionEpoch && r2Epoch === watchedR2Epoch) return;
+    watchedSessionEpoch = adbEpoch;
+    watchedR2Epoch = r2Epoch;
     if (showKeyboardModal) remoteMessage = "The TV connection changed, so Send text was closed.";
     showKeyboardModal = false;
     powerConfirm = false;
     keyboardTarget = null;
     textToSend = "";
     modalError = "";
+    clearConnectQueue();
+    releaseHold();
   });
+
+  function onPowerPress() {
+    if (route.via === "remote2" && remote2.status.power === "standby") {
+      sendKey("power");
+      return;
+    }
+    powerConfirm = true;
+  }
 
   function confirmPower() {
     powerConfirm = false;
@@ -293,7 +543,7 @@
   }
 
   async function wakeTv() {
-    if (session.isConnected) {
+    if (route.via === "remote2" || session.isConnected) {
       sendKey("wakeup");
       return;
     }
@@ -311,12 +561,20 @@
     }
   }
 
-  // A queued Settings press runs only on the exact connection it was pressed on.
   function onConnection(target: { serial: string; generation: number }): boolean {
-    return !destroyed && session.isConnected && session.serial === target.serial && session.generation === target.generation;
+    return (
+      !destroyed &&
+      session.isConnected &&
+      session.serial === target.serial &&
+      session.generation === target.generation
+    );
   }
 
   function openSettings() {
+    if (route.via === "remote2") {
+      sendKey("settings");
+      return;
+    }
     if (!session.isConnected || destroyed || queuedWork >= 8) return;
     const target = { serial: session.serial, generation: session.generation };
     enqueue(async () => {
@@ -327,9 +585,19 @@
     });
   }
 
-  // The Apps key: the TV's launchable apps by name, and up to three pinned
-  // shortcuts filed under the TV's hardware id (never its address).
-  const hardwareId = $derived(session.connectedDevice?.properties?.serial_number ?? null);
+  // Pins stay strictly keyed by verified identity: ADB hardware id or `r2:<fp>`.
+  const pinScopeId = $derived.by(() => {
+    if (effectiveTarget.kind === "remote2") {
+      const savedTv = remote2.saved.find((t) => t.id === effectiveTarget.id);
+      const linkedHw = normalizeHardwareId(savedTv?.adbLink?.hardwareId);
+      return linkedHw ?? effectiveTarget.id;
+    }
+    if (effectiveTarget.kind === "adb") {
+      return session.connectedDevice?.properties?.serial_number ?? null;
+    }
+    return null;
+  });
+
   let appsOpen = $state(false);
   let apps = $state<LaunchableApp[] | null>(null);
   let appsLoading = $state(false);
@@ -352,7 +620,7 @@
   }
 
   async function loadApps() {
-    if (!session.isConnected) return;
+    if (!hasAdbFeatures || !session.isConnected) return;
     const target = { serial: session.serial, generation: session.generation };
     const request = ++appsRequest;
     appsLoading = true;
@@ -372,11 +640,28 @@
   function openApps() {
     appsOpen = true;
     appsMessage = "";
-    if (!apps && !appsLoading) void loadApps();
+    if (hasAdbFeatures && !apps && !appsLoading) void loadApps();
   }
 
   function launch(pkg: string) {
-    if (!session.isConnected || destroyed || queuedWork >= 8) return;
+    if (destroyed || queuedWork >= 8) return;
+    if (route.via === "remote2") {
+      const tvId = route.tvId;
+      const gen = route.generation;
+      const label = labelFor(pkg);
+      appsMessage = "";
+      enqueue(async () => {
+        if (destroyed || route.via !== "remote2" || route.tvId !== tvId || route.generation !== gen) {
+          return;
+        }
+        const r = await api.remote2LaunchApp(tvId, gen, pkg);
+        const msg = r.ok ? `Opened ${label}.` : r.message;
+        appsMessage = msg;
+        remoteMessage = r.ok ? "" : msg;
+      });
+      return;
+    }
+    if (!session.isConnected) return;
     const target = { serial: session.serial, generation: session.generation };
     const label = labelFor(pkg);
     appsMessage = "";
@@ -390,8 +675,6 @@
         const said = r.message.split("\n").find((line) => /Error|Exception/.test(line)) ?? r.message;
         message = r.ok ? `Opened ${label}.` : `Couldn't open ${label}. ${said}`.trim();
       } catch (e) {
-        // A dropped connection rejects: say so where the press was made (the
-        // sheet when it is open, the Remote otherwise), never on another TV.
         message = `Couldn't open ${label}. ${String(e)}`;
       }
       if (!onConnection(target)) return;
@@ -402,13 +685,13 @@
 
   function pin(pkg: string) {
     const store = storage();
-    pins = store ? togglePin(store, hardwareId, pins, pkg).pins : pins;
+    pins = store ? togglePin(store, pinScopeId, pins, pkg).pins : pins;
   }
 
-  // Pins belong to one TV: reload them, and drop the list, when it changes.
   $effect(() => {
-    const id = hardwareId;
+    const id = pinScopeId;
     void session.serial;
+    void remote2.epoch;
     untrack(() => {
       const store = storage();
       pins = store ? pinnedApps(store, id) : [];
@@ -421,15 +704,13 @@
     });
   });
 
-  // Pinned shortcuts show names, so read the list once the screen has a TV.
   $effect(() => {
-    if (session.isConnected && pins.length > 0 && apps === null && !appsLoading && !appsError) untrack(() => void loadApps());
+    if (hasAdbFeatures && session.isConnected && pins.length > 0 && apps === null && !appsLoading && !appsError) {
+      untrack(() => void loadApps());
+    }
   });
 
-  // Screen view (experimental, More › Settings): one screencap at a time, a
-  // short gap after each, so a slow TV sets the pace and frames never pile up.
-  // It runs only while Remote is open on a live connection, the phone app is
-  // in front, and the person hasn't paused it. Three failures in a row stop it.
+  // Screen view (experimental, ADB only)
   const FRAME_GAP_MS = 300;
   const MAX_FRAME_FAILURES = 3;
   let frameSrc = $state<string | null>(null);
@@ -437,12 +718,16 @@
   let frameStopped = $state(false);
   let frameError = $state("");
   let pageHidden = $state(typeof document !== "undefined" && document.hidden);
-  // The request a cancelled loop left behind; the next loop waits it out.
   let frameInFlight: Promise<unknown> = Promise.resolve();
 
   const frameLive = $derived(
-    preferences.remoteScreenView && !framePaused && !frameStopped && !pageHidden &&
-      session.isConnected && session.liveness === "live",
+    hasAdbFeatures &&
+      preferences.remoteScreenView &&
+      !framePaused &&
+      !frameStopped &&
+      !pageHidden &&
+      session.isConnected &&
+      session.liveness === "live",
   );
 
   $effect(() => {
@@ -452,7 +737,11 @@
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
-    const current = () => !cancelled && !destroyed && session.generation === generation && session.serial === serial;
+    const current = () =>
+      !cancelled &&
+      !destroyed &&
+      session.generation === generation &&
+      session.serial === serial;
     async function tick() {
       await frameInFlight;
       if (!current()) return;
@@ -482,7 +771,6 @@
     };
   });
 
-  // Another TV (or none) never shows the old TV's picture or its error.
   let frameTv = session.deviceEpoch;
   $effect(() => {
     const key = session.deviceEpoch;
@@ -515,7 +803,8 @@
 
   onDestroy(() => {
     destroyed = true;
-    stopRepeat();
+    clearConnectQueue();
+    releaseHold();
   });
 </script>
 
@@ -525,7 +814,25 @@
   <div class="topline">
     <div class="header-info">
       <h3 class="header-title">Remote</h3>
-      <span class="device-subtitle">{session.deviceLabel}</span>
+      <button
+        type="button"
+        class="tv-switcher-pill"
+        data-testid="remote-switcher-pill"
+        disabled={session.applyInProgress}
+        aria-haspopup="dialog"
+        aria-expanded={switcherOpen}
+        aria-label={`Switch TV (${targetLabel})`}
+        onclick={() => (switcherOpen = true)}
+      >
+        <span
+          class="s-dot"
+          class:live={isRouteLive}
+          class:lost={route.via === "none" && route.reason === "lost"}
+          aria-hidden="true"
+        ></span>
+        <span class="s-name">{targetLabel}</span>
+        <span class="msr s-chev" aria-hidden="true">expand_more</span>
+      </button>
     </div>
     <div class="header-actions">
       {#if queuedWork > 0}
@@ -533,7 +840,11 @@
           <span class="pdot blink"></span>queued: {queuedWork}
         </span>
       {/if}
-      {#if transport}
+      {#if route.via === "remote2"}
+        <span class="mono latency-badge">
+          <span class="l-dot"></span>Remote
+        </span>
+      {:else if transport}
         <span class="mono latency-badge" class:compat={transport === "shell"}>
           <span class="l-dot"></span>{transport !== "channel"
             ? "compat"
@@ -542,11 +853,26 @@
               : `${latency} ms`}
         </span>
       {/if}
-      <FindRemoteButton />
+      {#if hasAdbFeatures}
+        <FindRemoteButton />
+      {/if}
     </div>
   </div>
 
-  {#if preferences.remoteScreenView}
+  {#if remote2Lost}
+    <div class="r2-lost-banner" data-testid="remote2-lost-banner" role="alert">
+      <div class="r2-lost-copy">
+        <span class="r2-lost-title">Remote disconnected</span>
+        <span class="r2-lost-detail">{remote2.status.lastError || "The TV stopped answering the remote."}</span>
+      </div>
+      <div class="r2-lost-actions">
+        <button class="ghost small" onclick={() => remote2.resume()}>Retry</button>
+        <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if preferences.remoteScreenView && hasAdbFeatures}
     <section class="screen-view" aria-label="TV screen" data-testid="screen-view">
       <div class="screen-frame">
         {#if frameSrc}
@@ -590,16 +916,16 @@
 
     <div class="dpad-container">
       <div class="dpad-ring">
-        <button class="dpad-dir up" onpointerdown={() => pressStart("up")} onpointerup={stopRepeat} onpointerleave={stopRepeat} onpointercancel={stopRepeat} onclick={(e) => activateDir(e, "up")} aria-label="Up">
+        <button class="dpad-dir up" onpointerdown={() => pressStart("up")} onpointerup={releaseHold} onpointerleave={releaseHold} onpointercancel={releaseHold} onclick={(e) => activateDir(e, "up")} aria-label="Up">
           <span class="msr">keyboard_arrow_up</span>
         </button>
-        <button class="dpad-dir down" onpointerdown={() => pressStart("down")} onpointerup={stopRepeat} onpointerleave={stopRepeat} onpointercancel={stopRepeat} onclick={(e) => activateDir(e, "down")} aria-label="Down">
+        <button class="dpad-dir down" onpointerdown={() => pressStart("down")} onpointerup={releaseHold} onpointerleave={releaseHold} onpointercancel={releaseHold} onclick={(e) => activateDir(e, "down")} aria-label="Down">
           <span class="msr">keyboard_arrow_down</span>
         </button>
-        <button class="dpad-dir left" onpointerdown={() => pressStart("left")} onpointerup={stopRepeat} onpointerleave={stopRepeat} onpointercancel={stopRepeat} onclick={(e) => activateDir(e, "left")} aria-label="Left">
+        <button class="dpad-dir left" onpointerdown={() => pressStart("left")} onpointerup={releaseHold} onpointerleave={releaseHold} onpointercancel={releaseHold} onclick={(e) => activateDir(e, "left")} aria-label="Left">
           <span class="msr">keyboard_arrow_left</span>
         </button>
-        <button class="dpad-dir right" onpointerdown={() => pressStart("right")} onpointerup={stopRepeat} onpointerleave={stopRepeat} onpointercancel={stopRepeat} onclick={(e) => activateDir(e, "right")} aria-label="Right">
+        <button class="dpad-dir right" onpointerdown={() => pressStart("right")} onpointerup={releaseHold} onpointerleave={releaseHold} onpointercancel={releaseHold} onclick={(e) => activateDir(e, "right")} aria-label="Right">
           <span class="msr">keyboard_arrow_right</span>
         </button>
         <button class="dpad-center" onclick={() => sendKey("select")}>OK</button>
@@ -644,7 +970,7 @@
       <button class="control-btn" onclick={wakeTv} aria-label="Wake the TV">
         <span class="msr">light_mode</span>
       </button>
-      <button class="control-btn danger" onclick={() => (powerConfirm = true)} aria-label="Power">
+      <button class="control-btn danger" onclick={onPowerPress} aria-label="Power">
         <span class="msr">power_settings_new</span>
       </button>
     </div>
@@ -658,10 +984,12 @@
       </button>
     </div>
 
-    <label class="compat-toggle">
-      <input type="checkbox" checked={forceShell} onchange={toggleForceShell} />
-      Compatibility mode (slower, universal)
-    </label>
+    {#if hasAdbFeatures}
+      <label class="compat-toggle">
+        <input type="checkbox" checked={forceShell} onchange={toggleForceShell} />
+        Compatibility mode (slower, universal)
+      </label>
+    {/if}
 
     {#if remoteMessage}
       <p class="remote-message mono">{remoteMessage}</p>
@@ -675,12 +1003,26 @@
       error={appsError}
       {pins}
       message={appsMessage}
+      remoteOnly={!hasAdbFeatures}
       onOpen={launch}
       onPin={pin}
       onRefresh={loadApps}
       onClose={() => (appsOpen = false)}
     />
   {/if}
+
+  <TvSwitcherSheet
+    open={switcherOpen}
+    currentTarget={effectiveTarget}
+    onClose={() => (switcherOpen = false)}
+    onAddRemote={() => router.push("remotesetup")}
+    onAddAdb={() => router.push("addtv")}
+    onDisconnectRemote={async () => {
+      await remote2.deactivate(true);
+      setFullLaunchMode();
+      router.reset("onboarding");
+    }}
+  />
 
   {#if showKeyboardModal}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -747,14 +1089,25 @@
   />
 
   <div class="spacer"></div>
-  <BottomTabs active="remote" {navigate} />
+  {#if session.connectedDevice}
+    <BottomTabs active="remote" {navigate} />
+  {:else}
+    <div class="remote-only-footer">
+      <button class="ghost small adb-tools-chip" onclick={() => router.push("addtv")}>
+        <span class="msr" aria-hidden="true">cast</span>More tools need ADB
+      </button>
+    </div>
+  {/if}
 </div>
 
 <style>
   .header-info {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
   }
   .header-title {
     margin: 0;
@@ -762,14 +1115,102 @@
     font-weight: 700;
     letter-spacing: -0.01em;
   }
-  .device-subtitle {
+  .tv-switcher-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--sans);
     font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .tv-switcher-pill:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .s-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex: none;
+  }
+  .s-dot.live {
+    background: var(--teal);
+  }
+  .s-dot.lost {
+    background: var(--danger);
+  }
+  .s-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .s-chev {
+    font-size: 16px;
     color: var(--muted);
+    flex: none;
   }
   .header-actions {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: none;
+  }
+  .r2-lost-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--danger);
+    background: rgba(251, 107, 95, 0.08);
+    margin-bottom: 10px;
+  }
+  .r2-lost-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+  .r2-lost-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--danger);
+  }
+  .r2-lost-detail {
+    font-size: 12px;
+    color: var(--text-soft);
+  }
+  .r2-lost-actions {
+    display: flex;
+    gap: 8px;
+    flex: none;
+  }
+  .remote-only-footer {
+    display: flex;
+    justify-content: center;
+    padding: 12px 0 8px;
+  }
+  .adb-tools-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .adb-tools-chip .msr {
+    font-size: 16px;
   }
 
   .latency-badge {
@@ -904,30 +1345,28 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 100%;
-    margin-top: 10px;
+    gap: 8px;
   }
 
   .nav-row {
     display: flex;
     gap: 10px;
     width: 100%;
-    margin-bottom: 18px;
   }
   .remote-btn {
     flex: 1;
     height: 48px;
     border: 1px solid var(--line);
-    border-radius: 14px;
+    border-radius: 15px;
     background: var(--surface);
     color: var(--text-soft);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
     font-family: var(--sans);
     font-size: 13px;
     font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     cursor: pointer;
   }
   .remote-btn:active {
@@ -938,16 +1377,14 @@
   }
 
   .dpad-container {
-    display: grid;
-    place-items: center;
-    padding: 12px 0 6px;
+    margin-top: 22px;
   }
   .dpad-ring {
     position: relative;
-    width: 262px;
-    height: 262px;
+    width: 244px;
+    height: 244px;
     border-radius: 50%;
-    background: radial-gradient(circle at 50% 40%, #1b1f26, #121418);
+    background: radial-gradient(circle at 50% 45%, #1d2128, #121418);
     border: 1px solid var(--line);
     box-shadow: inset 0 2px 30px rgba(0, 0, 0, 0.5);
     display: grid;

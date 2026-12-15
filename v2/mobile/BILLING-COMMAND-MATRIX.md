@@ -117,6 +117,21 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `upload_imported` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte` |
 | `inspect_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
 | `install_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
+| `remote2_discover` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_list_saved` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_pair_start` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_pair_finish` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_pair_cancel` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_connect` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_disconnect` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_status` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_send_key` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_send_text` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_launch_app` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_rename` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_forget` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_verify_adb_link` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_take_launch_target` | Free | `src-tauri/src/remote2_commands.rs` | `src/App.svelte` |
 | `plugin:opener|open_url` | Free | `src/lib/api.ts (scoped opener plugin)` | `src/components/AppReportSheet.svelte`, `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/screens/Catalog.svelte`, `src/screens/Launcher.svelte`, `src/screens/More.svelte`, `src/screens/Optimize.svelte`, `src/screens/Sideload.svelte` |
 
 ## UI and recovery findings

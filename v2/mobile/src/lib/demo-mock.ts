@@ -120,6 +120,60 @@ async function handleAsync(cmd: string, args: Record<string, unknown>): Promise<
 
 let telemetryEnabled = true;
 
+let demoRemotes = [
+  {
+    id: "r2:demo-shield-1",
+    short: "4A91F2",
+    name: "NVIDIA SHIELD Android TV",
+    lastHost: "192.168.1.42",
+    lastPort: 6466,
+    model: "SHIELD Android TV",
+    vendor: "NVIDIA",
+    pairedAt: "2026-10-21T20:14:00Z",
+    lastUsed: "2026-10-21T20:14:00Z",
+    adbLink: {
+      hardwareId: "0323220012345",
+      verifiedAt: "2026-10-21T20:14:00Z",
+      method: "adb_loopback",
+    },
+  },
+  {
+    id: "r2:demo-bedroom-2",
+    short: "8C3E10",
+    name: "Bedroom Google TV",
+    lastHost: "192.168.1.88",
+    lastPort: 6466,
+    model: "Chromecast",
+    vendor: "Google",
+    pairedAt: "2026-10-20T18:00:00Z",
+    lastUsed: "2026-10-20T18:00:00Z",
+    adbLink: null,
+  },
+];
+
+let demoRemote2Status: {
+  tvId: string | null;
+  generation: number;
+  liveness: "idle" | "connecting" | "live" | "reconnecting" | "lost";
+  power: "on" | "standby" | "unknown";
+  volume: { level: number; max: number; muted: boolean } | null;
+  textField: { label: string | null } | null;
+  currentApp: string | null;
+  lastError?: string | null;
+} = {
+  tvId: null,
+  generation: 0,
+  liveness: "idle",
+  power: "unknown",
+  volume: null,
+  textField: null,
+  currentApp: null,
+  lastError: null,
+};
+
+let demoPairings = new Map<string, { host: string; port: number; advertisedName: string | null }>();
+let demoPairSeq = 0;
+
 function handle(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     case "get_entitlement":
@@ -158,6 +212,137 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       return { hardware_id: "0323220012345", mac: "00:04:4b:8c:21:5e" };
     case "wake_device":
       return { sent: 2 };
+    case "remote2_discover":
+      return {
+        tvs: [
+          {
+            advertisedName: "Living Room TV",
+            host: "192.168.1.91",
+            port: 6467,
+            identity: { id: "r2:demo-living-3", short: "7B2D9E" },
+            savedId: demoRemotes.find((t) => t.id === "r2:demo-living-3")?.id ?? null,
+          },
+          {
+            advertisedName: "NVIDIA SHIELD Android TV",
+            host: HOST,
+            port: 6467,
+            identity: { id: "r2:demo-shield-1", short: "4A91F2" },
+            savedId: demoRemotes.find((t) => t.id === "r2:demo-shield-1")?.id ?? null,
+          },
+        ],
+        error: null,
+      };
+    case "remote2_list_saved":
+      return [...demoRemotes];
+    case "remote2_pair_start": {
+      const pairingId = `pair-${++demoPairSeq}`;
+      const host = String(args.host ?? "192.168.1.91");
+      const port = Number(args.port ?? 6467);
+      const advertisedName = (args.advertisedName ?? args.advertised_name ?? null) as string | null;
+      demoPairings.set(pairingId, { host, port, advertisedName });
+      const existing = demoRemotes.find((t) => t.lastHost === host);
+      return {
+        pairingId,
+        identity: existing ? { id: existing.id, short: existing.short } : { id: "r2:demo-living-3", short: "7B2D9E" },
+        alreadySaved: Boolean(existing),
+      };
+    }
+    case "remote2_pair_finish": {
+      const pairingId = String(args.pairingId ?? args.pairing_id ?? "");
+      const code = String(args.code ?? "").trim().toUpperCase();
+      const pending = demoPairings.get(pairingId);
+      if (!pending) throw "REMOTE2_PAIRING_CLOSED: Pairing session ended";
+      if (code !== "1A2B3C") throw "REMOTE2_BAD_CODE: Incorrect PIN code";
+      demoPairings.delete(pairingId);
+      const tvName = String(args.name ?? pending.advertisedName ?? "Living Room TV").trim() || "Living Room TV";
+      const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+      const saved = {
+        id: "r2:demo-living-3",
+        short: "7B2D9E",
+        name: tvName,
+        lastHost: pending.host,
+        lastPort: 6466,
+        model: "Google TV",
+        vendor: "Google",
+        pairedAt: now,
+        lastUsed: now,
+        adbLink: null,
+      };
+      demoRemotes = [saved, ...demoRemotes.filter((t) => t.id !== saved.id)];
+      return saved;
+    }
+    case "remote2_pair_cancel":
+      demoPairings.delete(String(args.pairingId ?? args.pairing_id ?? ""));
+      return null;
+    case "remote2_connect": {
+      const tvId = String(args.tvId ?? args.tv_id ?? "");
+      const generation = Number(args.generation ?? 1);
+      const tv = demoRemotes.find((t) => t.id === tvId) ?? null;
+      if (!tv) {
+        return { ok: false, code: "REMOTE2_NOT_PAIRED", message: "REMOTE2_NOT_PAIRED: Remote TV is not paired", tv: null };
+      }
+      demoRemote2Status = {
+        tvId: tv.id,
+        generation,
+        liveness: "live",
+        power: "on",
+        volume: { level: 12, max: 25, muted: false },
+        textField: null,
+        currentApp: "com.google.android.tvlauncher",
+        lastError: null,
+      };
+      return { ok: true, code: null, message: `Connected to ${tv.name}.`, tv };
+    }
+    case "remote2_disconnect":
+      if (Number(args.generation ?? demoRemote2Status.generation) === demoRemote2Status.generation) {
+        demoRemote2Status = {
+          tvId: null,
+          generation: demoRemote2Status.generation,
+          liveness: "idle",
+          power: "unknown",
+          volume: null,
+          textField: null,
+          currentApp: null,
+          lastError: null,
+        };
+      }
+      return null;
+    case "remote2_status":
+      return { ...demoRemote2Status };
+    case "remote2_send_key":
+    case "remote2_send_text":
+    case "remote2_launch_app":
+      if (demoRemote2Status.liveness !== "live") {
+        return { ok: false, message: "REMOTE2_NOT_READY: Not connected", transport: "remote2", delivered: "not-sent" };
+      }
+      return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
+    case "remote2_rename": {
+      const tvId = String(args.tvId ?? args.tv_id ?? "");
+      const nextName = String(args.name ?? "").trim();
+      demoRemotes = demoRemotes.map((t) => (t.id === tvId && nextName ? { ...t, name: nextName } : t));
+      const tv = demoRemotes.find((t) => t.id === tvId);
+      if (!tv) throw "REMOTE2_NOT_PAIRED: Unknown TV";
+      return tv;
+    }
+    case "remote2_forget": {
+      const tvId = String(args.tvId ?? args.tv_id ?? "");
+      demoRemotes = demoRemotes.filter((t) => t.id !== tvId);
+      if (demoRemote2Status.tvId === tvId) {
+        demoRemote2Status = { ...demoRemote2Status, tvId: null, liveness: "idle" };
+      }
+      return null;
+    }
+    case "remote2_verify_adb_link": {
+      const tvId = String(args.tvId ?? args.tv_id ?? "");
+      const verifiedAt = "2026-10-21T20:14:00Z";
+      demoRemotes = demoRemotes.map((t) =>
+        t.id === tvId ? { ...t, adbLink: { hardwareId: "0323220012345", verifiedAt, method: "adb_loopback" } } : t,
+      );
+      const tv = demoRemotes.find((t) => t.id === tvId) ?? null;
+      return { linked: Boolean(tv), reason: tv ? "match" : "unsupported", tv };
+    }
+    case "remote2_take_launch_target":
+      return null;
     // `?network=cellular_only` previews the mobile-data warning.
     case "phone_network": {
       const wanted = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("network");

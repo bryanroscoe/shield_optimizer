@@ -1,0 +1,630 @@
+<script lang="ts">
+  import { onDestroy, onMount, untrack } from "svelte";
+  import { api } from "../lib/api";
+  import { normalizeHardwareId } from "../lib/identity";
+  import { setRemoteLaunchMode } from "../lib/launchMode";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
+  import { remote2 } from "../lib/remote2.svelte";
+  import { router, setLocalBack } from "../lib/router.svelte";
+  import { session } from "../lib/session.svelte";
+  import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
+  import type {
+    Remote2DiscoveredTv,
+    Remote2SavedTv,
+  } from "../lib/remote2Types";
+
+  let {
+    onCancel,
+  }: {
+    onCancel: () => void;
+  } = $props();
+
+  type Step = "find" | "code" | "done";
+  let step = $state<Step>("find");
+
+  let scanning = $state(false);
+  let discovered = $state<Remote2DiscoveredTv[]>([]);
+  let scanError = $state<string | null>(null);
+  let manualHost = $state("");
+  let manualPort = $state("6467");
+
+  let targetHost = $state("");
+  let targetPort = $state(6467);
+  let targetAdvertisedName = $state<string | null>(null);
+  let pairingId = $state("");
+  let pairingStarting = $state(false);
+  let pairingSubmitting = $state(false);
+  let pairingError = $state("");
+  let pairingSessionEnded = $state(false);
+  let hexDigits = $state<string[]>(["", "", "", "", "", ""]);
+  let digitInputs = $state<(HTMLInputElement | null)[]>([
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ]);
+
+  let pairedTv = $state<Remote2SavedTv | null>(null);
+  let customName = $state("");
+  let connectingDone = $state(false);
+
+  const hexCode = $derived(hexDigits.join("").toUpperCase());
+  const codeComplete = $derived(/^[0-9A-F]{6}$/.test(hexCode));
+
+  onMount(() => {
+    void phoneNetwork.refresh();
+    void remote2.load();
+    void scan();
+  });
+
+  function savedNameFor(id: string | null): string | null {
+    if (!id) return null;
+    return remote2.saved.find((t) => t.id === id)?.name ?? null;
+  }
+
+  async function scan() {
+    scanning = true;
+    scanError = null;
+    void phoneNetwork.refresh();
+    try {
+      const res = await api.remote2Discover();
+      discovered = res.tvs;
+      scanError = res.error;
+    } catch (e) {
+      scanError = String(e);
+    } finally {
+      scanning = false;
+    }
+  }
+
+  async function startPairing(
+    host: string,
+    port = 6467,
+    advertisedName: string | null = null,
+  ) {
+    const cleanHost = host.trim();
+    if (!cleanHost || pairingStarting) return;
+    targetHost = cleanHost;
+    targetPort = port;
+    targetAdvertisedName = advertisedName;
+    pairingStarting = true;
+    pairingError = "";
+    pairingSessionEnded = false;
+    hexDigits = ["", "", "", "", "", ""];
+    pairingId = "";
+    step = "code";
+    try {
+      const res = await api.remote2PairStart(
+        cleanHost,
+        port,
+        advertisedName,
+      );
+      pairingId = res.pairingId;
+      requestAnimationFrame(() => digitInputs[0]?.focus());
+    } catch (e) {
+      const msg = String(e);
+      if (msg.includes("REMOTE2_UNREACHABLE") || msg.includes("REMOTE2_UNSUPPORTED_TV")) {
+        pairingError =
+          "This TV doesn't offer the Google TV remote. Use ADB instead.";
+      } else {
+        pairingError = msg;
+      }
+      pairingSessionEnded = true;
+    } finally {
+      pairingStarting = false;
+    }
+  }
+
+  async function cancelCurrentPairing() {
+    const id = pairingId;
+    pairingId = "";
+    if (id) {
+      await api.remote2PairCancel(id).catch(() => {});
+    }
+  }
+
+  async function backFromCode() {
+    await cancelCurrentPairing();
+    pairingError = "";
+    pairingSessionEnded = false;
+    step = "find";
+  }
+
+  function handleManualPair() {
+    const parsedPort = Number.parseInt(manualPort.trim() || "6467", 10);
+    const port =
+      Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535
+        ? parsedPort
+        : 6467;
+    void startPairing(manualHost, port, null);
+  }
+
+  function onHexInput(idx: number, event: Event) {
+    const el = event.currentTarget as HTMLInputElement;
+    const raw = el.value.toUpperCase().replace(/[^0-9A-F]/g, "");
+    if (!raw) {
+      hexDigits[idx] = "";
+      return;
+    }
+    const next = [...hexDigits];
+    for (let offset = 0; offset < raw.length && idx + offset < 6; offset++) {
+      next[idx + offset] = raw[offset];
+    }
+    hexDigits = next;
+    const focusIdx = Math.min(5, idx + raw.length);
+    digitInputs[focusIdx]?.focus();
+  }
+
+  function onHexKeydown(idx: number, event: KeyboardEvent) {
+    if (event.key === "Backspace" && !hexDigits[idx] && idx > 0) {
+      event.preventDefault();
+      const next = [...hexDigits];
+      next[idx - 1] = "";
+      hexDigits = next;
+      digitInputs[idx - 1]?.focus();
+    } else if (event.key === "Enter" && codeComplete) {
+      void submitCode();
+    }
+  }
+
+  async function submitCode() {
+    if (!codeComplete || !pairingId || pairingSubmitting) return;
+    pairingSubmitting = true;
+    pairingError = "";
+    try {
+      const saved = await api.remote2PairFinish(
+        pairingId,
+        hexCode,
+        targetAdvertisedName,
+      );
+      pairingId = "";
+      pairedTv = saved;
+      customName = targetAdvertisedName?.trim() || saved.name;
+      await remote2.load();
+      step = "done";
+    } catch (e) {
+      const msg = String(e);
+      if (msg.includes("REMOTE2_BAD_CODE")) {
+        pairingError = "That doesn't match the code on the TV.";
+      } else if (
+        msg.includes("REMOTE2_CODE_REJECTED") ||
+        msg.includes("REMOTE2_PAIRING_CLOSED")
+      ) {
+        pairingError = "The TV ended pairing.";
+        pairingId = "";
+        pairingSessionEnded = true;
+      } else {
+        pairingError = msg;
+      }
+    } finally {
+      pairingSubmitting = false;
+    }
+  }
+
+  async function finishSetup() {
+    if (!pairedTv || connectingDone) return;
+    connectingDone = true;
+    let activeTv = pairedTv;
+    const nextName = customName.trim();
+    if (nextName && nextName !== activeTv.name) {
+      try {
+        activeTv = await remote2.rename(activeTv.id, nextName);
+      } catch {
+        // Keep previously stored name on rename failure.
+      }
+    }
+    setRemoteLaunchMode(activeTv.id, activeTv.name, true);
+    void remote2.activate(activeTv.id);
+    const hw = normalizeHardwareId(
+      session.connectedDevice?.properties?.serial_number,
+    );
+    if (session.isConnected && session.serial && hw) {
+      void remote2.maybeVerifyAdbLink(activeTv.id, session.serial, hw);
+    }
+    router.reset("remote");
+  }
+
+  $effect(() => {
+    const handler =
+      step === "code"
+        ? () => void backFromCode()
+        : step === "find"
+          ? onCancel
+          : null;
+    untrack(() => setLocalBack(handler));
+  });
+
+  onDestroy(() => {
+    setLocalBack(null);
+    void cancelCurrentPairing();
+  });
+</script>
+
+<div class="screen">
+  <div class="topline">
+    <button
+      class="iconbtn"
+      aria-label="Back"
+      onclick={() => (step === "code" ? backFromCode() : onCancel())}
+    >
+      <span class="msr">arrow_back</span>
+    </button>
+    <span class="header-label">Remote setup</span>
+    <span class="pill-step mono">
+      {step === "find" ? "1 / 3" : step === "code" ? "2 / 3" : "3 / 3"}
+    </span>
+  </div>
+
+  {#if step === "find"}
+    <h1>Find your TV</h1>
+    <p class="lede">No Developer options needed. Pick the TV you want to control.</p>
+    <CellularOnlyNotice />
+
+    {#if scanError}
+      <p class="inline-err" role="alert">{scanError}</p>
+    {/if}
+
+    {#if discovered.length > 0}
+      <div class="devices">
+        {#each discovered as tv (`${tv.host}:${tv.port}`)}
+          {@const savedName = savedNameFor(tv.savedId)}
+          <button
+            class="device"
+            onclick={() => startPairing(tv.host, 6467, tv.advertisedName)}
+          >
+            <span class="device-icon"><span class="msr">tv</span></span>
+            <span class="device-body">
+              <span class="device-name">{tv.advertisedName ?? tv.host}</span>
+              <span class="mono device-addr">{tv.host}</span>
+              {#if savedName}
+                <span class="device-tag">Saved as {savedName}</span>
+              {:else if tv.identity}
+                <span class="device-tag mono">{tv.identity.short}</span>
+              {/if}
+            </span>
+            <span class="msr device-go">arrow_forward</span>
+          </button>
+        {/each}
+      </div>
+    {:else if !scanning}
+      <div class="empty-help">
+        <p class="empty-title">No Android TV Remote services found</p>
+        <p class="empty-copy">
+          Keep your phone and TV on the same Wi-Fi network, and make sure the
+          Google TV / Android TV Remote Service is turned on.
+        </p>
+        <button class="ghost small" onclick={() => router.reset("onboarding")}>
+          Use ADB instead
+        </button>
+      </div>
+    {/if}
+
+    <div class="actions">
+      <button class="primary" disabled={scanning} onclick={scan}>
+        <span class="msr">wifi_tethering</span>{scanning ? "Scanning…" : "Scan again"}
+      </button>
+    </div>
+
+    <div class="manual-box">
+      <p class="manual-title">Enter IP manually</p>
+      <div class="manual-fields">
+        <input
+          class="mono"
+          bind:value={manualHost}
+          placeholder="192.168.1.42"
+          aria-label="TV IP address"
+          autocomplete="off"
+        />
+        <input
+          class="mono port-input"
+          bind:value={manualPort}
+          placeholder="6467"
+          aria-label="Pairing port"
+          inputmode="numeric"
+        />
+      </div>
+      <button
+        class="ghost small"
+        disabled={!manualHost.trim()}
+        onclick={handleManualPair}
+      >
+        Pair by IP
+      </button>
+    </div>
+  {:else if step === "code"}
+    <h1>Enter TV pairing code</h1>
+    <p class="lede">
+      {#if pairingStarting}
+        Preparing pairing with <span class="soft">{targetHost}</span>…
+      {:else}
+        Enter the 6-character code shown on <span class="soft">{targetHost}</span>.
+      {/if}
+    </p>
+    <CellularOnlyNotice />
+
+    <div class="hex-row" aria-label="6-character hex pairing code">
+      {#each hexDigits as val, idx (idx)}
+        <input
+          bind:this={digitInputs[idx]}
+          class="hex-box mono"
+          type="text"
+          inputmode="text"
+          autocapitalize="characters"
+          autocomplete="off"
+          maxlength="6"
+          aria-label={`Code character ${idx + 1}`}
+          value={val}
+          oninput={(e) => onHexInput(idx, e)}
+          onkeydown={(e) => onHexKeydown(idx, e)}
+          disabled={pairingStarting || pairingSessionEnded}
+        />
+      {/each}
+    </div>
+
+    {#if pairingError}
+      <div class="error-box" role="alert">
+        <p>{pairingError}</p>
+        {#if pairingSessionEnded}
+          <div class="error-actions">
+            <button
+              class="ghost small"
+              onclick={() => startPairing(targetHost, targetPort, targetAdvertisedName)}
+            >
+              Start again
+            </button>
+            <button class="ghost small" onclick={() => router.reset("onboarding")}>
+              Use ADB instead
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="spacer"></div>
+
+    <button
+      class="primary"
+      disabled={!codeComplete || pairingStarting || pairingSubmitting || pairingSessionEnded}
+      onclick={submitCode}
+    >
+      {pairingSubmitting ? "Pairing…" : "Pair"}
+    </button>
+    <button class="ghost-link" onclick={backFromCode}>Cancel</button>
+  {:else}
+    <div class="done-card">
+      <div class="done-icon"><span class="msr">check_circle</span></div>
+      <h1>Remote paired</h1>
+      <p class="lede">This TV stays pinned to your phone for fast reconnects.</p>
+
+      <label class="name-field">
+        <span>TV name (optional)</span>
+        <input
+          type="text"
+          bind:value={customName}
+          placeholder="Living Room TV"
+          aria-label="Remote TV name"
+          onkeydown={(e) => e.key === "Enter" && finishSetup()}
+        />
+      </label>
+    </div>
+
+    <div class="spacer"></div>
+
+    <button class="primary" disabled={connectingDone} onclick={finishSetup}>
+      {connectingDone ? "Opening…" : "Open Remote"}
+    </button>
+  {/if}
+</div>
+
+<style>
+  .topline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .header-label {
+    font-size: 16px;
+    font-weight: 700;
+    flex: 1;
+  }
+  .pill-step {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+  .inline-err,
+  .error-box {
+    background: var(--danger-soft, rgba(255, 102, 102, 0.12));
+    border: 1px solid var(--danger);
+    color: var(--danger);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 13px;
+    margin: 12px 0;
+  }
+  .error-box p {
+    margin: 0 0 8px 0;
+  }
+  .error-box p:last-child {
+    margin-bottom: 0;
+  }
+  .error-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .devices {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 14px 0;
+  }
+  .device {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--sans);
+  }
+  .device-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    flex: none;
+  }
+  .device-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .device-name {
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .device-addr,
+  .device-tag {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .empty-help {
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin: 14px 0;
+  }
+  .empty-title {
+    margin: 0 0 6px 0;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .empty-copy {
+    margin: 0 0 12px 0;
+    font-size: 13px;
+    color: var(--text-soft);
+    line-height: 1.45;
+  }
+  .actions {
+    margin: 12px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .manual-box {
+    margin-top: 8px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .manual-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-soft);
+  }
+  .manual-fields {
+    display: flex;
+    gap: 8px;
+  }
+  .manual-fields input {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    color: var(--text);
+  }
+  .manual-fields .port-input {
+    flex: 0 0 84px;
+  }
+  .hex-row {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin: 22px 0 14px 0;
+  }
+  .hex-box {
+    width: 44px;
+    height: 52px;
+    text-align: center;
+    font-size: 20px;
+    font-weight: 700;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    text-transform: uppercase;
+  }
+  .hex-box:focus {
+    outline: 2px solid var(--accent);
+    border-color: var(--accent);
+  }
+  .done-card {
+    padding: 20px;
+    border-radius: 18px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-top: 12px;
+  }
+  .done-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--teal);
+    display: grid;
+    place-items: center;
+    margin-bottom: 12px;
+  }
+  .name-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--text-soft);
+  }
+  .name-field input {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .ghost-link {
+    background: transparent;
+    border: none;
+    color: var(--text-soft);
+    font-family: var(--sans);
+    font-size: 13px;
+    padding: 10px;
+    cursor: pointer;
+    align-self: center;
+  }
+</style>

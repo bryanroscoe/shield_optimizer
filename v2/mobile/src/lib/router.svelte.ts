@@ -7,6 +7,7 @@
 import { untrack } from "svelte";
 import { isTauri, type PluginListener } from "@tauri-apps/api/core";
 import { onBackButtonPress } from "@tauri-apps/api/app";
+import { bootStack } from "./launchMode";
 import { session } from "./session.svelte";
 import { closeTopModal, hasOpenModal, onModalStackChange } from "./modal";
 
@@ -14,6 +15,8 @@ export type Screen =
   | "onboarding"
   // Onboarding pushed from Devices to add a TV; never auto-dials.
   | "addtv"
+  // Pair a TV for Remote v2 control without ADB.
+  | "remotesetup"
   // Bottom tabs.
   | "dashboard"
   | "apps"
@@ -164,7 +167,7 @@ function stepBack(): void {
 }
 
 class Router {
-  stack = $state<Screen[]>(["onboarding"]);
+  stack = $state<Screen[]>(bootStack());
   catalogPackage = $state("");
 
   get current(): Screen {

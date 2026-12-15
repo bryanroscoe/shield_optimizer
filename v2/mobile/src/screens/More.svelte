@@ -685,6 +685,24 @@
     <div class="more-card" data-testid="settings-card">
       <span class="card-label">Settings</span>
       <div class="pref-row">
+        <span class="msr tool-icon" aria-hidden="true">settings_remote</span>
+        <span class="setting-title pref-title" id="remote-transport-label">Remote transport</span>
+        <div class="segmented" role="group" aria-labelledby="remote-transport-label">
+          {#each [
+            { id: "auto", label: "Auto" },
+            { id: "adb", label: "ADB" },
+            { id: "remote2", label: "Remote v2" },
+          ] as const as opt (opt.id)}
+            <button
+              class="seg"
+              class:active={preferences.remoteTransportPref === opt.id}
+              aria-pressed={preferences.remoteTransportPref === opt.id}
+              onclick={() => preferences.setRemoteTransportPref(opt.id)}>{opt.label}</button
+            >
+          {/each}
+        </div>
+      </div>
+      <div class="pref-row">
         <span class="msr tool-icon" aria-hidden="true">thermostat</span>
         <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
         <div class="segmented" role="group" aria-labelledby="temperature-unit-label">

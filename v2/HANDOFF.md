@@ -285,6 +285,16 @@ of being labeled "ADB not found".
   file with today's `updated` date and a `support.rs` test (`../docs/DEVICE-SUPPORT.md`).
 - **TV evidence** is a three-way value (`tv | not_tv | unknown`); only `not_tv` blocks a row. Do
   not re-introduce "unknown means phone" — that was #120.
+- **5-tier safety & package guidance (2026-12)**: `engine::safety` classifies apps across five
+  tiers (`NeverDisable`, `HighRisk`, `Caution`, `Safe`, `Unknown`), and every entry in
+  `crates/core/data/app-lists/*.json` carries an explicit `AppCategory`. Both desktop and mobile
+  group TV features separately (`Caution & High risk`, collapsed by default on mobile), use calm
+  neutral badges on `Caution`, and compute a lazy `"No recent use"` chip from `dumpsys usagestats`
+  (`v2/shared/usage.ts`).
+- **Android TV Remote v2, mDNS & Wake-on-LAN (2026-12, mobile)** — mobile adds
+  `v2/crates/atv-remote2` for no-ADB Remote-only setup/control (`mobile/HANDOFF.md`), mDNS
+  rediscovery on verified `ro.serialno`, and offline Wake-on-LAN (`wake_device`). Research notes
+  for an optional companion TV APK live in [`docs/TV-COMPANION-RESEARCH.md`](../docs/TV-COMPANION-RESEARCH.md).
 
 ## Roadmap
 
