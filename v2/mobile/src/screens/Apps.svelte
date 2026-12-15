@@ -1504,6 +1504,10 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .verdict-chip.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .verdict-chip.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);

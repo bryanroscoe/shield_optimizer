@@ -340,6 +340,9 @@
   .safety-caution {
     color: var(--warn);
   }
+  .safety-high_risk {
+    color: var(--high-risk);
+  }
   .safety-safe {
     color: var(--ok);
   }

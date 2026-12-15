@@ -487,7 +487,8 @@
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
-        "src/screens/Apps.svelte"
+        "src/screens/Apps.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {

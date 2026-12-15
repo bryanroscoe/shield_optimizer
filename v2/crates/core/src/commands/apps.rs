@@ -1324,9 +1324,9 @@ mod tests {
         assert!(
             matches!(
                 safety_for(&state, "com.google.android.tvlauncher"),
-                Safety::Caution { .. }
+                Safety::HighRisk { .. }
             ),
-            "the stock launcher must not read as Unknown"
+            "the stock launcher must read as HighRisk, not Unknown"
         );
         assert!(matches!(
             safety_for(&state, "com.android.systemui"),
@@ -1773,7 +1773,7 @@ mod tests {
     #[tokio::test]
     async fn other_packages_exclude_only_this_devices_catalog() {
         use crate::commands::test_support::MockAdb;
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         use std::sync::Arc;
 
         fn entry(package: &str) -> AppEntry {
@@ -1782,6 +1782,7 @@ mod tests {
                 name: format!("{package} name"),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,
@@ -2232,7 +2233,7 @@ mod tests {
     #[tokio::test]
     async fn installed_view_includes_catalog_and_other_packages_without_changing_other_view() {
         use crate::commands::test_support::MockAdb;
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         use std::sync::Arc;
 
         fn entry(package: &str, name: &str) -> AppEntry {
@@ -2241,6 +2242,7 @@ mod tests {
                 name: name.to_string(),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,

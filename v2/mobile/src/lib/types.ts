@@ -24,6 +24,7 @@ export interface WakeResult {
 export type TvEvidence = "tv" | "not_tv" | "unknown";
 export type ActionMethod = "disable" | "uninstall";
 export type RiskTier = "safe" | "medium" | "high" | "advanced";
+export type AppCategory = "bloat" | "streaming" | "utilities" | "tv_features" | "other";
 
 export interface DeviceProperties {
   friendly_name: string | null;
@@ -65,6 +66,7 @@ export interface AppEntry {
   name: string;
   method: ActionMethod;
   risk: RiskTier;
+  category?: AppCategory;
   optimize_description: string;
   restore_description: string;
   default_optimize: boolean;

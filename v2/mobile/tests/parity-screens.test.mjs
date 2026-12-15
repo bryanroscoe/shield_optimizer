@@ -195,6 +195,7 @@ test("an Optimize row folds its explanation behind a toggle that works by tap an
   await page.setViewportSize({ width: 320, height: 720 });
   await openScreen(page, "optimize");
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  await page.getByRole("button", { name: /^TV features · Caution & High risk/ }).click();
   const row = page.locator(".optimize-item", { has: page.getByText("System Updater", { exact: true }) });
   const toggle = row.getByRole("button", { name: "If you remove it, System Updater", exact: true });
   const consequence = row.getByText(/stops security updates/);
@@ -274,10 +275,12 @@ test("a Caution app the plan selects starts unfurled; a Safe one stays folded; a
   assert.equal(await cautionToggle.getAttribute("aria-expanded"), "true");
   assert.equal(await page.getByText("Disabling stops crash reports from the TV.").isVisible(), true);
   assert.equal(await safeToggle.getAttribute("aria-expanded"), "false");
-  // Choosing a Safe app yourself unfurls it: the Apply confirmation folds
-  // every reason, so the row is where its cost is seen.
+  // Choosing a Safe app keeps it folded so lists stay steady while scanning,
+  // and one tap on "If you remove it" opens its reason cleanly.
   await page.getByRole("button", { name: "Toggle Selected Safe" }).click();
   await page.getByRole("button", { name: "Toggle Selected Safe" }).click();
+  assert.equal(await safeToggle.getAttribute("aria-expanded"), "false");
+  await safeToggle.click();
   assert.equal(await safeToggle.getAttribute("aria-expanded"), "true");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await page.getByRole("button", { name: "Optimize", exact: true }).click();
@@ -316,6 +319,7 @@ test("Safe to remove and review chips stay on one line at 384px", async (t) => {
   const box = await chip.boundingBox();
   assert.ok(box.height < 22, `chip wrapped: ${box.height}px tall`);
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  await page.getByRole("button", { name: /^TV features · Caution & High risk/ }).click();
   const pill = page.locator(".tier-chip.review", { hasText: "Review: disable if unused" });
   await pill.waitFor();
   assert.ok((await pill.boundingBox()).height < 22);

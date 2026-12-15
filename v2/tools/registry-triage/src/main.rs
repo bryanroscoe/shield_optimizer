@@ -356,16 +356,18 @@ fn current_verdict(bundle: &AppListBundle, kind: &str, token: &str) -> String {
     );
     let (kind, source) = match verdict {
         Safety::NeverDisable { source, .. } => ("protected", source),
+        Safety::HighRisk { source, .. } => ("high_risk", source),
         Safety::Caution { source, .. } => ("caution", source),
         Safety::Safe { source, .. } => ("safe", source),
         Safety::Unknown { source, .. } => ("unknown", source),
     };
     let reviewed = entry.map(|e| e.reviewed_at.as_deref().unwrap_or("never"));
-    // Name the source that actually decided: a protected or caution list
+    // Name the source that actually decided: a protected or high-risk list
     // outranks the catalog, and its entry's review date did not set that verdict.
     let mut label = match (source, reviewed) {
         (SafetySource::ReviewedCatalog, Some(date)) => format!("{kind} (catalog, reviewed {date})"),
         (SafetySource::ProtectedList, _) => format!("{kind} (protected list)"),
+        (SafetySource::HighRiskList, _) => format!("{kind} (high-risk list)"),
         (SafetySource::CautionList, _) => format!("{kind} (caution list)"),
         _ => kind.to_string(),
     };
@@ -737,10 +739,17 @@ mod tests {
     #[test]
     fn the_verdict_names_the_source_that_decided_it() {
         let bundle = load_embedded_app_lists().unwrap();
-        // Catalogued Safe, but the caution list outranks the catalog.
+        // High-risk rule table outranks the catalog.
+        let katniss = current_verdict(&bundle, "installed_package", "com.google.android.katniss");
+        assert!(
+            katniss
+                .starts_with("high_risk (high-risk list) (catalog entry overridden, reviewed 20"),
+            "{katniss}"
+        );
+        // Google Feedback is no longer overridden by the rule table and reads straight from the catalog.
         let feedback = current_verdict(&bundle, "installed_package", "com.google.android.feedback");
         assert!(
-            feedback.starts_with("caution (caution list) (catalog entry overridden, reviewed 20"),
+            feedback.starts_with("safe (catalog, reviewed 20"),
             "{feedback}"
         );
         let netflix = current_verdict(&bundle, "installed_package", "com.netflix.ninja");

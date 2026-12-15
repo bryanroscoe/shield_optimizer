@@ -129,6 +129,21 @@ pub enum RiskTier {
     Advanced,
 }
 
+/// High-level group used to organize optional apps in Optimize views.
+///
+/// Authored cleanly in the JSON catalogs rather than hardcoding package lists
+/// in UI or Rust. Unknown or uncategorized entries default to `Other`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AppCategory {
+    Bloat,
+    Streaming,
+    Utilities,
+    TvFeatures,
+    #[default]
+    Other,
+}
+
 /// One entry in the bloat list — direct port of v1's app schema.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppEntry {
@@ -140,6 +155,9 @@ pub struct AppEntry {
     pub method: ActionMethod,
     /// Risk tier.
     pub risk: RiskTier,
+    /// Functional group for organizing Optimize lists cleanly.
+    #[serde(default)]
+    pub category: AppCategory,
     /// One-line description shown when Optimize mode prompts.
     pub optimize_description: String,
     /// One-line description shown when Restore mode prompts.

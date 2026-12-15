@@ -286,3 +286,68 @@ test("a row's description is dropped only when the shown reason already says it"
   assert.equal(rows.rowPurpose("", "anything"), "");
   assert.equal(rows.rowPurpose(undefined, "anything"), "");
 });
+
+test("groupOptionalCatalogItems separates Safe categories from Caution/High risk and excludes CleanYourTV", () => {
+  const mk = (pkg, category, listed) => ({
+    entry: entry({ package: pkg, name: pkg, category, ...(listed ? { listed_by: { profile: "p", tv: "TV", url: "https://x" } } : {}) }),
+    action: { kind: "disable" },
+    memory_mb: null,
+  });
+  const s = mk("com.stream", "streaming");
+  const u = mk("com.tool", "utilities");
+  const c = mk("com.caut", "tv_features");
+  const h = mk("com.high", "tv_features");
+  const l = mk("com.cytv", "other", true);
+  const verdicts = {
+    "com.stream": { kind: "safe", reason: "ok", source: "reviewed_catalog" },
+    "com.tool": { kind: "safe", reason: "ok", source: "reviewed_catalog" },
+    "com.caut": { kind: "caution", reason: "caut", source: "reviewed_catalog" },
+    "com.high": { kind: "high_risk", reason: "high", source: "reviewed_catalog" },
+    "com.cytv": { kind: "unknown", reason: "?", source: "no_record" },
+  };
+  // Pass high_risk before caution to verify TV features sorts Caution before High risk.
+  const groups = rows.groupOptionalCatalogItems([h, l, u, c, s], (p) => verdicts[p]);
+  assert.deepEqual(groups.map((g) => g.key), ["streaming", "utilities", "tv_features"]);
+  assert.equal(groups[0].defaultCollapsed, false);
+  assert.equal(groups[2].defaultCollapsed, true);
+  assert.deepEqual(groups[2].items.map((i) => i.entry.package), ["com.caut", "com.high"]);
+});
+
+test("matchesOptionalFilters disables noRecentUse until usageReady is true", () => {
+  const it = item({ kind: "disable" }, { package: "com.used", name: "Used App" });
+  const verdict = { kind: "safe", reason: "ok", source: "reviewed_catalog" };
+  const used = { last_used: `${new Date().toISOString().slice(0, 10)} 10:00:00`, launch_count: 5 };
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: false,
+      verdict,
+      usage: used,
+    }),
+    true,
+  );
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: true,
+      verdict,
+      usage: used,
+    }),
+    false,
+  );
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: true,
+      verdict,
+      usage: undefined,
+    }),
+    true,
+  );
+});
