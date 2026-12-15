@@ -1160,8 +1160,10 @@ fn device_reply(text: &str) -> bool {
     !text.starts_with("error:")
         && (text.contains("Failure")
             || text.contains("Exception")
+            || text.contains("Security exception")
             || text.contains("Warning!")
-            || text.starts_with("Error"))
+            || text.starts_with("Error")
+            || decode_pm_refusal(text).is_some())
 }
 
 /// The TV's system, not one app, is in trouble: `system_server` died

@@ -4438,16 +4438,21 @@ mod tests {
             .collect()
     }
 
-    /// The launcher paths' do-not-disable gates only see catalog stock
-    /// launchers and setup helpers. None of those may be protected, or the
-    /// gates would be all that stands between a takeover and a brick.
+    /// Only Fire OS's stock launcher (`com.amazon.tv.launcher`) is intentionally
+    /// on `NEVER_DISABLE` (Fire OS switches launchers via accessibility service
+    /// and never disables Amazon's launcher). Every other catalog stock launcher
+    /// and setup helper stays off `NEVER_DISABLE`.
     #[test]
     fn no_catalog_stock_launcher_or_setup_helper_is_protected() {
         let catalog = launchers();
+        assert!(crate::engine::is_never_disable(
+            crate::engine::AMAZON_LAUNCHER_PACKAGE
+        ));
         for pkg in catalog
             .stock
             .iter()
             .map(|e| e.package.as_str())
+            .filter(|&pkg| pkg != crate::engine::AMAZON_LAUNCHER_PACKAGE)
             .chain(catalog.transient_home_holders.iter().map(String::as_str))
             .chain(
                 catalog
