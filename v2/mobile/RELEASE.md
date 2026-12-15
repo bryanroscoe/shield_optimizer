@@ -32,7 +32,9 @@ The `release` job of `mobile-play-release.yml` then, in the `google-play` enviro
    above every release active on one fails here, before anything is built;
 4. builds with `scripts/build-play-release.py` (all four ABIs, Play mode, telemetry URL);
 5. runs `scripts/verify-play-bundle.py`: AAB JAR signature and upload certificate, `bundletool
-   validate`, R8 metadata and obfuscation mapping, manifest package and versionCode, then the
+   validate`, R8 metadata (an R8 release whose statistics Play trusts, optimization, shrinking and
+   obfuscation on, at least 25% of code optimized, shrunk and obfuscated, Play's DEX code
+   optimization threshold) and obfuscation mapping, manifest package and versionCode, then the
    universal APK bundletool generates and the Gradle universal APK through
    `verify-release-apk.py` with the same certificate check;
 6. keeps the AAB, APK, build receipt and verification JSON as a 30-day workflow artifact;

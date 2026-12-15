@@ -63,6 +63,7 @@ import type {
   RestartResult,
   StopAdbOnQuit,
   Safety,
+  ScanNetworks,
   ScanResult,
   ScreenshotResult,
   ScreenFrame,
@@ -136,7 +137,9 @@ export const api = {
   stopAdbOnQuit: () => invoke<StopAdbOnQuit>("get_stop_adb_on_quit"),
   setStopAdbOnQuit: (enabled: boolean, generation: number) =>
     invoke<StopAdbOnQuit>("set_stop_adb_on_quit", { enabled, generation }),
-  scanNetwork: () => invoke<ScanResult>("scan_network"),
+  /// `network`: a subnet from `listScanNetworks`, or null for every network.
+  scanNetwork: (network: string | null = null) => invoke<ScanResult>("scan_network", { network }),
+  listScanNetworks: () => invoke<ScanNetworks>("list_scan_networks"),
   reportAll: () => invoke<DeviceReport[]>("report_all"),
 
   listDevices: () => invoke<Device[]>("list_devices"),

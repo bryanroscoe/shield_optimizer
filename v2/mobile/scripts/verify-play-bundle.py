@@ -22,6 +22,11 @@ import zipfile
 PACKAGE = 'com.atvoptimizer.mobile'
 R8_METADATA = 'BUNDLE-METADATA/com.android.tools/r8.json'
 R8_MAPPING = 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map'
+# Play's Android vitals ignore r8.json statistics from R8 releases older than these patches.
+R8_FIXED = {(8, 10): 33, (8, 11): 23, (8, 12): 19, (8, 13): 4}
+R8_OPTIONS = ('isOptimizationsEnabled', 'isShrinkingEnabled', 'isObfuscationEnabled')
+# Play's DEX code optimization threshold: at least 25% optimized, shrunk and obfuscated.
+R8_MAX_KEPT_PERCENT = 75
 spec = importlib.util.spec_from_file_location('apk_gate', Path(__file__).with_name('verify-release-apk.py'))
 apk_gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apk_gate)
@@ -51,12 +56,34 @@ def verify_dex(aab):
         if R8_METADATA not in archive.namelist() or R8_MAPPING not in archive.namelist():
             raise ValueError('AAB is missing R8 metadata or its obfuscation mapping')
         metadata = json.loads(archive.read(R8_METADATA))
+        stats = verify_r8_metadata(metadata)
         with archive.open(R8_MAPPING) as mapping:
             for line in mapping:
                 match = re.fullmatch(rb'([^#\s]+) -> (\S+):', line.rstrip())
                 if match and match[1] != match[2]:
-                    return {'uncompressed_bytes': dex_bytes, 'r8_version': metadata['version']}
+                    return {'uncompressed_bytes': dex_bytes, 'r8_version': metadata['version'],
+                            'r8_stats': stats}
         raise ValueError('AAB R8 mapping contains no renamed classes')
+
+
+def verify_r8_metadata(metadata):
+    version = str(metadata.get('version', ''))
+    parts = re.match(r'(\d+)\.(\d+)\.(\d+)', version)
+    if not parts:
+        raise ValueError(f'R8 metadata has an unreadable version: {version!r}')
+    major, minor, patch = map(int, parts.groups())
+    if (major, minor) < (8, 10) or patch < R8_FIXED.get((major, minor), 0):
+        raise ValueError(f'R8 {version} writes statistics Play ignores; use AGP 8.13.0 or newer')
+    options = metadata.get('options', {})
+    disabled = [name for name in R8_OPTIONS if options.get(name) is not True]
+    if disabled:
+        raise ValueError('R8 ran without ' + ', '.join(disabled))
+    stats = metadata.get('stats', {})
+    for name in ('noOptimizationPercentage', 'noShrinkingPercentage', 'noObfuscationPercentage'):
+        if not isinstance(stats.get(name), (int, float)) or stats[name] > R8_MAX_KEPT_PERCENT:
+            raise ValueError(f'R8 {name} is {stats.get(name)!r}, above {R8_MAX_KEPT_PERCENT}%; '
+                             'check for broad keep rules')
+    return stats
 
 
 def verify(args, run=subprocess.run):

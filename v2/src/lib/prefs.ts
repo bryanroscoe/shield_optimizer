@@ -271,3 +271,17 @@ export function setOpenNonTv(hardwareId: string | null | undefined, open: boolea
   }
   return set;
 }
+
+const SCAN_NETWORK_KEY = "shieldopt.scanNetwork";
+
+/// The subnet Scan LAN sweeps ("192.168.15"), or null for every network.
+export function getScanNetwork(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  return localStorage.getItem(SCAN_NETWORK_KEY);
+}
+
+export function setScanNetwork(subnet: string | null): void {
+  if (typeof localStorage === "undefined") return;
+  if (subnet) localStorage.setItem(SCAN_NETWORK_KEY, subnet);
+  else localStorage.removeItem(SCAN_NETWORK_KEY);
+}

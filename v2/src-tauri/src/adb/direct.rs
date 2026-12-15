@@ -1060,6 +1060,16 @@ impl AdbDriver for DirectNetworkAdb {
         self.cancel_approval_impl(address).await
     }
 
+    async fn forget_failed_scan_connect(&self, address: &str) {
+        let mut jobs = self.jobs();
+        let failed = jobs
+            .get(address)
+            .is_some_and(|job| matches!(*job.result.borrow(), Some(Err(_))));
+        if failed {
+            jobs.remove(address);
+        }
+    }
+
     async fn stop_server(&self, timeout: std::time::Duration) -> ServerStop {
         self.pool.operations.close();
         // Ends request waits too.
@@ -1805,6 +1815,57 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(!session.authorization_pending.load(Ordering::Acquire));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgetting_a_failed_scan_route_keeps_live_sessions_and_pending_attempts() {
+        let session = Arc::new(FakeSession::default());
+        let captured = session.clone();
+        let driver = DirectNetworkAdb::with_factory(
+            PathBuf::from("unused"),
+            Arc::new(move |_, _| captured.clone()),
+        );
+        let live = "192.0.2.1:5555";
+        driver.raw(&["connect", live]).await.unwrap();
+        driver.forget_failed_scan_connect(live).await;
+        let devices = driver.raw(&["devices"]).await.unwrap().stdout;
+        assert!(devices.contains(&format!("{live}\tdevice")), "{devices}");
+        assert!(!session
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|call| call.starts_with("disconnect")));
+
+        let failed = "192.0.2.2:5555";
+        *session.unreachable.lock().unwrap() = Some("SIMULATED no route".into());
+        let _ = driver.scan_connect(failed, Duration::from_secs(30)).await;
+        let progress = settle_quiet_scan(&driver, failed).await;
+        assert!(
+            progress.failed.iter().any(|f| f.address == failed),
+            "{progress:?}"
+        );
+        driver.forget_failed_scan_connect(failed).await;
+        let progress = driver.scan_connection_progress().await;
+        assert!(
+            !progress.failed.iter().any(|f| f.address == failed),
+            "{progress:?}"
+        );
+
+        let pending = "192.0.2.3:5555";
+        *session.unreachable.lock().unwrap() = None;
+        session.hold.store(true, Ordering::Release);
+        assert_eq!(
+            driver
+                .scan_connect(pending, Duration::from_secs(30))
+                .await
+                .unwrap(),
+            ScanConnectOutcome::Pending
+        );
+        driver.forget_failed_scan_connect(pending).await;
+        assert_eq!(driver.scan_connection_progress().await.pending, [pending]);
+        let devices = driver.raw(&["devices"]).await.unwrap().stdout;
+        assert!(devices.contains(&format!("{live}\tdevice")), "{devices}");
     }
 
     async fn settle_quiet_scan(driver: &DirectNetworkAdb, address: &str) -> ScanConnectionProgress {
@@ -3048,7 +3109,6 @@ mod tests {
                 port,
                 scope.map(|_| "en0".to_string()),
                 scope,
-                false,
             )],
             observed,
         }

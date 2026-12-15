@@ -280,6 +280,10 @@ pub trait AdbDriver: Send + Sync {
         ScanConnectionProgress::default()
     }
 
+    /// Drop the record of a scan attempt at `address` that finished with an
+    /// error. A pending attempt, a request and any connection are untouched.
+    async fn forget_failed_scan_connect(&self, _address: &str) {}
+
     /// Ask the TV at `address` to allow this computer, which shows its "Allow
     /// debugging?" prompt. Only this offers the public key; every other
     /// built-in connection signs quietly. The wait is the driver's own and

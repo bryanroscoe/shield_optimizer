@@ -30,7 +30,7 @@ function scanDiag(): Record<string, unknown> {
     transports: { device: 0, unauthorized: 1, offline: 0, other: 0 },
     mdns: { check: "ok", services: 0, connect: 0, pairing: 0, legacy: 0 },
     net: { ipv4: 1, ipv6: 2, link_local: 0, vpn: 1, prefixes: [24], gateway: "detected", subnet_local: true },
-    sweep: { probed: 254, open: 0, timeouts: 250, refused: 4, ms: 4100 },
+    sweep: { probed: 254, open: 0, timeouts: 250, refused: 4, ms: 4100, networks: 2 },
     connect: { attempted: 0, connected: 0, unauthorized: 0, failed: 0, pairing: 0 },
     errors: ["adb_server"],
     ms: 5200,

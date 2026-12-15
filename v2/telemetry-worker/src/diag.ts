@@ -81,7 +81,7 @@ export const DIAG_SPEC: Spec = {
     gateway: { t: "enum", values: ["detected", "not_detected", "override"] },
     subnet_local: { t: "bool" },
   },
-  sweep: { probed: count, open: count, timeouts: count, refused: count, ms },
+  sweep: { probed: count, open: count, timeouts: count, refused: count, ms, networks: count },
   connect: {
     attempted: count,
     connected: count,

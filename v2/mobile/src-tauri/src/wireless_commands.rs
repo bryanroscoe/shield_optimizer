@@ -153,11 +153,8 @@ pub struct WirelessConnectResult {
 /// The host part of the address `normalize_connect_address` makes of
 /// `host:port`, which is what the built-in engine connects to and lists.
 fn connected_host(host: &str, port: u16) -> Option<String> {
-    let target = atv_optimizer_core::commands::devices::normalize_connect_address(&format!(
-        "{}:{port}",
-        host.trim()
-    ))
-    .ok()?;
+    use atv_optimizer_core::commands::devices::{join_host_port, normalize_connect_address};
+    let target = normalize_connect_address(&join_host_port(host, port)).ok()?;
     target.rsplit_once(':').map(|(host, _)| host.to_string())
 }
 
@@ -295,5 +292,13 @@ mod tests {
             Some("192.168.1.8")
         );
         assert_eq!(connected_host("not a host", 5555), None);
+        assert_eq!(
+            connected_host("fd00::1", 5555).as_deref(),
+            Some("[fd00::1]")
+        );
+        assert_eq!(
+            connected_host("fe80::1%17", 5555).as_deref(),
+            Some("[fe80::1%17]")
+        );
     }
 }
