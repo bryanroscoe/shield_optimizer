@@ -63,8 +63,9 @@ Fire OS launcher switching (#499) is wired on mobile alongside desktop: `fire_os
 and `install_verified_launcher_apk` (using the existing SAF APK picker — never downloading APKs
 in-app, per Play policy) are Free, `enable_fire_os_launcher` keeps the `LauncherTakeover` Pro
 gate behind an explicit accessibility confirmation, and `disable_fire_os_launcher` (undo) stays
-Free. Fire TV stays `not_supported` and remains untested on real Fire TV hardware; snapshots do
-not capture accessibility settings.
+Free. When the accessibility settings can't be read, the screen says so with Retry, marks no
+launcher active and offers only the free Turn off. Fire TV stays `not_supported` and remains
+untested on real Fire TV hardware; snapshots do not capture accessibility settings.
 
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
