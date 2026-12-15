@@ -75,7 +75,7 @@ Play production: the developer account is personal and new, so Google required a
 testers opted in for 14 consecutive days) before production access. It ran on the closed track
 `alpha`; production access was applied for on 2026-12-07, granted on 2026-12-08, and the app went live on
 [Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile) on
-`<<launch date>>`. Public copy no longer recruits testers, and the setup guide
+2026-12-15. Public copy no longer recruits testers, and the setup guide
 (`v2/mobile/SETUP-GUIDE.md`, published at bryanroscoe.com/atv-optimizer/testing/) replaced the
 tester guide. Releases didn't change: every `mobile-v*` tag still goes to Internal and `alpha`, so
 existing closed testers get each build first, and production gets one only when Bryan asks for it

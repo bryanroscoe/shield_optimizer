@@ -76,7 +76,7 @@ describe the connection as fixed.
 2026-12-07: production access applied for in Play Console, after the closed test Google requires
 of a new personal account ran on the closed track `alpha` (tester Google Group
 `atv-optimizer-testers`). Google granted it on 2026-12-08, and the production rollout went live on
-`<<launch date>>`. The release path is unchanged: every `mobile-v*` tag still goes to Internal and
+2026-12-15. The release path is unchanged: every `mobile-v*` tag still goes to Internal and
 `alpha`, so the closed testers keep getting each build first, and production gets a release only
 when the owner asks: an agent promotes the tested build over the Play API (mode `promote` of
 `mobile-play-release.yml`; `RELEASE.md`, "Production releases"). Public
