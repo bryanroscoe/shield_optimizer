@@ -431,6 +431,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",
+ "if-addrs",
  "pretty_assertions",
  "quick-xml",
  "regex",

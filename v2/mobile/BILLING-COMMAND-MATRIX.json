@@ -245,6 +245,24 @@
       ]
     },
     {
+      "command": "device_mac_address",
+      "api": "deviceMacAddress",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/mac_address.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "wake_device",
+      "api": "wakeDevice",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/wake.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
       "command": "health_report",
       "api": "healthReport",
       "gate": "Free",

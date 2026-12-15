@@ -107,7 +107,7 @@
     connectingToken = token;
     connectErrorKey = "";
     try {
-      const r = await session.connectSaved(d);
+      const r = await session.connectSaved(d, undefined, { allowWake: true });
       if (r.ok) {
         // The global identity-note toast in App.svelte owns showing a
         // mismatch (it survives this navigate; a toast shown here would not,
@@ -137,7 +137,7 @@
     connectingToken = "current";
     connectFailure = null;
     try {
-      const r = await session.reconnect();
+      const r = await session.reconnect({ allowWake: true });
       if (!r.ok) {
         connectFailure = { title: "Couldn't reconnect", error: r.message || "Couldn't reconnect." };
       } else if (!session.identityNote) {

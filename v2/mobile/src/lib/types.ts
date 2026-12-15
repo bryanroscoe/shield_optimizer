@@ -8,6 +8,17 @@ import type { SupportInfo } from "../../../shared/support";
 export type ConnectionType = "network" | "usb";
 export type DeviceStatus = "device" | "unauthorized" | "offline";
 export type DeviceType = "shield" | "google_tv" | "unknown";
+  /// Result of `device_mac_address` — never fails on the device side; null when unknown.
+export interface DeviceMacAddress {
+  hardware_id: string | null;
+  mac: string | null;
+}
+
+/// Result of `wake_device` — how many Wake-on-LAN packets went out.
+export interface WakeResult {
+  sent: number;
+}
+
 /// What the device said about being a TV. Distinct from DeviceType, whose
 /// "unknown" only means "no catalog match" — see engine/detection.rs.
 export type TvEvidence = "tv" | "not_tv" | "unknown";
@@ -600,6 +611,9 @@ export interface SavedDevice {
   /// or manufacturer now answering at this row's address -- without ever
   /// upgrading the match to "verified".
   fingerprint?: DeviceFingerprint;
+  /// Valid unicast MAC of the interface this TV was reached on (only kept when
+  /// `hardwareId` is present), used for best-effort Wake-on-LAN on explicit connect.
+  mac?: string;
   /// ISO timestamp of the last successful connect, for "last used" copy.
   lastUsed: string;
 }

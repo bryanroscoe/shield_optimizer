@@ -68,11 +68,11 @@
     if (intent !== "launch" || savedDevices.length === 0) return;
     step = "reconnect";
     if (shouldAutoDialSavedDevices(savedDevices, autoConnectEnabled())) {
-      attemptReconnect(savedDevices[0]);
+      attemptReconnect(savedDevices[0], false);
     }
   });
 
-  async function attemptReconnect(d: SavedDevice) {
+  async function attemptReconnect(d: SavedDevice, allowWake = true) {
     if (connectingKey) return;
     const attempt = ++connectionAttempt;
     reconnectError = "";
@@ -80,7 +80,11 @@
     connectingKey = savedDeviceKey(d);
     connectingName = d.name;
     try {
-      const r = await session.connectSaved(d, (generation) => (pendingConnectGeneration = generation));
+      const r = await session.connectSaved(
+        d,
+        (generation) => (pendingConnectGeneration = generation),
+        { allowWake },
+      );
       // Cancelled attempts resolve later; ignore them.
       if (attempt !== connectionAttempt) return;
       if (r.ok) {
@@ -246,7 +250,7 @@
     if (!row.savedTarget) return;
     leaveScan();
     step = "reconnect";
-    attemptReconnect(row.savedTarget);
+    attemptReconnect(row.savedTarget, true);
   }
 
   function openDashboard() {
@@ -454,7 +458,7 @@
         <button
           class="device"
           class:dialing={connectingKey === savedDeviceKey(d)}
-          onclick={() => attemptReconnect(d)}
+          onclick={() => attemptReconnect(d, true)}
           disabled={connectingKey !== ""}
         >
           <span class="device-icon"><span class="msr">{d.deviceType === "shield" ? "cast" : "tv"}</span></span>

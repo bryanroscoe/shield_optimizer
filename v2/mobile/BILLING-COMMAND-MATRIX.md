@@ -38,6 +38,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `list_devices` | Free | `../crates/core/src/commands/devices.rs` | `src/lib/session.svelte.ts` |
 | `device_profile` | Free | `../crates/core/src/commands/devices.rs` | No direct API caller |
 | `rename_device` | Free | `../crates/core/src/commands/devices.rs` | `src/screens/Devices.svelte` |
+| `device_mac_address` | Free | `../crates/core/src/commands/mac_address.rs` | `src/lib/session.svelte.ts` |
+| `wake_device` | Free | `../crates/core/src/commands/wake.rs` | `src/lib/session.svelte.ts` |
 | `health_report` | Free | `../crates/core/src/commands/health.rs` | `src/lib/session.svelte.ts` |
 | `media_report` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |
 | `resource_sample` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |

@@ -32,6 +32,7 @@ import type {
   CurrentDisplayScaling,
   CurrentLauncher,
   Device,
+  DeviceMacAddress,
   DeviceReport,
   DeviceType,
   DiscoveryResult,
@@ -77,6 +78,7 @@ import type {
   InstallApkResult,
   UploadConflict,
   UploadOutcome,
+  WakeResult,
 } from "./types";
 
 type PackageState = "enabled" | "disabled" | "missing";
@@ -152,6 +154,10 @@ export const api = {
   listDevices: () => call<Device[]>("list_devices"),
   deviceProfile: (serial: string) =>
     call<Device>("device_profile", { serial }),
+  deviceMacAddress: (serial: string, host: string | null) =>
+    call<DeviceMacAddress>("device_mac_address", { serial, host }),
+  wakeDevice: (mac: string, host: string | null) =>
+    call<WakeResult>("wake_device", { mac, host }),
 
   // ---- Health / catalog ----
   healthReport: (serial: string) =>

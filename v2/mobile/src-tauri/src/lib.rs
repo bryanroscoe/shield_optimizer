@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
-    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, optimize, reboot,
-    recovery, screenshot, shell, snapshot, telemetry, tuning, AppState,
+    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, mac_address,
+    optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning, wake, AppState,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -371,6 +371,8 @@ pub fn run() {
             devices::list_devices,
             devices::device_profile,
             devices::rename_device,
+            mac_address::device_mac_address,
+            wake::wake_device,
             health::health_report,
             health::media_report,
             health::resource_sample,

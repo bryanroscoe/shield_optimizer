@@ -154,6 +154,10 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       return null;
     case "wireless_status":
       return { connected: true, serial: SERIAL, host: HOST };
+    case "device_mac_address":
+      return { hardware_id: "0323220012345", mac: "00:04:4b:8c:21:5e" };
+    case "wake_device":
+      return { sent: 2 };
     // `?network=cellular_only` previews the mobile-data warning.
     case "phone_network": {
       const wanted = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("network");

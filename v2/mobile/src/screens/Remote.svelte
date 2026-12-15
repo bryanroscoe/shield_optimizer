@@ -292,6 +292,25 @@
     sendKey("power");
   }
 
+  async function wakeTv() {
+    if (session.isConnected) {
+      sendKey("wakeup");
+      return;
+    }
+    if (!session.connectedDevice || destroyed) {
+      remoteMessage = "Not connected to a TV.";
+      return;
+    }
+    const woke = await session.wakeCurrentSavedTv();
+    if (destroyed) return;
+    if (woke) {
+      remoteMessage = "Sent Wake-on-LAN packet to the TV.";
+      void session.reconnect({ allowWake: false });
+    } else {
+      remoteMessage = "The TV isn't responding, and no MAC address is saved to wake it.";
+    }
+  }
+
   // A queued Settings press runs only on the exact connection it was pressed on.
   function onConnection(target: { serial: string; generation: number }): boolean {
     return !destroyed && session.isConnected && session.serial === target.serial && session.generation === target.generation;
@@ -622,7 +641,7 @@
       <button class="control-btn" onclick={openSettings} aria-label="Settings">
         <span class="msr">settings</span>
       </button>
-      <button class="control-btn" onclick={() => sendKey("wakeup")} aria-label="Wake the TV">
+      <button class="control-btn" onclick={wakeTv} aria-label="Wake the TV">
         <span class="msr">light_mode</span>
       </button>
       <button class="control-btn danger" onclick={() => (powerConfirm = true)} aria-label="Power">

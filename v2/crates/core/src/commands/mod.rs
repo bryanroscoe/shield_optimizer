@@ -25,6 +25,7 @@ pub mod state;
 pub mod telemetry;
 pub mod tuning;
 mod verification;
+pub mod wake;
 
 pub use license::license_info;
 pub use state::AppState;
