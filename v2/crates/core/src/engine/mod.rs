@@ -19,6 +19,8 @@ pub mod log_redact;
 pub mod logcat;
 pub mod media;
 pub mod optimize;
+pub mod remote_keys;
+pub mod remote_links;
 pub mod safety;
 pub mod snapshot;
 pub mod support;

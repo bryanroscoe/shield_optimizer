@@ -15,6 +15,8 @@ mod export_commands;
 mod file_commands;
 mod import_commands;
 mod play_billing;
+mod remote2_commands;
+mod remote2_manager;
 mod remote_lifecycle;
 mod scrcpy_resource;
 mod wireless_adb;
@@ -319,6 +321,7 @@ pub fn run() {
                         auth_reports.record_diagnostic(reason, None, once.as_deref(), Diag { auth: Some(auth), ..Default::default() });
                     }),
             );
+            let remote2_manager = remote2_manager::Remote2Manager::new(data_dir.clone());
             let state = AppState::new(wireless.clone(), app_lists, data_dir)
                 .with_known_names(loader::load_known_names())
                 .with_entitlement(entitlement)
@@ -330,6 +333,7 @@ pub fn run() {
             app.manage(state);
             spawn_support_refresh(app.handle().clone());
             app.manage(MobileState { wireless });
+            app.manage(remote2_manager);
             app.manage(remote_lifecycle::RemoteLifecycle::default());
             app.manage(export_commands::ExportGate::default());
             app.manage(import_commands::ImportStore::default());
@@ -454,6 +458,21 @@ pub fn run() {
             telemetry::dismiss_telemetry_notice,
             telemetry::telemetry_action,
             telemetry::telemetry_error,
+            remote2_commands::remote2_discover,
+            remote2_commands::remote2_list_saved,
+            remote2_commands::remote2_pair_start,
+            remote2_commands::remote2_pair_finish,
+            remote2_commands::remote2_pair_cancel,
+            remote2_commands::remote2_connect,
+            remote2_commands::remote2_disconnect,
+            remote2_commands::remote2_status,
+            remote2_commands::remote2_send_key,
+            remote2_commands::remote2_send_text,
+            remote2_commands::remote2_launch_app,
+            remote2_commands::remote2_rename,
+            remote2_commands::remote2_forget,
+            remote2_commands::remote2_verify_adb_link,
+            remote2_commands::remote2_take_launch_target,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ATV Optimizer mobile application")

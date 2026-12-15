@@ -1,0 +1,70 @@
+// Reference protocol summary for Google Polo pairing over TLS (TCP 6467).
+// Derived from Google's open Polo pairing protocol specification (Apache-2.0).
+// Kept for reference and fixture verification; hand-coded in src/proto/pairing.rs.
+
+syntax = "proto2";
+
+package polo;
+
+message OuterMessage {
+  enum Status {
+    STATUS_OK = 200;
+    STATUS_ERROR = 400;
+    STATUS_BAD_CONFIGURATION = 401;
+    STATUS_BAD_SECRET = 402;
+  }
+
+  optional uint32 protocol_version = 1;
+  optional Status status = 2;
+
+  optional PairingRequest pairing_request = 10;
+  optional PairingRequestAck pairing_request_ack = 11;
+  optional Options options = 20;
+  optional Configuration configuration = 30;
+  optional ConfigurationAck configuration_ack = 31;
+  optional Secret secret = 40;
+  optional SecretAck secret_ack = 41;
+}
+
+message PairingRequest {
+  optional string service_name = 1;
+  optional string client_name = 2;
+}
+
+message PairingRequestAck {
+  optional string server_name = 1;
+}
+
+message Options {
+  enum RoleType {
+    ROLE_TYPE_INPUT = 1;
+    ROLE_TYPE_OUTPUT = 2;
+  }
+
+  repeated Encoding input_encodings = 1;
+  repeated Encoding output_encodings = 2;
+  optional RoleType preferred_role = 3;
+
+  message Encoding {
+    enum EncodingType {
+      ENCODING_TYPE_HEXADECIMAL = 3;
+    }
+    optional EncodingType type = 1;
+    optional uint32 symbol_length = 2;
+  }
+}
+
+message Configuration {
+  optional Options.Encoding encoding = 1;
+  optional Options.RoleType client_role = 2;
+}
+
+message ConfigurationAck {}
+
+message Secret {
+  optional bytes secret = 1;
+}
+
+message SecretAck {
+  optional bytes secret = 1;
+}

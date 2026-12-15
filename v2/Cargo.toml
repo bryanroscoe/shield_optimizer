@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/atv-remote2",
     "crates/core",
     "crates/direct-adb",
     "crates/e2e-server",

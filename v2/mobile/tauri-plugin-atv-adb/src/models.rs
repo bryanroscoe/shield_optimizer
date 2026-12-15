@@ -126,6 +126,35 @@ pub(crate) struct DiscoverResponse {
     pub devices: Vec<DiscoveredAdbDevice>,
 }
 
+/// An Android TV Remote Protocol v2 service advertised on the local network (`_androidtvremote2._tcp.`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredRemoteTv {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub service: String,
+}
+
+#[cfg(mobile)]
+#[derive(Debug, Deserialize)]
+pub(crate) struct DiscoverRemoteResponse {
+    pub devices: Vec<DiscoveredRemoteTv>,
+}
+
+/// One-shot launch target captured from Android launcher shortcuts or intents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchTarget {
+    pub mode: String,
+    pub remote_id: Option<String>,
+}
+
+#[cfg(mobile)]
+#[derive(Debug, Deserialize)]
+pub(crate) struct LaunchTargetResponse {
+    pub target: Option<LaunchTarget>,
+}
+
 #[cfg(mobile)]
 #[derive(Serialize)]
 pub(crate) struct WatchNetworkPayload {
