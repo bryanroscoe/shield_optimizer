@@ -79,6 +79,10 @@ axmldecoder = "0.5"
 # "scan found nothing" report. Addresses and names never leave the process.
 if-addrs = "0.15"
 
+# Private staging copy of a picked launcher APK, so the verified bytes are
+# the installed bytes.
+tempfile = "3"
+
 # Sends the Local Network probe out of a chosen interface (IP_MULTICAST_IF).
 # Already in the tree through tokio.
 [target.'cfg(target_os = "macos")'.dependencies]
