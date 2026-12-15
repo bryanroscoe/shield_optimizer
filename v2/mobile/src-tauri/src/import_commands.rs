@@ -1689,11 +1689,16 @@ mod tests {
             &[("base.apk", b"a"), ("split.apk", b"b")],
         );
         let tv = Arc::new(Tv::new());
-        let state = state(Arc::clone(&tv) as Arc<dyn AdbDriver>, root.path());
-        let res =
-            install_verified_launcher_apk_impl(&state, &store, "TV", "com.spocky.projengmenu", &id)
-                .await
-                .unwrap();
+        let app_state = state(Arc::clone(&tv), root.path());
+        let res = install_verified_launcher_apk_impl(
+            &app_state,
+            &store,
+            "TV",
+            "com.spocky.projengmenu",
+            &id,
+        )
+        .await
+        .unwrap();
         assert!(!res.ok);
         assert!(res.message.contains("single official launcher APK"));
         assert!(tv.calls().is_empty());
@@ -1705,11 +1710,16 @@ mod tests {
             &[("bad.apk", b"not a zip")],
         );
         let tv = Arc::new(Tv::new());
-        let state = state(Arc::clone(&tv) as Arc<dyn AdbDriver>, root.path());
-        let res =
-            install_verified_launcher_apk_impl(&state, &store, "TV", "com.spocky.projengmenu", &id)
-                .await
-                .unwrap();
+        let app_state = state(Arc::clone(&tv), root.path());
+        let res = install_verified_launcher_apk_impl(
+            &app_state,
+            &store,
+            "TV",
+            "com.spocky.projengmenu",
+            &id,
+        )
+        .await
+        .unwrap();
         assert!(!res.ok);
         assert!(
             res.message.contains("not a readable APK"),
