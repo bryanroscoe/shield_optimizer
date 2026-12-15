@@ -1125,6 +1125,7 @@ mod tests {
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: Vec::new(),
+                fire_os: None,
             }],
             ..NO_LAUNCHERS.clone()
         };
@@ -1205,6 +1206,7 @@ mod tests {
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: vec![helper.into()],
+                fire_os: None,
             }],
             transient_home_holders: vec![helper.into()],
             ..NO_LAUNCHERS.clone()

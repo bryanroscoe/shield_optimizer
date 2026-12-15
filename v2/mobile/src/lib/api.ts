@@ -297,6 +297,28 @@ export const api = {
   /// The explicit, confirmed step that hands Home from stock to `target`. Pro.
   disableStockLauncher: (serial: string, target: string) =>
     call<SetLauncherResult>("disable_stock_launcher", { serial, target }),
+  /// Fire OS detection and accessibility-service launcher state. Free.
+  fireOsLauncherStatus: (serial: string) =>
+    call<import("./types").FireOsLauncherStatus>("fire_os_launcher_status", { serial }),
+  /// Enable a supported launcher's accessibility service on Fire OS. Pro.
+  enableFireOsLauncher: (serial: string, pkg: string) =>
+    call<import("./types").FireOsLauncherActionResult>("enable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
+  /// Turn off a launcher's Fire OS accessibility service (undo). Free.
+  disableFireOsLauncher: (serial: string, pkg: string) =>
+    call<import("./types").FireOsLauncherActionResult>("disable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
+  /// Verify and install a staged Fire OS launcher APK on the TV. Free.
+  installVerifiedLauncherApk: (serial: string, pkg: string, batch: string) =>
+    call<import("./types").InstallApkResult>("install_verified_launcher_apk", {
+      serial,
+      package: pkg,
+      batch,
+    }),
 
   // ---- Tweaks (5.1) — writes are Pro (TweaksWrite) ----
   getTweaks: (serial: string) => call<TweaksState>("get_tweaks", { serial }),

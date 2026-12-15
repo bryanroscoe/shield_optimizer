@@ -365,6 +365,33 @@
       ]
     },
     {
+      "command": "fire_os_launcher_status",
+      "api": "fireOsLauncherStatus",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
+      "command": "enable_fire_os_launcher",
+      "api": "enableFireOsLauncher",
+      "gate": "LauncherTakeover",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
+      "command": "disable_fire_os_launcher",
+      "api": "disableFireOsLauncher",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
       "command": "force_stop",
       "api": "forceStop",
       "gate": "Free",
@@ -903,6 +930,7 @@
       "backend": "src-tauri/src/import_commands.rs",
       "callers": [
         "src/screens/Files.svelte",
+        "src/screens/Launcher.svelte",
         "src/screens/Sideload.svelte"
       ]
     },
@@ -913,6 +941,7 @@
       "backend": "src-tauri/src/import_commands.rs",
       "callers": [
         "src/screens/Files.svelte",
+        "src/screens/Launcher.svelte",
         "src/screens/Sideload.svelte"
       ]
     },
@@ -950,6 +979,15 @@
       "backend": "src-tauri/src/import_commands.rs",
       "callers": [
         "src/screens/Sideload.svelte"
+      ]
+    },
+    {
+      "command": "install_verified_launcher_apk",
+      "api": "installVerifiedLauncherApk",
+      "gate": "Free",
+      "backend": "src-tauri/src/import_commands.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
       ]
     },
     {

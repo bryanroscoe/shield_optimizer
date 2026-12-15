@@ -219,6 +219,18 @@ export const api = {
     invoke<SetHomeAnyResult>("set_home_any", { serial, package: pkg, activity }),
   disableStockLauncher: (serial: string, target: string) =>
     invoke<SetLauncherResult>("disable_stock_launcher", { serial, target }),
+  fireOsLauncherStatus: (serial: string) =>
+    invoke<import("$lib/types").FireOsLauncherStatus>("fire_os_launcher_status", { serial }),
+  enableFireOsLauncher: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").FireOsLauncherActionResult>("enable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
+  disableFireOsLauncher: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").FireOsLauncherActionResult>("disable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
 
   takeScreenshot: (serial: string) =>
     invoke<ScreenshotResult>("take_screenshot", { serial }),
@@ -303,6 +315,12 @@ export const api = {
 
   installApk: (serial: string, apkPath: string, reinstall = true) =>
     invoke<InstallApkResult>("install_apk", { serial, apkPath, reinstall }),
+  installVerifiedLauncherApk: (serial: string, pkg: string, apkPath: string) =>
+    invoke<InstallApkResult>("install_verified_launcher_apk", {
+      serial,
+      package: pkg,
+      apkPath,
+    }),
   backupApk: (serial: string, pkg: string, destDir: string) =>
     invoke<BackupApkResult>("backup_apk", { serial, package: pkg, destDir }),
   cloneApp: (sourceSerial: string, targetSerial: string, pkg: string) =>

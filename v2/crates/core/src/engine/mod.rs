@@ -6,6 +6,7 @@
 //! through the ADB driver.
 
 pub mod apk_abis;
+pub mod apk_verify;
 pub mod app_lists;
 pub mod app_review;
 pub mod bug_report;
@@ -27,12 +28,20 @@ pub mod telemetry_diag;
 pub mod types;
 
 pub use app_lists::{AppList, AppListBundle};
-pub use detection::{detect_device_type, is_fire_tv, tv_evidence, DeviceType, TvEvidence};
+pub use detection::{
+    detect_device_type, fire_os_evidence, is_fire_tv, tv_evidence, DeviceType, FireOsEvidence,
+    TvEvidence, AMAZON_LAUNCHER_PACKAGE,
+};
 pub use diagnostics::{format_diagnostics, DeviceDiagnostics, DiagnosticsInput};
 pub use launcher::{
-    home_keep_reason, is_last_enabled_home_handler, is_valid_package_name, launcher_rows,
-    may_be_home_handler, paired_transient_holders, pick_current_home, plan_home_safe_disables,
-    HomeKeepReason, HomeReading, LauncherCatalog, LauncherEntry, LauncherStatus,
+    active_fire_os_launcher, add_accessibility_service, components_match,
+    format_accessibility_services, home_keep_reason, is_last_enabled_home_handler,
+    is_valid_component_name, is_valid_package_name, launcher_rows, may_be_home_handler,
+    normalize_component_name, paired_transient_holders, parse_accessibility_enabled,
+    parse_accessibility_services, pick_current_home, plan_home_safe_disables,
+    remove_accessibility_service, should_restore_accessibility_disabled, system_accessibility_use,
+    FireOsLauncherConfig, HomeKeepReason, HomeReading, LauncherCatalog, LauncherEntry,
+    LauncherStatus, SystemAccessibilityUse, SYSTEM_ACCESSIBILITY_FEATURES,
 };
 pub use media::{
     build_capabilities, parse_media_codecs, surround_mode, video_formats, AudioPassthrough,

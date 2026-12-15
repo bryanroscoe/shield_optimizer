@@ -57,6 +57,10 @@ pub fn allowed(command: &str) -> bool {
             | "set_home_any"
             | "disable_stock_launcher"
             | "disable_setup_helper"
+            // Reads props/packages and updates secure accessibility settings on the simulator.
+            | "fire_os_launcher_status"
+            | "enable_fire_os_launcher"
+            | "disable_fire_os_launcher"
             | "disable_package"
             | "enable_package"
             | "force_stop"
@@ -91,6 +95,7 @@ pub fn allowed(command: &str) -> bool {
             | "launch_app"
             | "find_remote"
             | "install_apk"
+            | "install_verified_launcher_apk"
             | "list_apks_in_folder"
             | "inspect_apk"
             | "backup_apk"

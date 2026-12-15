@@ -71,6 +71,83 @@ async fn install_apk_impl(
     })
 }
 
+/// `install_verified_launcher_apk` — Fire OS launcher sideload path.
+/// Copies the picked APK into an app-private staging file, verifies that copy's
+/// package id and APK Signature Scheme v2/v3 signing certificate against the
+/// pinned digest in `launchers.json`, and installs the same copy, so the file
+/// can't change between the check and the install. The copy is deleted
+/// afterwards. On any mismatch, nothing is installed.
+#[tauri::command]
+pub async fn install_verified_launcher_apk(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    apk_path: String,
+) -> Result<InstallApkResult, String> {
+    install_verified_launcher_apk_impl(state.inner(), &serial, &package, &apk_path).await
+}
+
+pub async fn install_verified_launcher_apk_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    apk_path: &str,
+) -> Result<InstallApkResult, String> {
+    let refused = |message: String| {
+        Ok(InstallApkResult {
+            ok: false,
+            path: apk_path.to_string(),
+            message,
+            hint: None,
+        })
+    };
+    let source = PathBuf::from(apk_path);
+    if !source.is_file() {
+        return refused("APK file does not exist. Nothing was installed.".to_string());
+    }
+
+    let staging_dir = state.data_dir.join("sideload-staging");
+    let verify_pkg = package.to_string();
+    let staged = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut staged = tempfile::Builder::new()
+            .prefix("launcher-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the APK: {e}. Nothing was installed."))?;
+        std::io::copy(&mut picked, staged.as_file_mut())
+            .and_then(|_| staged.as_file_mut().sync_all())
+            .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
+        let verified = atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            staged.path(),
+            &verify_pkg,
+        );
+        Ok::<_, String>((staged, verified))
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}"))?;
+
+    let (staged, verified) = match staged {
+        Ok(pair) => pair,
+        Err(reason) => return refused(reason),
+    };
+    if let Err(reason) = verified {
+        return refused(reason);
+    }
+
+    let staged_path = staged.path().to_string_lossy().into_owned();
+    let mut result = install_apk_impl(state, serial, &staged_path, Some(true)).await;
+    if let Ok(r) = result.as_mut() {
+        r.path = apk_path.to_string();
+    }
+    // `staged` is deleted when it drops here.
+    drop(staged);
+    result
+}
+
 /// Real `adb install` exits 1 on `Failure [INSTALL_FAILED_*]`, and both
 /// drivers report that as `NonZeroExit`. It is the install's answer, so it
 /// becomes a failed output the hint decoder reads, not a bare error.
@@ -621,5 +698,36 @@ mod tests {
             .unwrap();
         assert!(!installed.ok);
         assert!(calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn verified_launcher_apk_refuses_invalid_or_unpinned_apk_without_calling_adb() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("bogus.apk");
+        std::fs::write(&file, b"not a valid apk").unwrap();
+        let (mut state, calls) = mock_state(result("Success", "", Some(0)));
+        state.data_dir = temp.path().join("data");
+        let res = super::install_verified_launcher_apk_impl(
+            &state,
+            "mock-tv",
+            "com.spocky.projengmenu",
+            file.to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("not a readable APK"),
+            "{}",
+            res.message
+        );
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "refused APK must never reach adb install"
+        );
+        // The private copy is gone afterwards.
+        let staging = state.data_dir.join("sideload-staging");
+        let left = std::fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0);
+        assert_eq!(left, 0, "staged APK copy must be deleted");
     }
 }
