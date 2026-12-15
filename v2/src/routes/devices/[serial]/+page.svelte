@@ -237,6 +237,9 @@
   let currentLauncher = $state<CurrentLauncher | null>(null);
   let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
   let isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  // Unread accessibility settings claim nothing: no launcher is current, and
+  // only the free Turn off is offered.
+  let fireOsReadable = $derived(fireOsStatus?.settings_readable === true);
   // With Home unknown (unread, or the TV named none), any stock row could be
   // the only Home screen, so stock Disable stays off.
   let stockDisableBlocked = $derived(!currentLauncher?.package);
@@ -1707,7 +1710,7 @@
       if (r.ok) {
         launcherSetResult = {
           package: entry.package,
-          message: `${entry.name} verified and installed. Use "Use as Home" when you're ready to enable its accessibility service.`,
+          message: `${entry.name} verified and installed. Use Turn on when you're ready to turn on its accessibility service.`,
         };
         await loadLauncher();
         invalidateDeviceCaches();
@@ -3085,6 +3088,13 @@
               </p>
             </HelpTip>
           </div>
+          {#if !fireOsReadable && !launcherLoading}
+            <div class="callout callout-warn launcher-fire-os-unreadable" role="alert">
+              <Icon name="warning" size={16} />
+              <span>Couldn't read this TV's accessibility settings, so the active launcher is unknown.</span>
+              <button class="callout-link" onclick={() => loadLauncher()}>Retry</button>
+            </div>
+          {/if}
         {/if}
         {#if launchers.length === 0 && !launcherLoading}
           <p class="muted">No launchers loaded.</p>
@@ -3094,9 +3104,9 @@
           </div>
           <ul class="launcher-list">
             {#each launchers as l}
-              {@const isFireOsActive = isFireOs && fireOsStatus?.active_launcher === l.entry.package}
+              {@const isFireOsActive = isFireOs && fireOsReadable && fireOsStatus?.active_launcher === l.entry.package}
               {@const isCurrent = isFireOs
-                ? (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
+                ? fireOsReadable && (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
                 : currentLauncher?.package === l.entry.package}
               {@const busy = launcherActionBusy === l.entry.package}
               {@const stockBlocked = !isFireOs && l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
@@ -3158,7 +3168,7 @@
                           disabled={launcherActionBusy !== null}
                           title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
                         >{busy ? "Installing…" : "Install APK…"}</button>
-                      {:else if isFireOsActive}
+                      {:else if isFireOsActive || !fireOsReadable}
                         <button
                           class="small-action subtle"
                           onclick={() => turnOffFireOsLauncher(l.entry)}
@@ -3179,7 +3189,7 @@
                           onclick={() => enableFireOsLauncher(l.entry)}
                           disabled={launcherActionBusy !== null}
                           title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
-                        >{busy ? "Enabling…" : "Use as Home"}</button>
+                        >{busy ? "Turning on…" : "Turn on"}</button>
                       {/if}
                     {:else}
                       <span class="muted small">No Fire OS profile</span>
@@ -3333,7 +3343,9 @@
               <div class="foot-card" data-tip="Catalog launcher active via Fire OS accessibility service">
                 <span class="foot-label">Active launcher (accessibility)</span>
                 <span class="mono foot-value">
-                  {fireOsStatus?.active_launcher ?? "Amazon TV Launcher (stock)"}
+                  {fireOsReadable
+                    ? (fireOsStatus?.active_launcher ?? "Amazon TV Launcher (stock)")
+                    : "Couldn't read"}
                 </span>
               </div>
             {:else}

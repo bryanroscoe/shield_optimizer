@@ -39,6 +39,9 @@
   let current = $state<CurrentLauncher | null>(null);
   let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
   const isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  // Unread accessibility settings claim nothing: no launcher is active, and
+  // only the free Turn off is offered.
+  const fireOsReadable = $derived(fireOsStatus?.settings_readable === true);
   let fireOsConfirm = $state<LauncherStatus | null>(null);
   // null until the check answers; the warning only renders on a real `true`.
   let channelDisabled = $state<boolean | null>(null);
@@ -557,7 +560,7 @@
       if (!valid(serial, connection)) return;
       if (res.ok) {
         showToast(
-          `${l.entry.name} verified and installed. Tap Use as Home to enable its accessibility service.`,
+          `${l.entry.name} verified and installed. Tap Turn on when you're ready to turn on its accessibility service.`,
           "success",
         );
       } else {
@@ -808,7 +811,17 @@
   {:else}
     <div class="launcher-content">
       <!-- Active home screen -->
-      {#if isFireOs}
+      {#if isFireOs && !fireOsReadable}
+        <div class="active-card unknown">
+          <div class="active-icon"><span class="msr">error</span></div>
+          <div class="active-body">
+            <span class="active-eyebrow">Active launcher (Fire OS)</span>
+            <span class="active-name">Couldn't read the accessibility settings</span>
+            <span class="active-hint">The active launcher is unknown. Turn off still works.</span>
+          </div>
+          <button class="l-btn" disabled={anyBusy} onclick={() => load()}>Retry</button>
+        </div>
+      {:else if isFireOs}
         {@const fireActive = fireOsStatus?.active_launcher ?? null}
         <div class="active-card">
           <div class="active-icon"><span class="msr">home</span></div>
@@ -824,14 +837,6 @@
             </span>
           </div>
           <span class="default-badge">{fireActive ? "SERVICE" : "STOCK"}</span>
-        </div>
-
-        <div class="callout accent" role="status">
-          <span class="msr">info</span>
-          <span class="callout-text">
-            Fire OS keeps Amazon's launcher enabled. Supported launchers use an accessibility
-            service instead.
-          </span>
         </div>
       {:else}
         <div class="active-card" class:unknown={activeLabel === ""}>
@@ -860,6 +865,16 @@
         </div>
       {/if}
 
+      {#if isFireOs}
+        <div class="callout accent" role="status">
+          <span class="msr">info</span>
+          <span class="callout-text">
+            Fire OS keeps Amazon's launcher enabled. Supported launchers use an accessibility
+            service instead.
+          </span>
+        </div>
+      {/if}
+
       {#if channelDisabled}
         <div class="callout amber">
           <span class="msr">warning</span>
@@ -878,9 +893,9 @@
       {:else}
         <div class="launcher-list">
           {#each launchers as l (l.entry.package)}
-            {@const isFireOsActive = isFireOs && fireOsStatus?.active_launcher === l.entry.package}
+            {@const isFireOsActive = isFireOs && fireOsReadable && fireOsStatus?.active_launcher === l.entry.package}
             {@const isActive = isFireOs
-              ? (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
+              ? fireOsReadable && (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
               : l.entry.package === currentPkg}
             {@const busy = busyPkg === l.entry.package}
             {@const sites = sourceSites(l.entry)}
@@ -932,13 +947,13 @@
                     <button class="l-btn install" disabled={anyBusy} onclick={() => installFireOsApk(l)}>
                       <span class="msr">download</span>Install APK
                     </button>
-                  {:else if isFireOsActive}
+                  {:else if isFireOsActive || !fireOsReadable}
                     <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
                       Turn off
                     </button>
                   {:else}
                     <button class="l-btn set" disabled={anyBusy} onclick={() => (fireOsConfirm = l)}>
-                      Use as Home
+                      Turn on
                       {#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
                     </button>
                   {/if}

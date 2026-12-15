@@ -80,6 +80,34 @@ async function tiersOnTheDeviceList({ browser, base }) {
   await page.close();
 }
 
+// Fire OS with unreadable accessibility settings: nothing is marked current,
+// the free Turn off stays, Turn on isn't offered, and Retry reads again.
+async function fireOsUnreadableSettings({ browser, base }) {
+  const page = await newPage(browser, ["fireTv", "fireTvProjectivyInstalled", "fireOsSettingsUnreadable"]);
+  await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
+  await page.getByRole("tab", { name: "Launcher" }).click();
+  const panel = page.locator("#tabpanel-launcher");
+  const unreadable = panel.locator(".launcher-fire-os-unreadable");
+  await unreadable.waitFor();
+  assert.match(await unreadable.innerText(), /Couldn't read this TV's accessibility settings/);
+  assert.equal(await panel.locator(".launcher-list li.is-current").count(), 0, "no launcher is marked current");
+  assert.equal(await panel.locator(".launcher-list .tag", { hasText: "ACTIVE" }).count(), 0);
+  const projectivy = panel.locator(".launcher-list li").filter({ hasText: "com.spocky.projengmenu" });
+  assert.equal(await projectivy.getByRole("button", { name: "Turn off" }).count(), 1, "the free undo stays reachable");
+  assert.equal(await projectivy.getByRole("button", { name: "Turn on" }).count(), 0, "no Turn on from a failed read");
+  assert.match(await panel.locator(".launcher-foot").innerText(), /Couldn't read/);
+
+  // Once the settings read, Retry shows the real state with Turn on.
+  await page.evaluate(() => localStorage.removeItem("shieldopt.demo.fireOsSettingsUnreadable"));
+  await unreadable.getByRole("button", { name: "Retry" }).click();
+  await unreadable.waitFor({ state: "detached" });
+  assert.equal(await projectivy.getByRole("button", { name: "Turn on" }).count(), 1);
+  assert.equal(await projectivy.getByRole("button", { name: "Turn off" }).count(), 0);
+  const stock = panel.locator(".launcher-list li").filter({ hasText: "com.amazon.tv.launcher" });
+  assert.equal(await stock.evaluate((el) => el.classList.contains("is-current")), true);
+  await page.close();
+}
+
 async function telemetrySetting({ browser, base }) {
   // First launch: a non-blocking notice, dismissed once.
   const page = await newPage(browser, ["telemetryNotice"]);
@@ -173,10 +201,11 @@ async function main() {
     browser = await chromium.launch();
     const base = serverURL(server);
     await tiersOnTheDeviceList({ browser, base });
+    await fireOsUnreadableSettings({ browser, base });
     await telemetrySetting({ browser, base });
     await errorsAndReports({ browser, base });
     console.log(
-      "Support tiers UI passed: compact supported Shield cards, warnings for other tiers, the not-supported banner on list and header (row still opens), the one-time report notice and the on-by-default switch (disabled when the build has no endpoint), and a failed connect shown with its code, Details and Copy details while the same code is reported.",
+      "Support tiers UI passed: compact supported Shield cards, warnings for other tiers, the not-supported banner on list and header (row still opens), Fire OS launcher rows that claim nothing when accessibility settings can't be read (free Turn off kept, Retry reads again), the one-time report notice and the on-by-default switch (disabled when the build has no endpoint), and a failed connect shown with its code, Details and Copy details while the same code is reported.",
     );
   } finally {
     await browser?.close().catch((e) => console.error("browser cleanup failed", e));

@@ -818,12 +818,14 @@ test("Fire OS hides stock disable and Play Store, verifies APK install, asks acc
     };
   });
 
+  const projectivyRow = page.locator(".launcher-row", { hasText: "Projectivy Launcher" });
+  const turnOn = projectivyRow.getByRole("button", { name: /^Turn on/ });
   await page.getByRole("button", { name: /Install APK/ }).click();
-  await page.getByRole("button", { name: /Use as Home/ }).waitFor();
+  await turnOn.waitFor();
   assert.equal(await count(page, "install_verified_launcher_apk"), 1);
 
-  // Use as Home opens explicit accessibility consent confirmation before enabling.
-  await page.getByRole("button", { name: /Use as Home/ }).click();
+  // Turn on opens explicit accessibility consent confirmation before enabling.
+  await turnOn.click();
   const dialog = page.getByRole("dialog", { name: "Turn on Projectivy Launcher?" });
   await dialog.waitFor();
   assert.match(
@@ -838,8 +840,69 @@ test("Fire OS hides stock disable and Play Store, verifies APK install, asks acc
 
   // Turn off invokes disable_fire_os_launcher (undo) and never touches Amazon's stock launcher.
   await page.getByRole("button", { name: "Turn off", exact: true }).click();
-  await page.getByRole("button", { name: /Use as Home/ }).waitFor();
+  await turnOn.waitFor();
   assert.equal(await count(page, "disable_fire_os_launcher"), 1);
   assert.equal(await count(page, "disable_stock_launcher"), 0);
   assert.equal(await count(page, "disable_launcher"), 0);
+});
+
+test("Fire OS with unreadable accessibility settings marks nothing active and keeps the free Turn off", async (t) => {
+  const AMAZON_STOCK = "com.amazon.tv.launcher";
+  const PROJECTIVY_FIRE = {
+    accessibility_service:
+      "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+    apk_signer_sha256: ["f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"],
+    release_url: "https://github.com/spocky/miproja1/releases",
+  };
+  const page = await open(t, {
+    launchers: [
+      row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+      row(PROJECTIVY, { entry: { name: "Projectivy Launcher", fire_os: PROJECTIVY_FIRE } }),
+    ],
+    current: AMAZON_STOCK,
+    fireOs: {
+      fire_os: "fire_os",
+      active_launcher: null,
+      accessibility_enabled: null,
+      enabled_services: [],
+      settings_readable: false,
+    },
+  });
+  await page.evaluate(() => { window.session.entitlement = "free"; });
+
+  await page.getByText("Couldn't read the accessibility settings").waitFor();
+  assert.equal(await page.locator(".launcher-row.active").count(), 0, "no launcher is marked active");
+  assert.equal(await page.locator(".l-active-tag", { hasText: "Active" }).count(), 0);
+  const projectivyRow = page.locator(".launcher-row", { hasText: "Projectivy Launcher" });
+  assert.equal(await projectivyRow.getByRole("button", { name: "Turn off", exact: true }).count(), 1);
+  assert.equal(await projectivyRow.getByRole("button", { name: /^Turn on/ }).count(), 0);
+  assert.equal(await page.locator(".pro-badge").count(), 0, "no Pro offer in place of the free undo");
+
+  // Turn off still works from the unknown state.
+  await page.evaluate(() => {
+    window.handlers.disable_fire_os_launcher = () => ({
+      ok: true,
+      message: "Turned off.",
+      active_launcher: null,
+      accessibility_enabled: false,
+      enabled_services: [],
+      diagnostics: [],
+    });
+  });
+  await projectivyRow.getByRole("button", { name: "Turn off", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_fire_os_launcher"));
+
+  // Retry reads again and shows the real state.
+  await page.evaluate(() => {
+    window.fireOs = {
+      fire_os: "fire_os",
+      active_launcher: null,
+      accessibility_enabled: false,
+      enabled_services: [],
+      settings_readable: true,
+    };
+  });
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await projectivyRow.getByRole("button", { name: /^Turn on/ }).waitFor();
+  assert.equal(await page.locator(".launcher-row.active", { hasText: "Amazon TV Launcher" }).count(), 1);
 });

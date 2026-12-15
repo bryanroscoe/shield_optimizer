@@ -671,8 +671,8 @@ function fireTvLaunchers(): LauncherStatus[] {
         other_sources: ["https://github.com/spocky/miproja1/releases"],
         fire_os: PROJECTIVY_FIRE_OS,
       },
-      installed: fireTvProjectivyInstalled,
-      enabled: fireTvProjectivyInstalled,
+      installed: fireTvProjectivyInstalled || demoFlag("fireTvProjectivyInstalled"),
+      enabled: fireTvProjectivyInstalled || demoFlag("fireTvProjectivyInstalled"),
       stock: false,
       other: false,
       setup_helper: false,
@@ -1258,6 +1258,17 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       // it once the package has been split off — not the whole component.
       return { package: "com.spocky.projengmenu", activity: ".MainActivity" };
     case "fire_os_launcher_status":
+      // `fireOsSettingsUnreadable`: Fire OS, but the accessibility settings
+      // couldn't be read.
+      if (String(args.serial ?? "") === fireTvDevice.serial && demoFlag("fireOsSettingsUnreadable")) {
+        return {
+          fire_os: "fire_os",
+          active_launcher: null,
+          accessibility_enabled: null,
+          enabled_services: [],
+          settings_readable: false,
+        };
+      }
       if (String(args.serial ?? "") === fireTvDevice.serial) {
         return {
           fire_os: "fire_os",
@@ -1302,7 +1313,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return {
         ok: true,
         message:
-          "Turned off Projectivy Launcher's accessibility service and restored accessibility_enabled to off.",
+          "Turned off Projectivy Launcher's accessibility service. Projectivy Launcher no longer replaces Amazon's home screen.",
         active_launcher: null,
         accessibility_enabled: false,
         enabled_services: [],
