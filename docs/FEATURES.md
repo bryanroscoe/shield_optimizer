@@ -286,7 +286,9 @@ A **"Custom..."** menu option lets the user type any package id (validated again
 
 Stock launchers handled (`$Script:StockLaunchers`): `com.google.android.tvlauncher`, `com.google.android.apps.tv.launcherx`, `com.google.android.leanbacklauncher`, `com.amazon.tv.launcher`.
 
-Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings`.
+Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings` (v2 also protects `com.amazon.tv.settings.v2` and core Fire OS packages including `com.amazon.tv.launcher`).
+
+> **v2 Fire OS note:** Because Fire OS ships without the Play Store and blocks disabling `com.amazon.tv.launcher`, v2 leaves Amazon's launcher enabled and untouched. Supported launchers in `launchers.json` (starting with Projectivy Launcher) are sideloaded from a user-picked APK verified against pinned signing certificate digests, and activated via the launcher's own accessibility service (`settings secure enabled_accessibility_services` + `accessibility_enabled`) with explicit user confirmation, read-back verification, and undo. This Fire OS path has not been tested on Fire TV hardware yet.
 
 ### 6.2 Setup wizard
 

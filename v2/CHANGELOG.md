@@ -22,6 +22,12 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+### Fire TV launcher support and safety guards (#499)
+
+- Desktop and Android: **Fire OS launcher switching via accessibility service (untested on Fire TV hardware).** On detected Fire OS devices (Amazon maker, `AFT*` model, or `com.amazon.tv.launcher` installed; unreadable stays unknown), the Launcher screen leaves Amazon's launcher enabled and untouched, links to the developer's official release page instead of the Play Store (the app never downloads APKs itself), verifies picked launcher APKs against pinned package IDs and APK Signature Scheme v2/v3 signing certificate SHA-256 digests before sideloading, and enables the launcher's accessibility service (starting with Projectivy Launcher) only after an explicit confirmation and read-back check. Undo removes only that component, leaves other accessibility services intact, and restores `accessibility_enabled` only if ATV Optimizer turned it on and no other services remain. Mobile keeps the Pro gate on enabling and keeps undo and APK install free. Fire TV stays **Not supported** until tested on hardware, and Snapshots do not capture accessibility settings.
+- Desktop and Android: **Fire OS safety guards and clearer protected-package messages.** `com.amazon.tv.launcher`, `com.amazon.tv.settings.v2`, `com.amazon.tv.settings.core`, `com.amazon.firehomestarter`, `com.amazon.tv.ime`, and `com.amazon.webview.chromium` are now on the do-not-disable list, and Fire OS `"Cannot disable/enable a protected package"` refusals during Optimize or app actions now show a clear explanation.
+- Desktop and Android: **Fire TV setup guide updated** with a note that newer Fire TVs running Vega OS aren't Android and can't be reached over ADB.
+
 ## v2-2.6.1 — 2026-12-15
 
 Maintenance release with multi-network and IPv6 discovery fixes, Linux built-in ADB and AppImage fixes, stronger boot-protection and Home-screen guards, 537 bundled CleanYourTV device lists, and the experimental screen view on Remote.

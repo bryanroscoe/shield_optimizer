@@ -212,6 +212,22 @@ of being labeled "ADB not found".
   stock. Disabling stock is the separate `disable_stock_launcher` command behind its own
   confirmed button. Both stay gated by `is_last_enabled_home_handler`, so the TV always keeps a
   Home screen.
+- **Fire OS launcher switching (#499, untested on Fire TV hardware).** Pure Fire OS detection
+  (`engine/detection.rs`: `fire_os_evidence`) checks manufacturer `Amazon`, model `AFT*`, or
+  `com.amazon.tv.launcher` installed, returning `Unknown` when unreadable. `launchers.json`
+  carries a `fire_os` block (currently Projectivy only) with its exact accessibility service
+  component, pinned APK signing certificate SHA-256 digest(s), and official release page URL.
+  The app never downloads APKs itself: the user picks the APK, `engine/apk_verify.rs` verifies
+  both `AndroidManifest.xml` package id and APK Signature Scheme v2/v3 signatures against the
+  pinned certificate digest before sideloading (`install_verified_launcher_apk`). Amazon's stock
+  launcher (`com.amazon.tv.launcher`) and core Fire OS packages (`com.amazon.tv.settings.v2`,
+  `com.amazon.tv.settings.core`, `com.amazon.firehomestarter`, `com.amazon.tv.ime`,
+  `com.amazon.webview.chromium`) are on `NEVER_DISABLE`. `enable_fire_os_launcher` appends only
+  the catalogued component to `enabled_accessibility_services` (preserving existing services),
+  sets `accessibility_enabled 1`, and reads both back; `disable_fire_os_launcher` removes only
+  that component and restores `accessibility_enabled 0` only when we turned it on and no other
+  services remain. Fire TV stays `not_supported` in `device-support.json` until hardware
+  evidence exists. Snapshots do not capture or restore accessibility settings.
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).

@@ -19,6 +19,7 @@
     HealthReport,
     LauncherStatus,
     CurrentLauncher,
+    FireOsLauncherStatus,
     AppEntry,
     SnapshotFile,
     SnapshotApplyPlan,
@@ -234,6 +235,8 @@
   // forever when a list is legitimately empty (e.g. zero snapshots).
   let launchersLoaded = $state(false);
   let currentLauncher = $state<CurrentLauncher | null>(null);
+  let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
+  let isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
   // With Home unknown (unread, or the TV named none), any stock row could be
   // the only Home screen, so stock Disable stays off.
   let stockDisableBlocked = $derived(!currentLauncher?.package);
@@ -758,16 +761,18 @@
     launcherLoading = true;
     launcherErr = null;
     try {
-      const [list, cur, chan] = await Promise.all([
+      const [list, cur, chan, fireOs] = await Promise.all([
         api.listLaunchers(context.serial),
         // An unreadable Home app still shows the list, with stock Disable off.
         api.currentLauncher(context.serial).catch(() => null),
         api.channelProviderDisabled(context.serial),
+        api.fireOsLauncherStatus(context.serial).catch(() => null),
       ]);
       if (!pageContextIsCurrent(context) || request !== launcherRequest) return false;
       launchers = list;
       currentLauncher = cur;
       channelDisabled = chan;
+      fireOsStatus = fireOs;
       return cur !== null;
     } catch (e) {
       if (pageContextIsCurrent(context) && request === launcherRequest) launcherErr = String(e);
@@ -1682,6 +1687,114 @@
     }
   }
 
+  async function installFireOsLauncherApk(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    const picked = await openDialog({
+      multiple: false,
+      filters: [{ name: "Android Package", extensions: ["apk"] }],
+      title: `Select official ${entry.name} APK`,
+    });
+    if (!picked || typeof picked !== "string" || !pageContextIsCurrent(context)) return;
+
+    launcherActionBusy = entry.package;
+    launcherProgress = "Verifying APK signature and installing";
+    try {
+      const r = await api.installVerifiedLauncherApk(context.serial, entry.package, picked);
+      if (!pageContextIsCurrent(context)) return;
+      if (r.ok) {
+        launcherSetResult = {
+          package: entry.package,
+          message: `${entry.name} verified and installed. Use "Use as Home" when you're ready to enable its accessibility service.`,
+        };
+        await loadLauncher();
+        invalidateDeviceCaches();
+      } else {
+        launcherSetResult = {
+          package: entry.package,
+          message: r.hint ? `${r.hint} (${r.message})` : r.message,
+        };
+      }
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
+  async function enableFireOsLauncher(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    const tierWarning = destructiveWarning(device?.support);
+    const question =
+      `Turn on ${entry.name}'s accessibility service on this Fire TV?\n\n` +
+      `An accessibility service can see what's on the TV screen. ${entry.name} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.\n\n` +
+      `You can turn this off here at any time.`;
+    if (
+      !(await confirmAction(tierWarning ? `${question}\n\n${tierWarning}` : question)) ||
+      !pageContextIsCurrent(context)
+    ) {
+      return;
+    }
+
+    launcherActionBusy = entry.package;
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    launcherDiagnosticsCopied = false;
+    launcherProgress = "Enabling accessibility service";
+    try {
+      const r = await api.enableFireOsLauncher(context.serial, entry.package);
+      if (!pageContextIsCurrent(context)) return;
+      launcherSetResult = { package: entry.package, message: r.message };
+      launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
+      await loadLauncher();
+      invalidateDeviceCaches();
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
+  async function turnOffFireOsLauncher(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    launcherActionBusy = entry.package;
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    launcherDiagnosticsCopied = false;
+    launcherProgress = "Turning off accessibility service";
+    try {
+      const r = await api.disableFireOsLauncher(context.serial, entry.package);
+      if (!pageContextIsCurrent(context)) return;
+      launcherSetResult = { package: entry.package, message: r.message };
+      launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
+      await loadLauncher();
+      invalidateDeviceCaches();
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
   /// Google TV's setup helper (Setup Wraith), whenever it is installed. A
   /// disabled one no longer answers the HOME query, so the backend reads it
   /// from the package lists and it stays a row either way.
@@ -2245,7 +2358,7 @@
     device = null; deviceErr = null;
     report = null; reportErr = null; reportLoading = false; reportLastRefreshed = null; memorySafety = {};
     memoryConfirmed = new Set();
-    launchers = []; launchersLoaded = false; currentLauncher = null; channelDisabled = null;
+    launchers = []; launchersLoaded = false; currentLauncher = null; fireOsStatus = null; channelDisabled = null;
     launcherErr = null; launcherActionMessage = ""; launcherSetResult = null;
     launcherActionBusy = null; launcherProgress = ""; launcherLoading = false; launcherDiagnostics = [];
     stopStorePoll(); storeOpened = null;
@@ -2948,6 +3061,31 @@
             Watching rows (Apple TV, Netflix, Disney+ and others) stay empty until you re-enable it.
           </div>
         {/if}
+        {#if isFireOs}
+          <div class="callout launcher-fire-os-callout" role="status">
+            <Icon name="info" size={16} />
+            <span>
+              Fire OS keeps Amazon's launcher enabled. Supported launchers use an accessibility
+              service instead.
+            </span>
+            <HelpTip label="How Fire OS launcher switching works">
+              <p>
+                Fire OS has no Play Store and blocks disabling Amazon's launcher, so ATV Optimizer
+                leaves Amazon's launcher untouched.
+              </p>
+              <p>
+                Download the official APK from the developer's release page, then install it here.
+                The app checks the APK's package name and signing certificate before installing and
+                never downloads APKs itself.
+              </p>
+              <p>
+                Turning on the launcher's accessibility service lets it open whenever Amazon's home
+                screen appears. This flow hasn't been tested on Fire TV hardware, and Snapshots
+                don't capture accessibility settings.
+              </p>
+            </HelpTip>
+          </div>
+        {/if}
         {#if launchers.length === 0 && !launcherLoading}
           <p class="muted">No launchers loaded.</p>
         {:else}
@@ -2956,9 +3094,12 @@
           </div>
           <ul class="launcher-list">
             {#each launchers as l}
-              {@const isCurrent = currentLauncher?.package === l.entry.package}
+              {@const isFireOsActive = isFireOs && fireOsStatus?.active_launcher === l.entry.package}
+              {@const isCurrent = isFireOs
+                ? (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
+                : currentLauncher?.package === l.entry.package}
               {@const busy = launcherActionBusy === l.entry.package}
-              {@const stockBlocked = l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
+              {@const stockBlocked = !isFireOs && l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
               <li class:is-current={isCurrent}>
                 <div class="launcher-ident">
                   <span class="launcher-icon" aria-hidden="true"><Icon name="home" size={18} /></span>
@@ -2997,7 +3138,53 @@
                   {/if}
                 </div>
                 <div class="row-actions">
-                  {#if !l.installed}
+                  {#if isFireOs}
+                    {#if l.stock}
+                      <span
+                        class="current-default"
+                        title="Fire OS keeps Amazon's launcher enabled; ATV Optimizer never disables or replaces it."
+                      >Kept enabled</span>
+                    {:else if l.entry.fire_os}
+                      {#if !l.installed}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                          data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                          data-tip-align="end"
+                        ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                        <button
+                          class="small-action"
+                          onclick={() => installFireOsLauncherApk(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                        >{busy ? "Installing…" : "Install APK…"}</button>
+                      {:else if isFireOsActive}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Remove only this launcher's accessibility service and leave other services as they are"
+                        >{busy ? "Turning off…" : "Turn off"}</button>
+                      {:else}
+                        {#if !l.enabled}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => enableLauncher(l.entry.package)}
+                            disabled={launcherActionBusy !== null}
+                            title="pm enable {l.entry.package}"
+                          >{busy ? "Enabling…" : "Enable"}</button>
+                        {/if}
+                        <button
+                          class="small-action"
+                          onclick={() => enableFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                        >{busy ? "Enabling…" : "Use as Home"}</button>
+                      {/if}
+                    {:else}
+                      <span class="muted small">No Fire OS profile</span>
+                    {/if}
+                  {:else if !l.installed}
                     <button
                       class="small-action"
                       onclick={() => installLauncherFromStore(l.entry.package)}
@@ -3050,7 +3237,7 @@
                       >Current default</span>
                     {/if}
                   {/if}
-                  {#if l.entry.source_url}
+                  {#if !isFireOs && l.entry.source_url}
                     <button
                       class="small-action subtle launcher-get"
                       onclick={() => openInBrowser(l.entry.source_url ?? "")}
@@ -3059,18 +3246,20 @@
                       aria-label="Open the developer's page for {l.entry.name} in your browser"
                     ><Icon name="open_in_new" size={14} /> <span>Source site</span></button>
                   {/if}
-                  {#each l.entry.other_sources ?? [] as url (url)}
-                    {@const host = sourcePageHost(url)}
-                    {#if host}
-                      <button
-                        class="small-action subtle launcher-get"
-                        onclick={() => openInBrowser(url)}
-                        data-tip="Another official page for {l.entry.name}. Opens in your browser; nothing is downloaded, uninstalled, or changed on the TV."
-                        data-tip-align="end"
-                        aria-label="Open {l.entry.name}'s page on {host} in your browser"
-                      ><Icon name="open_in_new" size={14} /> <span>{host}</span></button>
-                    {/if}
-                  {/each}
+                  {#if !isFireOs}
+                    {#each l.entry.other_sources ?? [] as url (url)}
+                      {@const host = sourcePageHost(url)}
+                      {#if host}
+                        <button
+                          class="small-action subtle launcher-get"
+                          onclick={() => openInBrowser(url)}
+                          data-tip="Another official page for {l.entry.name}. Opens in your browser; nothing is downloaded, uninstalled, or changed on the TV."
+                          data-tip-align="end"
+                          aria-label="Open {l.entry.name}'s page on {host} in your browser"
+                        ><Icon name="open_in_new" size={14} /> <span>{host}</span></button>
+                      {/if}
+                    {/each}
+                  {/if}
                 </div>
               </li>
             {/each}
@@ -3124,33 +3313,44 @@
               {/if}
             </div>
           {/if}
-          <!-- The board also promises an automatic snapshot here. This app does
-               not take one, so the callout says what is true and points at the
-               tab that does it. -->
-          <div class="callout callout-warn launcher-callout">
-            <Icon name="warning" size={16} />
-            <span>
-              Disabling the current home app without setting a replacement first leaves the
-              TV with no home screen. Save a snapshot before you change this.
-            </span>
-            <button class="callout-link" onclick={() => (activeTab = "snapshot")}>
-              Open snapshots
-            </button>
-          </div>
-          <div class="launcher-foot">
-            <div class="foot-card" data-tip="What the TV launches when you press Home" title={currentLauncher?.note ?? undefined}>
-              <span class="foot-label">Current home app</span>
-              <!-- The device reports a `package/activity` component and the
-                   command splits it; the activity alone (".MainActivity")
-                   names nothing, so put it back together. -->
-              <span class="mono foot-value">
-                {currentLauncher?.package
-                  ? currentLauncher.activity
-                    ? `${currentLauncher.package}/${currentLauncher.activity}`
-                    : currentLauncher.package
-                  : "—"}
+          {#if !isFireOs}
+            <!-- The board also promises an automatic snapshot here. This app does
+                 not take one, so the callout says what is true and points at the
+                 tab that does it. -->
+            <div class="callout callout-warn launcher-callout">
+              <Icon name="warning" size={16} />
+              <span>
+                Disabling the current home app without setting a replacement first leaves the
+                TV with no home screen. Save a snapshot before you change this.
               </span>
+              <button class="callout-link" onclick={() => (activeTab = "snapshot")}>
+                Open snapshots
+              </button>
             </div>
+          {/if}
+          <div class="launcher-foot">
+            {#if isFireOs}
+              <div class="foot-card" data-tip="Catalog launcher active via Fire OS accessibility service">
+                <span class="foot-label">Active launcher (accessibility)</span>
+                <span class="mono foot-value">
+                  {fireOsStatus?.active_launcher ?? "Amazon TV Launcher (stock)"}
+                </span>
+              </div>
+            {:else}
+              <div class="foot-card" data-tip="What the TV launches when you press Home" title={currentLauncher?.note ?? undefined}>
+                <span class="foot-label">Current home app</span>
+                <!-- The device reports a `package/activity` component and the
+                     command splits it; the activity alone (".MainActivity")
+                     names nothing, so put it back together. -->
+                <span class="mono foot-value">
+                  {currentLauncher?.package
+                    ? currentLauncher.activity
+                      ? `${currentLauncher.package}/${currentLauncher.activity}`
+                      : currentLauncher.package
+                    : "—"}
+                </span>
+              </div>
+            {/if}
           </div>
           {#if storeOpened}
             <div class="callout callout-ok launcher-store-callout" role="status">
@@ -3164,6 +3364,7 @@
               </button>
             </div>
           {/if}
+          {#if !isFireOs}
           {@const pickedStock = launchers.some((l) => l.stock && l.entry.package === homePickerChoice)}
           {@const enabledStock = launchers.some((l) => l.stock && l.enabled)}
           {@const pickedIsHome = homePickerChoice !== "" && currentLauncher?.package === homePickerChoice}
@@ -3272,6 +3473,7 @@
               {/if}
             </div>
           </details>
+          {/if}
         {/if}
       {/if}
     </div>

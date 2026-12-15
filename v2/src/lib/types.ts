@@ -106,6 +106,12 @@ export interface AppStorage {
   cache_bytes: number | null;
 }
 
+export interface FireOsLauncherConfig {
+  accessibility_service: string;
+  apk_signer_sha256: string[];
+  release_url: string;
+}
+
 export interface LauncherEntry {
   name: string;
   package: string;
@@ -118,6 +124,29 @@ export interface LauncherEntry {
   /// Setup helpers (Setup Wraith) a takeover turns off together with this
   /// stock launcher. Present only on a stock entry that has one.
   disable_with?: string[];
+  /// Fire OS sideload + accessibility-service configuration, when this
+  /// launcher supports switching on Fire TV without disabling Amazon's stock
+  /// launcher.
+  fire_os?: FireOsLauncherConfig | null;
+}
+
+export type FireOsEvidence = "fire_os" | "not_fire_os" | "unknown";
+
+export interface FireOsLauncherStatus {
+  fire_os: FireOsEvidence;
+  active_launcher: string | null;
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  settings_readable: boolean;
+}
+
+export interface FireOsLauncherActionResult {
+  ok: boolean;
+  message: string;
+  active_launcher: string | null;
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  diagnostics: string[];
 }
 
 export interface LauncherStatus {

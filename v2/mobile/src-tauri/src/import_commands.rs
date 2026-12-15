@@ -786,6 +786,78 @@ pub async fn install_imported_apks_impl(
     })
 }
 
+/// `install_verified_launcher_apk` — Fire OS launcher sideload path on mobile.
+/// Takes a single staged `.apk`, verifies its package id and APK Signature
+/// Scheme v2/v3 signing certificate against `launchers.json`, and installs it
+/// over ADB only on an exact match. The staged batch is always discarded.
+#[tauri::command]
+pub async fn install_verified_launcher_apk(
+    state: State<'_, AppState>,
+    store: State<'_, ImportStore>,
+    serial: String,
+    package: String,
+    batch: String,
+) -> Result<InstallApkResult, String> {
+    install_verified_launcher_apk_impl(state.inner(), store.inner(), &serial, &package, &batch)
+        .await
+}
+
+pub async fn install_verified_launcher_apk_impl(
+    state: &AppState,
+    store: &ImportStore,
+    serial: &str,
+    package: &str,
+    batch_id: &str,
+) -> Result<InstallApkResult, String> {
+    let batch = apk_batch(store, batch_id)?;
+    store.take(batch_id);
+    if batch.files.len() != 1 {
+        return Ok(InstallApkResult {
+            ok: false,
+            message: "Pick a single official launcher APK file. Nothing was installed.".into(),
+            hint: None,
+        });
+    }
+    let apk_path = batch.files[0].path.clone();
+    let verify_path = apk_path.clone();
+    let verify_pkg = package.to_string();
+    let verified = tokio::task::spawn_blocking(move || {
+        atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            &verify_path,
+            &verify_pkg,
+        )
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}"))?;
+
+    if let Err(reason) = verified {
+        return Ok(InstallApkResult {
+            ok: false,
+            message: reason,
+            hint: None,
+        });
+    }
+
+    let adb = state.adb_snapshot().await;
+    let (ok, message) = install_local_apks(adb.as_ref(), serial, &[apk_path])
+        .await
+        .map_err(|e| format!("install: {e}"))?;
+    let hint = if ok {
+        None
+    } else {
+        decode_install_error(&message)
+    };
+    Ok(InstallApkResult {
+        ok,
+        message: if !ok && message.is_empty() {
+            "The TV did not confirm that the app was installed.".into()
+        } else {
+            message
+        },
+        hint,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1605,5 +1677,45 @@ mod tests {
             serde_json::from_str::<ImportPurpose>(r#""apk""#).unwrap(),
             ImportPurpose::Apk
         );
+    }
+
+    #[tokio::test]
+    async fn verified_launcher_apk_refuses_unpinned_or_multi_file_batch_without_adb() {
+        let root = tempfile::tempdir().unwrap();
+        // Multi-file batch refused before touching ADB.
+        let (store, id, _) = staged(
+            root.path(),
+            ImportPurpose::Apk,
+            &[("base.apk", b"a"), ("split.apk", b"b")],
+        );
+        let tv = Arc::new(Tv::new());
+        let state = state(Arc::clone(&tv) as Arc<dyn AdbDriver>, root.path());
+        let res =
+            install_verified_launcher_apk_impl(&state, &store, "TV", "com.spocky.projengmenu", &id)
+                .await
+                .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("single official launcher APK"));
+        assert!(tv.calls().is_empty());
+
+        // Single bogus APK refused before touching ADB.
+        let (store, id, _) = staged(
+            root.path(),
+            ImportPurpose::Apk,
+            &[("bad.apk", b"not a zip")],
+        );
+        let tv = Arc::new(Tv::new());
+        let state = state(Arc::clone(&tv) as Arc<dyn AdbDriver>, root.path());
+        let res =
+            install_verified_launcher_apk_impl(&state, &store, "TV", "com.spocky.projengmenu", &id)
+                .await
+                .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("not a readable APK"),
+            "{}",
+            res.message
+        );
+        assert!(tv.calls().is_empty());
     }
 }

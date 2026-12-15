@@ -71,6 +71,59 @@ async fn install_apk_impl(
     })
 }
 
+/// `install_verified_launcher_apk` — Fire OS launcher sideload path.
+/// Verifies the picked APK's package id and APK Signature Scheme v2/v3 signing
+/// certificate against the pinned digest in `launchers.json` before invoking
+/// `install_apk_impl`. On any mismatch, nothing is installed.
+#[tauri::command]
+pub async fn install_verified_launcher_apk(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    apk_path: String,
+) -> Result<InstallApkResult, String> {
+    install_verified_launcher_apk_impl(state.inner(), &serial, &package, &apk_path).await
+}
+
+pub async fn install_verified_launcher_apk_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    apk_path: &str,
+) -> Result<InstallApkResult, String> {
+    let path_buf = PathBuf::from(apk_path);
+    if !path_buf.is_file() {
+        return Ok(InstallApkResult {
+            ok: false,
+            path: apk_path.to_string(),
+            message: "APK file does not exist. Nothing was installed.".to_string(),
+            hint: None,
+        });
+    }
+
+    let verify_path = path_buf.clone();
+    let verify_pkg = package.to_string();
+    let verified = tokio::task::spawn_blocking(move || {
+        atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            &verify_path,
+            &verify_pkg,
+        )
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}"))?;
+
+    if let Err(reason) = verified {
+        return Ok(InstallApkResult {
+            ok: false,
+            path: apk_path.to_string(),
+            message: reason,
+            hint: None,
+        });
+    }
+
+    install_apk_impl(state, serial, apk_path, Some(true)).await
+}
+
 /// Real `adb install` exits 1 on `Failure [INSTALL_FAILED_*]`, and both
 /// drivers report that as `NonZeroExit`. It is the install's answer, so it
 /// becomes a failed output the hint decoder reads, not a bare error.
@@ -621,5 +674,31 @@ mod tests {
             .unwrap();
         assert!(!installed.ok);
         assert!(calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn verified_launcher_apk_refuses_invalid_or_unpinned_apk_without_calling_adb() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("bogus.apk");
+        std::fs::write(&file, b"not a valid apk").unwrap();
+        let (state, calls) = mock_state(result("Success", "", Some(0)));
+        let res = super::install_verified_launcher_apk_impl(
+            &state,
+            "mock-tv",
+            "com.spocky.projengmenu",
+            file.to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("not a readable APK"),
+            "{}",
+            res.message
+        );
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "refused APK must never reach adb install"
+        );
     }
 }

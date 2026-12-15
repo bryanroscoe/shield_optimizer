@@ -7,6 +7,23 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// Fire OS launcher configuration from `launchers.json`.
+///
+/// Fire OS keeps Amazon's stock launcher enabled and ships without the Play
+/// Store, so supported launchers are sideloaded from an official APK verified
+/// against pinned signing certificate SHA-256 digests and switched on via the
+/// launcher's own accessibility service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FireOsLauncherConfig {
+    /// Exact `package/component` name of the launcher's accessibility service.
+    pub accessibility_service: String,
+    /// Lowercase hex SHA-256 digests of trusted APK signing certificates.
+    pub apk_signer_sha256: Vec<String>,
+    /// Official developer release page opened in the user's browser (the app
+    /// never downloads APKs itself).
+    pub release_url: String,
+}
+
 /// One supported launcher.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherEntry {
@@ -27,6 +44,11 @@ pub struct LauncherEntry {
     /// they take the Home button back (#122). Stock entries only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disable_with: Vec<String>,
+    /// Fire OS sideload + accessibility-service configuration, when this
+    /// launcher supports switching on Fire TV without disabling Amazon's
+    /// stock launcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_os: Option<FireOsLauncherConfig>,
 }
 
 /// The launcher catalog, as loaded from `launchers.json`.
@@ -77,6 +99,14 @@ impl LauncherCatalog {
     /// True when `pkg` appears in either catalog list.
     pub fn contains(&self, pkg: &str) -> bool {
         self.is_stock(pkg) || self.custom.iter().any(|e| e.package == pkg)
+    }
+
+    /// Look up a custom launcher's Fire OS configuration, if any.
+    pub fn fire_os_config(&self, pkg: &str) -> Option<&FireOsLauncherConfig> {
+        self.custom
+            .iter()
+            .find(|e| e.package == pkg)
+            .and_then(|e| e.fire_os.as_ref())
     }
 }
 
@@ -179,6 +209,7 @@ pub fn launcher_rows(
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: Vec::new(),
+                fire_os: None,
             },
             installed: true,
             enabled: !is_disabled(pkg),
@@ -481,7 +512,167 @@ pub fn pick_current_home(
 
 /// HOME-capable packages that we must NEVER disable — fallback safety net.
 pub fn safe_home_handlers() -> &'static [&'static str] {
-    &["com.android.tv.settings", "com.android.settings"]
+    &[
+        "com.android.tv.settings",
+        "com.android.settings",
+        "com.amazon.tv.settings.v2",
+    ]
+}
+
+/// Validate an Android `package/component` name (for example an accessibility
+/// service in `settings secure enabled_accessibility_services`).
+pub fn is_valid_component_name(component: &str) -> bool {
+    let Some((pkg, class)) = component.split_once('/') else {
+        return false;
+    };
+    if !is_valid_package_name(pkg) || class.is_empty() || class.contains('/') {
+        return false;
+    }
+    let class_body = class.strip_prefix('.').unwrap_or(class);
+    if class_body.is_empty() {
+        return false;
+    }
+    class_body.split('.').all(|seg| {
+        !seg.is_empty()
+            && seg
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+    })
+}
+
+/// Expand shorthand `pkg/.Class` to `pkg/pkg.Class` for comparison.
+/// Returns `None` if `component` is not a valid Android component name.
+pub fn normalize_component_name(component: &str) -> Option<String> {
+    if !is_valid_component_name(component) {
+        return None;
+    }
+    let (pkg, class) = component.split_once('/')?;
+    if let Some(suffix) = class.strip_prefix('.') {
+        Some(format!("{pkg}/{pkg}.{suffix}"))
+    } else {
+        Some(component.to_string())
+    }
+}
+
+/// True when two Android component strings refer to the same component
+/// (matching both full `pkg/pkg.Class` and shorthand `pkg/.Class` forms).
+pub fn components_match(a: &str, b: &str) -> bool {
+    match (normalize_component_name(a), normalize_component_name(b)) {
+        (Some(na), Some(nb)) => na == nb,
+        _ => false,
+    }
+}
+
+/// Parse `settings get secure enabled_accessibility_services`.
+///
+/// Empty output and `"null"` mean no services are enabled (`Some(vec![])`).
+/// Unexpected output containing anything other than valid colon-separated
+/// `package/component` names returns `None` so callers refuse to clobber
+/// unreadable settings.
+pub fn parse_accessibility_services(raw: &str) -> Option<Vec<String>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in trimmed.split(':') {
+        let entry = entry.trim();
+        if entry.is_empty() || entry == "null" {
+            continue;
+        }
+        if !is_valid_component_name(entry) {
+            return None;
+        }
+        if !out
+            .iter()
+            .any(|existing: &String| components_match(existing, entry))
+        {
+            out.push(entry.to_string());
+        }
+    }
+    Some(out)
+}
+
+/// Parse `settings get secure accessibility_enabled`.
+///
+/// Returns `Some(true)` for `"1"`, `Some(false)` for `"0"` / `"null"` / empty,
+/// and `None` when the output cannot be trusted as a boolean setting.
+pub fn parse_accessibility_enabled(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "1" => Some(true),
+        "0" | "null" | "" => Some(false),
+        _ => None,
+    }
+}
+
+/// Append `component` to `existing` without removing or reordering other
+/// accessibility services. No-op when an equivalent component is already
+/// present.
+pub fn add_accessibility_service(existing: &[String], component: &str) -> Vec<String> {
+    let mut out = existing.to_vec();
+    if !out.iter().any(|s| components_match(s, component)) {
+        out.push(component.to_string());
+    }
+    out
+}
+
+/// Remove only `component` (in either full or shorthand form) from `existing`,
+/// leaving every other service untouched in its original order.
+pub fn remove_accessibility_service(existing: &[String], component: &str) -> Vec<String> {
+    existing
+        .iter()
+        .filter(|s| !components_match(s, component))
+        .cloned()
+        .collect()
+}
+
+/// Format an accessibility service list for `settings put secure
+/// enabled_accessibility_services`.
+pub fn format_accessibility_services(services: &[String]) -> String {
+    services.join(":")
+}
+
+/// Whether undo should turn `accessibility_enabled` back to `0`.
+///
+/// Only true when *we* flipped `accessibility_enabled` from off to on AND no
+/// other accessibility services remain in `enabled_accessibility_services`.
+pub fn should_restore_accessibility_disabled(
+    we_enabled_accessibility: bool,
+    remaining_services: &[String],
+) -> bool {
+    we_enabled_accessibility && remaining_services.is_empty()
+}
+
+/// The catalog custom launcher currently active via Fire OS accessibility
+/// service, if any. Requires `accessibility_enabled == Some(true)`, the
+/// launcher package to be installed, and its exact configured component to be
+/// present in `enabled_services`.
+pub fn active_fire_os_launcher(
+    catalog: &LauncherCatalog,
+    installed_pkgs: &[String],
+    enabled_services: &[String],
+    accessibility_enabled: Option<bool>,
+) -> Option<String> {
+    if accessibility_enabled != Some(true) {
+        return None;
+    }
+    catalog
+        .custom
+        .iter()
+        .find(|entry| {
+            let Some(fire_os) = entry.fire_os.as_ref() else {
+                return false;
+            };
+            installed_pkgs.iter().any(|p| p == &entry.package)
+                && enabled_services
+                    .iter()
+                    .any(|s| components_match(s, &fire_os.accessibility_service))
+        })
+        .map(|entry| entry.package.clone())
 }
 
 /// Validate a user-supplied custom launcher package name (Setup-Launcher's
@@ -519,6 +710,7 @@ mod tests {
             source_url: source_url.map(str::to_string),
             other_sources: Vec::new(),
             disable_with: Vec::new(),
+            fire_os: None,
         };
         LauncherCatalog {
             custom: vec![
@@ -878,6 +1070,7 @@ mod tests {
             source_url: None,
             other_sources: Vec::new(),
             disable_with: vec![WRAITH.to_string()],
+            fire_os: None,
         });
         cat
     }
@@ -1094,5 +1287,126 @@ mod tests {
                 invalid
             );
         }
+    }
+
+    const PROJECTIVY_SVC: &str =
+        "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService";
+    const PROJECTIVY_SVC_SHORT: &str =
+        "com.spocky.projengmenu/.services.ProjectivyAccessibilityService";
+    const TALKBACK_SVC: &str =
+        "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService";
+
+    #[test]
+    fn component_name_validation_and_normalization() {
+        assert!(is_valid_component_name(PROJECTIVY_SVC));
+        assert!(is_valid_component_name(PROJECTIVY_SVC_SHORT));
+        assert!(components_match(PROJECTIVY_SVC, PROJECTIVY_SVC_SHORT));
+        assert!(!components_match(PROJECTIVY_SVC, TALKBACK_SVC));
+
+        for bad in [
+            "",
+            "com.spocky.projengmenu",
+            "com.spocky.projengmenu/",
+            "com.spocky.projengmenu/.",
+            "com.spocky.projengmenu/a/b",
+            "not valid/com.example.Svc",
+            "com.example.app/com.example.Svc; rm -rf /",
+        ] {
+            assert!(!is_valid_component_name(bad), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parse_accessibility_services_handles_null_empty_valid_and_garbage() {
+        assert_eq!(parse_accessibility_services(""), Some(Vec::new()));
+        assert_eq!(parse_accessibility_services("null\n"), Some(Vec::new()));
+        assert_eq!(
+            parse_accessibility_services(&format!("{TALKBACK_SVC}:{PROJECTIVY_SVC}\n")),
+            Some(vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC.to_string()])
+        );
+        // Shorthand duplicate collapses to the first spelling.
+        assert_eq!(
+            parse_accessibility_services(&format!("{PROJECTIVY_SVC}:{PROJECTIVY_SVC_SHORT}")),
+            Some(vec![PROJECTIVY_SVC.to_string()])
+        );
+        // Unexpected shell/settings error text returns None so callers never clobber.
+        assert_eq!(
+            parse_accessibility_services("SecurityException: Permission denial"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_accessibility_enabled_is_strict() {
+        assert_eq!(parse_accessibility_enabled("1\n"), Some(true));
+        assert_eq!(parse_accessibility_enabled("0"), Some(false));
+        assert_eq!(parse_accessibility_enabled("null"), Some(false));
+        assert_eq!(parse_accessibility_enabled(""), Some(false));
+        assert_eq!(parse_accessibility_enabled("error"), None);
+    }
+
+    #[test]
+    fn add_and_remove_accessibility_service_preserve_other_services() {
+        let initial = vec![TALKBACK_SVC.to_string()];
+        let added = add_accessibility_service(&initial, PROJECTIVY_SVC);
+        assert_eq!(
+            added,
+            vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC.to_string()]
+        );
+        // Adding again is idempotent, including shorthand match.
+        assert_eq!(
+            add_accessibility_service(&added, PROJECTIVY_SVC_SHORT),
+            added
+        );
+        // Removing removes only Projectivy and preserves TalkBack.
+        let removed = remove_accessibility_service(&added, PROJECTIVY_SVC);
+        assert_eq!(removed, initial);
+        // Removing also matches when Android stored shorthand form.
+        let with_short = vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC_SHORT.to_string()];
+        assert_eq!(
+            remove_accessibility_service(&with_short, PROJECTIVY_SVC),
+            initial
+        );
+    }
+
+    #[test]
+    fn restore_accessibility_disabled_only_when_we_enabled_and_list_empty() {
+        assert!(should_restore_accessibility_disabled(true, &[]));
+        assert!(!should_restore_accessibility_disabled(false, &[]));
+        assert!(!should_restore_accessibility_disabled(
+            true,
+            &[TALKBACK_SVC.to_string()]
+        ));
+    }
+
+    #[test]
+    fn active_fire_os_launcher_requires_enabled_installed_and_component() {
+        let mut cat = catalog();
+        cat.custom[0].fire_os = Some(FireOsLauncherConfig {
+            accessibility_service: PROJECTIVY_SVC.to_string(),
+            apk_signer_sha256: vec!["0".repeat(64)],
+            release_url: "https://example.invalid/releases".to_string(),
+        });
+        let installed = pkgs(&["com.spocky.projengmenu"]);
+        let services = vec![PROJECTIVY_SVC_SHORT.to_string()];
+
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &services, Some(true)).as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+        // accessibility_enabled=0 or unknown -> not active.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &services, Some(false)),
+            None
+        );
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &services, None),
+            None
+        );
+        // Not installed -> not active even if stale service string remains.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &[], &services, Some(true)),
+            None
+        );
     }
 }

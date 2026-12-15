@@ -136,16 +136,78 @@ pub fn detect_device_type(props: &DeviceProperties) -> DeviceType {
     DeviceType::Unknown
 }
 
+/// Amazon Fire TV's stock launcher package id. Presence on a TV from another
+/// maker (Hisense, Insignia, TCL, Toshiba, Xiaomi Fire TV Edition sets)
+/// identifies Fire OS even when `ro.product.manufacturer` is not `Amazon` and
+/// `ro.product.model` does not start with `AFT`.
+pub const AMAZON_LAUNCHER_PACKAGE: &str = "com.amazon.tv.launcher";
+
+/// What the device reported about running Amazon Fire OS.
+///
+/// Three-valued to follow the repo-wide identity rule: unreadable means
+/// `Unknown`, and unknown claims nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireOsEvidence {
+    /// Maker is `Amazon`, model starts with `AFT`, or `com.amazon.tv.launcher`
+    /// is installed.
+    FireOs,
+    /// Readable device properties gave no Fire OS signal (and if installed
+    /// packages were provided, `com.amazon.tv.launcher` was not among them).
+    NotFireOs,
+    /// Properties could not be read (or reported neither maker nor model) and
+    /// no positive Fire OS signal was observed.
+    #[default]
+    Unknown,
+}
+
+fn reported_prop(raw: &str) -> Option<&str> {
+    let value = raw.trim();
+    (!value.is_empty() && !value.eq_ignore_ascii_case("unknown")).then_some(value)
+}
+
+/// Pure: classify whether a device runs Fire OS from what it reported.
+///
+/// Positive signals (any one is sufficient):
+/// - `ro.product.manufacturer` is `Amazon` (case-insensitive),
+/// - `ro.product.model` starts with `AFT` (case-insensitive), or
+/// - `com.amazon.tv.launcher` is in `installed_packages` (Fire TV Edition sets).
+///
+/// Unreadable properties (or blank / `"unknown"` maker and model) yield
+/// `Unknown` unless `com.amazon.tv.launcher` positively identifies Fire OS.
+pub fn fire_os_evidence(
+    props: Option<&DeviceProperties>,
+    installed_packages: Option<&[String]>,
+) -> FireOsEvidence {
+    let maker_is_amazon = props
+        .and_then(|p| reported_prop(&p.manufacturer))
+        .is_some_and(|m| m.eq_ignore_ascii_case("amazon"));
+    let model_is_aft = props
+        .and_then(|p| reported_prop(&p.model))
+        .and_then(|m| m.get(..3))
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("aft"));
+    let has_amazon_launcher =
+        installed_packages.is_some_and(|pkgs| pkgs.iter().any(|p| p == AMAZON_LAUNCHER_PACKAGE));
+
+    if maker_is_amazon || model_is_aft || has_amazon_launcher {
+        return FireOsEvidence::FireOs;
+    }
+
+    let props_readable = props.is_some_and(|p| {
+        reported_prop(&p.manufacturer).is_some() || reported_prop(&p.model).is_some()
+    });
+    if props_readable {
+        FireOsEvidence::NotFireOs
+    } else {
+        FireOsEvidence::Unknown
+    }
+}
+
 /// Amazon Fire TV (Fire OS). Detection still files it under the Android TV
 /// app list when it reports `tv`; this only names the family, for support
 /// tiers and telemetry, from what the device reported.
 pub fn is_fire_tv(props: &DeviceProperties) -> bool {
-    props.manufacturer.trim().eq_ignore_ascii_case("amazon")
-        && props
-            .model
-            .trim()
-            .get(..3)
-            .is_some_and(|p| p.eq_ignore_ascii_case("aft"))
+    fire_os_evidence(Some(props), None) == FireOsEvidence::FireOs
 }
 
 /// Map a Shield device codename to a friendly model string.
@@ -357,5 +419,74 @@ mod tests {
     #[test]
     fn shield_friendly_model_unknown_passes_through() {
         assert_eq!(shield_friendly_model("xyz"), "Shield TV (xyz)");
+    }
+
+    #[test]
+    fn fire_os_detects_amazon_maker_aft_model_and_amazon_launcher() {
+        let stick = props("Amazon", "AFTKA", "kara", "Amazon");
+        assert_eq!(fire_os_evidence(Some(&stick), None), FireOsEvidence::FireOs);
+        assert!(is_fire_tv(&stick));
+
+        // Maker Amazon alone counts even when model is blank.
+        let maker_only = props("", "", "", "amazon");
+        assert_eq!(
+            fire_os_evidence(Some(&maker_only), None),
+            FireOsEvidence::FireOs
+        );
+
+        // Model starting with AFT counts even when maker is another OEM (Fire TV Edition).
+        let aft_oem = props("Xiaomi", "AFTNE4E43F", "x", "Xiaomi");
+        assert_eq!(
+            fire_os_evidence(Some(&aft_oem), None),
+            FireOsEvidence::FireOs
+        );
+
+        // Fire TV Edition from another maker with non-AFT model identified by launcher.
+        let edition = props("Hisense", "55QD6QF", "x", "Hisense");
+        assert_eq!(
+            fire_os_evidence(Some(&edition), None),
+            FireOsEvidence::NotFireOs
+        );
+        let pkgs = vec![AMAZON_LAUNCHER_PACKAGE.to_string()];
+        assert_eq!(
+            fire_os_evidence(Some(&edition), Some(&pkgs)),
+            FireOsEvidence::FireOs
+        );
+        // Amazon launcher alone identifies Fire OS even if properties were unreadable.
+        assert_eq!(fire_os_evidence(None, Some(&pkgs)), FireOsEvidence::FireOs);
+    }
+
+    #[test]
+    fn fire_os_unreadable_is_unknown_and_non_fire_tv_is_not_fire_os() {
+        assert_eq!(fire_os_evidence(None, None), FireOsEvidence::Unknown);
+        let other_pkgs = vec!["com.google.android.tvlauncher".to_string()];
+        assert_eq!(
+            fire_os_evidence(None, Some(&other_pkgs)),
+            FireOsEvidence::Unknown
+        );
+        let blank = props("", "", "", "");
+        assert_eq!(
+            fire_os_evidence(Some(&blank), None),
+            FireOsEvidence::Unknown
+        );
+        let literal_unknown = props("unknown", "UNKNOWN", "unknown", "Unknown");
+        assert_eq!(
+            fire_os_evidence(Some(&literal_unknown), Some(&other_pkgs)),
+            FireOsEvidence::Unknown
+        );
+
+        let shield = props("NVIDIA", "SHIELD Android TV", "mdarcy", "NVIDIA");
+        assert_eq!(
+            fire_os_evidence(Some(&shield), Some(&other_pkgs)),
+            FireOsEvidence::NotFireOs
+        );
+        assert!(!is_fire_tv(&shield));
+
+        // Multibyte UTF-8 model strings must not panic when checking the 3-byte AFT prefix.
+        let utf8_model = props("Acme", "éTV", "x", "Acme");
+        assert_eq!(
+            fire_os_evidence(Some(&utf8_model), None),
+            FireOsEvidence::NotFireOs
+        );
     }
 }

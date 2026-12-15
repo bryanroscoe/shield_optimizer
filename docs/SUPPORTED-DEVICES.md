@@ -11,7 +11,7 @@ ATV Optimizer shows each connected TV's support status next to its name. Support
 | ● | **Fully supported** | Hardware-tested directly by the developer using [`DEVICE-TEST-SCRIPT.md`](DEVICE-TEST-SCRIPT.md). |
 | ◐ | **Beta** | Assigned from real community reports; actions mostly succeed, though firmware behavior varies. |
 | ○ | **Not verified** | No matching rule yet, or the TV did not report its model. May still connect and work over compatible Wi-Fi ADB. |
-| ✕ | **Not supported** | Confirmed platform restriction (such as Amazon Fire OS blocking system-app or launcher changes). |
+| ✕ | **Not supported** | Confirmed platform restriction (such as Amazon Fire OS blocking some system-app and stock-launcher changes). |
 
 *(There are currently no models assigned to the intermediate `Supported` tier — models move from `Beta` to `Supported` through the criteria in [`DEVICE-SUPPORT.md`](DEVICE-SUPPORT.md).)*
 
@@ -71,7 +71,7 @@ The app currently displays **Not verified** for these models because they do not
 
 ### ✕ Not supported
 
-- **Amazon Fire TV** (`AFT*` models) — Fire OS firmware may block system-app disables, re-enables and stock-launcher changes. ATV Optimizer does not attempt to bypass firmware protections.
+- **Amazon Fire TV** (`AFT*` models) — Fire OS blocks some changes (`com.amazon.tv.launcher` and core Fire OS system packages stay on ATV Optimizer's protected list). For launcher switching, ATV Optimizer leaves Amazon's launcher enabled, verifies picked launcher APKs against pinned signing certificates before sideloading, and enables the launcher's own accessibility service only at the user's request (currently Projectivy Launcher). This flow has not yet been tested on Fire TV hardware, so the tier remains **Not supported** until hardware evidence is collected. Newer Fire TVs running Vega OS aren't Android and can't be reached over ADB.
 
 ## Help us rate your TV
 

@@ -187,7 +187,10 @@ const fireTvDevice: Device = {
     leanback: true,
     product: "kara",
   },
-  support: { tier: "not_supported", note: "Fire OS blocks the changes this app makes." },
+  support: {
+    tier: "not_supported",
+    note: "Fire OS blocks some changes; launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware.",
+  },
 };
 
 /// Opt-in demo switches, set from a test's init script. Off by default so the
@@ -636,6 +639,52 @@ const media: MediaCapabilities = {
 
 const playStore = (pkg: string) => `https://play.google.com/store/apps/details?id=${pkg}`;
 
+const PROJECTIVY_FIRE_OS = {
+  accessibility_service:
+    "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+  apk_signer_sha256: ["f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"],
+  release_url: "https://github.com/spocky/miproja1/releases",
+};
+
+let fireTvProjectivyInstalled = false;
+let fireTvActiveLauncher: string | null = null;
+
+function fireTvLaunchers(): LauncherStatus[] {
+  return [
+    {
+      entry: {
+        name: "Amazon TV Launcher (Stock)",
+        package: "com.amazon.tv.launcher",
+        source_url: null,
+      },
+      installed: true,
+      enabled: true,
+      stock: true,
+      other: false,
+      setup_helper: false,
+    },
+    {
+      entry: {
+        name: "Projectivy Launcher",
+        package: "com.spocky.projengmenu",
+        source_url: playStore("com.spocky.projengmenu"),
+        other_sources: ["https://github.com/spocky/miproja1/releases"],
+        fire_os: PROJECTIVY_FIRE_OS,
+      },
+      installed: fireTvProjectivyInstalled,
+      enabled: fireTvProjectivyInstalled,
+      stock: false,
+      other: false,
+      setup_helper: false,
+    },
+    ...launchers.filter((l) => !l.stock && l.entry.package !== "com.spocky.projengmenu").map((l) => ({
+      ...l,
+      installed: false,
+      enabled: false,
+    })),
+  ];
+}
+
 const launchers: LauncherStatus[] = [
   {
     entry: {
@@ -649,7 +698,7 @@ const launchers: LauncherStatus[] = [
     other: false,
     setup_helper: false,
   },
-  { entry: { name: "Projectivy Launcher", package: "com.spocky.projengmenu", source_url: playStore("com.spocky.projengmenu"), other_sources: ["https://github.com/spocky/miproja1/releases"] }, installed: true, enabled: true, stock: false, other: false, setup_helper: false },
+  { entry: { name: "Projectivy Launcher", package: "com.spocky.projengmenu", source_url: playStore("com.spocky.projengmenu"), other_sources: ["https://github.com/spocky/miproja1/releases"], fire_os: PROJECTIVY_FIRE_OS }, installed: true, enabled: true, stock: false, other: false, setup_helper: false },
   { entry: { name: "FLauncher", package: "me.efesser.flauncher", source_url: playStore("me.efesser.flauncher") }, installed: true, enabled: true, stock: false, other: false, setup_helper: false },
   { entry: { name: "ATV Launcher", package: "com.sweech.launcher", source_url: playStore("com.sweech.launcher") }, installed: false, enabled: false, stock: false, other: false, setup_helper: false },
   { entry: { name: "Wolf Launcher", package: "com.wolf.firelauncher", source_url: playStore("com.wolf.firelauncher") }, installed: false, enabled: false, stock: false, other: false, setup_helper: false },
@@ -1199,11 +1248,86 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       };
     }
     case "list_launchers":
+      if (String(args.serial ?? "") === fireTvDevice.serial) return fireTvLaunchers();
       return launchers;
     case "current_launcher":
+      if (String(args.serial ?? "") === fireTvDevice.serial) {
+        return { package: "com.amazon.tv.launcher", activity: ".ui.HomeActivity_vNext" };
+      }
       // `activity` is the activity alone, as `resolve-activity --brief` reports
       // it once the package has been split off — not the whole component.
       return { package: "com.spocky.projengmenu", activity: ".MainActivity" };
+    case "fire_os_launcher_status":
+      if (String(args.serial ?? "") === fireTvDevice.serial) {
+        return {
+          fire_os: "fire_os",
+          active_launcher: fireTvActiveLauncher,
+          accessibility_enabled: fireTvActiveLauncher !== null,
+          enabled_services: fireTvActiveLauncher ? [PROJECTIVY_FIRE_OS.accessibility_service] : [],
+          settings_readable: true,
+        };
+      }
+      return {
+        fire_os: "not_fire_os",
+        active_launcher: null,
+        accessibility_enabled: null,
+        enabled_services: [],
+        settings_readable: false,
+      };
+    case "enable_fire_os_launcher": {
+      const pkg = String(args.package ?? "");
+      if (pkg !== "com.spocky.projengmenu") {
+        return {
+          ok: false,
+          message: `${pkg} doesn't have a Fire OS accessibility configuration. Nothing was changed.`,
+          active_launcher: fireTvActiveLauncher,
+          accessibility_enabled: fireTvActiveLauncher !== null,
+          enabled_services: fireTvActiveLauncher ? [PROJECTIVY_FIRE_OS.accessibility_service] : [],
+          diagnostics: [],
+        };
+      }
+      fireTvActiveLauncher = pkg;
+      return {
+        ok: true,
+        message:
+          "Projectivy Launcher accessibility service enabled. Amazon's launcher stays untouched; Projectivy Launcher may open whenever Amazon's home screen appears.",
+        active_launcher: pkg,
+        accessibility_enabled: true,
+        enabled_services: [PROJECTIVY_FIRE_OS.accessibility_service],
+        diagnostics: [],
+      };
+    }
+    case "disable_fire_os_launcher": {
+      fireTvActiveLauncher = null;
+      return {
+        ok: true,
+        message:
+          "Turned off Projectivy Launcher's accessibility service and restored accessibility_enabled to off.",
+        active_launcher: null,
+        accessibility_enabled: false,
+        enabled_services: [],
+        diagnostics: [],
+      };
+    }
+    case "install_verified_launcher_apk": {
+      const path = String(args.apkPath ?? args.batch ?? "");
+      if (path.toLowerCase().includes("mismatch")) {
+        return {
+          ok: false,
+          path,
+          message:
+            "This APK's signing certificate does not match the official developer certificate for com.spocky.projengmenu. Nothing was installed.",
+          hint: null,
+        };
+      }
+      fireTvProjectivyInstalled = true;
+      return {
+        ok: true,
+        path,
+        message: "Success",
+        hint: null,
+      };
+    }
     case "channel_provider_disabled":
       return false;
     case "media_report":
@@ -1470,6 +1594,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         still_advertised: false,
         message: `Disconnected ${String(args.serial)}.`,
       };
+    case "plugin:dialog|open":
+      return demoValue("openPath") ?? "/Users/demo/Downloads/ProjectivyLauncher-4.74-c101-xda-release.apk";
     case "plugin:dialog|save":
       // The save dialog picks a fixed path; Cancel is a stored null.
       return demoValue("savePath") ?? "/Users/demo/Downloads/app-report.json";
