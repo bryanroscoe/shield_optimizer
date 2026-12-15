@@ -2618,18 +2618,15 @@ pub async fn fire_os_launcher_status_impl(
         .map_err(|e| format!("fire_os_launcher_status probe: {e}"))?;
     let sections = crate::adb::parse_checked_batch(&out.stdout, 3, &[])?;
 
-    let non_empty = |s: &str| {
-        let t = s.trim();
-        (!t.is_empty()).then(|| t.to_string())
-    };
     let props = DeviceProperties {
-        manufacturer: non_empty(&sections[0]),
-        model: non_empty(&sections[1]),
+        manufacturer: sections[0].trim().to_string(),
+        model: sections[1].trim().to_string(),
         ..Default::default()
     };
+    let props_opt = (!props.manufacturer.is_empty() || !props.model.is_empty()).then_some(&props);
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[2]);
     let installed_opt = (!installed_pkgs.is_empty()).then_some(installed_pkgs.as_slice());
-    let verdict = fire_os_evidence(&props, installed_opt);
+    let verdict = fire_os_evidence(props_opt, installed_opt);
 
     if verdict != FireOsEvidence::FireOs {
         return Ok(FireOsLauncherStatus {
