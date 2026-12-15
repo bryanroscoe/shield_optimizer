@@ -4,13 +4,23 @@ Built-in desktop ADB (PR #268, merged 2026-11-09, shipped as default in 2.6.0): 
 [DIRECT-ADB.md](DIRECT-ADB.md) for how it works, its limits and remaining hardware acceptance
 (historical pre-2.6.0 notes are archived as `v2/NATIVE-ADB-HANDOFF.md` in `docs/ARCHIVE-INDEX.md`).
 
-v2 is a shipping desktop app. Latest **published** version: **2.6.0** (2026-11-30). Before it, 2.5.1
-(2026-11-20) was cut from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage
-update-signature fix. The `v2-2.4.0` tag's build failed, so 2.4.0 was never published.
+v2 is a shipping desktop app. Latest **published** version: **2.6.1** (2026-12-15). Before it, 2.6.0
+(2026-11-30) shipped built-in Rust ADB as the default desktop engine, and 2.5.1 (2026-11-20) was cut
+from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage update-signature fix. The
+`v2-2.4.0` tag's build failed, so 2.4.0 was never published.
 
 Installers for macOS/Linux/Windows are built on every `v2-*` tag push via
 `.github/workflows/v2-release.yml`; macOS is also distributed via the Homebrew tap
 (`bryanroscoe/homebrew-shield-optimizer`, cask `atv-optimizer`).
+
+## 2.6.1 (2026-12-15)
+
+**2.6.1 shipped without the hands-on device script, at Bryan's direction (2026-12-15).** It brings
+multi-network and IPv6 Scan LAN (#491, #492), Ubuntu/Debian built-in ADB key and Linux AppImage
+symlink fixes (#457, #464), 537 bundled CleanYourTV profiles, hardened core-package and Home-handler
+guards, the in-app debugging-off reminder (#471), Health retry (#452), experimental screen view on
+Remote (#473), 9 reviewed optional apps (#489, #496, #497), and 32 additional Beta TV rules (#273,
+#478) into the shipped desktop build. The physical script gaps from 2.6.0 below remain open.
 
 ## 2.6.0 (2026-11-30)
 
