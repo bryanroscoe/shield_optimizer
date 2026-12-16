@@ -798,3 +798,156 @@ test("queued ADB presses drop on switching Remote target and text dialog uses li
   assert.deepEqual(await page.evaluate(() => window.sentTextGens), [newGen]);
   assert.equal(await page.getByRole("dialog", { name: "Send text to TV" }).count(), 0);
 });
+
+test("verified offline Remote v2 + ADB TV reaches Wake-on-LAN and retries both transports", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      "atv.savedDevices.v1",
+      JSON.stringify([
+        {
+          host: "192.168.1.42",
+          connectPort: 5555,
+          name: "Living Room TV B",
+          deviceType: "shield",
+          hardwareId: "HW-B",
+          mac: "AA:BB:CC:DD:EE:FF",
+          lastUsed: "2026-12-10T00:00:00.000Z",
+        },
+      ]),
+    );
+    window.wakeCalls = [];
+    window.adbConnectCalls = 0;
+    window.remote2ConnectCalls = 0;
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Living Room TV B",
+      lastHost: "192.168.1.42",
+      lastPort: 6466,
+      model: "SHIELD Android TV",
+      vendor: "NVIDIA",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: { hardwareId: "HW-B", verifiedAt: "2026-12-10T00:00:00Z", method: "adb_loopback" },
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: null,
+      currentApp: null,
+      lastError: null,
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            window.adbConnectCalls += 1;
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" };
+          case "list_devices":
+            return [
+              {
+                id: 1,
+                serial: "192.168.1.42:5555",
+                status: "device",
+                connection: "network",
+                model: "SHIELD Android TV",
+                product: "mdarcy",
+                device_type: "shield",
+                android_version: "11",
+                sdk_version: 30,
+                is_nvidia_shield: true,
+                properties: { serial_number: "HW-B", friendly_name: "Living Room TV B" },
+              },
+            ];
+          case "wake_device":
+            window.wakeCalls.push({ mac: args.mac, host: args.host ?? null });
+            return { sent: 1 };
+          case "remote_warm":
+            return { transport: "channel", message: "Fast control channel ready." };
+          case "remote2_list_saved":
+            return [tvB];
+          case "remote2_status":
+            return { ...window.remote2Status };
+          case "remote2_connect":
+            window.remote2ConnectCalls += 1;
+            window.remote2Status = {
+              tvId: tvB.id,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: tvB };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    await remote2.activate("r2:b", { force: true });
+    router.reset("remote");
+  });
+
+  // Simulate deep sleep dropping both transports while keeping the verified ADB hardware id.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    window.remote2Status = { ...window.remote2Status, liveness: "lost" };
+    remote2.status = { ...window.remote2Status };
+    session.liveness = "lost";
+    window.adbConnectCalls = 0;
+    window.remote2ConnectCalls = 0;
+    window.wakeCalls = [];
+  });
+
+  await page.getByRole("button", { name: "Wake the TV" }).click();
+  await page.getByText("Sent Wake-on-LAN packet to the TV.").waitFor();
+  await page.waitForFunction(() => window.adbConnectCalls >= 1 && window.remote2ConnectCalls >= 1);
+  assert.deepEqual(await page.evaluate(() => window.wakeCalls), [
+    { mac: "aa:bb:cc:dd:ee:ff", host: "192.168.1.42" },
+  ]);
+});

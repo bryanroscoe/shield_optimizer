@@ -630,19 +630,24 @@
       sendKey("wakeup");
       return;
     }
-    if (
-      (!hasAdbFeatures && effectiveTarget.kind !== "adb") ||
-      !session.connectedDevice ||
-      destroyed
-    ) {
+    const targetMatchesRetainedAdb =
+      effectiveTarget.kind === "adb" ||
+      (effectiveTarget.kind === "remote2" &&
+        linkedRemoteTv(effectiveTarget, sessionView, remote2.saved) !== null);
+    if (!targetMatchesRetainedAdb || !session.connectedDevice || destroyed) {
       remoteMessage = "Not connected to a TV.";
       return;
     }
+    const r2Epoch = remote2.epoch;
+    const adbEpoch = session.deviceEpoch;
     const woke = await session.wakeCurrentSavedTv();
-    if (destroyed) return;
+    if (destroyed || remote2.epoch !== r2Epoch || session.deviceEpoch !== adbEpoch) return;
     if (woke) {
       remoteMessage = "Sent Wake-on-LAN packet to the TV.";
       void session.reconnect({ allowWake: false });
+      if (effectiveTarget.kind === "remote2") {
+        void remote2.resume();
+      }
     } else {
       remoteMessage = "The TV isn't responding, and no MAC address is saved to wake it.";
     }
