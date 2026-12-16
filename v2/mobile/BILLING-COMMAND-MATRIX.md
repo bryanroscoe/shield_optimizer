@@ -106,6 +106,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `set_display_scaling` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `get_private_dns` | Free | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `set_private_dns` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
+| `set_performance_tuning` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `delete_snapshot` | Snapshot | `../crates/core/src/commands/snapshot.rs` | `src/screens/Snapshots.svelte` |
 | `snapshot_dir_path` | Snapshot | `../crates/core/src/commands/snapshot.rs` | No direct API caller |
 | `list_snapshots` | Snapshot | `../crates/core/src/commands/snapshot.rs` | `src/screens/Snapshots.svelte` |

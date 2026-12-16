@@ -193,7 +193,7 @@ pub fn checked_batch_command(cmds: &[&str]) -> String {
 
 /// Split a checked batch into `(status, body)` pairs without discarding stdout
 /// when a sub-command exits nonzero (e.g. `ping` packet loss or DNS failures).
-pub fn parse_checked_batch_sections(output: &str, n: usize) -> Result<Vec<(i32, String)>, String> {
+pub fn parse_checked_batch_raw(output: &str, n: usize) -> Result<Vec<(i32, String)>, String> {
     let raw: Vec<_> = output.split(BATCH_SEPARATOR).collect();
     if raw.len() != n {
         return Err("Incomplete device response. Retry the read.".into());
@@ -213,14 +213,22 @@ pub fn parse_checked_batch_sections(output: &str, n: usize) -> Result<Vec<(i32, 
         .collect()
 }
 
+/// One section of a checked batch, preserving its device-side exit status so
+/// optional reads can distinguish a failed command from an empty success.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedSection {
+    pub stdout: String,
+    pub status: i32,
+}
+
 /// Required reads must distinguish an empty successful list from a failed
 /// command. Optional reads still need a completion marker to detect truncation.
-pub fn parse_checked_batch(
+pub fn parse_checked_batch_sections(
     output: &str,
     n: usize,
     required: &[usize],
-) -> Result<Vec<String>, String> {
-    parse_checked_batch_sections(output, n)?
+) -> Result<Vec<CheckedSection>, String> {
+    parse_checked_batch_raw(output, n)?
         .into_iter()
         .enumerate()
         .map(|(i, (status, body))| {
@@ -243,12 +251,21 @@ pub fn parse_checked_batch(
                     i + 1
                 ));
             }
-            if status != 0 {
-                return Ok(String::new());
-            }
-            Ok(body)
+            let stdout = if status != 0 { String::new() } else { body };
+            Ok(CheckedSection { stdout, status })
         })
         .collect()
+}
+
+/// Required reads must distinguish an empty successful list from a failed
+/// command. Optional reads still need a completion marker to detect truncation.
+pub fn parse_checked_batch(
+    output: &str,
+    n: usize,
+    required: &[usize],
+) -> Result<Vec<String>, String> {
+    parse_checked_batch_sections(output, n, required)
+        .map(|sections| sections.into_iter().map(|s| s.stdout).collect())
 }
 
 /// Join `cmds` into one command string for `AdbDriver::shell`.
@@ -314,6 +331,20 @@ mod tests {
                 .is_err()
         );
         assert_eq!(parse_checked_batch(&output, 2, &[0]).unwrap()[1], "");
+        let sections = parse_checked_batch_sections(&output, 2, &[0]).unwrap();
+        assert_eq!(
+            sections,
+            vec![
+                CheckedSection {
+                    stdout: "package:com.example".into(),
+                    status: 0,
+                },
+                CheckedSection {
+                    stdout: String::new(),
+                    status: 1,
+                },
+            ]
+        );
     }
 
     #[cfg(unix)]
@@ -677,7 +708,7 @@ mod tests {
         let output = format!(
             "PING 1.1.1.1: 100% packet loss\n{BATCH_STATUS}1\n{BATCH_SEPARATOR}\nok\n{BATCH_STATUS}0\n"
         );
-        let sections = parse_checked_batch_sections(&output, 2).unwrap();
+        let sections = parse_checked_batch_raw(&output, 2).unwrap();
         assert_eq!(
             sections,
             vec![

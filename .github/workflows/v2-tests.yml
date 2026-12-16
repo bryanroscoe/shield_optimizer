@@ -708,6 +708,10 @@ jobs:
         working-directory: v2
         run: npm run test:display-scaling
 
+      - name: Performance tuning controls
+        working-directory: v2
+        run: npm run test:performance-tuning
+
       - name: Snapshot preview skipped settings
         working-directory: v2
         run: npm run test:snapshot-refused-settings

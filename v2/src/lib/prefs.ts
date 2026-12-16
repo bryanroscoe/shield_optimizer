@@ -71,6 +71,27 @@ export function setScreenView(enabled: boolean): void {
   }
 }
 
+const PERFORMANCE_TUNING_KEY = "shieldopt.performanceTuning";
+
+/// Experimental / Beta, opt-in: shows Android 10+ memory and background tuning
+/// controls on the Tweaks tab (`device_config`, `activity_manager_constants`,
+/// `alarm_manager_constants`, and `jobscheduler`). Off by default.
+export function getPerformanceTuning(): boolean {
+  try {
+    return localStorage.getItem(PERFORMANCE_TUNING_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setPerformanceTuning(enabled: boolean): void {
+  try {
+    localStorage.setItem(PERFORMANCE_TUNING_KEY, String(enabled));
+  } catch {
+    /* storage unavailable — the choice lasts until the app restarts */
+  }
+}
+
 const SHELL_BOOKMARKS_KEY = "shieldopt.shellBookmarks";
 
 export type { ShellBookmark };

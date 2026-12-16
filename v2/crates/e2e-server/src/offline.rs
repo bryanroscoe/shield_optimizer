@@ -134,6 +134,7 @@ pub fn allowed(command: &str) -> bool {
             | "get_display_scaling"
             | "get_private_dns"
             | "set_private_dns"
+            | "set_performance_tuning"
             | "prepare_optimize"
             | "apply_performance_settings"
             | "check_for_update"

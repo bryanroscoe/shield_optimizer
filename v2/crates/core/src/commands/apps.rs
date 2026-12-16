@@ -11,7 +11,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    parse_checked_batch, parse_checked_batch_sections, parse_current_webview_package,
+    parse_checked_batch, parse_checked_batch_raw, parse_current_webview_package,
     parse_default_input_method, parse_disabled_packages_output, parse_diskstats_package_sizes,
     parse_installed_packages_output, parse_permission_granted, parse_pm_path_apks,
     parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats, shell_checked_batch,
@@ -835,7 +835,7 @@ pub async fn trim_caches_impl(state: &AppState, serial: &str) -> Result<TrimCach
     .map_err(|_| "Clearing app caches timed out after 20 seconds.".to_string())?
     .map_err(|e| format!("pm trim-caches: {e}"))?;
 
-    let sections = parse_checked_batch_sections(&first.stdout, 2)?;
+    let sections = parse_checked_batch_raw(&first.stdout, 2)?;
     let before_kb = (sections[0].0 == 0)
         .then(|| parse_df_data_available_kb(&sections[0].1))
         .flatten();
@@ -1012,7 +1012,7 @@ async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryR
     let first = shell_checked_batch(&*adb, serial, &TRIM_MEMORY_READS)
         .await
         .map_err(|e| format!("trim memory read: {e}"))?;
-    let sections = parse_checked_batch_sections(&first.stdout, TRIM_MEMORY_READS.len())?;
+    let sections = parse_checked_batch_raw(&first.stdout, TRIM_MEMORY_READS.len())?;
 
     if sections[1].0 != 0 {
         return Err(format!(
@@ -1060,7 +1060,7 @@ async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryR
     let second = shell_checked_batch(&*adb, serial, &refs)
         .await
         .map_err(|e| format!("am send-trim-memory: {e}"))?;
-    let trim_sections = parse_checked_batch_sections(&second.stdout, refs.len())?;
+    let trim_sections = parse_checked_batch_raw(&second.stdout, refs.len())?;
 
     let mut trimmed_processes = Vec::new();
     for (idx, proc_name) in targets.iter().enumerate() {
@@ -1254,7 +1254,7 @@ async fn reclaim_disabled_system_updates_inner(
     let out = shell_checked_batch(&*adb, serial, &reads)
         .await
         .map_err(|e| format!("reclaim updates scan: {e}"))?;
-    let sections = parse_checked_batch_sections(&out.stdout, 5)?;
+    let sections = parse_checked_batch_raw(&out.stdout, 5)?;
     let before_kb = (sections[0].0 == 0)
         .then(|| parse_df_data_available_kb(&sections[0].1))
         .flatten();
@@ -1386,7 +1386,7 @@ async fn reclaim_disabled_system_updates_inner(
         ];
         let refs: Vec<&str> = cmds.iter().map(String::as_str).collect();
         match shell_checked_batch(&*adb, serial, &refs).await {
-            Ok(res) => match parse_checked_batch_sections(&res.stdout, 4) {
+            Ok(res) => match parse_checked_batch_raw(&res.stdout, 4) {
                 Ok(sec) => {
                     let data_app_removed = has_data_app_path(&sec[2].1) == Some(false);
                     let remained_disabled = parse_disabled_packages_output(&sec[3].1)

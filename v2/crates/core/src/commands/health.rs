@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    kb_to_mb, package_for_process, parse_active_audio_device, parse_checked_batch_sections,
+    kb_to_mb, package_for_process, parse_active_audio_device, parse_checked_batch_raw,
     parse_display_mode, parse_display_modes, parse_hardware_properties_reading,
     parse_installed_packages_output, parse_meminfo_summary, parse_net_dev, parse_proc_stat,
     parse_pss_by_process, parse_storage_info, parse_thermal_reading, parse_thermal_status,
@@ -266,7 +266,7 @@ pub async fn network_check_for(
     .map_err(|_| "Network check timed out after 40 seconds.".to_string())?
     .map_err(|e| format!("network check: {e}"))?;
 
-    let sections = parse_checked_batch_sections(&batched.stdout, NET_CHECK_READS.len())?;
+    let sections = parse_checked_batch_raw(&batched.stdout, NET_CHECK_READS.len())?;
     let setting = |idx: usize| -> Option<&str> {
         let (status, body) = &sections[idx];
         if *status != 0 {
@@ -327,7 +327,7 @@ pub async fn crash_digest_for(state: &AppState, serial: &str) -> Result<CrashDig
     .map_err(|_| "Crash digest timed out after 30 seconds.".to_string())?
     .map_err(|e| format!("crash digest: {e}"))?;
 
-    let sections = parse_checked_batch_sections(&batched.stdout, CRASH_DIGEST_READS.len())?;
+    let sections = parse_checked_batch_raw(&batched.stdout, CRASH_DIGEST_READS.len())?;
     let uptime_raw = if sections[0].0 == 0 {
         sections[0].1.as_str()
     } else {

@@ -334,6 +334,9 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "run_shell":
       if (demoBilling !== "owned") throw "LOCKED:shell_runner";
       return sharedHandle(cmd, args);
+    case "set_performance_tuning":
+      if (demoBilling !== "owned") throw "LOCKED:tweaks_write";
+      return sharedHandle(cmd, args);
     case "read_device_logs": {
       const options = args.options as { package?: string | null; tag?: string | null };
       const pid = options.package ? 4321 : 1234;

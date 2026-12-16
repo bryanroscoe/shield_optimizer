@@ -57,6 +57,8 @@ import type {
   OtherPackage,
   PerformanceProfile,
   PerformanceResult,
+  PerformanceTuningAction,
+  PerformanceTuningResult,
   PrivateDnsResult,
   PrivateDnsState,
   RebootMode,
@@ -419,6 +421,8 @@ export const api = {
     invoke<PrivateDnsState>("get_private_dns", { serial }),
   setPrivateDns: (serial: string, mode: string, hostname: string | null = null) =>
     invoke<PrivateDnsResult>("set_private_dns", { serial, mode, hostname }),
+  setPerformanceTuning: (serial: string, action: PerformanceTuningAction) =>
+    invoke<PerformanceTuningResult>("set_performance_tuning", { serial, action }),
 
   /// The bug-report bundle. Returns text; nothing is sent anywhere.
   collectDiagnostics: (serial: string | null = null) =>

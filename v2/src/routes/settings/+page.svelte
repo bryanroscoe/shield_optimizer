@@ -11,7 +11,13 @@
   import { useAppShell } from "$lib/app-shell";
   import { setBreadcrumbsEnabled } from "$lib/breadcrumbs";
   import { loadReports, reports, setReportsEnabled } from "$lib/reports.svelte";
-  import { chooseAutoUpdate, chooseScreenView, loadUiPrefs, uiPrefs } from "$lib/ui-prefs.svelte";
+  import {
+    chooseAutoUpdate,
+    choosePerformanceTuning,
+    chooseScreenView,
+    loadUiPrefs,
+    uiPrefs,
+  } from "$lib/ui-prefs.svelte";
   import {
     QUIT_ADB_TIP,
     refreshStopOnQuit,
@@ -799,6 +805,32 @@
           type="checkbox"
           checked={uiPrefs.screenView}
           onchange={(e) => chooseScreenView((e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <HelpTip label="Performance & memory tuning on the Tweaks tab" forId="performance-tuning">
+          <p>
+            Turns on Beta memory and background-process controls on the Tweaks tab
+            (<code>device_config</code> background process cap and app compaction, plus
+            <code>activity_manager_constants</code>, <code>alarm_manager_constants</code>,
+            and <code>jobscheduler</code> limits).
+          </p>
+          <p>
+            Every change verifies live readback from the TV and includes a Reset action.
+            <code>device_config</code> requires Android 10 or newer, and on some Google TV
+            builds Google Play Services Phenotype sync may periodically reset
+            <code>device_config</code> overrides back to defaults.
+          </p>
+        </HelpTip>
+      </div>
+      <div class="row-control">
+        <input
+          id="performance-tuning"
+          type="checkbox"
+          checked={uiPrefs.performanceTuning}
+          onchange={(e) => choosePerformanceTuning((e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
     </div>
