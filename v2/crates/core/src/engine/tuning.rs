@@ -223,6 +223,14 @@ pub fn parse_android_duration_ms(raw: &str) -> Option<u64> {
         return body.parse::<u64>().ok();
     }
 
+    const UNITS: &[(&str, u64)] = &[
+        ("ms", 1),
+        ("s", 1_000),
+        ("m", 60_000),
+        ("h", 3_600_000),
+        ("d", 86_400_000),
+    ];
+
     let mut total: u64 = 0;
     let mut rest = body;
     let mut parsed_any = false;
@@ -233,19 +241,9 @@ pub fn parse_android_duration_ms(raw: &str) -> Option<u64> {
         }
         let num = rest[..digits_len].parse::<u64>().ok()?;
         let after_num = &rest[digits_len..];
-        let (multiplier, next_rest) = if let Some(r) = after_num.strip_prefix("ms") {
-            (1u64, r)
-        } else if let Some(r) = after_num.strip_prefix('s') {
-            (1_000u64, r)
-        } else if let Some(r) = after_num.strip_prefix('m') {
-            (60_000u64, r)
-        } else if let Some(r) = after_num.strip_prefix('h') {
-            (3_600_000u64, r)
-        } else if let Some(r) = after_num.strip_prefix('d') {
-            (86_400_000u64, r)
-        } else {
-            return None;
-        };
+        let (multiplier, next_rest) = UNITS
+            .iter()
+            .find_map(|&(suffix, mult)| after_num.strip_prefix(suffix).map(|r| (mult, r)))?;
         let chunk = num.checked_mul(multiplier)?;
         total = total.checked_add(chunk)?;
         rest = next_rest;
