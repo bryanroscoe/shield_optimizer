@@ -719,10 +719,14 @@ python3 v2/mobile/scripts/play-data-safety.py --apply \
   --service-account ~/.config/atv-optimizer/play-service-account.json
 ```
 
-The check refuses a file whose answers contradict each other: a usage answer for an undeclared
-data type, a declared type that is neither collected nor shared or has no required/optional
-answer, purposes that don't match collected or shared, more than one answer to a single-choice
-question, or "collects data" disagreeing with the declared types. CI runs the check
+The check refuses a row that isn't on the form (the script lists every question and response id
+of Play's 2026 export; take new ids from a fresh export when Google changes the form), a missing
+row, a changed answer requirement, a value other than `true`, `false` or empty, and answers that
+contradict each other: a usage answer for an undeclared data type, a declared type that is neither
+collected nor shared or has no required/optional answer, purposes that don't match collected or
+shared, more than one answer to a single-choice question, "collects data" disagreeing with the
+declared types, or a follow-up left blank (encryption, account deletion URL, an "Other"
+description). CI runs the check
 (`mobile-release-preflight.yml`). After `--apply`, read the public page
 (<https://play.google.com/store/apps/datasafety?id=com.atvoptimizer.mobile>); it can lag. On
 2026-12-16 Play accepted the file with an empty response, the existing service account was

@@ -449,7 +449,10 @@ Saved TVs, ADB keys, snapshots and full TV package lists never leave the phone, 
 **Deletion: Yes.** What exists:
 - More > Privacy shows and copies the full Support ID while reports are on. The privacy policy
   tells users to email `bryanroscoe+atv@gmail.com` with it, and to copy it before turning reports
-  off or clearing app data.
+  off or clearing app data. A bug report or app list sent while reports are off still carries the
+  install id, but More > Privacy doesn't show it then: the user sees it only in the unreviewed-app
+  preview and as the short Support ID after a bug report is sent (`support-lookup.sh` finds the
+  full id from the short one). Turning reports back on starts a new id.
 - The owner deletes that install's rows with the Worker README's `DELETE` statements (Retention),
   including bug reports, unreviewed-app lists and the install id in `agg_device_installs`.
 - Raw events, bug reports and app lists are deleted automatically 30 days after receipt (daily
