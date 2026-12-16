@@ -13,6 +13,7 @@
     CurrentDisplayScaling,
     PrivateDnsState,
     PerformanceTuningAction,
+    PerformanceTuningState,
     TuningToggleState,
   } from "$lib/types";
 
@@ -255,6 +256,39 @@
     if (state === "on") return "On";
     if (state === "custom") return "Custom / modified";
     return "Default (off)";
+  }
+
+  function wakeupsUnsupported(p: PerformanceTuningState | null): boolean {
+    return p != null && p.alarm_backend === "unsupported" && p.jobscheduler_backend === "unsupported";
+  }
+
+  function wakeupsBackendSummary(p: PerformanceTuningState | null): string {
+    if (!p) return "alarm_manager_constants + job_scheduler_constants";
+    if (p.alarm_backend === "global_constants" && p.jobscheduler_backend === "global_constants") {
+      return "global.alarm_manager_constants + global.job_scheduler_constants";
+    }
+    if (p.alarm_backend === "device_config" && p.jobscheduler_backend === "device_config") {
+      return "device_config alarm_manager + jobscheduler";
+    }
+    if (p.alarm_backend === "global_constants" && p.jobscheduler_backend === "unsupported") {
+      return "global.alarm_manager_constants only (JobScheduler requires Android 10+)";
+    }
+    if (p.alarm_backend === "unsupported" && p.jobscheduler_backend === "unsupported") {
+      return "Unavailable on this TV (Android version could not be confirmed)";
+    }
+    const alarmPart =
+      p.alarm_backend === "device_config"
+        ? "device_config alarm_manager"
+        : p.alarm_backend === "global_constants"
+          ? "global.alarm_manager_constants"
+          : "Alarm Manager unsupported";
+    const jsPart =
+      p.jobscheduler_backend === "device_config"
+        ? "device_config jobscheduler"
+        : p.jobscheduler_backend === "global_constants"
+          ? "global.job_scheduler_constants"
+          : "JobScheduler unsupported";
+    return `${alarmPart} + ${jsPart}`;
   }
 
   function capActive(preset: "moderate" | "strict"): boolean {
@@ -854,40 +888,39 @@
         <div>
           <HelpTip label="Fewer background wake-ups">
             <p>
-              Widens alarm spacing in <code>global.alarm_manager_constants</code>
-              (<code>min_interval=900000</code>, <code>allow_while_idle_long_time=1800000</code>)
-              and caps JobScheduler background concurrency via <code>device_config</code>
-              (<code>max_job_max_bg_on_normal=2</code>, <code>max_job_max_bg_off_normal=2</code>,
-              <code>min_ready_non_active_jobs_count=10</code>).
+              Widens Alarm Manager interval limits (<code>min_interval=900000</code>, plus
+              <code>allow_while_idle_long_time=1800000</code> on Android 8–11) and caps JobScheduler
+              background concurrency (<code>2</code> simultaneous background jobs on Android 10–13,
+              and <code>min_ready_non_active_jobs_count=10</code> on Android 11+), verifying live
+              <code>dumpsys alarm</code> and <code>dumpsys jobscheduler</code> state.
+            </p>
+            <p>
+              Backend follows the TV's Android version: Android 10–11 use
+              <code>global.alarm_manager_constants</code> + <code>global.job_scheduler_constants</code>;
+              Android 12+ use <code>device_config</code> (<code>alarm_manager</code> +
+              <code>jobscheduler</code>).
             </p>
             <p>
               Trade-off: background syncing, update checks, and notifications can run less often.
-            </p>
-            <p>
-              JobScheduler settings require Android 10 or newer (Alarm Manager still applies on
-              older builds). On some Google TV builds, Play Services Phenotype sync may reset
-              <code>device_config</code> flags.
+              On Android 8–9, only Alarm Manager applies; on Android 12+ Google TV builds, Play
+              Services Phenotype sync may reset <code>device_config</code> flags.
             </p>
           </HelpTip>
           <div class="current">Current: <strong>{toggleStateLabel(perf?.fewer_wakeups)}</strong></div>
           <div class="muted small mono">
-            {#if perf?.device_config_supported}
-              alarm_manager_constants + device_config jobscheduler
-            {:else}
-              alarm_manager_constants only (JobScheduler requires Android 10+)
-            {/if}
+            {wakeupsBackendSummary(perf)}
           </div>
         </div>
         <div class="row-actions">
           <button
             class="small-action"
             class:active={perf?.fewer_wakeups === "on"}
-            disabled={tweaksActionBusy !== null || tweaksLoading}
+            disabled={tweaksActionBusy !== null || tweaksLoading || wakeupsUnsupported(perf)}
             onclick={() => applyPerformanceTuning({ kind: "fewer_wakeups", enabled: true }, "perf-wakeups")}
           >On</button>
           <button
             class="small-action"
-            disabled={tweaksActionBusy !== null || tweaksLoading}
+            disabled={tweaksActionBusy !== null || tweaksLoading || wakeupsUnsupported(perf)}
             onclick={() => applyPerformanceTuning({ kind: "fewer_wakeups", enabled: false }, "perf-wakeups")}
           >Reset</button>
         </div>

@@ -364,6 +364,7 @@ export interface SetHomeAnyResult {
 export type {
   CachedProcessCap,
   TuningToggleState,
+  WakeupBackend,
   PerformanceTuningAction,
   PerformanceTuningState,
   PerformanceTuningResult,

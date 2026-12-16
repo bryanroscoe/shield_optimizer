@@ -732,8 +732,11 @@ const tweaks: TweaksState = {
     activity_manager_constants: null,
     fewer_wakeups: "off",
     alarm_wakeups: "off",
+    alarm_backend: "global_constants",
     jobscheduler_wakeups: "off",
+    jobscheduler_backend: "global_constants",
     alarm_manager_constants: null,
+    job_scheduler_constants: null,
   },
 };
 
@@ -751,6 +754,11 @@ const DEMO_BG_CPU: ReadonlyArray<readonly [string, string]> = [
 const DEMO_ALARM_WAKEUPS: ReadonlyArray<readonly [string, string]> = [
   ["min_interval", "900000"],
   ["allow_while_idle_long_time", "1800000"],
+];
+const DEMO_JOBSCHEDULER_API30: ReadonlyArray<readonly [string, string]> = [
+  ["max_job_max_bg_on_normal", "2"],
+  ["max_job_max_bg_off_normal", "2"],
+  ["min_ready_non_active_jobs_count", "10"],
 ];
 
 function demoComposeConstants(
@@ -1578,6 +1586,11 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
             DEMO_ALARM_WAKEUPS,
             action.enabled,
           );
+          perf.job_scheduler_constants = demoComposeConstants(
+            perf.job_scheduler_constants,
+            DEMO_JOBSCHEDULER_API30,
+            action.enabled,
+          );
           perf.alarm_wakeups = action.enabled ? "on" : "off";
           perf.jobscheduler_wakeups = action.enabled ? "on" : "off";
           perf.fewer_wakeups = action.enabled ? "on" : "off";
@@ -1585,7 +1598,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
             ok: true,
             unsupported: false,
             message: action.enabled
-              ? "Fewer background wake-ups enabled (Alarm Manager + JobScheduler)."
+              ? "Fewer background wake-ups enabled (Alarm Manager + JobScheduler verified)."
               : "Background wake-up limits reset to system defaults.",
           };
       }

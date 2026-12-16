@@ -674,6 +674,7 @@ export interface RebootResult {
 export type {
   CachedProcessCap,
   TuningToggleState,
+  WakeupBackend,
   PerformanceTuningAction,
   PerformanceTuningState,
   PerformanceTuningResult,

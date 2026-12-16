@@ -22,7 +22,7 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
-- Desktop and Android: **Performance & memory tuning in Tweaks (Beta, opt-in).** Turn it on in **Settings › Experimental** (desktop) or **More › Settings** (Android) to reveal live-verified controls for real background process caps (`device_config activity_manager max_cached_processes`), app compaction (`use_compaction`), independent slow service restarts and background CPU limits (`activity_manager_constants` key composition), and fewer background wake-ups (`alarm_manager_constants` + `device_config jobscheduler`), with Android 10+ detection and Phenotype caveats.
+- Desktop and Android: **Performance & memory tuning in Tweaks (Beta, opt-in).** Turn it on in **Settings › Experimental** (desktop) or **More › Settings** (Android) to reveal live-verified controls for real background process caps (`device_config activity_manager max_cached_processes`), app compaction (`use_compaction`), independent slow service restarts and background CPU limits (`activity_manager_constants` key composition), and fewer background wake-ups (using the Android-version-appropriate backends — `global.alarm_manager_constants` and `global.job_scheduler_constants` on Android 10–11, or `device_config alarm_manager` and `jobscheduler` on Android 12+ — verified against `dumpsys alarm` and `dumpsys jobscheduler`), with Android version detection and Phenotype caveats.
 
 ### Fire TV launcher support and safety guards (#499)
 

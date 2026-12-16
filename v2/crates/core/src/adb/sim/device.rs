@@ -816,6 +816,8 @@ impl Device {
             "activity" if args.len() == 2 && args[1] == "settings" => self.render_activity_settings(
                 "ACTIVITY MANAGER SETTINGS (dumpsys activity settings) activity_manager_constants:\n  max_cached_processes=32\n  power_check_interval=300000\n  power_check_max_cpu_1=25\n  power_check_max_cpu_2=25\n  power_check_max_cpu_3=10\n  power_check_max_cpu_4=2\n  service_restart_duration=1000\n  service_min_restart_time_between=10000\n\n  CUR_MAX_CACHED_PROCESSES=32\n  CUR_MAX_EMPTY_PROCESSES=16\nCachedAppOptimizer settings\n  use_compaction=false\n",
             ),
+            "alarm" if args.len() == 1 => self.render_alarm_settings(),
+            "jobscheduler" if args.len() == 1 => self.render_jobscheduler_settings(),
             // Synthetic: see `webview_update`.
             "webviewupdate" if args.len() == 1 => self.webview_update(),
             _ => return None,
@@ -878,6 +880,103 @@ impl Device {
             out.push('\n');
         }
         out
+    }
+
+    /// Render `dumpsys alarm` `Settings:` from the SDK-appropriate backend
+    /// (`global.alarm_manager_constants` on API 26–30; `device_config alarm_manager`
+    /// on API 31+).
+    fn render_alarm_settings(&self) -> String {
+        use crate::engine::tuning::{
+            format_android_duration_ms, parse_android_duration_ms, parse_constants_list,
+        };
+        let sdk = self.sdk();
+        if sdk < 26 {
+            return "Current Alarm Manager state:\n".to_string();
+        }
+        if sdk <= 30 {
+            let map: BTreeMap<String, String> = self
+                .settings
+                .get("global")
+                .and_then(|ns| ns.get("alarm_manager_constants"))
+                .map(|raw| parse_constants_list(raw).into_iter().collect())
+                .unwrap_or_default();
+            let min_interval = map
+                .get("min_interval")
+                .and_then(|v| parse_android_duration_ms(v))
+                .unwrap_or(60_000);
+            let allow_while_idle = map
+                .get("allow_while_idle_long_time")
+                .and_then(|v| parse_android_duration_ms(v))
+                .unwrap_or(540_000);
+            return format!(
+                "Current Alarm Manager state:\n  Settings:\n    min_interval={}\n    allow_while_idle_long_time={}\n",
+                format_android_duration_ms(min_interval),
+                format_android_duration_ms(allow_while_idle),
+            );
+        }
+        let min_interval = self
+            .device_config
+            .get("alarm_manager")
+            .and_then(|ns| ns.get("min_interval"))
+            .and_then(|v| parse_android_duration_ms(v))
+            .unwrap_or(60_000);
+        format!(
+            "Current Alarm Manager state:\n  Settings:\n    min_interval={}\n",
+            format_android_duration_ms(min_interval),
+        )
+    }
+
+    /// Render `dumpsys jobscheduler` constants from the SDK-appropriate
+    /// backend (`global.job_scheduler_constants` on API 29–30; `device_config
+    /// jobscheduler` on API 31+).
+    fn render_jobscheduler_settings(&self) -> String {
+        use crate::engine::tuning::parse_constants_list;
+        let sdk = self.sdk();
+        if sdk < 29 {
+            return "Settings:\n  min_ready_jobs_count=5\n".to_string();
+        }
+        if sdk <= 30 {
+            let map: BTreeMap<String, String> = self
+                .settings
+                .get("global")
+                .and_then(|ns| ns.get("job_scheduler_constants"))
+                .map(|raw| parse_constants_list(raw).into_iter().collect())
+                .unwrap_or_default();
+            let int_or = |key: &str, default: u32| -> u32 {
+                map.get(key)
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .unwrap_or(default)
+            };
+            let on_normal = int_or("max_job_max_bg_on_normal", 6);
+            let off_normal = int_or("max_job_max_bg_off_normal", 6);
+            if sdk == 29 {
+                return format!(
+                    "Settings:\n  max_job_max_bg_on_normal={on_normal}\n  max_job_max_bg_off_normal={off_normal}\n"
+                );
+            }
+            let min_ready = int_or("min_ready_non_active_jobs_count", 5);
+            return format!(
+                "Settings:\n  min_ready_non_active_jobs_count={min_ready}\n  max_job_max_bg_on_normal={on_normal}\n  max_job_max_bg_off_normal={off_normal}\n"
+            );
+        }
+
+        let dc_int_or = |key: &str, default: u32| -> u32 {
+            self.device_config
+                .get("jobscheduler")
+                .and_then(|ns| ns.get(key))
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(default)
+        };
+        let min_ready = dc_int_or("min_ready_non_active_jobs_count", 5);
+        if sdk <= 33 {
+            let on_normal = dc_int_or("concurrency_max_bg_screen_on_normal", 6);
+            let off_normal = dc_int_or("concurrency_max_bg_screen_off_normal", 10);
+            format!(
+                "Settings:\n  min_ready_non_active_jobs_count={min_ready}\nConcurrency:\n  concurrency_max_bg_screen_on_normal={on_normal} \n  concurrency_max_bg_screen_off_normal={off_normal} \n"
+            )
+        } else {
+            format!("Settings:\n  min_ready_non_active_jobs_count={min_ready}\n")
+        }
     }
 
     /// A disabled or uninstalled app has no process; drop its rows from the

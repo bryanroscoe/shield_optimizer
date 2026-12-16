@@ -46,7 +46,9 @@ async function main() {
                 device_config_supported: false,
                 max_cached_processes_override: null,
                 use_compaction_override: null,
+                alarm_backend: "global_constants",
                 jobscheduler_wakeups: null,
+                jobscheduler_backend: "unsupported",
               },
             };
           }

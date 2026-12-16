@@ -621,6 +621,9 @@
 
   const perf = $derived(tweaks?.performance ?? null);
   const dcSupported = $derived(perf?.device_config_supported ?? false);
+  const wakeupsUnsupported = $derived(
+    perf != null && perf.alarm_backend === "unsupported" && perf.jobscheduler_backend === "unsupported",
+  );
   const cachedCap = $derived(tweaks?.cached_process_limit ?? null);
   const capOverride = $derived(perf?.max_cached_processes_override ?? null);
   const legacyBgLimit = $derived(tweaks?.background_process_limit ?? null);
@@ -1343,23 +1346,28 @@
             </div>
             <HelpSheet title="About fewer wake-ups">
               <p class="t-note">
-                Widens alarm spacing in <code>global.alarm_manager_constants</code> and caps
-                JobScheduler background jobs via <code>device_config</code>. Background sync and
-                notifications may arrive less often.
+                Widens Alarm Manager interval limits and caps JobScheduler background concurrency
+                (verified against live <code>dumpsys alarm</code> and <code>dumpsys jobscheduler</code>).
+                Background sync and notifications may arrive less often.
               </p>
               <p class="t-note">
-                JobScheduler caps require Android 10 or newer (Alarm Manager still applies on older
-                builds). On some Google TV builds, Play Services Phenotype sync may reset
-                <code>device_config</code> flags.
+                Backend follows the TV's Android version: Android 10–11 use
+                <code>global.alarm_manager_constants</code> and <code>global.job_scheduler_constants</code>;
+                Android 12+ use <code>device_config</code> (<code>alarm_manager</code> and
+                <code>jobscheduler</code>), where Play Services Phenotype sync may reset flags on
+                some Google TV builds. Android 8–9 update Alarm Manager only.
               </p>
             </HelpSheet>
+            {#if wakeupsUnsupported}
+              <p class="t-note">Unavailable on this TV (Android version could not be confirmed).</p>
+            {/if}
             <div class="segmented" role="group" aria-label="Fewer background wake-ups">
               <button
                 class="seg"
                 class:active={perf?.fewer_wakeups === "on"}
                 aria-pressed={perf?.fewer_wakeups === "on"}
                 class:busy={busy === "perf-wakeups-on"}
-                disabled={busy !== ""}
+                disabled={busy !== "" || wakeupsUnsupported}
                 onclick={() => runPerformance("perf-wakeups-on", { kind: "fewer_wakeups", enabled: true }, "Fewer background wake-ups enabled.")}
               >On</button>
               <button
@@ -1367,7 +1375,7 @@
                 class:active={perf?.fewer_wakeups === "off"}
                 aria-pressed={perf?.fewer_wakeups === "off"}
                 class:busy={busy === "perf-wakeups-off"}
-                disabled={busy !== ""}
+                disabled={busy !== "" || wakeupsUnsupported}
                 onclick={() => runPerformance("perf-wakeups-off", { kind: "fewer_wakeups", enabled: false }, "Background wake-ups reset.")}
               >Default</button>
             </div>

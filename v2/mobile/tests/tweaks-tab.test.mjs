@@ -52,8 +52,11 @@ async function open(t, screen, options = {}) {
         activity_manager_constants: null,
         fewer_wakeups: "off",
         alarm_wakeups: "off",
+        alarm_backend: "global_constants",
         jobscheduler_wakeups: Object.hasOwn(options, "deviceConfigSupported") && !options.deviceConfigSupported ? null : "off",
+        jobscheduler_backend: Object.hasOwn(options, "deviceConfigSupported") && !options.deviceConfigSupported ? "unsupported" : "global_constants",
         alarm_manager_constants: null,
+        job_scheduler_constants: null,
       },
     };
     window.hooks = options.hooks ?? "enabled";

@@ -21,17 +21,47 @@ pub const BG_CPU_LIMIT_ENTRIES: &[(&str, &str)] = &[
     ("power_check_max_cpu_4", "2"),
 ];
 
-/// Managed `global.alarm_manager_constants` entries for fewer background wake-ups.
+/// Managed `global.alarm_manager_constants` entries for fewer background wake-ups (API 26–30).
 pub const ALARM_MANAGER_WAKEUPS_ENTRIES: &[(&str, &str)] = &[
     ("min_interval", "900000"),
     ("allow_while_idle_long_time", "1800000"),
 ];
 
-/// Managed `device_config` (`jobscheduler` namespace) entries for fewer background wake-ups.
-pub const JOBSCHEDULER_WAKEUPS_ENTRIES: &[(&str, &str)] = &[
+/// Managed `device_config` (`alarm_manager` namespace) entries for fewer background wake-ups (API 31+).
+pub const ALARM_MANAGER_API31_PLUS_ENTRIES: &[(&str, &str)] = &[("min_interval", "900000")];
+
+/// Managed `global.job_scheduler_constants` entries for Android 10 (API 29).
+pub const JOBSCHEDULER_API29_ENTRIES: &[(&str, &str)] = &[
+    ("max_job_max_bg_on_normal", "2"),
+    ("max_job_max_bg_off_normal", "2"),
+];
+
+/// Managed `global.job_scheduler_constants` entries for Android 11 (API 30).
+pub const JOBSCHEDULER_API30_ENTRIES: &[(&str, &str)] = &[
     ("max_job_max_bg_on_normal", "2"),
     ("max_job_max_bg_off_normal", "2"),
     ("min_ready_non_active_jobs_count", "10"),
+];
+
+/// Managed `device_config` (`jobscheduler` namespace) entries for Android 12–13 (API 31–33).
+pub const JOBSCHEDULER_API31_33_ENTRIES: &[(&str, &str)] = &[
+    ("concurrency_max_bg_screen_on_normal", "2"),
+    ("concurrency_max_bg_screen_off_normal", "2"),
+    ("min_ready_non_active_jobs_count", "10"),
+];
+
+/// Managed `device_config` (`jobscheduler` namespace) entries for Android 14+ (API 34+).
+pub const JOBSCHEDULER_API34_PLUS_ENTRIES: &[(&str, &str)] =
+    &[("min_ready_non_active_jobs_count", "10")];
+
+const RECOGNIZED_ALARM_KEYS: &[&str] = &["min_interval", "allow_while_idle_long_time"];
+
+const RECOGNIZED_JOBSCHEDULER_KEYS: &[&str] = &[
+    "max_job_max_bg_on_normal",
+    "max_job_max_bg_off_normal",
+    "min_ready_non_active_jobs_count",
+    "concurrency_max_bg_screen_on_normal",
+    "concurrency_max_bg_screen_off_normal",
 ];
 
 const RECOGNIZED_ACTIVITY_CONSTANTS: &[&str] = &[
@@ -62,6 +92,15 @@ impl CachedProcessCap {
             CachedProcessCap::Reset => None,
         }
     }
+}
+
+/// Backend used for AlarmManager or JobScheduler wake-up limits on a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeupBackend {
+    GlobalConstants,
+    DeviceConfig,
+    Unsupported,
 }
 
 /// Evaluation of a multi-key or threshold-based tuning setting.
@@ -95,9 +134,12 @@ pub struct PerformanceTuningState {
     pub bg_cpu_limit: TuningToggleState,
     pub activity_manager_constants: Option<String>,
     pub fewer_wakeups: TuningToggleState,
-    pub alarm_wakeups: TuningToggleState,
+    pub alarm_wakeups: Option<TuningToggleState>,
+    pub alarm_backend: WakeupBackend,
     pub jobscheduler_wakeups: Option<TuningToggleState>,
+    pub jobscheduler_backend: WakeupBackend,
     pub alarm_manager_constants: Option<String>,
+    pub job_scheduler_constants: Option<String>,
 }
 
 /// Parsed fields from `dumpsys activity settings`.
@@ -111,15 +153,196 @@ pub struct ActivitySettingsSnapshot {
 
 /// Borrowed inputs for building [`PerformanceTuningState`].
 pub struct PerformanceStateInputs<'a> {
+    pub android_sdk: Option<u32>,
     pub device_config_supported: bool,
     pub activity_settings: &'a ActivitySettingsSnapshot,
     pub activity_manager_constants: Option<&'a str>,
     pub alarm_manager_constants: Option<&'a str>,
+    pub job_scheduler_constants: Option<&'a str>,
     pub max_cached_processes_override: Option<&'a str>,
     pub use_compaction_override: Option<&'a str>,
-    pub job_max_bg_on_normal: Option<&'a str>,
-    pub job_max_bg_off_normal: Option<&'a str>,
+    pub alarm_min_interval_override: Option<&'a str>,
+    pub job_concurrency_max_bg_on_normal: Option<&'a str>,
+    pub job_concurrency_max_bg_off_normal: Option<&'a str>,
     pub job_min_ready_non_active: Option<&'a str>,
+}
+
+/// Parse `ro.build.version.sdk` output into a positive integer SDK level.
+pub fn parse_sdk_version(raw: &str) -> Option<u32> {
+    raw.trim().parse::<u32>().ok().filter(|&v| v > 0)
+}
+
+/// Select the AlarmManager configuration backend and managed entries for `sdk`.
+pub fn alarm_config_for_sdk(
+    sdk: Option<u32>,
+    device_config_supported: bool,
+) -> (WakeupBackend, &'static [(&'static str, &'static str)]) {
+    match sdk {
+        Some(26..=30) => (
+            WakeupBackend::GlobalConstants,
+            ALARM_MANAGER_WAKEUPS_ENTRIES,
+        ),
+        Some(s) if s >= 31 && device_config_supported => (
+            WakeupBackend::DeviceConfig,
+            ALARM_MANAGER_API31_PLUS_ENTRIES,
+        ),
+        _ => (WakeupBackend::Unsupported, &[]),
+    }
+}
+
+/// Select the JobScheduler configuration backend and managed entries for `sdk`.
+pub fn jobscheduler_config_for_sdk(
+    sdk: Option<u32>,
+    device_config_supported: bool,
+) -> (WakeupBackend, &'static [(&'static str, &'static str)]) {
+    match sdk {
+        Some(29) => (WakeupBackend::GlobalConstants, JOBSCHEDULER_API29_ENTRIES),
+        Some(30) => (WakeupBackend::GlobalConstants, JOBSCHEDULER_API30_ENTRIES),
+        Some(31..=33) if device_config_supported => {
+            (WakeupBackend::DeviceConfig, JOBSCHEDULER_API31_33_ENTRIES)
+        }
+        Some(s) if s >= 34 && device_config_supported => {
+            (WakeupBackend::DeviceConfig, JOBSCHEDULER_API34_PLUS_ENTRIES)
+        }
+        _ => (WakeupBackend::Unsupported, &[]),
+    }
+}
+
+/// Parse an Android duration string (e.g. `+15m0s0ms`, `+1d2h3m4s5ms`, or bare milliseconds
+/// `900000`) into milliseconds. Rejects negative, empty, or malformed values.
+pub fn parse_android_duration_ms(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return None;
+    }
+    let body = trimmed.strip_prefix('+').unwrap_or(trimmed);
+    if body.is_empty() {
+        return None;
+    }
+    if body.bytes().all(|b| b.is_ascii_digit()) {
+        return body.parse::<u64>().ok();
+    }
+
+    let mut total: u64 = 0;
+    let mut rest = body;
+    let mut parsed_any = false;
+    while !rest.is_empty() {
+        let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits_len == 0 {
+            return None;
+        }
+        let num = rest[..digits_len].parse::<u64>().ok()?;
+        let after_num = &rest[digits_len..];
+        let (multiplier, next_rest) = if let Some(r) = after_num.strip_prefix("ms") {
+            (1u64, r)
+        } else if let Some(r) = after_num.strip_prefix('s') {
+            (1_000u64, r)
+        } else if let Some(r) = after_num.strip_prefix('m') {
+            (60_000u64, r)
+        } else if let Some(r) = after_num.strip_prefix('h') {
+            (3_600_000u64, r)
+        } else if let Some(r) = after_num.strip_prefix('d') {
+            (86_400_000u64, r)
+        } else {
+            return None;
+        };
+        let chunk = num.checked_mul(multiplier)?;
+        total = total.checked_add(chunk)?;
+        rest = next_rest;
+        parsed_any = true;
+    }
+    parsed_any.then_some(total)
+}
+
+/// Format milliseconds using AOSP `TimeUtils.formatDuration` notation
+/// (e.g. `900000` -> `"+15m0s0ms"`, `0` -> `"0"`).
+pub fn format_android_duration_ms(ms: u64) -> String {
+    if ms == 0 {
+        return "0".to_string();
+    }
+    let d = ms / 86_400_000;
+    let rem = ms % 86_400_000;
+    let h = rem / 3_600_000;
+    let rem = rem % 3_600_000;
+    let m = rem / 60_000;
+    let rem = rem % 60_000;
+    let s = rem / 1_000;
+    let ms_rem = rem % 1_000;
+
+    let mut out = String::from("+");
+    if d > 0 {
+        out.push_str(&format!("{d}d"));
+    }
+    if d > 0 || h > 0 {
+        out.push_str(&format!("{h}h"));
+    }
+    if d > 0 || h > 0 || m > 0 {
+        out.push_str(&format!("{m}m"));
+    }
+    if d > 0 || h > 0 || m > 0 || s > 0 {
+        out.push_str(&format!("{s}s"));
+    }
+    out.push_str(&format!("{ms_rem}ms"));
+    out
+}
+
+/// Parse recognized `AlarmManagerService` `Settings:` constants from `dumpsys alarm`
+/// into millisecond values. When a `Settings:` header is present, only the indented
+/// block immediately beneath it is scanned.
+pub fn parse_alarm_settings(text: &str) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    let has_settings_header = text.lines().any(|line| line.trim() == "Settings:");
+    let mut in_settings = !has_settings_header;
+    let mut settings_indent = 0usize;
+
+    for line in text.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let trimmed = line.trim();
+        if has_settings_header {
+            if !in_settings {
+                if trimmed == "Settings:" {
+                    in_settings = true;
+                    settings_indent = indent;
+                }
+                continue;
+            }
+            if !trimmed.is_empty() && indent <= settings_indent {
+                break;
+            }
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            if let Some(ms) =
+                parse_android_duration_ms(v).filter(|_| RECOGNIZED_ALARM_KEYS.contains(&key))
+            {
+                out.insert(key.to_string(), ms);
+            }
+        }
+    }
+    out
+}
+
+/// Parse recognized `JobSchedulerService` / `JobConcurrencyManager` integer settings
+/// from `dumpsys jobscheduler`.
+pub fn parse_jobscheduler_settings(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some((k, v)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        if !RECOGNIZED_JOBSCHEDULER_KEYS.contains(&key) {
+            continue;
+        }
+        let Some(token) = v.split_whitespace().next() else {
+            continue;
+        };
+        if token.parse::<u32>().is_ok() {
+            out.insert(key.to_string(), token.to_string());
+        }
+    }
+    out
 }
 
 /// Parse an Android `key1=val1,key2=val2` constants string into ordered,
@@ -319,38 +542,65 @@ pub fn build_performance_state(inputs: PerformanceStateInputs<'_>) -> Performanc
     );
     let bg_cpu_limit =
         evaluate_constants_entries(inputs.activity_manager_constants, BG_CPU_LIMIT_ENTRIES);
-    let alarm_wakeups = evaluate_constants_entries(
-        inputs.alarm_manager_constants,
-        ALARM_MANAGER_WAKEUPS_ENTRIES,
-    );
 
-    let (max_cached_processes_override, use_compaction_override, jobscheduler_wakeups) =
-        if inputs.device_config_supported {
+    let (alarm_backend, alarm_entries) =
+        alarm_config_for_sdk(inputs.android_sdk, inputs.device_config_supported);
+    let alarm_wakeups = match alarm_backend {
+        WakeupBackend::GlobalConstants => Some(evaluate_constants_entries(
+            inputs.alarm_manager_constants,
+            alarm_entries,
+        )),
+        WakeupBackend::DeviceConfig => {
+            let values = [("min_interval", inputs.alarm_min_interval_override)];
+            Some(evaluate_device_config_entries(&values, alarm_entries))
+        }
+        WakeupBackend::Unsupported => None,
+    };
+
+    let (jobscheduler_backend, js_entries) =
+        jobscheduler_config_for_sdk(inputs.android_sdk, inputs.device_config_supported);
+    let jobscheduler_wakeups = match jobscheduler_backend {
+        WakeupBackend::GlobalConstants => Some(evaluate_constants_entries(
+            inputs.job_scheduler_constants,
+            js_entries,
+        )),
+        WakeupBackend::DeviceConfig => {
             let js_values = [
-                ("max_job_max_bg_on_normal", inputs.job_max_bg_on_normal),
-                ("max_job_max_bg_off_normal", inputs.job_max_bg_off_normal),
+                (
+                    "concurrency_max_bg_screen_on_normal",
+                    inputs.job_concurrency_max_bg_on_normal,
+                ),
+                (
+                    "concurrency_max_bg_screen_off_normal",
+                    inputs.job_concurrency_max_bg_off_normal,
+                ),
                 (
                     "min_ready_non_active_jobs_count",
                     inputs.job_min_ready_non_active,
                 ),
             ];
-            let js_state = evaluate_device_config_entries(&js_values, JOBSCHEDULER_WAKEUPS_ENTRIES);
-            (
-                inputs.max_cached_processes_override.map(str::to_string),
-                inputs.use_compaction_override.map(str::to_string),
-                Some(js_state),
-            )
-        } else {
-            (None, None, None)
-        };
+            Some(evaluate_device_config_entries(&js_values, js_entries))
+        }
+        WakeupBackend::Unsupported => None,
+    };
 
-    let fewer_wakeups = match jobscheduler_wakeups {
-        Some(js) => match (alarm_wakeups, js) {
-            (TuningToggleState::On, TuningToggleState::On) => TuningToggleState::On,
-            (TuningToggleState::Off, TuningToggleState::Off) => TuningToggleState::Off,
-            _ => TuningToggleState::Custom,
-        },
-        None => alarm_wakeups,
+    let (max_cached_processes_override, use_compaction_override) = if inputs.device_config_supported
+    {
+        (
+            inputs.max_cached_processes_override.map(str::to_string),
+            inputs.use_compaction_override.map(str::to_string),
+        )
+    } else {
+        (None, None)
+    };
+
+    let fewer_wakeups = match (alarm_wakeups, jobscheduler_wakeups) {
+        (Some(TuningToggleState::On), Some(TuningToggleState::On)) => TuningToggleState::On,
+        (Some(TuningToggleState::Off), Some(TuningToggleState::Off)) => TuningToggleState::Off,
+        (Some(_), Some(_)) => TuningToggleState::Custom,
+        (Some(a), None) => a,
+        (None, Some(j)) => j,
+        (None, None) => TuningToggleState::Off,
     };
 
     PerformanceTuningState {
@@ -363,8 +613,11 @@ pub fn build_performance_state(inputs: PerformanceStateInputs<'_>) -> Performanc
         activity_manager_constants: inputs.activity_manager_constants.map(str::to_string),
         fewer_wakeups,
         alarm_wakeups,
+        alarm_backend,
         jobscheduler_wakeups,
+        jobscheduler_backend,
         alarm_manager_constants: inputs.alarm_manager_constants.map(str::to_string),
+        job_scheduler_constants: inputs.job_scheduler_constants.map(str::to_string),
     }
 }
 
@@ -494,35 +747,220 @@ mod tests {
         assert_eq!(
             evaluate_device_config_entries(
                 &[
-                    ("max_job_max_bg_on_normal", None),
-                    ("max_job_max_bg_off_normal", None),
+                    ("concurrency_max_bg_screen_on_normal", None),
+                    ("concurrency_max_bg_screen_off_normal", None),
                     ("min_ready_non_active_jobs_count", None),
                 ],
-                JOBSCHEDULER_WAKEUPS_ENTRIES
+                JOBSCHEDULER_API31_33_ENTRIES
             ),
             TuningToggleState::Off
         );
         assert_eq!(
             evaluate_device_config_entries(
                 &[
-                    ("max_job_max_bg_on_normal", Some("2")),
-                    ("max_job_max_bg_off_normal", Some("2")),
+                    ("concurrency_max_bg_screen_on_normal", Some("2")),
+                    ("concurrency_max_bg_screen_off_normal", Some("2")),
                     ("min_ready_non_active_jobs_count", Some("10")),
                 ],
-                JOBSCHEDULER_WAKEUPS_ENTRIES
+                JOBSCHEDULER_API31_33_ENTRIES
             ),
             TuningToggleState::On
         );
         assert_eq!(
             evaluate_device_config_entries(
                 &[
-                    ("max_job_max_bg_on_normal", Some("2")),
-                    ("max_job_max_bg_off_normal", None),
+                    ("concurrency_max_bg_screen_on_normal", Some("2")),
+                    ("concurrency_max_bg_screen_off_normal", None),
                     ("min_ready_non_active_jobs_count", Some("10")),
                 ],
-                JOBSCHEDULER_WAKEUPS_ENTRIES
+                JOBSCHEDULER_API31_33_ENTRIES
             ),
             TuningToggleState::Custom
+        );
+    }
+
+    #[test]
+    fn sdk_and_backend_selectors_match_aosp_matrix() {
+        assert_eq!(parse_sdk_version(" 30\n"), Some(30));
+        assert_eq!(parse_sdk_version("0"), None);
+        assert_eq!(parse_sdk_version("abc"), None);
+        assert_eq!(parse_sdk_version(""), None);
+
+        // None / <26
+        assert_eq!(
+            alarm_config_for_sdk(None, true).0,
+            WakeupBackend::Unsupported
+        );
+        assert_eq!(
+            alarm_config_for_sdk(Some(25), true).0,
+            WakeupBackend::Unsupported
+        );
+        assert_eq!(
+            jobscheduler_config_for_sdk(None, true).0,
+            WakeupBackend::Unsupported
+        );
+
+        // API 28 (Android 9): Alarm global constants, JobScheduler unsupported
+        assert_eq!(
+            alarm_config_for_sdk(Some(28), false),
+            (
+                WakeupBackend::GlobalConstants,
+                ALARM_MANAGER_WAKEUPS_ENTRIES
+            )
+        );
+        assert_eq!(
+            jobscheduler_config_for_sdk(Some(28), false).0,
+            WakeupBackend::Unsupported
+        );
+
+        // API 29 (Android 10): GlobalConstants for both; JS has 2 keys
+        assert_eq!(
+            jobscheduler_config_for_sdk(Some(29), true),
+            (WakeupBackend::GlobalConstants, JOBSCHEDULER_API29_ENTRIES)
+        );
+
+        // API 30 (Android 11 SHIELD): GlobalConstants for both; JS has 3 keys
+        assert_eq!(
+            alarm_config_for_sdk(Some(30), true),
+            (
+                WakeupBackend::GlobalConstants,
+                ALARM_MANAGER_WAKEUPS_ENTRIES
+            )
+        );
+        assert_eq!(
+            jobscheduler_config_for_sdk(Some(30), true),
+            (WakeupBackend::GlobalConstants, JOBSCHEDULER_API30_ENTRIES)
+        );
+
+        // API 31–33 (Android 12–13): DeviceConfig for both (if supported)
+        for sdk in [31, 33] {
+            assert_eq!(
+                alarm_config_for_sdk(Some(sdk), true),
+                (
+                    WakeupBackend::DeviceConfig,
+                    ALARM_MANAGER_API31_PLUS_ENTRIES
+                )
+            );
+            assert_eq!(
+                jobscheduler_config_for_sdk(Some(sdk), true),
+                (WakeupBackend::DeviceConfig, JOBSCHEDULER_API31_33_ENTRIES)
+            );
+            assert_eq!(
+                alarm_config_for_sdk(Some(sdk), false).0,
+                WakeupBackend::Unsupported
+            );
+            assert_eq!(
+                jobscheduler_config_for_sdk(Some(sdk), false).0,
+                WakeupBackend::Unsupported
+            );
+        }
+
+        // API 34+ (Android 14+): DeviceConfig; JS drops legacy integer concurrency keys
+        assert_eq!(
+            alarm_config_for_sdk(Some(34), true),
+            (
+                WakeupBackend::DeviceConfig,
+                ALARM_MANAGER_API31_PLUS_ENTRIES
+            )
+        );
+        assert_eq!(
+            jobscheduler_config_for_sdk(Some(34), true),
+            (WakeupBackend::DeviceConfig, JOBSCHEDULER_API34_PLUS_ENTRIES)
+        );
+    }
+
+    #[test]
+    fn android_duration_parsing_and_formatting_roundtrip() {
+        assert_eq!(parse_android_duration_ms("0"), Some(0));
+        assert_eq!(parse_android_duration_ms("900000"), Some(900_000));
+        assert_eq!(parse_android_duration_ms("+15m0s0ms"), Some(900_000));
+        assert_eq!(parse_android_duration_ms("+30m0s0ms"), Some(1_800_000));
+        assert_eq!(
+            parse_android_duration_ms("+1d2h3m4s5ms"),
+            Some(86_400_000 + 2 * 3_600_000 + 3 * 60_000 + 4 * 1_000 + 5)
+        );
+        assert_eq!(parse_android_duration_ms("-500ms"), None);
+        assert_eq!(parse_android_duration_ms("+"), None);
+        assert_eq!(parse_android_duration_ms(""), None);
+        assert_eq!(parse_android_duration_ms("15x"), None);
+
+        assert_eq!(format_android_duration_ms(0), "0");
+        assert_eq!(format_android_duration_ms(60_000), "+1m0s0ms");
+        assert_eq!(format_android_duration_ms(900_000), "+15m0s0ms");
+        assert_eq!(format_android_duration_ms(1_800_000), "+30m0s0ms");
+        assert_eq!(
+            format_android_duration_ms(86_400_000 + 2 * 3_600_000 + 3 * 60_000 + 4 * 1_000 + 5),
+            "+1d2h3m4s5ms"
+        );
+    }
+
+    #[test]
+    fn alarm_and_jobscheduler_dumpsys_parsers_extract_expected_keys() {
+        let alarm_dump = "\
+Current Alarm Manager state:\n\
+  Settings:\n\
+    min_futurity=+5s0ms\n\
+    min_interval=+15m0s0ms\n\
+    allow_while_idle_long_time=+30m0s0ms\n\
+    app_standby_window=+1h0m0s0ms\n\
+  Next wake lock:\n\
+    min_interval=999\n";
+        let parsed_alarm = parse_alarm_settings(alarm_dump);
+        assert_eq!(parsed_alarm.get("min_interval").copied(), Some(900_000));
+        assert_eq!(
+            parsed_alarm.get("allow_while_idle_long_time").copied(),
+            Some(1_800_000)
+        );
+
+        let js_api30_dump = "\
+  Settings:\n\
+    min_ready_non_active_jobs_count=10\n\
+    max_job_max_bg_on_normal=2\n\
+    max_job_max_bg_off_normal=2\n";
+        let parsed_30 = parse_jobscheduler_settings(js_api30_dump);
+        assert_eq!(
+            parsed_30
+                .get("min_ready_non_active_jobs_count")
+                .map(String::as_str),
+            Some("10")
+        );
+        assert_eq!(
+            parsed_30
+                .get("max_job_max_bg_on_normal")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            parsed_30
+                .get("max_job_max_bg_off_normal")
+                .map(String::as_str),
+            Some("2")
+        );
+
+        let js_api31_dump = "\
+  Settings:\n\
+    min_ready_non_active_jobs_count=10 \n\
+  Concurrency:\n\
+    concurrency_max_bg_screen_on_normal=2 \n\
+    concurrency_max_bg_screen_off_normal=2 \n";
+        let parsed_31 = parse_jobscheduler_settings(js_api31_dump);
+        assert_eq!(
+            parsed_31
+                .get("min_ready_non_active_jobs_count")
+                .map(String::as_str),
+            Some("10")
+        );
+        assert_eq!(
+            parsed_31
+                .get("concurrency_max_bg_screen_on_normal")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            parsed_31
+                .get("concurrency_max_bg_screen_off_normal")
+                .map(String::as_str),
+            Some("2")
         );
     }
 
@@ -626,7 +1064,7 @@ mod tests {
     }
 
     #[test]
-    fn build_performance_state_handles_android_10_plus_and_legacy_devices() {
+    fn build_performance_state_handles_sdk_backends_accurately() {
         let activity_settings = ActivitySettingsSnapshot {
             cur_max_cached_processes: Some(8),
             max_cached_processes: Some(8),
@@ -634,61 +1072,158 @@ mod tests {
             activity_constants: BTreeMap::new(),
         };
 
-        let modern = build_performance_state(PerformanceStateInputs {
+        // API 30 (Android 11 / SHIELD): global.job_scheduler_constants + global.alarm_manager_constants
+        let api30 = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(30),
             device_config_supported: true,
             activity_settings: &activity_settings,
             activity_manager_constants: Some(
                 "service_restart_duration=30000,service_min_restart_time_between=60000",
             ),
             alarm_manager_constants: Some("min_interval=900000,allow_while_idle_long_time=1800000"),
+            job_scheduler_constants: Some(
+                "max_job_max_bg_on_normal=2,max_job_max_bg_off_normal=2,min_ready_non_active_jobs_count=10",
+            ),
             max_cached_processes_override: Some("8"),
             use_compaction_override: Some("true"),
-            job_max_bg_on_normal: Some("2"),
-            job_max_bg_off_normal: Some("2"),
-            job_min_ready_non_active: Some("10"),
+            alarm_min_interval_override: None,
+            job_concurrency_max_bg_on_normal: None,
+            job_concurrency_max_bg_off_normal: None,
+            job_min_ready_non_active: None,
         });
-        assert!(modern.device_config_supported);
-        assert_eq!(modern.max_cached_processes_override.as_deref(), Some("8"));
-        assert_eq!(modern.use_compaction_live, Some(true));
-        assert_eq!(modern.use_compaction_override.as_deref(), Some("true"));
-        assert_eq!(modern.slow_service_restarts, TuningToggleState::On);
-        assert_eq!(modern.bg_cpu_limit, TuningToggleState::Off);
-        assert_eq!(modern.alarm_wakeups, TuningToggleState::On);
-        assert_eq!(modern.jobscheduler_wakeups, Some(TuningToggleState::On));
-        assert_eq!(modern.fewer_wakeups, TuningToggleState::On);
+        assert!(api30.device_config_supported);
+        assert_eq!(api30.alarm_backend, WakeupBackend::GlobalConstants);
+        assert_eq!(api30.jobscheduler_backend, WakeupBackend::GlobalConstants);
+        assert_eq!(api30.max_cached_processes_override.as_deref(), Some("8"));
+        assert_eq!(api30.use_compaction_live, Some(true));
+        assert_eq!(api30.use_compaction_override.as_deref(), Some("true"));
+        assert_eq!(api30.slow_service_restarts, TuningToggleState::On);
+        assert_eq!(api30.bg_cpu_limit, TuningToggleState::Off);
+        assert_eq!(api30.alarm_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api30.jobscheduler_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api30.fewer_wakeups, TuningToggleState::On);
 
-        // Partial wakeups: alarm on, jobscheduler off -> Custom.
-        let mixed = build_performance_state(PerformanceStateInputs {
+        // API 29 (Android 10): only the two concurrency keys exist in job_scheduler_constants
+        let api29 = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(29),
             device_config_supported: true,
             activity_settings: &activity_settings,
             activity_manager_constants: None,
             alarm_manager_constants: Some("min_interval=900000,allow_while_idle_long_time=1800000"),
+            job_scheduler_constants: Some("max_job_max_bg_on_normal=2,max_job_max_bg_off_normal=2"),
             max_cached_processes_override: None,
             use_compaction_override: None,
-            job_max_bg_on_normal: None,
-            job_max_bg_off_normal: None,
+            alarm_min_interval_override: None,
+            job_concurrency_max_bg_on_normal: None,
+            job_concurrency_max_bg_off_normal: None,
             job_min_ready_non_active: None,
         });
-        assert_eq!(mixed.alarm_wakeups, TuningToggleState::On);
+        assert_eq!(api29.jobscheduler_backend, WakeupBackend::GlobalConstants);
+        assert_eq!(api29.jobscheduler_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api29.fewer_wakeups, TuningToggleState::On);
+
+        // API 31 (Android 12): ignores Settings.Global and reads device_config namespaces
+        let api31 = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(31),
+            device_config_supported: true,
+            activity_settings: &activity_settings,
+            activity_manager_constants: None,
+            alarm_manager_constants: None,
+            job_scheduler_constants: None,
+            max_cached_processes_override: None,
+            use_compaction_override: None,
+            alarm_min_interval_override: Some("900000"),
+            job_concurrency_max_bg_on_normal: Some("2"),
+            job_concurrency_max_bg_off_normal: Some("2"),
+            job_min_ready_non_active: Some("10"),
+        });
+        assert_eq!(api31.alarm_backend, WakeupBackend::DeviceConfig);
+        assert_eq!(api31.jobscheduler_backend, WakeupBackend::DeviceConfig);
+        assert_eq!(api31.alarm_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api31.jobscheduler_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api31.fewer_wakeups, TuningToggleState::On);
+
+        // API 34 (Android 14+): only min_ready_non_active_jobs_count for JobScheduler
+        let api34 = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(34),
+            device_config_supported: true,
+            activity_settings: &activity_settings,
+            activity_manager_constants: None,
+            alarm_manager_constants: None,
+            job_scheduler_constants: None,
+            max_cached_processes_override: None,
+            use_compaction_override: None,
+            alarm_min_interval_override: Some("900000"),
+            job_concurrency_max_bg_on_normal: None,
+            job_concurrency_max_bg_off_normal: None,
+            job_min_ready_non_active: Some("10"),
+        });
+        assert_eq!(api34.alarm_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api34.jobscheduler_wakeups, Some(TuningToggleState::On));
+        assert_eq!(api34.fewer_wakeups, TuningToggleState::On);
+
+        // Partial wakeups on API 30: alarm on, jobscheduler off -> Custom.
+        let mixed = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(30),
+            device_config_supported: true,
+            activity_settings: &activity_settings,
+            activity_manager_constants: None,
+            alarm_manager_constants: Some("min_interval=900000,allow_while_idle_long_time=1800000"),
+            job_scheduler_constants: None,
+            max_cached_processes_override: None,
+            use_compaction_override: None,
+            alarm_min_interval_override: None,
+            job_concurrency_max_bg_on_normal: None,
+            job_concurrency_max_bg_off_normal: None,
+            job_min_ready_non_active: None,
+        });
+        assert_eq!(mixed.alarm_wakeups, Some(TuningToggleState::On));
         assert_eq!(mixed.jobscheduler_wakeups, Some(TuningToggleState::Off));
         assert_eq!(mixed.fewer_wakeups, TuningToggleState::Custom);
 
-        // Legacy (< Android 10): device_config unsupported, fewer_wakeups follows alarm_wakeups.
+        // Legacy (API 28): device_config unsupported, alarm_manager_constants supported, jobscheduler unsupported.
         let legacy = build_performance_state(PerformanceStateInputs {
+            android_sdk: Some(28),
             device_config_supported: false,
             activity_settings: &activity_settings,
             activity_manager_constants: None,
             alarm_manager_constants: Some("min_interval=900000,allow_while_idle_long_time=1800000"),
+            job_scheduler_constants: None,
             max_cached_processes_override: Some("8"),
             use_compaction_override: Some("true"),
-            job_max_bg_on_normal: Some("2"),
-            job_max_bg_off_normal: Some("2"),
+            alarm_min_interval_override: None,
+            job_concurrency_max_bg_on_normal: Some("2"),
+            job_concurrency_max_bg_off_normal: Some("2"),
             job_min_ready_non_active: Some("10"),
         });
         assert!(!legacy.device_config_supported);
         assert_eq!(legacy.max_cached_processes_override, None);
         assert_eq!(legacy.use_compaction_override, None);
+        assert_eq!(legacy.alarm_backend, WakeupBackend::GlobalConstants);
+        assert_eq!(legacy.jobscheduler_backend, WakeupBackend::Unsupported);
+        assert_eq!(legacy.alarm_wakeups, Some(TuningToggleState::On));
         assert_eq!(legacy.jobscheduler_wakeups, None);
         assert_eq!(legacy.fewer_wakeups, TuningToggleState::On);
+
+        // Unknown SDK -> never guess backend.
+        let unknown_sdk = build_performance_state(PerformanceStateInputs {
+            android_sdk: None,
+            device_config_supported: true,
+            activity_settings: &activity_settings,
+            activity_manager_constants: None,
+            alarm_manager_constants: None,
+            job_scheduler_constants: None,
+            max_cached_processes_override: None,
+            use_compaction_override: None,
+            alarm_min_interval_override: None,
+            job_concurrency_max_bg_on_normal: None,
+            job_concurrency_max_bg_off_normal: None,
+            job_min_ready_non_active: None,
+        });
+        assert_eq!(unknown_sdk.alarm_backend, WakeupBackend::Unsupported);
+        assert_eq!(unknown_sdk.jobscheduler_backend, WakeupBackend::Unsupported);
+        assert_eq!(unknown_sdk.alarm_wakeups, None);
+        assert_eq!(unknown_sdk.jobscheduler_wakeups, None);
+        assert_eq!(unknown_sdk.fewer_wakeups, TuningToggleState::Off);
     }
 }

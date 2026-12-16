@@ -142,28 +142,28 @@ export const scenarios = [
         message: "activity_manager_constants deleted when empty",
       });
 
-      // Fewer background wake-ups (on -> reset).
+      // Fewer background wake-ups on SHIELD (SDK 30 / Android 11): writes
+      // global.alarm_manager_constants + global.job_scheduler_constants (never device_config.jobscheduler).
       const wakeupsRow = page.locator('[data-tweak="fewer-wakeups"]');
       await wakeupsRow.getByRole("button", { name: "On", exact: true }).click();
       await ctx.waitFor(async () => {
         const dev = await ctx.device(SHIELD.serial);
         const alarm = dev.settings.global.alarm_manager_constants ?? "";
-        const js = dev.device_config.jobscheduler ?? {};
+        const js = dev.settings.global.job_scheduler_constants ?? "";
+        const dcJs = dev.device_config.jobscheduler ?? {};
         return alarm.includes("min_interval=900000")
           && alarm.includes("allow_while_idle_long_time=1800000")
-          && js.max_job_max_bg_on_normal === "2"
-          && js.max_job_max_bg_off_normal === "2"
-          && js.min_ready_non_active_jobs_count === "10";
-      }, { message: "fewer wake-ups applied" });
+          && js.includes("max_job_max_bg_on_normal=2")
+          && js.includes("max_job_max_bg_off_normal=2")
+          && js.includes("min_ready_non_active_jobs_count=10")
+          && Object.keys(dcJs).length === 0;
+      }, { message: "fewer wake-ups applied via Android 11 global constants and verified" });
 
       await wakeupsRow.getByRole("button", { name: "Reset", exact: true }).click();
       await ctx.waitFor(async () => {
         const dev = await ctx.device(SHIELD.serial);
-        const js = dev.device_config.jobscheduler ?? {};
         return dev.settings.global.alarm_manager_constants === undefined
-          && js.max_job_max_bg_on_normal === undefined
-          && js.max_job_max_bg_off_normal === undefined
-          && js.min_ready_non_active_jobs_count === undefined;
+          && dev.settings.global.job_scheduler_constants === undefined;
       }, { message: "fewer wake-ups deleted" });
       await ctx.step("real performance and memory tuning applied and reset");
     },

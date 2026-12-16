@@ -290,13 +290,23 @@ async fn the_background_process_limit_key_does_not_move_the_real_limit() {
 #[tokio::test]
 async fn real_performance_tuning_controls_update_and_verify_against_simulated_shield() {
     use crate::commands::tuning::{get_tweaks_for, set_performance_tuning_impl};
-    use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction, TuningToggleState};
+    use crate::engine::tuning::{
+        CachedProcessCap, PerformanceTuningAction, TuningToggleState, WakeupBackend,
+    };
 
     let sim = shield_world();
     let serial = "192.0.2.1:5555";
 
     let initial = get_tweaks_for(&sim, serial).await.unwrap();
     assert!(initial.performance.device_config_supported);
+    assert_eq!(
+        initial.performance.alarm_backend,
+        WakeupBackend::GlobalConstants
+    );
+    assert_eq!(
+        initial.performance.jobscheduler_backend,
+        WakeupBackend::GlobalConstants
+    );
     assert_eq!(initial.cached_process_limit, Some(32));
     assert_eq!(initial.performance.use_compaction_live, Some(false));
     assert_eq!(
@@ -446,7 +456,14 @@ async fn real_performance_tuning_controls_update_and_verify_against_simulated_sh
         .unwrap()
         .contains("custom_user_key=99"));
 
-    // 4. Fewer wake-ups (on -> reset).
+    // 4. Fewer wake-ups on Android 11 (SDK 30): uses global.job_scheduler_constants
+    // (preserving unrelated keys), never writes device_config.jobscheduler, and verifies dumpsys.
+    sim.shell(
+        serial,
+        "settings put global job_scheduler_constants heavy_use_factor=0.9",
+    )
+    .await
+    .unwrap();
     assert!(
         set_performance_tuning_impl(
             &sim,
@@ -460,11 +477,31 @@ async fn real_performance_tuning_controls_update_and_verify_against_simulated_sh
     );
     let t = get_tweaks_for(&sim, serial).await.unwrap();
     assert_eq!(t.performance.fewer_wakeups, TuningToggleState::On);
-    assert_eq!(t.performance.alarm_wakeups, TuningToggleState::On);
+    assert_eq!(t.performance.alarm_wakeups, Some(TuningToggleState::On));
     assert_eq!(
         t.performance.jobscheduler_wakeups,
         Some(TuningToggleState::On)
     );
+    let js_val = t.performance.job_scheduler_constants.as_deref().unwrap();
+    assert!(js_val.contains("heavy_use_factor=0.9"), "{js_val}");
+    assert!(js_val.contains("max_job_max_bg_on_normal=2"), "{js_val}");
+    assert!(js_val.contains("max_job_max_bg_off_normal=2"), "{js_val}");
+    assert!(
+        js_val.contains("min_ready_non_active_jobs_count=10"),
+        "{js_val}"
+    );
+    {
+        let w = sim.world();
+        let d = w.devices.get(SHIELD_SERIAL).unwrap();
+        assert!(
+            d.device_config
+                .get("jobscheduler")
+                .map_or(0, std::collections::BTreeMap::len)
+                == 0,
+            "SDK 30 must not write device_config jobscheduler: {:?}",
+            d.device_config
+        );
+    }
 
     assert!(
         set_performance_tuning_impl(
@@ -480,13 +517,48 @@ async fn real_performance_tuning_controls_update_and_verify_against_simulated_sh
     let t = get_tweaks_for(&sim, serial).await.unwrap();
     assert_eq!(t.performance.fewer_wakeups, TuningToggleState::Off);
     assert_eq!(t.performance.alarm_manager_constants, None);
+    assert_eq!(
+        t.performance.job_scheduler_constants.as_deref(),
+        Some("heavy_use_factor=0.9")
+    );
+
+    // Without unrelated keys, Reset deletes global.job_scheduler_constants completely.
+    sim.shell(serial, "settings delete global job_scheduler_constants")
+        .await
+        .unwrap();
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::FewerWakeups { enabled: false },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.job_scheduler_constants, None);
     assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
 }
 
 #[tokio::test]
 async fn pre_android_10_device_reports_device_config_unsupported_honestly() {
     use crate::commands::tuning::{get_tweaks_for, set_performance_tuning_impl};
-    use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction, TuningToggleState};
+    use crate::engine::tuning::{
+        CachedProcessCap, PerformanceTuningAction, TuningToggleState, WakeupBackend,
+    };
 
     let sim = shield_world();
     {
@@ -497,6 +569,11 @@ async fn pre_android_10_device_reports_device_config_unsupported_honestly() {
     let serial = "192.0.2.1:5555";
     let t = get_tweaks_for(&sim, serial).await.unwrap();
     assert!(!t.performance.device_config_supported);
+    assert_eq!(t.performance.alarm_backend, WakeupBackend::GlobalConstants);
+    assert_eq!(
+        t.performance.jobscheduler_backend,
+        WakeupBackend::Unsupported
+    );
     assert_eq!(t.performance.jobscheduler_wakeups, None);
 
     let cap_res = set_performance_tuning_impl(
@@ -524,9 +601,119 @@ async fn pre_android_10_device_reports_device_config_unsupported_honestly() {
     assert!(wakeup_res.unsupported);
 
     let t = get_tweaks_for(&sim, serial).await.unwrap();
-    assert_eq!(t.performance.alarm_wakeups, TuningToggleState::On);
+    assert_eq!(t.performance.alarm_wakeups, Some(TuningToggleState::On));
     assert_eq!(t.performance.fewer_wakeups, TuningToggleState::On);
     assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+}
+
+#[tokio::test]
+async fn android_12_and_14_devices_use_device_config_for_wakeups_and_verify_dumpsys() {
+    use crate::commands::tuning::{get_tweaks_for, set_performance_tuning_impl};
+    use crate::engine::tuning::{PerformanceTuningAction, TuningToggleState, WakeupBackend};
+
+    let serial = "192.0.2.1:5555";
+
+    // SDK 31 (Android 12)
+    let sim = shield_world();
+    {
+        let mut w = sim.world();
+        let d = w.devices.get_mut(SHIELD_SERIAL).unwrap();
+        d.props.insert("ro.build.version.sdk".into(), "31".into());
+    }
+    let before = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(
+        before.performance.alarm_backend,
+        WakeupBackend::DeviceConfig
+    );
+    assert_eq!(
+        before.performance.jobscheduler_backend,
+        WakeupBackend::DeviceConfig
+    );
+
+    let on_res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::FewerWakeups { enabled: true },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(on_res.ok && !on_res.unsupported, "{}", on_res.message);
+
+    let after = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(after.performance.fewer_wakeups, TuningToggleState::On);
+    assert_eq!(after.performance.alarm_wakeups, Some(TuningToggleState::On));
+    assert_eq!(
+        after.performance.jobscheduler_wakeups,
+        Some(TuningToggleState::On)
+    );
+    {
+        let w = sim.world();
+        let d = w.devices.get(SHIELD_SERIAL).unwrap();
+        assert_eq!(
+            d.device_config
+                .get("alarm_manager")
+                .and_then(|m| m.get("min_interval"))
+                .map(String::as_str),
+            Some("900000")
+        );
+        let js = d.device_config.get("jobscheduler").unwrap();
+        assert_eq!(
+            js.get("concurrency_max_bg_screen_on_normal")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            js.get("concurrency_max_bg_screen_off_normal")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            js.get("min_ready_non_active_jobs_count")
+                .map(String::as_str),
+            Some("10")
+        );
+        let global = d.settings.get("global").unwrap();
+        assert!(!global.contains_key("alarm_manager_constants"));
+        assert!(!global.contains_key("job_scheduler_constants"));
+    }
+
+    let off_res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::FewerWakeups { enabled: false },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(off_res.ok, "{}", off_res.message);
+    let reset = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(reset.performance.fewer_wakeups, TuningToggleState::Off);
+    assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+
+    // SDK 34 (Android 14+)
+    let sim34 = shield_world();
+    {
+        let mut w = sim34.world();
+        let d = w.devices.get_mut(SHIELD_SERIAL).unwrap();
+        d.props.insert("ro.build.version.sdk".into(), "34".into());
+    }
+    let res34 = set_performance_tuning_impl(
+        &sim34,
+        serial,
+        PerformanceTuningAction::FewerWakeups { enabled: true },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res34.ok && !res34.unsupported, "{}", res34.message);
+    let after34 = get_tweaks_for(&sim34, serial).await.unwrap();
+    assert_eq!(after34.performance.fewer_wakeups, TuningToggleState::On);
+    assert_eq!(
+        after34.performance.jobscheduler_wakeups,
+        Some(TuningToggleState::On)
+    );
+    assert!(sim34.world().gaps.is_empty(), "{:?}", sim34.world().gaps);
 }
 
 #[tokio::test]
