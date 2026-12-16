@@ -53,6 +53,9 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `set_home_any` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `disable_stock_launcher` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `disable_setup_helper` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
+| `fire_os_launcher_status` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
+| `enable_fire_os_launcher` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
+| `disable_fire_os_launcher` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
 | `take_screenshot` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Dashboard.svelte` |
 | `capture_screen_frame` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Remote.svelte` |
@@ -111,12 +114,13 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `delete_path` | Free | `src-tauri/src/file_commands.rs` | `src/screens/Files.svelte` |
 | `list_storage_volumes` | Free | `src-tauri/src/file_commands.rs` | `src/screens/Files.svelte` |
 | `export_file` | Free | `src-tauri/src/export_commands.rs` | `src/components/ExportActions.svelte` |
-| `import_pick` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte`, `src/screens/Sideload.svelte` |
-| `discard_import` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte`, `src/screens/Sideload.svelte` |
+| `import_pick` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte`, `src/screens/Launcher.svelte`, `src/screens/Sideload.svelte` |
+| `discard_import` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte`, `src/screens/Launcher.svelte`, `src/screens/Sideload.svelte` |
 | `upload_conflicts` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte` |
 | `upload_imported` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Files.svelte` |
 | `inspect_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
 | `install_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
+| `install_verified_launcher_apk` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Launcher.svelte` |
 | `remote2_discover` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
 | `remote2_list_saved` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
 | `remote2_pair_start` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |

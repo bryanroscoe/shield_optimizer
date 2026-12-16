@@ -442,5 +442,46 @@
     ],
     "expected_risk": "safe",
     "expected_verdict": "safe"
+  },
+  {
+    "package": "com.alphainventor.filemanager",
+    "name": "File Manager +",
+    "consequence_fragments": [
+      "browsing local storage, USB drives, SD cards, network shares (SMB/FTP/NAS) and cloud storage",
+      "Distinct from Android's system Files/DocumentsUI"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.mobisystems.office",
+    "name": "MobiOffice",
+    "consequence_fragments": [
+      "Word, Excel, PowerPoint and PDF files through MobiOffice (formerly OfficeSuite)",
+      "does not cancel a MobiOffice subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "au.net.abc.iview",
+    "name": "ABC iview",
+    "consequence_fragments": [
+      "ABC iview on-demand shows, movies and live ABC channels",
+      "dedicated ABC iview shortcut or remote button"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.ionitech.airscreen",
+    "name": "AirScreen",
+    "consequence_fragments": [
+      "AirPlay, Cast, Miracast and DLNA wireless screen mirroring and media casting received through AirScreen",
+      "distinct from built-in Google Cast / Chromecast or OEM Miracast receivers",
+      "does not cancel an AirScreen Pro subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]

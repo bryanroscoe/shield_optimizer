@@ -59,6 +59,19 @@ Play listing's eight captioned portrait screenshots, icon, feature graphic and a
 copy and alt text in `listing.json`. Verify the deployed policy, signed Android artifact,
 Console setup and physical/purchase matrix separately; these changes do not clear those gates.
 
+Fire OS launcher switching (#499) is wired on mobile alongside desktop: `fire_os_launcher_status`
+and `install_verified_launcher_apk` (using the single-file 512 MiB `launcher_apk` SAF picker —
+never downloading APKs in-app, per Play policy) are Free; `enable_fire_os_launcher` checks Pro
+(`LauncherTakeover`) before showing the explicit accessibility consent dialog and verifies the
+installed APK's signature on the TV before granting access; and `disable_fire_os_launcher`
+(undo / Finish undo) stays Free whenever the component is registered, settings are unreadable,
+or a global accessibility restore is pending. When Fire OS detection itself is unknown or fails,
+the Launcher screen pauses with Retry instead of falling back to Google TV controls; when
+accessibility settings can't be read, it says so with Retry, marks no launcher active and offers
+only the free Turn off. Tracking persists strictly by verified hardware ID (never IP/address).
+Fire TV stays `not_supported` and remains untested on real Fire TV hardware; snapshots do not
+capture accessibility settings and skip Android Home switching on confirmed Fire OS targets.
+
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
 The latest Android tag is `mobile-v0.1.8`: its
@@ -102,7 +115,7 @@ The open physical gates are GitHub [#93](https://github.com/bryanroscoe/shield_o
 (the app-restart report), and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)
 (code pairing, fast-remote Phase 4, and remaining mobile verification).
 
-Optimize recognizes reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions (52 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). Each retains Caution, default Keep and explicit Restore selection; no source-profile matching is involved. Reviews follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md) from [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) through the latest [2026-12-14 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md), which adds optional Caution Disable suggestions for SONY PICTURES CORE (`com.sonypicturescore`), Airtel Xstream Play (`tv.airtel.xstream.tvapp`), Paramount+ International (`com.cbs.ca`), and Sony LIV (`com.sonyliv`), and holds `com.android.cts.priv.ctsshim` and `com.android.sharedstoragebackup`.
+Optimize recognizes reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions (56 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). Each retains Caution, default Keep and explicit Restore selection; no source-profile matching is involved. Reviews follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md) from [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) through the latest [2026-12-15 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md), which adds optional Caution Disable suggestions for File Manager + (`com.alphainventor.filemanager`), MobiOffice (`com.mobisystems.office`, `play_store: false` Disable-only), ABC iview (`au.net.abc.iview`), and AirScreen (`com.ionitech.airscreen`), and holds `com.tcl.UpdatePeripheral`, `com.tcl.android.webview`, `com.jio.media.stb.ondemand`, and `com.mxtech.videoplayer.television`.
 
 ## 1. What this is
 

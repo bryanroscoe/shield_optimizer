@@ -883,6 +883,20 @@ mod tests {
             profile_for(&fire, DeviceType::GoogleTv, TvEvidence::Tv),
             DeviceProfile::Fire
         );
+        let mut tablet = shield_props();
+        tablet.manufacturer = "Amazon".into();
+        tablet.model = "KFTRWI".into();
+        assert_eq!(
+            profile_for(&tablet, DeviceType::Unknown, TvEvidence::Unknown),
+            DeviceProfile::Unknown
+        );
+        let mut aft_other_maker = shield_props();
+        aft_other_maker.manufacturer = "Xiaomi".into();
+        aft_other_maker.model = "AFTNE4E43F".into();
+        assert_ne!(
+            profile_for(&aft_other_maker, DeviceType::Unknown, TvEvidence::Tv),
+            DeviceProfile::Fire
+        );
         let p = DeviceProperties::default();
         assert_eq!(
             profile_for(&p, DeviceType::GoogleTv, TvEvidence::Tv),

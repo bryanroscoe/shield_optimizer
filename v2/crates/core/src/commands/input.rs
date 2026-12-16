@@ -425,7 +425,7 @@ async fn open_settings_impl(
     })
 }
 
-/// `list_launchable_apps` — the apps the Remote's Apps key can open: every
+/// `list_launchable_apps` — the apps the Remote's Open app picker can launch: every
 /// enabled app with a TV or phone launch activity, named from the catalog or
 /// the known-names list where they know it. Read-only, one batched shell call.
 #[tauri::command]

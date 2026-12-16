@@ -142,6 +142,7 @@ async function open(t, setup = {}) {
     });
     window.launchers = init.launchers;
     window.current = init.current;
+    window.fireOs = init.fireOs ?? null;
     window.packageRows = [
       { package: "com.spocky.projengmenu", name: "Projectivy", system: false, enabled: true },
       { package: "com.example.player", name: "Some Player", system: false, enabled: true },
@@ -165,6 +166,18 @@ async function open(t, setup = {}) {
           case "list_launchers": return structuredClone(window.launchers);
           case "current_launcher": return { package: window.current, activity: null };
           case "channel_provider_disabled": return false;
+          case "fire_os_launcher_status":
+            return structuredClone(window.fireOs ?? {
+              fire_os: "not_fire_os",
+              active_launcher: null,
+              registered_launchers: [],
+              restore_pending_launchers: [],
+              accessibility_enabled: null,
+              enabled_services: [],
+              settings_readable: false,
+              services_readable: false,
+              enabled_readable: false,
+            });
           case "list_installed_packages": return window.packageRows;
           default: return { ok: true, message: "done" };
         }
@@ -729,4 +742,295 @@ test("the Setup Wraith confirm keeps setup and factory-reset consequences in sho
   await help.getByText(/Setup Wraith is Google TV's setup wizard, not a launcher/).waitFor();
   await help.getByText(/Disable it only if the Home\s+button keeps opening a setup screen/).waitFor();
   assert.equal(await count(page, 'disable_setup_helper'), 0);
+});
+
+test("Fire OS hides stock disable and Play Store, verifies APK install, asks accessibility consent, and supports undo", async (t) => {
+  const AMAZON_STOCK = "com.amazon.tv.launcher";
+  const PROJECTIVY_FIRE = {
+    accessibility_service:
+      "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+    apk_signer_sha256: ["f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"],
+    release_url: "https://github.com/spocky/miproja1/releases",
+  };
+  const page = await open(t, {
+    launchers: [
+      row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+      row(PROJECTIVY, {
+        installed: false,
+        enabled: false,
+        entry: { name: "Projectivy Launcher", fire_os: PROJECTIVY_FIRE },
+      }),
+      row(FLAUNCHER, { installed: false, enabled: false, entry: { name: "FLauncher" } }),
+    ],
+    current: AMAZON_STOCK,
+    fireOs: {
+      fire_os: "fire_os",
+      active_launcher: null,
+      registered_launchers: [],
+      restore_pending_launchers: [],
+      accessibility_enabled: false,
+      enabled_services: [],
+      settings_readable: true,
+      services_readable: true,
+      enabled_readable: true,
+    },
+  });
+
+  // Never offers Play Store Install, Disable stock launcher, or Advanced home picker on Fire OS.
+  await page.getByText(/Fire OS keeps Amazon's launcher enabled/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^Disable/ }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Advanced: set another app as Home/ }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^Install$/ }).count(), 0);
+
+  // Get APK opens the developer release page in the browser (no in-app APK download).
+  await page.getByRole("button", { name: /Get APK from developer release page/ }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "plugin:opener|open_url"));
+  assert.deepEqual(
+    await page.evaluate(() => window.calls.find((c) => c.command === "plugin:opener|open_url").args),
+    { url: PROJECTIVY_FIRE.release_url },
+  );
+
+  // Install APK picks a file and invokes install_verified_launcher_apk.
+  await page.evaluate(() => {
+    window.handlers.import_pick = () => ({
+      status: "picked",
+      batch: "batch-1",
+      files: [{ name: "Projectivy.apk", size_bytes: 12_000_000 }],
+    });
+    window.handlers.install_verified_launcher_apk = () => {
+      window.launchers[1].installed = true;
+      window.launchers[1].enabled = true;
+      return { ok: true, message: "Success", hint: null };
+    };
+    window.handlers.enable_fire_os_launcher = () => {
+      window.fireOs = {
+        fire_os: "fire_os",
+        active_launcher: "com.spocky.projengmenu",
+        registered_launchers: ["com.spocky.projengmenu"],
+        restore_pending_launchers: [],
+        accessibility_enabled: true,
+        enabled_services: [
+          "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+        ],
+        settings_readable: true,
+        services_readable: true,
+        enabled_readable: true,
+      };
+      return { ok: true, message: "Enabled.", active_launcher: "com.spocky.projengmenu", accessibility_enabled: true, enabled_services: window.fireOs.enabled_services, diagnostics: [] };
+    };
+    window.handlers.disable_fire_os_launcher = () => {
+      window.fireOs = {
+        fire_os: "fire_os",
+        active_launcher: null,
+        registered_launchers: [],
+        restore_pending_launchers: [],
+        accessibility_enabled: false,
+        enabled_services: [],
+        settings_readable: true,
+        services_readable: true,
+        enabled_readable: true,
+      };
+      return { ok: true, message: "Turned off.", active_launcher: null, accessibility_enabled: false, enabled_services: [], diagnostics: [] };
+    };
+  });
+
+  const projectivyRow = page.locator(".launcher-row", { hasText: "Projectivy Launcher" });
+  const turnOn = projectivyRow.getByRole("button", { name: /^Turn on/ });
+  await page.getByRole("button", { name: /Install APK/ }).click();
+  await turnOn.waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => window.calls.find((c) => c.command === "import_pick").args),
+    { purpose: "launcher_apk" },
+  );
+  assert.equal(await count(page, "install_verified_launcher_apk"), 1);
+
+  // Turn on opens explicit accessibility consent confirmation before enabling.
+  await turnOn.click();
+  const dialog = page.getByRole("dialog", { name: "Turn on Projectivy Launcher?" });
+  await dialog.waitFor();
+  assert.match(
+    await dialog.locator(".dialog-message").innerText(),
+    /accessibility service can see what's on the TV screen.*Amazon's home screen appears/s,
+  );
+  assert.equal(await count(page, "enable_fire_os_launcher"), 0);
+
+  await dialog.getByRole("button", { name: "Turn on", exact: true }).click();
+  await page.getByRole("button", { name: "Turn off", exact: true }).waitFor();
+  assert.equal(await count(page, "enable_fire_os_launcher"), 1);
+
+  // Turn off invokes disable_fire_os_launcher (undo) and never touches Amazon's stock launcher.
+  await page.getByRole("button", { name: "Turn off", exact: true }).click();
+  await turnOn.waitFor();
+  assert.equal(await count(page, "disable_fire_os_launcher"), 1);
+  assert.equal(await count(page, "disable_stock_launcher"), 0);
+  assert.equal(await count(page, "disable_launcher"), 0);
+});
+
+test("Fire OS with unreadable accessibility settings marks nothing active and keeps the free Turn off", async (t) => {
+  const AMAZON_STOCK = "com.amazon.tv.launcher";
+  const PROJECTIVY_FIRE = {
+    accessibility_service:
+      "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+    apk_signer_sha256: ["f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"],
+    release_url: "https://github.com/spocky/miproja1/releases",
+  };
+  const page = await open(t, {
+    launchers: [
+      row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+      row(PROJECTIVY, { entry: { name: "Projectivy Launcher", fire_os: PROJECTIVY_FIRE } }),
+    ],
+    current: AMAZON_STOCK,
+    fireOs: {
+      fire_os: "fire_os",
+      active_launcher: null,
+      registered_launchers: [],
+      restore_pending_launchers: [],
+      accessibility_enabled: null,
+      enabled_services: [],
+      settings_readable: false,
+      services_readable: false,
+      enabled_readable: false,
+    },
+  });
+  await page.evaluate(() => { window.session.entitlement = "free"; });
+
+  await page.getByText("Couldn't read the accessibility settings").waitFor();
+  assert.equal(await page.locator(".launcher-row.active").count(), 0, "no launcher is marked active");
+  assert.equal(await page.locator(".l-active-tag", { hasText: "Active" }).count(), 0);
+  const projectivyRow = page.locator(".launcher-row", { hasText: "Projectivy Launcher" });
+  assert.equal(await projectivyRow.getByRole("button", { name: "Turn off", exact: true }).count(), 1);
+  assert.equal(await projectivyRow.getByRole("button", { name: /^Turn on/ }).count(), 0);
+  assert.equal(await page.locator(".pro-badge").count(), 0, "no Pro offer in place of the free undo");
+
+  // Turn off still works from the unknown state.
+  await page.evaluate(() => {
+    window.handlers.disable_fire_os_launcher = () => ({
+      ok: true,
+      message: "Turned off.",
+      active_launcher: null,
+      accessibility_enabled: false,
+      enabled_services: [],
+      diagnostics: [],
+    });
+  });
+  await projectivyRow.getByRole("button", { name: "Turn off", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_fire_os_launcher"));
+
+  // Retry reads again and shows the real state.
+  await page.evaluate(() => {
+    window.fireOs = {
+      fire_os: "fire_os",
+      active_launcher: null,
+      registered_launchers: [],
+      restore_pending_launchers: [],
+      accessibility_enabled: false,
+      enabled_services: [],
+      settings_readable: true,
+      services_readable: true,
+      enabled_readable: true,
+    };
+  });
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await projectivyRow.getByRole("button", { name: /^Turn on/ }).waitFor();
+  assert.equal(await page.locator(".launcher-row.active", { hasText: "Amazon TV Launcher" }).count(), 1);
+});
+
+test("Fire OS keeps free Turn off for registered-but-inactive, Finish undo for restore-pending, paywalls Free users before consent, and pauses switching on unknown verdict", async (t) => {
+  const AMAZON_STOCK = "com.amazon.tv.launcher";
+  const PROJECTIVY_FIRE = {
+    accessibility_service:
+      "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService",
+    apk_signer_sha256: ["f6697bf4082ee97511e4de07863193884a015b7ab5860430321bda1042b0aadd"],
+    release_url: "https://github.com/spocky/miproja1/releases",
+  };
+
+  // 1. Registered but inactive: Free user gets free Turn off AND hitting Turn on opens paywall before consent.
+  {
+    const page = await open(t, {
+      launchers: [
+        row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+        row(PROJECTIVY, { entry: { name: "Projectivy Launcher", fire_os: PROJECTIVY_FIRE } }),
+      ],
+      current: AMAZON_STOCK,
+      fireOs: {
+        fire_os: "fire_os",
+        active_launcher: null,
+        registered_launchers: [PROJECTIVY],
+        restore_pending_launchers: [],
+        accessibility_enabled: false,
+        enabled_services: [PROJECTIVY_FIRE.accessibility_service],
+        settings_readable: true,
+        services_readable: true,
+        enabled_readable: true,
+      },
+    });
+    await page.evaluate(() => { window.session.entitlement = "free"; });
+    const projectivyRow = page.locator(".launcher-row", { hasText: "Projectivy Launcher" });
+    await projectivyRow.getByText("Service registered · not active").waitFor();
+    assert.equal(await projectivyRow.getByRole("button", { name: "Turn off", exact: true }).count(), 1);
+    await projectivyRow.getByRole("button", { name: /^Turn on/ }).click();
+    await page.getByRole("heading", { name: "Unlock ATV Optimizer Pro" }).waitFor();
+    assert.equal(await page.getByRole("dialog", { name: "Turn on Projectivy Launcher?" }).count(), 0);
+  }
+
+  // 2. Restore pending: Finish undo invokes free disable_fire_os_launcher.
+  {
+    const page = await open(t, {
+      launchers: [
+        row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+        row(PROJECTIVY, { entry: { name: "Projectivy Launcher", fire_os: PROJECTIVY_FIRE } }),
+      ],
+      current: AMAZON_STOCK,
+      fireOs: {
+        fire_os: "fire_os",
+        active_launcher: null,
+        registered_launchers: [],
+        restore_pending_launchers: [PROJECTIVY],
+        accessibility_enabled: true,
+        enabled_services: [],
+        settings_readable: true,
+        services_readable: true,
+        enabled_readable: true,
+      },
+    });
+    await page.evaluate(() => {
+      window.session.entitlement = "free";
+      window.handlers.disable_fire_os_launcher = () => ({
+        ok: true,
+        message: "Restored accessibility_enabled to off.",
+        active_launcher: null,
+        accessibility_enabled: false,
+        enabled_services: [],
+        diagnostics: [],
+      });
+    });
+    await page.getByRole("button", { name: "Finish undo", exact: true }).click();
+    await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_fire_os_launcher"));
+  }
+
+  // 3. Unknown Fire OS verdict: Retry banner shown, Play Store / Set default / Disable / Advanced hidden.
+  {
+    const page = await open(t, {
+      launchers: [
+        row(AMAZON_STOCK, { stock: true, enabled: true, entry: { name: "Amazon TV Launcher (Stock)" } }),
+        row(FLAUNCHER, { installed: false, enabled: false, entry: { name: "FLauncher" } }),
+      ],
+      current: AMAZON_STOCK,
+      fireOs: {
+        fire_os: "unknown",
+        active_launcher: null,
+        registered_launchers: [],
+        restore_pending_launchers: [],
+        accessibility_enabled: null,
+        enabled_services: [],
+        settings_readable: false,
+        services_readable: false,
+        enabled_readable: false,
+      },
+    });
+    await page.getByText("Couldn't check for Fire OS").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Install$/ }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: /^Disable$/ }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: /Advanced: set another app as Home/ }).count(), 0);
+  }
 });

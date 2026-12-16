@@ -4,7 +4,12 @@
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import type { Screen } from "../lib/router.svelte";
-  import type { CurrentLauncher, LauncherStatus, OtherPackage } from "../lib/types";
+  import type {
+    CurrentLauncher,
+    FireOsLauncherStatus,
+    LauncherStatus,
+    OtherPackage,
+  } from "../lib/types";
   import {
     isInstalled,
     setupHelperView,
@@ -29,9 +34,20 @@
   }: { navigate: (screen: Screen) => void; back: () => void } = $props();
 
   let loading = $state(true);
+  let loaded = $state(false);
   let error = $state("");
   let launchers = $state<LauncherStatus[]>([]);
   let current = $state<CurrentLauncher | null>(null);
+  let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
+  const isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  const isNotFireOs = $derived(fireOsStatus?.fire_os === "not_fire_os");
+  const isFireOsUnknown = $derived(
+    loaded && (fireOsStatus === null || fireOsStatus.fire_os === "unknown"),
+  );
+  // Unread accessibility settings claim nothing: no launcher is active, and
+  // only the free Turn off is offered.
+  const fireOsReadable = $derived(fireOsStatus?.settings_readable === true);
+  let fireOsConfirm = $state<LauncherStatus | null>(null);
   // null until the check answers; the warning only renders on a real `true`.
   let channelDisabled = $state<boolean | null>(null);
   let currentReadFailed = $state(false);
@@ -122,10 +138,11 @@
     }
     loading = launchers.length === 0;
     error = "";
-    const [rows, cur, chan] = await Promise.allSettled([
+    const [rows, cur, chan, fireOs] = await Promise.allSettled([
       api.listLaunchers(serial),
       api.currentLauncher(serial),
       api.channelProviderDisabled(serial),
+      api.fireOsLauncherStatus(serial),
     ]);
     if (generation !== loadGeneration || !valid(serial, connection)) return false;
     if (rows.status === "fulfilled") {
@@ -142,6 +159,8 @@
       currentReadFailed = true;
     }
     channelDisabled = chan.status === "fulfilled" ? chan.value : null;
+    fireOsStatus = fireOs.status === "fulfilled" ? fireOs.value : null;
+    loaded = true;
     loading = false;
     return rows.status === "fulfilled";
   }
@@ -173,6 +192,8 @@
     untrack(() => {
       shownConnection = connection;
       shownSerial = serial;
+      loaded = false;
+      fireOsStatus = null;
       ++loadGeneration;
       busyPkg = "";
       homeBusy = null;
@@ -201,6 +222,8 @@
       stockHoldsHomeFor = null;
       launchers = [];
       current = null;
+      fireOsStatus = null;
+      fireOsConfirm = null;
       channelDisabled = null;
       void load();
     });
@@ -526,6 +549,110 @@
     }
   }
 
+  async function installFireOsApk(l: LauncherStatus) {
+    const serial = session.serial;
+    const connection = session.generation;
+    if (!intentValid() || anyBusy || !serial) return;
+    busyPkg = l.entry.package;
+    progress = "Picking APK";
+    clearNote();
+    try {
+      const picked = await api.importPick("launcher_apk");
+      if (!valid(serial, connection)) {
+        if (picked.status === "picked") void api.discardImport(picked.batch).catch(() => {});
+        return;
+      }
+      if (picked.status === "canceled") return;
+      progress = "Verifying signature & installing";
+      const res = await api.installVerifiedLauncherApk(serial, l.entry.package, picked.batch);
+      if (!valid(serial, connection)) return;
+      if (res.ok) {
+        showToast(
+          `${l.entry.name} verified and installed. Tap Turn on when you're ready to turn on its accessibility service.`,
+          "success",
+        );
+      } else {
+        const text = res.hint ? `${res.hint} (${res.message})` : res.message;
+        showToast(text, "error");
+        noteFailure(text);
+      }
+      await reread(serial, connection);
+    } catch (e) {
+      if (!valid(serial, connection)) return;
+      showToast(String(e), "error");
+      noteFailure(String(e));
+    } finally {
+      if (!valid(serial, connection)) return;
+      busyPkg = "";
+      progress = "";
+    }
+  }
+
+  function requestEnableFireOs(l: LauncherStatus) {
+    if (!session.isPro) {
+      showPaywall = true;
+      return;
+    }
+    fireOsConfirm = l;
+  }
+
+  async function confirmEnableFireOs(l: LauncherStatus) {
+    fireOsConfirm = null;
+    const serial = session.serial;
+    const connection = session.generation;
+    if (!intentValid() || anyBusy || !serial) return;
+    busyPkg = l.entry.package;
+    progress = "Enabling accessibility service";
+    clearNote();
+    let locked = false;
+    try {
+      const res = await api.enableFireOsLauncher(serial, l.entry.package);
+      if (!valid(serial, connection)) return;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (!res.ok) noteFailure(res.message, res.diagnostics ?? []);
+    } catch (e) {
+      if (!valid(serial, connection)) return;
+      if (isLocked(e)) {
+        locked = true;
+        showPaywall = true;
+      } else {
+        showToast(String(e), "error");
+        noteFailure(String(e));
+      }
+    } finally {
+      if (!valid(serial, connection)) return;
+      if (!locked) await reread(serial, connection);
+      if (!valid(serial, connection)) return;
+      busyPkg = "";
+      progress = "";
+    }
+  }
+
+  async function turnOffFireOs(l: LauncherStatus) {
+    const serial = session.serial;
+    const connection = session.generation;
+    if (!intentValid() || anyBusy || !serial) return;
+    busyPkg = l.entry.package;
+    progress = "Turning off accessibility service";
+    clearNote();
+    try {
+      const res = await api.disableFireOsLauncher(serial, l.entry.package);
+      if (!valid(serial, connection)) return;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (!res.ok) noteFailure(res.message, res.diagnostics ?? []);
+    } catch (e) {
+      if (!valid(serial, connection)) return;
+      showToast(String(e), "error");
+      noteFailure(String(e));
+    } finally {
+      if (!valid(serial, connection)) return;
+      await reread(serial, connection);
+      if (!valid(serial, connection)) return;
+      busyPkg = "";
+      progress = "";
+    }
+  }
+
   /// A launcher's official page, for one the TV's Play Store doesn't carry.
   /// Nothing is downloaded or installed. The link goes to the phone's browser;
   /// if that fails it is copied instead.
@@ -700,30 +827,79 @@
   {:else}
     <div class="launcher-content">
       <!-- Active home screen -->
-      <div class="active-card" class:unknown={activeLabel === ""}>
-        <div class="active-icon"><span class="msr">{activeLabel === "" ? "error" : "home"}</span></div>
-        <div class="active-body">
-          <span class="active-eyebrow">Active home screen</span>
-          {#if activeLabel === ""}
-            <span class="active-name">Couldn't read the current launcher</span>
-            <span class="active-hint">
-              {currentReadFailed
-                ? "The TV didn't respond when asked for its Home app."
-                : "The TV didn't report a Home app."} Switching still works.
+      {#if isFireOs && !fireOsReadable}
+        <div class="active-card unknown">
+          <div class="active-icon"><span class="msr">error</span></div>
+          <div class="active-body">
+            <span class="active-eyebrow">Active launcher (Fire OS)</span>
+            <span class="active-name">Couldn't read the accessibility settings</span>
+            <span class="active-hint">The active launcher is unknown. Turn off still works.</span>
+          </div>
+          <button class="l-btn" disabled={anyBusy} onclick={() => load()}>Retry</button>
+        </div>
+      {:else if isFireOs}
+        {@const fireActive = fireOsStatus?.active_launcher ?? null}
+        <div class="active-card">
+          <div class="active-icon"><span class="msr">home</span></div>
+          <div class="active-body">
+            <span class="active-eyebrow">Active launcher (Fire OS)</span>
+            <span class="active-name">
+              {fireActive ? nameOf(fireActive) : activeLabel || "Amazon TV Launcher (Stock)"}
             </span>
-          {:else}
-            <span class="active-name">{activeLabel}</span>
-            {#if current?.note}
-              <span class="active-hint">{current.note}</span>
+            <span class="active-hint">
+              {fireActive
+                ? "Active via accessibility service. Amazon's launcher stays enabled."
+                : "Amazon's launcher stays enabled and untouched."}
+            </span>
+          </div>
+          <span class="default-badge">{fireActive ? "SERVICE" : "STOCK"}</span>
+        </div>
+      {:else if isFireOsUnknown}
+        <div class="active-card unknown fire-os-unknown-banner">
+          <div class="active-icon"><span class="msr">error</span></div>
+          <div class="active-body">
+            <span class="active-eyebrow">Launcher status</span>
+            <span class="active-name">Couldn't check for Fire OS</span>
+            <span class="active-hint">Launcher switching is paused until this TV reports its system type.</span>
+          </div>
+          <button class="l-btn" disabled={anyBusy} onclick={() => load()}>Retry</button>
+        </div>
+      {:else}
+        <div class="active-card" class:unknown={activeLabel === ""}>
+          <div class="active-icon"><span class="msr">{activeLabel === "" ? "error" : "home"}</span></div>
+          <div class="active-body">
+            <span class="active-eyebrow">Active home screen</span>
+            {#if activeLabel === ""}
+              <span class="active-name">Couldn't read the current launcher</span>
+              <span class="active-hint">
+                {currentReadFailed
+                  ? "The TV didn't respond when asked for its Home app."
+                  : "The TV didn't report a Home app."} Switching still works.
+              </span>
+            {:else}
+              <span class="active-name">{activeLabel}</span>
+              {#if current?.note}
+                <span class="active-hint">{current.note}</span>
+              {/if}
             {/if}
+          </div>
+          {#if activeLabel !== ""}
+            <span class="default-badge">DEFAULT</span>
+          {:else}
+            <button class="l-btn" disabled={anyBusy} onclick={() => load()}>Retry</button>
           {/if}
         </div>
-        {#if activeLabel !== ""}
-          <span class="default-badge">DEFAULT</span>
-        {:else}
-          <button class="l-btn" disabled={anyBusy} onclick={() => load()}>Retry</button>
-        {/if}
-      </div>
+      {/if}
+
+      {#if isFireOs}
+        <div class="callout accent" role="status">
+          <span class="msr">info</span>
+          <span class="callout-text">
+            Fire OS keeps Amazon's launcher enabled. Supported launchers use an accessibility
+            service instead.
+          </span>
+        </div>
+      {/if}
 
       {#if channelDisabled}
         <div class="callout amber">
@@ -743,32 +919,128 @@
       {:else}
         <div class="launcher-list">
           {#each launchers as l (l.entry.package)}
-            {@const isActive = l.entry.package === currentPkg}
+            {@const isFireOsActive = isFireOs && fireOsReadable && fireOsStatus?.active_launcher === l.entry.package}
+            {@const isFireOsRegistered = isFireOs && (fireOsStatus?.registered_launchers ?? []).includes(l.entry.package)}
+            {@const isFireOsRestorePending = isFireOs && (fireOsStatus?.restore_pending_launchers ?? []).includes(l.entry.package)}
+            {@const isActive = isFireOs
+              ? fireOsReadable && (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
+              : isNotFireOs && l.entry.package === currentPkg}
             {@const busy = busyPkg === l.entry.package}
             {@const sites = sourceSites(l.entry)}
-            {@const stockBlocked = l.stock && l.enabled && !isActive && stockDisableBlocked}
+            {@const stockBlocked = isNotFireOs && l.stock && l.enabled && !isActive && stockDisableBlocked}
             <div class="launcher-row" class:active={isActive}>
               <div class="l-icon"><span class="msr">{iconFor(l)}</span></div>
               <div class="l-body">
                 <span class="l-name">{l.entry.name}</span>
-                <span class="l-sub">{subtitle(l)}</span>
+                <span class="l-sub">
+                  {isFireOs && l.stock
+                    ? "Stock launcher · kept enabled"
+                    : isFireOs && !l.entry.fire_os
+                      ? "No Fire OS profile"
+                      : isFireOs && fireOsReadable && isFireOsRegistered && !isFireOsActive
+                        ? "Service registered · not active"
+                        : isFireOs && fireOsReadable && isFireOsRestorePending
+                          ? "Accessibility still on · finish undo"
+                          : subtitle(l)}
+                </span>
                 {#if stockBlocked && !busy}
                   <span class="l-reason" id={`stock-blocked-${l.entry.package}`}>{STOCK_DISABLE_BLOCKED}</span>
                 {/if}
-                {#each sites as site (site.url)}
+                {#if isFireOs && l.entry.fire_os && !l.installed}
                   <button
                     class="src-link"
-                    onclick={() => openSourceSite(l, site.url)}
-                    aria-label={`Source site for ${l.entry.name} (${site.host})`}
+                    onclick={() => openSourceSite(l, l.entry.fire_os?.release_url ?? "")}
+                    aria-label={`Get APK from developer release page for ${l.entry.name}`}
                   >
                     <span class="msr" aria-hidden="true">open_in_new</span>
-                    <span class="src-text">Source site · {site.host}</span>
+                    <span class="src-text">Get APK · official releases</span>
                   </button>
-                {/each}
+                {:else if isNotFireOs}
+                  {#each sites as site (site.url)}
+                    <button
+                      class="src-link"
+                      onclick={() => openSourceSite(l, site.url)}
+                      aria-label={`Source site for ${l.entry.name} (${site.host})`}
+                    >
+                      <span class="msr" aria-hidden="true">open_in_new</span>
+                      <span class="src-text">Source site · {site.host}</span>
+                    </button>
+                  {/each}
+                {/if}
               </div>
 
               {#if busy}
                 <span class="l-progress"><span class="pdot blink"></span>{progress || "Working…"}</span>
+              {:else if isFireOs}
+                {#if l.stock}
+                  <span class="l-active-tag">{isActive ? "Active" : "Kept"}</span>
+                {:else if l.entry.fire_os}
+                  {#if !fireOsReadable}
+                    <div class="l-actions-group">
+                      {#if isFireOsRegistered || l.installed}
+                        <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
+                          Turn off
+                        </button>
+                      {:else if isFireOsRestorePending}
+                        <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
+                          Finish undo
+                        </button>
+                      {/if}
+                      {#if !l.installed}
+                        <button class="l-btn install" disabled={anyBusy} onclick={() => installFireOsApk(l)}>
+                          <span class="msr">download</span>Install APK
+                        </button>
+                      {/if}
+                    </div>
+                  {:else if isFireOsActive}
+                    <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
+                      Turn off
+                    </button>
+                  {:else if isFireOsRegistered}
+                    <div class="l-actions-group">
+                      <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
+                        Turn off
+                      </button>
+                      {#if l.installed}
+                        <button class="l-btn set" disabled={anyBusy} onclick={() => requestEnableFireOs(l)}>
+                          Turn on
+                          {#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+                        </button>
+                      {:else}
+                        <button class="l-btn install" disabled={anyBusy} onclick={() => installFireOsApk(l)}>
+                          <span class="msr">download</span>Install APK
+                        </button>
+                      {/if}
+                    </div>
+                  {:else if isFireOsRestorePending}
+                    <div class="l-actions-group">
+                      <button class="l-btn" disabled={anyBusy} onclick={() => turnOffFireOs(l)}>
+                        Finish undo
+                      </button>
+                      {#if l.installed}
+                        <button class="l-btn set" disabled={anyBusy} onclick={() => requestEnableFireOs(l)}>
+                          Turn on
+                          {#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+                        </button>
+                      {:else}
+                        <button class="l-btn install" disabled={anyBusy} onclick={() => installFireOsApk(l)}>
+                          <span class="msr">download</span>Install APK
+                        </button>
+                      {/if}
+                    </div>
+                  {:else if !l.installed}
+                    <button class="l-btn install" disabled={anyBusy} onclick={() => installFireOsApk(l)}>
+                      <span class="msr">download</span>Install APK
+                    </button>
+                  {:else}
+                    <button class="l-btn set" disabled={anyBusy} onclick={() => requestEnableFireOs(l)}>
+                      Turn on
+                      {#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+                    </button>
+                  {/if}
+                {/if}
+              {:else if !isNotFireOs}
+                <span class="l-active-tag">Paused</span>
               {:else if isActive}
                 <span class="l-active-tag">Active</span>
               {:else if !l.installed && !l.stock}
@@ -802,7 +1074,7 @@
         </div>
       {/if}
 
-      {#if wraith}
+      {#if isNotFireOs && wraith}
         <SetupWraithCard
           state={wraith.state}
           pkg={wraith.row.entry.package}
@@ -858,28 +1130,48 @@
         </div>
       {/if}
 
-      <div class="callout amber launcher-note">
-        <span class="msr" aria-hidden="true">warning</span>
-        <span class="callout-text">
-          Disabling the current Home app without setting a replacement first leaves the TV with no
-          home screen, so save a snapshot before you change this.
-        </span>
-      </div>
+      {#if isNotFireOs}
+        <div class="callout amber launcher-note">
+          <span class="msr" aria-hidden="true">warning</span>
+          <span class="callout-text">
+            Disabling the current Home app without setting a replacement first leaves the TV with no
+            home screen, so save a snapshot before you change this.
+          </span>
+        </div>
+      {/if}
       <HelpSheet title="About changing launchers">
-        <p>
-          Changing the launcher is reversible: set the stock launcher back as default anytime. A
-          snapshot records which Home app was active; it never re-enables or reinstalls anything.
-        </p>
-        <p>
-          Setup Wraith is Google TV's setup wizard, not a launcher. Disable it only if the Home
-          button keeps opening a setup screen; it stays disabled until you re-enable it here.
-        </p>
-        <p>
-          Under Advanced, you can try any installed app as Home. Android only accepts apps built to
-          act as a home screen, and this screen tells you when Android refuses one.
-        </p>
+        {#if isFireOs}
+          <p>
+            Fire OS has no Play Store and blocks disabling Amazon's launcher, so ATV Optimizer
+            leaves Amazon's launcher untouched.
+          </p>
+          <p>
+            Download the official APK from the developer's release page, then tap Install APK. The
+            app verifies the APK's package name and signing certificate before installing and never
+            downloads APKs itself.
+          </p>
+          <p>
+            Turning on the launcher's accessibility service lets it open whenever Amazon's home
+            screen appears. This flow hasn't been tested on Fire TV hardware yet, and Snapshots
+            don't capture accessibility settings.
+          </p>
+        {:else}
+          <p>
+            Changing the launcher is reversible: set the stock launcher back as default anytime. A
+            snapshot records which Home app was active; it never re-enables or reinstalls anything.
+          </p>
+          <p>
+            Setup Wraith is Google TV's setup wizard, not a launcher. Disable it only if the Home
+            button keeps opening a setup screen; it stays disabled until you re-enable it here.
+          </p>
+          <p>
+            Under Advanced, you can try any installed app as Home. Android only accepts apps built to
+            act as a home screen, and this screen tells you when Android refuses one.
+          </p>
+        {/if}
       </HelpSheet>
 
+      {#if isNotFireOs}
       <button
         class="adv-toggle"
         aria-expanded={advancedOpen}
@@ -972,9 +1264,22 @@
           {/if}
         </div>
       {/if}
+      {/if}
     </div>
     <div class="spacer"></div>
   {/if}
+
+  <ConfirmDialog
+    open={fireOsConfirm !== null}
+    icon="home"
+    title={`Turn on ${fireOsConfirm?.entry.name ?? "launcher"}?`}
+    message={`An accessibility service can see what's on the TV screen and respond to your remote's buttons. ${fireOsConfirm?.entry.name ?? "This launcher"} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.`}
+    warning="You can turn this off here at any time. Snapshots don't capture accessibility settings."
+    supportWarning={destructiveWarning(session.support)}
+    confirmLabel="Turn on"
+    onConfirm={() => fireOsConfirm && confirmEnableFireOs(fireOsConfirm)}
+    onCancel={() => (fireOsConfirm = null)}
+  />
 
   <ConfirmDialog
     open={takeover !== null}
@@ -1157,6 +1462,12 @@
   .l-sub {
     font-size: 11px;
     color: var(--muted);
+  }
+  .l-actions-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
   .l-btn {
     height: 38px;

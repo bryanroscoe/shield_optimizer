@@ -583,6 +583,28 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "com.android.inputmethod.latin",
         "AOSP keyboard. Disabling can remove on-screen text input on builds that use it as the system keyboard.",
     ),
+    // --- Amazon Fire OS core packages: protected by Fire OS or required for
+    //     Settings, text input, WebView, and booting into Home ---
+    (
+        "com.amazon.tv.launcher",
+        "Amazon Fire TV Launcher. Protected by Fire OS and owns the Home screen and Settings entry points; leave it enabled and use a custom launcher's accessibility service instead.",
+    ),
+    (
+        "com.amazon.tv.settings.v2",
+        "Fire TV Settings. Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
+    ),
+    (
+        "com.amazon.firehomestarter",
+        "Fire TV Home starter. Bootstraps the Fire OS home screen at startup and is protected by Fire OS.",
+    ),
+    (
+        "com.amazon.tv.ime",
+        "Fire TV system keyboard. Disabling removes on-screen text input on Fire OS.",
+    ),
+    (
+        "com.amazon.webview.chromium",
+        "Amazon Fire OS System WebView. Apps use it for web pages and sign-in screens on Fire OS; disabling may break them.",
+    ),
 ];
 
 const HIGH_RISK: &[(&str, &str)] = &[
@@ -1325,5 +1347,29 @@ mod tests {
                 "source": "no_record"
             })
         );
+    }
+
+    #[test]
+    fn fire_os_core_packages_are_never_disable() {
+        for pkg in [
+            "com.amazon.tv.launcher",
+            "com.amazon.tv.settings.v2",
+            "com.amazon.firehomestarter",
+            "com.amazon.tv.ime",
+            "com.amazon.webview.chromium",
+        ] {
+            assert!(is_never_disable(pkg), "expected never-disable: {pkg}");
+            assert!(matches!(
+                classify(pkg),
+                Safety::NeverDisable {
+                    source: SafetySource::ProtectedList,
+                    ..
+                }
+            ));
+            assert!(
+                shell_command_blocked(&format!("pm disable-user --user 0 {pkg}")).is_some(),
+                "shell gate must block {pkg}"
+            );
+        }
     }
 }

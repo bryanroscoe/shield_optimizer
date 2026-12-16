@@ -8,7 +8,7 @@
 
 Disable bloat safely with reviewed labels, swap ad-heavy stock home screens for a clean custom launcher, tune hidden TV settings, type from a fast phone remote, and check live TV health — all over Wi-Fi.
 
-Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV Streamer, onn. 4K Pro, Chromecast with Google TV, TCL, Xiaomi, Sony BRAVIA** and other Android TV / Google TV devices. *(Amazon Fire TV is not supported.)*
+Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV Streamer, onn. 4K Pro, Chromecast with Google TV, TCL, Xiaomi, Sony BRAVIA** and other Android TV / Google TV devices. *(Amazon Fire TV remains **Not supported** — Fire OS blocks some changes; Fire OS launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware.)*
 
 [Get the app](#get-the-android-app) · [Safety](#safety) · [TV setup](#before-you-start) · [Devices](#supported-devices) · [Desktop](#desktop-app) · [Privacy](#privacy)
 
@@ -66,7 +66,7 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 
 ### From ad wall to clean home screen
 
-Stock Google TV and Android TV home screens are packed with sponsored rows and banners. ATV Optimizer installs or opens your chosen custom launcher in the TV's Play Store, sets it as Home and verifies the result first; disabling the stock launcher is always a separate, confirmed step.
+Stock Google TV and Android TV home screens are packed with sponsored rows and banners. On Android TV / Google TV, ATV Optimizer opens your chosen custom launcher in the TV's Play Store, sets it as Home and verifies the result first; disabling the stock launcher is always a separate, confirmed step. On Amazon Fire OS, Amazon's launcher stays enabled and untouched: you download the official APK from the developer's release page, ATV Optimizer verifies its package name and signing certificate before sideloading it, and turns on that launcher's accessibility service only after your explicit confirmation (currently Projectivy Launcher; untested on Fire TV hardware).
 
 <!-- BEFORE/AFTER SLOT: add side-by-side real TV photos (stock launcher vs. Projectivy Launcher) here once captured -->
 
@@ -80,7 +80,7 @@ ATV Optimizer is engineered so mistakes are hard to make and reversible changes 
 |---|---|---|
 | **Disable by default, not uninstall** | Optimize preselects **Disable** (`pm disable-user`) for reviewed default recommendations; optional and CleanYourTV rows start on **Keep**. **Uninstall is never pre-selected** — it is an explicit, confirmed choice that removes the app for the TV user and can remove app data (recovery depends on the app and firmware). | [`loader.rs`](v2/crates/core/src/commands/loader.rs) · [`apps.rs`](v2/crates/core/src/commands/apps.rs) |
 | **Do-not-disable & active-role guards** | Protected system packages, the positively identified active keyboard and WebView, and the last identified enabled Home handler are blocked across curated removal paths. | [`safety.rs`](v2/crates/core/src/engine/safety.rs) · [`apps.rs`](v2/crates/core/src/commands/apps.rs) |
-| **Home-screen verification** | Launcher takeover verifies the new Home app and attempts recovery if it cannot verify the switch. Disabling the stock launcher is a separate, confirmed step gated by the Home handler check. | [`launcher.rs`](v2/crates/core/src/commands/launcher.rs) |
+| **Home-screen verification** | Launcher takeover verifies the new Home app and attempts recovery if it cannot verify the switch. Disabling the stock launcher is a separate, confirmed step gated by the Home handler check. On Fire OS, Amazon's launcher stays on the do-not-disable list; launcher APKs are checked against pinned signing certificates before sideloading, and accessibility services are turned on only after an explicit confirmation and verified by read-back. | [`launcher.rs`](v2/crates/core/src/commands/launcher.rs) · [`apk_verify.rs`](v2/crates/core/src/engine/apk_verify.rs) |
 | **Review before applying** | Optimize shows its full plan before running, and Snapshot restore previews every disabled app, setting and Home change (including skipped items) before applying. | [Safety architecture](docs/SAFETY.md#review-before-applying) |
 | **Right TV, every time** | Saved TVs match on verified hardware ID (`ro.serialno`), never IP address alone. If another device answers at an old IP, you see **Different device** instead. | [Safety architecture](docs/SAFETY.md#tv-identity) |
 | **Emergency recovery** | Asks a reachable, authorized TV to re-enable every disabled package and reports any the firmware refuses. Does **not** reinstall uninstalled apps or revert settings/launcher changes. | [`recovery.rs`](v2/crates/core/src/commands/recovery.rs) |
@@ -117,7 +117,7 @@ Over 900 NVIDIA SHIELD installs and 400+ TV models have sent optional reports. E
 | ● | **NVIDIA SHIELD TV** (2015, 2017, 2019 — `SHIELD*`) | **Fully supported** — built and hardware-tested on it |
 | ◐ | **Google TV Streamer** (`kirkwood`) · **Chromecast with Google TV** (`sabrina`) · **onn. 4K Pro** (`jarvis2`, `SNA`) & **4K Streaming Box** (`YOC`) · **TCL Google TV** (`G08`, `G10`) · **Xiaomi Mi TV** (`MiTV-AFMU0`, `AESP0`, `MOOQ1`) · **SEI Robotics Box R 4K Plus** (`YYJ`) | **Beta** — strong community results; firmware varies *(additional Beta models under review are listed in the full report)* |
 | ○ | **Other Android TV / Google TV devices** *(e.g. Chromecast HD, onn. 4K Plus, Sony BRAVIA, Haier, Hisense)* | **Not verified** — may connect and work over compatible Wi-Fi ADB |
-| ✕ | **Amazon Fire TV** (`AFT*`) | **Not supported** — Fire OS firmware may block system-app and launcher changes; ATV Optimizer does not bypass firmware restrictions |
+| ✕ | **Amazon Fire TV** (`AFT*`) | **Not supported** — Fire OS blocks some changes; launcher switching leaves Amazon's launcher enabled and uses the launcher's accessibility service (untested on Fire TV hardware). Newer Fire TVs running Vega OS aren't Android and can't be reached over ADB |
 
 See per-model install counts, success rates, mixed-result models under review, and unrated user-reported TVs in **[Supported devices](docs/SUPPORTED-DEVICES.md)**.
 
@@ -146,7 +146,7 @@ Saved TVs, debugging keys, installed-app lists, settings, snapshots, screenshots
 
 - **Discovery & connection:** Android discovers TVs over local mDNS (plus manual IP entry); desktop also sweeps your local subnet on TCP port 5555 and can broadcast Wake-on-LAN when you click **Connect** on a saved TV with a known MAC address. Legacy port-5555 network ADB may be unencrypted — use a trusted local network.
 - **Display names:** During a scan, both apps may query `http://<tv-ip>:8008/setup/eureka_info` over plain local HTTP on LAN IPv4 addresses to read the TV's Cast display name (kept in memory for that scan only, never logged or uploaded).
-- **TV-side actions:** Clicking **Install** on a launcher asks the **TV** to open that launcher's page in the TV's own Play Store; ATV Optimizer itself downloads nothing. Changing Private DNS configures the TV's own setting.
+- **TV-side actions:** Clicking **Install** on a launcher asks the **TV** to open that launcher's page in the TV's own Play Store. On Fire OS, **Get APK** opens the developer's official release page in your browser, and **Install APK…** lets you pick an APK file you downloaded, checks its package and signing certificate, and installs it on the TV — ATV Optimizer itself downloads nothing for launchers. On Fire OS, the app turns on a supported launcher's accessibility service on the TV only at your explicit request and after a confirmation explaining what an accessibility service can see; you can turn it off again at any time. Changing Private DNS configures the TV's own setting.
 
 ### Pseudonymous device & error reports (opt-out)
 

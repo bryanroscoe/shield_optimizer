@@ -2586,5 +2586,100 @@
       "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar32ap2841hdfl/debloat.txt#L42",
       "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md. Exact Play Store ID only (distinct from legacy Xiaomi partner copy com.xiaomitv.sonyliv); no model/firmware compatibility or hardware recovery certification."
     ]
+  },
+  {
+    "package": "com.alphainventor.filemanager",
+    "name": "File Manager +",
+    "method": "disable",
+    "risk": "medium",
+    "category": "utilities",
+    "optimize_description": "Disabling stops browsing local storage, USB drives, SD cards, network shares (SMB/FTP/NAS) and cloud storage, managing APKs or using built-in media/text viewers through File Manager +. Keep it if anyone uses this app to browse USB drives, local folders or network shares on the TV. Distinct from Android's system Files/DocumentsUI.",
+    "restore_description": "Re-enables File Manager + if still installed and permitted by firmware. Does not restore deleted app data, saved SMB/FTP/NAS credentials or cloud storage sign-ins.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-15",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.alphainventor.filemanager",
+      "https://www.alphainventor.com",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L68",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g06-google-tv-indonesia/debloat.txt#L66",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/karbonn-swtv-20ae/debloat.txt#L119",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md. Exact Play Store ID only (upstream tcl-g06-google-tv-indonesia mislabels it 'File Commander', which is MobiSystems' com.mobisystems.fileman); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.mobisystems.office",
+    "name": "MobiOffice",
+    "method": "disable",
+    "risk": "medium",
+    "category": "utilities",
+    "optimize_description": "Disabling stops viewing, presenting or editing Word, Excel, PowerPoint and PDF files through MobiOffice (formerly OfficeSuite) on this TV or projector. Keep it if anyone opens office documents, slides or PDFs with this app. Disabling does not cancel a MobiOffice subscription.",
+    "restore_description": "Re-enables MobiOffice if still installed and permitted by firmware. Does not restore deleted app data, MobiDrive or cloud sign-ins, or local edits outside shared storage. Play Store availability on Android TV/Google TV or uncertified projectors is not guaranteed.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": false,
+    "review": true,
+    "reviewed_at": "2026-12-15",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.mobisystems.office",
+      "https://mobisystems.com",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hotack-l018/debloat.txt#L37",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nonete-portable-projector-h726/debloat.txt#L49",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/magcubic-hy300-pro-plus/debloat.txt#L91",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md. Exact installed ID only; play_store=false because com.mobisystems.office is not natively Leanback-distributed for Android TV and sightings are on Android 11/14 projectors (Disable-only). Upstream magcubic-hy300-pro-plus L45-47/L91 notes incidental ACTION_VIEW resolution on an unhandled TV passthrough URI while hardware inputs use com.softwinner.awsource/awlivetv. No model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "au.net.abc.iview",
+    "name": "ABC iview",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops ABC iview on-demand shows, movies and live ABC channels (ABC TV, ABC News, ABC Kids) through this app, and stops any dedicated ABC iview shortcut or remote button from opening it. Keep it if anyone watches ABC iview.",
+    "restore_description": "Re-enables ABC iview if still installed and permitted by firmware. Does not restore deleted app data, ABC Account sign-in or watchlist preferences. Regional availability in Australia on Google Play and in-app still applies.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-15",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=au.net.abc.iview",
+      "https://iview.abc.net.au",
+      "https://help.abc.net.au/hc/en-us/articles/8551767121807-What-devices-and-TVs-can-log-in-to-ABC-iview",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L50",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kogan-gtvu65kg/debloat.txt#L45",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21/debloat.txt#L110",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md. Exact Australian Broadcasting Corporation Play Store ID only; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.ionitech.airscreen",
+    "name": "AirScreen",
+    "method": "disable",
+    "risk": "medium",
+    "category": "utilities",
+    "optimize_description": "Disabling stops AirPlay, Cast, Miracast and DLNA wireless screen mirroring and media casting received through AirScreen (distinct from built-in Google Cast / Chromecast or OEM Miracast receivers). Keep it if anyone casts or mirrors from iPhone, iPad, Mac, Android or Windows devices via AirScreen. Disabling does not cancel an AirScreen Pro subscription.",
+    "restore_description": "Re-enables AirScreen if still installed and permitted by firmware. Does not restore deleted app data, custom receiver settings or AirScreen Pro sign-in.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-15",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.ionitech.airscreen",
+      "https://airscreen.app",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/grundig-kunyang/debloat.txt#L56",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/super-general-cvte-t972/debloat.txt#L44",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50p615/debloat.txt#L35",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md. Exact Ionitech Play Store ID only (distinct from built-in Google Cast com.google.android.apps.mediashell and OEM Miracast receivers); no model/firmware compatibility or hardware recovery certification."
+    ]
   }
 ]

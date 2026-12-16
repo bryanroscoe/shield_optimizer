@@ -4,13 +4,23 @@ Built-in desktop ADB (PR #268, merged 2026-11-09, shipped as default in 2.6.0): 
 [DIRECT-ADB.md](DIRECT-ADB.md) for how it works, its limits and remaining hardware acceptance
 (historical pre-2.6.0 notes are archived as `v2/NATIVE-ADB-HANDOFF.md` in `docs/ARCHIVE-INDEX.md`).
 
-v2 is a shipping desktop app. Latest **published** version: **2.6.0** (2026-11-30). Before it, 2.5.1
-(2026-11-20) was cut from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage
-update-signature fix. The `v2-2.4.0` tag's build failed, so 2.4.0 was never published.
+v2 is a shipping desktop app. Latest **published** version: **2.6.1** (2026-12-15). Before it, 2.6.0
+(2026-11-30) shipped built-in Rust ADB as the default desktop engine, and 2.5.1 (2026-11-20) was cut
+from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage update-signature fix. The
+`v2-2.4.0` tag's build failed, so 2.4.0 was never published.
 
 Installers for macOS/Linux/Windows are built on every `v2-*` tag push via
 `.github/workflows/v2-release.yml`; macOS is also distributed via the Homebrew tap
 (`bryanroscoe/homebrew-shield-optimizer`, cask `atv-optimizer`).
+
+## 2.6.1 (2026-12-15)
+
+**2.6.1 shipped without the hands-on device script, at Bryan's direction (2026-12-15).** It brings
+multi-network and IPv6 Scan LAN (#491, #492), Ubuntu/Debian built-in ADB key and Linux AppImage
+symlink fixes (#457, #464), 537 bundled CleanYourTV profiles, hardened core-package and Home-handler
+guards, the in-app debugging-off reminder (#471), Health retry (#452), experimental screen view on
+Remote (#473), 9 reviewed optional apps (#489, #496, #497), and 32 additional Beta TV rules (#273,
+#478) into the shipped desktop build. The physical script gaps from 2.6.0 below remain open.
 
 ## 2.6.0 (2026-11-30)
 
@@ -141,7 +151,7 @@ of being labeled "ADB not found".
 
 ## Things the next reader needs that the code does not say
 
-- **Optimize catalog expansion**: reviewed source leads live in `crates/core/data/app-lists/common.json` as optional Disable-if-unused suggestions on both apps, with Caution verdicts, default Keep and no automatic Restore (52 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` through `../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-12-14 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-14.md) adds exact optional Caution Disable suggestions for SONY PICTURES CORE (`com.sonypicturescore`), Airtel Xstream Play (`tv.airtel.xstream.tvapp`), Paramount+ International (`com.cbs.ca`), and Sony LIV (`com.sonyliv`), and holds `com.android.cts.priv.ctsshim` and `com.android.sharedstoragebackup`.
+- **Optimize catalog expansion**: reviewed source leads live in `crates/core/data/app-lists/common.json` as optional Disable-if-unused suggestions on both apps, with Caution verdicts, default Keep and no automatic Restore (56 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` through `../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-12-15 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md) adds exact optional Caution Disable suggestions for File Manager + (`com.alphainventor.filemanager`), MobiOffice (`com.mobisystems.office`, `play_store: false` Disable-only), ABC iview (`au.net.abc.iview`), and AirScreen (`com.ionitech.airscreen`), and holds `com.tcl.UpdatePeripheral`, `com.tcl.android.webview`, `com.jio.media.stb.ondemand`, and `com.mxtech.videoplayer.television`.
 
 - **Source catalog** (`shared/components/ProfileCatalog.svelte`, desktop `/catalog`, mobile More → Device & app catalog) exposes the MIT source snapshot under `catalogs/cleanyourtv/`. It is research information with original source/profile context and the full MIT notice. Package-detail links prefill an identity but require explicit source-profile selection. The view never reads or matches the connected device and has no action or safety-classification imports. Core app lists, safety and support tiers remain the action authorities. `test:profile-catalog` and mobile `profile-catalog.test.mjs` cover source isolation and navigation.
 
@@ -202,6 +212,40 @@ of being labeled "ADB not found".
   stock. Disabling stock is the separate `disable_stock_launcher` command behind its own
   confirmed button. Both stay gated by `is_last_enabled_home_handler`, so the TV always keeps a
   Home screen.
+- **Fire OS launcher switching (#499, untested on Fire TV hardware).** Pure Fire OS detection
+  (`engine/detection.rs`: `fire_os_evidence`) counts a model starting `AFT` or
+  `com.amazon.tv.launcher` installed; maker `Amazon` alone is not evidence (Fire tablets and
+  Echo devices are Amazon-made). Unreadable properties or a failed/empty package read return
+  `Unknown`, never `NotFireOs`. When Fire OS detection fails or returns `Unknown`, both apps
+  show a Retry notice and withhold Play Store / stock-disable / Advanced launcher controls until
+  detection succeeds. Telemetry keeps its own stricter `is_fire_tv` (maker Amazon AND model
+  `AFT*`). `launchers.json` carries a `fire_os` block (currently Projectivy only) with its exact
+  accessibility service component, pinned APK signing certificate SHA-256 digest(s), and
+  official release page URL. The app never downloads APKs itself: the user picks the APK,
+  `engine/apk_verify.rs` verifies every present APK Signature Scheme block (v2, v3, v3.1;
+  duplicate scheme IDs are rejected) against the pinned certificate digest **before** lazily
+  parsing `AndroidManifest.xml` for the package ID (bounded pre-copy staging on desktop and
+  single-file 512 MiB `launcher_apk` SAF import on mobile; desktop sweeps abandoned staging
+  files at startup). Before enabling, `enable_fire_os_launcher` also pulls `base.apk` from the
+  TV via `pm path` and runs the same signature/package check so a repackaged sideload cannot
+  receive an accessibility grant. Amazon's stock launcher (`com.amazon.tv.launcher`) and core
+  Fire OS packages (`com.amazon.tv.settings.v2`, `com.amazon.firehomestarter`,
+  `com.amazon.tv.ime`, `com.amazon.webview.chromium`) are on `NEVER_DISABLE`. Fire OS enable
+  and undo serialize per TV (`fire_os_mutation_lock`), persist `accessibility_enabled`
+  ownership exclusively under verified hardware IDs (never an IP/transport address), fail
+  closed if the tracking file is corrupt/unwritable, re-read live services on rollback so
+  intervening services are preserved, re-disable the package on rollback if enable ran
+  `pm enable`, and expose `registered_launchers` and `restore_pending_launchers` alongside
+  `active_launcher` so registered-but-inactive and pending-global-restore states always offer a
+  free **Turn off** / **Finish undo** action. `disable_fire_os_launcher` removes only the
+  launcher component, skips redundant writes when already absent, permits component-only
+  removal even when `accessibility_enabled` is unreadable or the TV has no verified hardware
+  ID, and restores `accessibility_enabled 0` only when we turned it on for that verified
+  hardware ID, no other services remain, and none of the system accessibility features
+  (magnification, color correction, inversion, high-contrast text, captions, accessibility
+  shortcut + target) reads on or unreadable. Fire TV stays `not_supported` in
+  `device-support.json` until hardware evidence exists. Snapshots never capture or restore
+  accessibility settings and skip ordinary Home switching on confirmed Fire OS targets.
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).

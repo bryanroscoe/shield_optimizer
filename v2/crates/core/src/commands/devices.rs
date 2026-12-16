@@ -1592,7 +1592,10 @@ fn is_mdns_instance(host: &str) -> bool {
 /// later index — so a device would silently report its model as its Android
 /// version. Sections cannot drift, and a read that produces nothing degrades
 /// to an empty value instead of corrupting its neighbours.
-async fn harvest_properties(adb: &dyn AdbDriver, serial: &str) -> Result<DeviceProperties, String> {
+pub(crate) async fn harvest_properties(
+    adb: &dyn AdbDriver,
+    serial: &str,
+) -> Result<DeviceProperties, String> {
     // The last read is `pm has-feature`, which exits 1 to say "no": an answer,
     // not a failure. `shell_batch` ends each call in `true`, so a TV that
     // answered every question isn't refused by the driver's nonzero-exit check.

@@ -288,6 +288,9 @@ pub fn invoke_handler<R: tauri::Runtime>(
         launcher::set_home_any,
         launcher::disable_stock_launcher,
         launcher::disable_setup_helper,
+        launcher::fire_os_launcher_status,
+        launcher::enable_fire_os_launcher,
+        launcher::disable_fire_os_launcher,
         apps::disable_package,
         apps::enable_package,
         apps::force_stop,
@@ -320,6 +323,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         input::launch_app,
         input::find_remote,
         sideload::install_apk,
+        sideload::install_verified_launcher_apk,
         sideload::list_apks_in_folder,
         sideload::inspect_apk,
         backup::backup_apk,
@@ -388,6 +392,7 @@ pub fn run() {
     let migration = rename::migrate_host();
     let data_dir = migration.data_dir.clone();
     rename::set_session_data_dir(data_dir.clone());
+    let _ = sideload::clean_sideload_staging_at_startup(&data_dir);
 
     // stdout *and* a rolling daily file under the data dir. A packaged app has
     // nowhere for stdout to go, so the file is the only copy that survives on

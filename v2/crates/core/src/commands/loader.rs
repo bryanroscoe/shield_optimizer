@@ -1421,4 +1421,72 @@ mod tests {
             "providers.tv must not default-disable in Optimize mode"
         );
     }
+
+    #[test]
+    fn launcher_fire_os_metadata_is_valid_and_pinned() {
+        let catalog = load_embedded_launchers().expect("launchers.json parses");
+        // No stock launcher ever carries a fire_os accessibility config.
+        for stock in &catalog.stock {
+            assert!(
+                stock.fire_os.is_none(),
+                "stock launcher {} must not carry fire_os config",
+                stock.package
+            );
+        }
+        // Projectivy is configured with its verified accessibility service and signer digest.
+        let projectivy = catalog
+            .custom
+            .iter()
+            .find(|e| e.package == "com.spocky.projengmenu")
+            .expect("Projectivy entry in launchers.json");
+        let fire_os = projectivy
+            .fire_os
+            .as_ref()
+            .expect("Projectivy must declare fire_os config");
+        assert!(
+            crate::engine::is_valid_component_name(&fire_os.accessibility_service),
+            "invalid component: {}",
+            fire_os.accessibility_service
+        );
+        assert!(
+            fire_os
+                .accessibility_service
+                .starts_with(&format!("{}/", projectivy.package)),
+            "component {} must belong to {}",
+            fire_os.accessibility_service,
+            projectivy.package
+        );
+        assert!(
+            !fire_os.apk_signer_sha256.is_empty(),
+            "Projectivy must pin at least one APK signer SHA-256"
+        );
+        for digest in &fire_os.apk_signer_sha256 {
+            assert_eq!(digest.len(), 64, "digest must be 64 hex chars: {digest}");
+            assert!(
+                digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "digest must be lowercase hex: {digest}"
+            );
+        }
+        assert!(
+            fire_os.release_url.starts_with("https://"),
+            "release_url must be https: {}",
+            fire_os.release_url
+        );
+
+        // Any other custom launcher that adds fire_os later must satisfy the same invariants.
+        for custom in &catalog.custom {
+            if let Some(cfg) = &custom.fire_os {
+                assert!(crate::engine::is_valid_component_name(
+                    &cfg.accessibility_service
+                ));
+                assert!(cfg
+                    .accessibility_service
+                    .starts_with(&format!("{}/", custom.package)));
+                assert!(!cfg.apk_signer_sha256.is_empty());
+                assert!(cfg.release_url.starts_with("https://"));
+            }
+        }
+    }
 }

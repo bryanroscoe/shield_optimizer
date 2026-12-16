@@ -21,17 +21,19 @@ Before touching v2, skim `v2/HANDOFF.md` — it carries the current roadmap, the
 - **[`docs/ARCHIVE-INDEX.md`](docs/ARCHIVE-INDEX.md)** lists the historical docs removed from the
   repo, each with the commit that last held it.
 
-### What is in flight right now (2026-11-30)
+### What is in flight right now (2026-12-15)
 
-`v2-2.6.0` (2026-11-30) is the latest desktop release. It ships built-in Rust ADB as the default
-desktop engine (PR #268), with Settings › ADB › ADB engine switching to Google platform-tools
-([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md)). Snapshot schema is 4 (#353), which 2.5.1 and earlier
-refuse. **It shipped at Bryan's direction without the hands-on part of
-`docs/DEVICE-TEST-SCRIPT.md`**: `npm run e2e` passed locally and in CI, and a backend smoke test on
-two Shields gave evidence for N2, N6, N9, N10 and S10 without the UI; the rest of N1–N18 and S1–S10
-is unverified on hardware, so treat reports in those areas as likely real. New changelog entries go
-under `## Unreleased`. `v2-2.5.0` (2026-11-04) completed the rename to ATV Optimizer (identifier
-`com.atvoptimizer.app`, Homebrew cask `atv-optimizer`).
+`v2-2.6.1` (2026-12-15) is the latest desktop release (following `v2-2.6.0` on 2026-11-30). It ships
+built-in Rust ADB as the default desktop engine (PR #268), with Settings › ADB › ADB engine switching
+to Google platform-tools ([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md)), plus multi-network/IPv6 Scan LAN
+(#491, #492), Linux Ubuntu/AppImage fixes (#457, #464), 537 bundled CleanYourTV device lists,
+hardened core-package and Home-handler guards, and the in-app debugging-off reminder (#471). Snapshot
+schema is 4 (#353), which 2.5.1 and earlier refuse. **It shipped at Bryan's direction without the
+hands-on part of `docs/DEVICE-TEST-SCRIPT.md`**: `npm run e2e` passed in CI on `main`, and the
+2.6.0 backend smoke test on two Shields gave evidence for N2, N6, N9, N10 and S10 without the UI;
+the rest of N1–N18 and S1–S10 is unverified on hardware, so treat reports in those areas as likely
+real. New changelog entries go under `## Unreleased`. `v2-2.5.0` (2026-11-04) completed the rename
+to ATV Optimizer (identifier `com.atvoptimizer.app`, Homebrew cask `atv-optimizer`).
 
 `mobile-v0.1.8` (2026-12-06, versionCode 1027, from `7209fc41`) is the latest Android release:
 completed on Internal testing and on the Closed track `alpha`, with its What's new, and it reaches

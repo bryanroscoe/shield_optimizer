@@ -128,7 +128,16 @@ impl AdbOutput {
     /// this instead of checking `stdout` alone or trusting the exit code.
     pub fn shell_reported_failure(&self) -> bool {
         let combined = self.combined();
-        combined.contains("Failure") || combined.contains("Error") || combined.contains("Exception")
+        if combined.contains("Failure")
+            || combined.contains("Error")
+            || combined.contains("Exception")
+            || combined.contains("Security exception")
+        {
+            return true;
+        }
+        let lower = combined.to_ascii_lowercase();
+        lower.contains("cannot disable a protected package")
+            || lower.contains("cannot enable a protected package")
     }
 }
 

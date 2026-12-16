@@ -108,6 +108,12 @@ export interface AppStorage {
   cache_bytes: number | null;
 }
 
+export interface FireOsLauncherConfig {
+  accessibility_service: string;
+  apk_signer_sha256: string[];
+  release_url: string;
+}
+
 export interface LauncherEntry {
   name: string;
   package: string;
@@ -120,6 +126,33 @@ export interface LauncherEntry {
   /// Setup helpers (Setup Wraith) a takeover turns off together with this
   /// stock launcher. Present only on a stock entry that has one.
   disable_with?: string[];
+  /// Fire OS sideload + accessibility-service configuration, when this
+  /// launcher supports switching on Fire TV without disabling Amazon's stock
+  /// launcher.
+  fire_os?: FireOsLauncherConfig | null;
+}
+
+export type FireOsEvidence = "fire_os" | "not_fire_os" | "unknown";
+
+export interface FireOsLauncherStatus {
+  fire_os: FireOsEvidence;
+  active_launcher: string | null;
+  registered_launchers: string[];
+  restore_pending_launchers: string[];
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  settings_readable: boolean;
+  services_readable: boolean;
+  enabled_readable: boolean;
+}
+
+export interface FireOsLauncherActionResult {
+  ok: boolean;
+  message: string;
+  active_launcher: string | null;
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  diagnostics: string[];
 }
 
 export interface LauncherStatus {
@@ -468,7 +501,7 @@ export interface ScreenFrame {
   base64: string;
 }
 
-/// An app the Remote's Apps key can open (core `engine::launch`).
+/// An app the Remote's Open app picker can launch (core `engine::launch`).
 export interface LaunchableApp {
   package: string;
   /// From the catalog or known-names list; null when neither knows the app.
@@ -587,6 +620,7 @@ export interface SnapshotApplyPlan {
   /// The snapshot's launcher when it is installed but disabled here. A restore
   /// never re-enables anything, so it's skipped.
   launcher_disabled: string | null;
+  launcher_skipped_fire_os?: string | null;
   /// Listed as disabled in the snapshot but kept on so the TV keeps a Home
   /// screen; `reason` is display-ready ("only Home app").
   packages_kept: KeptPackage[];

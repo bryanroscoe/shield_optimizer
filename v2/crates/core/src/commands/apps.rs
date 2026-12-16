@@ -1012,6 +1012,16 @@ pub fn decode_pm_refusal(output: &str) -> Option<&'static str> {
     if output.contains("This command is illegal") {
         return Some("This TV's firmware refuses this change for this app.");
     }
+    // Fire OS marks system apps (such as Amazon's launcher or OTA updater)
+    // as protected packages and refuses `pm disable-user` / `pm enable`.
+    let lower = output.to_ascii_lowercase();
+    if lower.contains("cannot disable a protected package")
+        || lower.contains("cannot enable a protected package")
+    {
+        return Some(
+            "This TV's firmware marks this app as a protected package and refuses to change it.",
+        );
+    }
     // Android lets ADB re-enable only what a user disabled. A package the
     // system or the TV maker disabled stays off.
     if output.contains("Shell cannot change component state") {
@@ -1150,8 +1160,10 @@ fn device_reply(text: &str) -> bool {
     !text.starts_with("error:")
         && (text.contains("Failure")
             || text.contains("Exception")
+            || text.contains("Security exception")
             || text.contains("Warning!")
-            || text.starts_with("Error"))
+            || text.starts_with("Error")
+            || decode_pm_refusal(text).is_some())
 }
 
 /// The TV's system, not one app, is in trouble: `system_server` died
@@ -2098,6 +2110,50 @@ mod tests {
             "{}",
             result.message
         );
+
+        // Fire OS protected-package refusal on BOTH nonzero exit and legacy zero exit.
+        for exit_zero in [false, true] {
+            let refusal = "Security exception: Cannot disable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm disable-user", refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm disable-user", refusal)
+            };
+            let result = disable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
+            .await
+            .unwrap();
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+
+            let enable_refusal =
+                "Security exception: Cannot enable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm enable", enable_refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm enable", enable_refusal)
+            };
+            let result = enable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
+            .await
+            .unwrap();
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+        }
     }
 
     #[tokio::test]

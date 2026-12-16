@@ -203,6 +203,11 @@ pub struct SnapshotApplyPlan {
     /// `launcher_not_installed`.
     #[serde(default)]
     pub launcher_disabled: Option<String>,
+    /// The snapshot's launcher when the target TV runs Fire OS, where Amazon's
+    /// launcher stays HOME and third-party launchers use an accessibility
+    /// service configured in Launcher instead of a snapshot restore.
+    #[serde(default)]
+    pub launcher_skipped_fire_os: Option<String>,
     /// Packages the snapshot lists as disabled that stay on so the TV keeps a
     /// Home screen. Not in `packages_to_disable`.
     #[serde(default)]
@@ -262,6 +267,8 @@ pub struct ApplyPlanInputs<'a> {
     /// The target's app catalog. Catalog membership cannot establish that
     /// an absent app was removed on this TV.
     pub catalog: &'a [AppEntry],
+    /// True when the target TV is positively detected as Fire OS.
+    pub target_is_fire_os: bool,
 }
 
 /// Compute the plan for applying `snap` to a device in `inputs`' state,
@@ -370,8 +377,13 @@ pub fn compute_apply_plan_with_roles(
     let mut launcher_to_set = None;
     let mut launcher_not_installed = None;
     let mut launcher_disabled = None;
+    let mut launcher_skipped_fire_os = None;
     if let Some(wanted) = snap.current_launcher.as_deref() {
-        if !installed_set.contains(wanted) {
+        if inputs.target_is_fire_os {
+            if inputs.current_launcher != Some(wanted) {
+                launcher_skipped_fire_os = Some(wanted.to_string());
+            }
+        } else if !installed_set.contains(wanted) {
             launcher_not_installed = Some(wanted.to_string());
         } else if disabled_set.contains(wanted) {
             launcher_disabled = Some(wanted.to_string());
@@ -420,6 +432,7 @@ pub fn compute_apply_plan_with_roles(
         current_launcher: inputs.current_launcher.map(str::to_string),
         launcher_not_installed,
         launcher_disabled,
+        launcher_skipped_fire_os,
         packages_kept,
         packages_protected,
         settings_to_write,
@@ -579,6 +592,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &catalog,
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -634,6 +648,7 @@ mod tests {
                             home_handlers: Some(&installed),
                             launchers: &LauncherCatalog::default(),
                             catalog: &catalog,
+                            target_is_fire_os: false,
                         },
                     );
                     assert!(plan.packages_to_disable.is_empty());
@@ -713,6 +728,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_delete, [absent_key]);
@@ -730,6 +746,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(unchanged.settings_to_delete.is_empty());
@@ -760,6 +777,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(plan.settings_to_delete.is_empty());
@@ -789,6 +807,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(!plan.settings_to_write.contains_key("global.adb_enabled"));
@@ -808,6 +827,35 @@ mod tests {
         assert!(is_tracked_setting("secure.screensaver_enabled"));
         assert!(!is_tracked_setting("system.screensaver_enabled"));
         assert!(!is_tracked_setting("screensaver_enabled"));
+        // Fire OS accessibility settings are intentionally never captured,
+        // written, or deleted by snapshots: restoring them would grant
+        // screen-reading access without fresh consent.
+        assert!(!is_tracked_setting("secure.enabled_accessibility_services"));
+        assert!(!is_tracked_setting("secure.accessibility_enabled"));
+        for key in [
+            "secure.enabled_accessibility_services",
+            "secure.accessibility_enabled",
+        ] {
+            let mut snap = sample_snapshot();
+            snap.settings.insert(key.into(), "1".into());
+            let plan = compute_apply_plan(
+                &snap,
+                &ApplyPlanInputs {
+                    target_device_type: DeviceType::GoogleTv,
+                    currently_disabled: &[],
+                    currently_installed: &[],
+                    current_settings: &BTreeMap::new(),
+                    current_launcher: None,
+                    home_handlers: None,
+                    launchers: &LauncherCatalog::default(),
+                    catalog: &[],
+                    target_is_fire_os: false,
+                },
+            );
+            assert!(!plan.settings_to_write.contains_key(key));
+            assert!(!plan.settings_to_delete.contains(&key.to_string()));
+            assert!(plan.settings_refused.contains(&key.to_string()));
+        }
     }
 
     #[test]
@@ -832,6 +880,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -924,6 +973,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert_eq!(plan.packages_to_disable, vec!["com.foo"]);
@@ -958,6 +1008,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(plan.settings_to_write.is_empty());
@@ -979,6 +1030,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_write.len(), 1);
@@ -1000,6 +1052,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert!(plan.cross_device_warning.is_some());
@@ -1027,6 +1080,7 @@ mod tests {
             home_handlers: None,
             launchers: &NO_LAUNCHERS,
             catalog: &[],
+            target_is_fire_os: false,
         }
     }
 
@@ -1111,6 +1165,28 @@ mod tests {
     }
 
     #[test]
+    fn fire_os_target_skips_launcher_switch_in_plan() {
+        let snap = sample_snapshot();
+        let installed = vec![
+            "com.amazon.tv.launcher".to_string(),
+            "com.spocky.projengmenu".to_string(),
+        ];
+        let settings = BTreeMap::new();
+        let plan = compute_apply_plan(
+            &snap,
+            &ApplyPlanInputs {
+                target_is_fire_os: true,
+                ..launcher_inputs(&installed, &settings, Some("com.amazon.tv.launcher"))
+            },
+        );
+        assert_eq!(plan.launcher_to_set, None);
+        assert_eq!(
+            plan.launcher_skipped_fire_os.as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+    }
+
+    #[test]
     fn the_only_home_app_is_kept_out_of_the_disable_list() {
         // Recorded with Projectivy as Home and stock disabled, applied where
         // Projectivy isn't installed: disabling stock would leave no Home app.
@@ -1126,6 +1202,7 @@ mod tests {
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: Vec::new(),
+                fire_os: None,
             }],
             ..NO_LAUNCHERS.clone()
         };
@@ -1206,6 +1283,7 @@ mod tests {
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: vec![helper.into()],
+                fire_os: None,
             }],
             transient_home_holders: vec![helper.into()],
             ..NO_LAUNCHERS.clone()

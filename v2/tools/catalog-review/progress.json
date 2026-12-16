@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-14",
+  "updated_at": "2026-12-15",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -3979,6 +3979,292 @@
         "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-axso2/debloat.txt#L25"
       ],
       "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently checked exact Play listing, Sony LIV documentation, 9 catalog-indexed profiles plus 2 raw inline provenance notes and optional Caution treatment; both agree ACCEPT with revised wording applied."
+    },
+    "com.tcl.UpdatePeripheral": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reconsider_after": "2027-01-14",
+      "reason": "No public TCL primary manifest, Play listing or vendor documentation establishes exported services, permissions or safe cross-firmware isolation. Pinned CleanYourTV profiles conflict across firmware generations between a TCL soundbar/speaker firmware updater (kept on shared lists that preserve updaters, tcl-55p7k:83), a remote/dongle firmware update receiver (tcl-55q7d-pro-google-tv:69, tcl-65c735:116, tcl-beyondtv2-latin-america:65) and a boot-time peripheral updater with unclear purpose (tcl-55c715:49). Peripheral/remote update components with unresolved firmware dependencies must be held.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "original_profile_counts": {
+        "active_profiles": 21,
+        "commented_profiles": 6,
+        "note_profiles": 11
+      },
+      "unique_profiles": 35,
+      "total_catalog_lines": 40,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ffalcon-65s585c-pro/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55a300w/debloat.txt#L19",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c715/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c745/debloat.txt#L72",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c765/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c7k-uk/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p7k/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p8ls/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q6cx1/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q7d-pro-google-tv/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55s470g/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c6k-google-tv/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L116",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7k-google-tv/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7l-google-tv/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c8l-google-tv/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65ep640/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65mqled80-google-tv/debloat.txt#L15",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65mqled80-google-tv/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65qm8l-google-tv/debloat.txt#L74",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75a300-pro/debloat.txt#L14",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p8k/debloat.txt#L90",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-85rm7l-google-tv/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-latin-america/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c755-google-tv/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c845x2-google-tv/debloat.txt#L86",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c89b-google-tv/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android12/debloat.txt#L46",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-eu-android12/debloat.txt#L29",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-eu-android12/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-us-google-tv/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-us-google-tv/debloat.txt#L37",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g09-google-tv/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g10-google-tv/debloat.txt#L258",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-mt9655-cn-android14/debloat.txt#L111",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q10g-pro/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L12",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L193",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L94",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-qm6k-google-tv/debloat.txt#L76"
+      ],
+      "primary_evidence": [],
+      "primary_evidence_limit": "No public TCL vendor specification, manifest or Play Store listing verifies exact components, callers, remote/soundbar update boundaries or recovery across TCL/FFalcon firmware.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified 35 unique profiles (40 lines: 21 active, 6 commented, 11 note profiles / 13 note lines), conflicting soundbar/remote updater observations and absence of primary TCL documentation. Both agree HOLD."
+    },
+    "com.tcl.android.webview": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reconsider_after": "2027-01-14",
+      "reason": "Pinned AOSP WebViewUpdateService and config_webview_packages.xml confirm Android selects and validates the active system WebView provider per device overlay (dumpsys webviewupdate). Multiple CleanYourTV profiles explicitly warn to verify com.google.android.webview is active via dumpsys webviewupdate first (tcl-55s450g:95, tcl-55q6cx1:64-66: disabling the active WebView provider stops web-content apps from opening; tcl-beyondtv2-latin-america:66: kept apps may render through it). Because static app-list loading cannot enforce active-provider verification, this cannot be broadened to common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "original_profile_counts": {
+        "active_profiles": 21,
+        "commented_profiles": 7,
+        "note_profiles": 6
+      },
+      "unique_profiles": 31,
+      "total_catalog_lines": 36,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/semp-tcl-50p8m/debloat.txt#L91",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43c645/debloat.txt#L16",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43c645/debloat.txt#L6",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43c645/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43c645/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50p735/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55a300w/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c715/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c725/debloat.txt#L38",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c745/debloat.txt#L82",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c765/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p8ls/debloat.txt#L17",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q6cx1/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q7d-pro-google-tv/debloat.txt#L87",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55s450g/debloat.txt#L95",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55s546-us/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c6k-google-tv/debloat.txt#L84",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c725/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L117",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L154",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65p615/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65q650g/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65x10/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p635/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p8k/debloat.txt#L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv-rt2851/debloat.txt#L87",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-latin-america/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L273",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L386",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L206",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android12/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android14/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-eu-android12/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g10-google-tv/debloat.txt#L298",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L145",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-qm6k-google-tv/debloat.txt#L80"
+      ],
+      "primary_evidence": [
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/res/res/xml/config_webview_packages.xml",
+        "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/webkit/WebViewUpdateService.java"
+      ],
+      "primary_evidence_limit": "AOSP source confirms system WebView provider selection is overlay- and runtime-dependent; static common.json cannot inspect dumpsys webviewupdate to guarantee an active fallback provider.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified 31 unique profiles (36 lines: 21 active, 7 commented, 6 note profiles / 8 note lines), pinned AOSP WebViewUpdateService/config_webview_packages.xml and runtime-provider enforcement gap. Both agree HOLD."
+    },
+    "com.jio.media.stb.ondemand": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reconsider_after": "2027-01-14",
+      "reason": "No verified live primary Google Play Store listing exists for exact ID com.jio.media.stb.ondemand (only third-party APK mirrors). CleanYourTV profiles conflict across JioCinema, JioTV, Jio set-top on-demand app and JioHotstar labels, and raw upstream jio-stb-c200a:27-28 notes a .patchwall variant alongside load-bearing Jio STB packages (com.jio.media.jiotvplus, com.jio.stb.catv, com.media.jio.sso.stb). Following the 2025 JioCinema/JioHotstar consolidation, exact-ID identity, Play reinstallability and operator-STB dependency boundaries remain unverified.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "original_profile_counts": {
+        "active_profiles": 9,
+        "commented_profiles": 2,
+        "note_profiles": 1
+      },
+      "unique_profiles": 11,
+      "total_catalog_lines": 12,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-qs02/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-hismart-2k-atv4-hamamatsucho/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/impex-evoq-4k/debloat.txt#L70",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nokia-r4/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/oneplus-tv-cebu/debloat.txt#L89",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/oneplus-tv-y1/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L143",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L126",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-43v35kp/debloat.txt#L92",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-fire-tv-aftha004/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-axfr1/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jio-stb-c200a/debloat.txt#L28"
+      ],
+      "primary_evidence": [],
+      "primary_evidence_limit": "No live Google Play listing or primary Reliance developer specification confirms current exact-ID identity, Play reinstallability or non-STB isolation.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified 11 catalog-indexed unique profiles (12 lines) plus raw jio-stb-c200a:28 .patchwall note, conflicting labels and absence of a live Google Play listing. Both agree HOLD."
+    },
+    "com.mxtech.videoplayer.television": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reconsider_after": "2027-01-14",
+      "reason": "No verified live primary Google Play Store listing exists for exact ID com.mxtech.videoplayer.television (only third-party APK mirrors). Following Amazon's MX Player acquisition and consolidation into Amazon MX Player / Prime Video, standalone TV client availability, regional delisting/deprecation and Play Store reinstallability cannot be established from primary developer or Play sources. Pinned xiaomi-mitv-axso2-android11:88 also notes the firmware updater installed it in February 2025 alongside com.mxtech.videoplayer.ad.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "original_profile_counts": {
+        "active_profiles": 4,
+        "commented_profiles": 2,
+        "note_profiles": 1
+      },
+      "unique_profiles": 6,
+      "total_catalog_lines": 7,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar32hdigu2841at/debloat.txt#L20",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar32hdigu2841at/debloat.txt#L70",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/redmi-mitv-mooq3/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/vu-4k-lushan/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-axfr1/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-axso2-android11/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-tv-a-pro-2026/debloat.txt#L81"
+      ],
+      "primary_evidence": [],
+      "primary_evidence_limit": "No live Google Play listing or primary Amazon/MX developer specification verifies exact-ID lifecycle or Play reinstallability.",
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified 6 unique profiles (7 lines), xiaomi-mitv-axso2-android11:88 firmware-updater note and absence of a live Google Play listing. Both agree HOLD."
+    },
+    "com.alphainventor.filemanager": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reason": "Both agents agree exact AlphaInventor File Manager + Play Store identity and optional local/USB/SD/SMB/FTP/NAS/cloud file-management function (with official Android TV support) justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true) in common.json. Upstream tcl-g06-google-tv-indonesia:66 mislabel ('File Commander', MobiSystems' com.mobisystems.fileman) and distinctness from system Files/DocumentsUI recorded.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.alphainventor.filemanager",
+        "https://www.alphainventor.com"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 4,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 5,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L68",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/karbonn-swtv-20ae/debloat.txt#L119",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rca-2k-android-tv-lasalle/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L138",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g06-google-tv-indonesia/debloat.txt#L66"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified exact Play listing, AlphaInventor site, 5 unique profiles, tcl-g06-google-tv-indonesia mislabel and optional Caution treatment; both agree ACCEPT."
+    },
+    "com.mobisystems.office": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reason": "Both agents agree exact MobiSystems MobiOffice (formerly OfficeSuite) identity and optional office/PDF productivity function justify optional Caution Disable-only suggestion (review=true, both defaults=false, initial Keep, play_store=false) in common.json. Reviewer refinement applied: set play_store=false and note uncertain Android TV/projector Play availability because the Play listing targets mobile/tablet rather than native Android TV Leanback and sightings are on Android 11/14 projectors; magcubic-hy300-pro-plus L45-47/L91 incidental ACTION_VIEW passthrough URI context recorded.",
+      "decision": "Optional Caution; Disable-only suggestion (play_store=false); review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.mobisystems.office",
+        "https://mobisystems.com",
+        "https://support.google.com/googleplay/answer/7018481"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 4,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 5,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hotack-l018/debloat.txt#L37",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/magcubic-hy300-pro-plus/debloat.txt#L91",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/magcubic-hy300-pro/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nonete-portable-projector-h726/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/portronics-beem-470/debloat.txt#L63"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified MobiOffice Play/developer sources, 5 unique projector profiles and magcubic-hy300-pro-plus passthrough URI note; both agree ACCEPT with reviewer refinement setting play_store=false and Play-availability caveat."
+    },
+    "au.net.abc.iview": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reason": "Both agents agree exact Australian Broadcasting Corporation ABC iview Play Store identity and optional Android TV/Google TV live and on-demand streaming function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true) in common.json. Reviewer wording polish applied noting watchlist preferences and Australian regional availability on Google Play and in-app.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=au.net.abc.iview",
+        "https://iview.abc.net.au",
+        "https://help.abc.net.au/hc/en-us/articles/8551767121807-What-devices-and-TVs-can-log-in-to-ABC-iview"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 4,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kogan-gtvu65kg/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21/debloat.txt#L110",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L126"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified exact Play listing, ABC iview Help Center, 4 unique profiles and optional Caution treatment; both agree ACCEPT with restore-description polish applied."
+    },
+    "com.ionitech.airscreen": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-15",
+      "reason": "Both agents agree exact Ionitech AirScreen Play Store identity and optional third-party AirPlay/Cast/Miracast/DLNA wireless receiver function justify optional Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true) in common.json. Distinctness from built-in Google Cast (com.google.android.apps.mediashell) and OEM Miracast receivers, iOS/macOS AirPlay reliance and AirScreen Pro subscription non-cancellation noted.",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.ionitech.airscreen",
+        "https://airscreen.app",
+        "https://support.google.com/googleplay/answer/7018481"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 1,
+        "note_profiles": 2
+      },
+      "unique_profiles": 6,
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/grundig-kunyang/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-24na-4k-nf/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/super-general-cvte-t972/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50p615/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-uniontv-latin-america/debloat.txt#L204",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L74"
+      ],
+      "independent_review": "Exactly one independent Gemini 4 Neon (High) read-only reviewer independently verified exact Play listing, airscreen.app, AirScreen Pro subscription model, 6 unique profiles and optional Caution treatment; both agree ACCEPT."
     }
   }
 }

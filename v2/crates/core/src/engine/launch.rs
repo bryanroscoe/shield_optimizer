@@ -1,4 +1,4 @@
-//! Launchable apps for the Remote's Apps key: which installed apps the TV can
+//! Launchable apps for the Remote's Open app picker: which installed apps the TV can
 //! open, by what name, and the command that opens one. Pure: the command layer
 //! runs the queries and hands their output here.
 

@@ -255,6 +255,17 @@ pub fn run() {
                     tracing::info!(?reclaimed, "removed interrupted transfers");
                 }
             }
+            // Sweep any abandoned installed-APK verification temp copies from a
+            // previous crashed run so they cannot linger in app-private storage.
+            let verify_staging = data_dir.join("sideload-staging");
+            if let Ok(entries) = std::fs::read_dir(&verify_staging) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
             // Share copies a file into the cache; drop copies left from an earlier run.
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 export_commands::prune_at_startup(&cache_dir);
@@ -390,6 +401,9 @@ pub fn run() {
             launcher::set_home_any,
             launcher::disable_stock_launcher,
             launcher::disable_setup_helper,
+            launcher::fire_os_launcher_status,
+            launcher::enable_fire_os_launcher,
+            launcher::disable_fire_os_launcher,
             apps::force_stop,
             screenshot::take_screenshot,
             screenshot::capture_screen_frame,
@@ -453,6 +467,7 @@ pub fn run() {
             import_commands::upload_imported,
             import_commands::inspect_imported_apks,
             import_commands::install_imported_apks,
+            import_commands::install_verified_launcher_apk,
             telemetry::telemetry_settings,
             telemetry::set_telemetry_enabled,
             telemetry::dismiss_telemetry_notice,

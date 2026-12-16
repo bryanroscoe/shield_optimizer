@@ -71,8 +71,20 @@ async function openOptimize(t, { home = STOCK, hardwareId = "HW-HOME-1", width =
         case "enable_package": window.states[args.package] = "enabled"; return { ok: true, message: "" };
         case "list_launchers": return [
           { entry: { name: "Google TV Home", package: "com.google.android.tvlauncher", source_url: null }, installed: true, enabled: true, stock: true, other: false, setup_helper: false },
+          { entry: { name: "Amazon TV Launcher (Stock)", package: "com.amazon.tv.launcher", source_url: null }, installed: true, enabled: true, stock: true, other: false, setup_helper: false },
           { entry: { name: "Projectivy Launcher", package: "com.spocky.projengmenu", source_url: null }, installed: true, enabled: true, stock: false, other: false, setup_helper: false },
         ];
+        case "fire_os_launcher_status": return {
+          fire_os: "not_fire_os",
+          active_launcher: null,
+          registered_launchers: [],
+          restore_pending_launchers: [],
+          accessibility_enabled: null,
+          enabled_services: [],
+          settings_readable: false,
+          services_readable: false,
+          enabled_readable: false,
+        };
         case "current_launcher":
           if (window.holdHome) await new Promise((resolve) => (window.releaseHome = resolve));
           if (window.home === "error") throw "SIMULATED unreadable Home app";
@@ -118,7 +130,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [320, 2]]) {
     await apply(page);
     await offer.waitFor();
     assert.match(await offer.innerText(), /Still on the stock home screen\./);
-    const link = offer.getByRole("button", { name: "Get a better home screen", exact: true });
+    const link = offer.getByRole("button", { name: "Switch home screen", exact: true });
     const dismiss = offer.getByRole("button", { name: "Dismiss", exact: true });
     for (const b of [link, dismiss]) assert.ok((await b.boundingBox()).height >= 44, "touch target at least 44px");
     const box = await offer.boundingBox();

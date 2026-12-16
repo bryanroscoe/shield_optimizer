@@ -1,6 +1,6 @@
 [package]
 name = "atv-optimizer-core"
-version = "2.6.0"
+version = "2.6.1"
 description = "Shared engine, ADB abstractions, and Tauri commands for ATV Optimizer"
 authors = ["Bryan Roscoe"]
 edition = "2021"
@@ -31,6 +31,13 @@ async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots"] }
 uuid = { version = "1", features = ["v4"] }
 if-addrs = "0.15"
+# APK manifest decompression and APK Signature Scheme v2/v3 verification for
+# Fire OS launcher sideloads. All three crates are already in the workspace
+# lockfile and mobile's third-party notices, adding no new dependencies.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+rsa = { version = "0.9", features = ["std", "sha2"] }
+sha2 = { version = "0.10", features = ["oid"] }
 
 [dev-dependencies]
 pretty_assertions = "1"
+rsa = { version = "0.9", features = ["std", "sha2", "getrandom"] }

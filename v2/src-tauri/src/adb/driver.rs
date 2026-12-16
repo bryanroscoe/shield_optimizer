@@ -692,6 +692,122 @@ impl AdbDriver for SubprocessAdb {
         self.run_with_timeout(args, TRANSFER_TIMEOUT).await
     }
 
+    async fn pull_limited(
+        &self,
+        serial: &str,
+        remote: &str,
+        local: &Path,
+        max_bytes: u64,
+    ) -> AdbResult<()> {
+        use tokio::io::AsyncWriteExt;
+
+        if !self.binary.exists() {
+            return Err(AdbError::BinaryMissing {
+                path: self.binary.display().to_string(),
+            });
+        }
+        let _lease = self.children.try_acquire().ok_or(AdbError::ShuttingDown)?;
+
+        let mut cmd = self.adb_command();
+        cmd.args([
+            "-s",
+            serial,
+            "exec-out",
+            "sh",
+            "-c",
+            "exec cat \"$1\"",
+            "_",
+            remote,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+        super::hide_console_window(&mut cmd);
+        super::pin_working_directory(&mut cmd);
+
+        let mut child = cmd.spawn().map_err(AdbError::Io)?;
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let mut stderr = child.stderr.take().expect("piped stderr");
+
+        let mut file = tokio::fs::File::create(local).await.map_err(AdbError::Io)?;
+        let deadline = tokio::time::sleep(TRANSFER_TIMEOUT);
+        tokio::pin!(deadline);
+
+        let mut out_buf = [0u8; 64 * 1024];
+        let mut err_buf = [0u8; 4096];
+        let mut err_bytes = Vec::new();
+        let mut out_eof = false;
+        let mut err_eof = false;
+        let mut status = None;
+        let mut written: u64 = 0;
+
+        let stream_result: AdbResult<()> = async {
+            while !(out_eof && err_eof && status.is_some()) {
+                tokio::select! {
+                    _ = &mut deadline => {
+                        return Err(AdbError::Timeout {
+                            seconds: TRANSFER_TIMEOUT.as_secs(),
+                        });
+                    }
+                    result = child.wait(), if status.is_none() => {
+                        status = Some(result.map_err(AdbError::Io)?);
+                    }
+                    read = stdout.read(&mut out_buf), if !out_eof => {
+                        let count = read.map_err(AdbError::Io)?;
+                        if count == 0 {
+                            out_eof = true;
+                        } else {
+                            let next = written.saturating_add(count as u64);
+                            if next > max_bytes {
+                                return Err(AdbError::Transport(format!(
+                                    "remote file exceeds {max_bytes} byte limit"
+                                )));
+                            }
+                            file.write_all(&out_buf[..count]).await.map_err(AdbError::Io)?;
+                            written = next;
+                        }
+                    }
+                    read = stderr.read(&mut err_buf), if !err_eof => {
+                        let count = read.map_err(AdbError::Io)?;
+                        if count == 0 {
+                            err_eof = true;
+                        } else if err_bytes.len() < 8192 {
+                            let keep = (8192 - err_bytes.len()).min(count);
+                            err_bytes.extend_from_slice(&err_buf[..keep]);
+                        }
+                    }
+                }
+            }
+            file.flush().await.map_err(AdbError::Io)?;
+            Ok(())
+        }
+        .await;
+
+        drop(file);
+        if status.is_none() {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+        }
+        if let Err(err) = stream_result {
+            let _ = tokio::fs::remove_file(local).await;
+            return Err(err);
+        }
+        let status = status.expect("status collected before loop exit");
+        if let Some(signal) = killed_by_signal(&status) {
+            let _ = tokio::fs::remove_file(local).await;
+            return Err(AdbError::KilledBySignal { signal });
+        }
+        if !status.success() {
+            let _ = tokio::fs::remove_file(local).await;
+            return Err(AdbError::NonZeroExit {
+                code: status.code(),
+                stderr: String::from_utf8_lossy(&err_bytes).into_owned(),
+            });
+        }
+        Ok(())
+    }
+
     async fn shell(&self, serial: &str, command: &str) -> AdbResult<AdbOutput> {
         self.run(&["-s", serial, "shell", command]).await
     }
@@ -2030,6 +2146,33 @@ mod tests {
             assert_eq!(seen(Some(key.clone())).await, expected);
             assert_eq!(std::fs::read(&key).unwrap(), b"fixture key bytes");
             assert_eq!(seen(None).await, unchanged);
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn pull_limited_streams_within_cap_and_aborts_when_exceeded() {
+            let dir = tempfile::tempdir().unwrap();
+            let adb = dir.path().join("adb");
+            crate::adb::write_script(
+                &adb,
+                "if [ \"$3\" = 'exec-out' ]; then printf '0123456789abcdef'; else exit 1; fi",
+            );
+            let driver = SubprocessAdb::new(adb);
+
+            let ok_path = dir.path().join("ok.bin");
+            driver
+                .pull_limited("tv:5555", "/data/app/base.apk", &ok_path, 16)
+                .await
+                .unwrap();
+            assert_eq!(std::fs::read(&ok_path).unwrap(), b"0123456789abcdef");
+
+            let over_path = dir.path().join("over.bin");
+            let err = driver
+                .pull_limited("tv:5555", "/data/app/base.apk", &over_path, 10)
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("10 byte limit"), "{err}");
+            assert!(!over_path.exists(), "oversized temp file must be removed");
         }
     }
 }

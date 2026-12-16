@@ -286,7 +286,7 @@ A **"Custom..."** menu option lets the user type any package id (validated again
 
 Stock launchers handled (`$Script:StockLaunchers`): `com.google.android.tvlauncher`, `com.google.android.apps.tv.launcherx`, `com.google.android.leanbacklauncher`, `com.amazon.tv.launcher`.
 
-Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings`.
+Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings`. For v2's Fire OS launcher flow and protected Fire OS packages, see [`v2/HANDOFF.md`](../v2/HANDOFF.md).
 
 ### 6.2 Setup wizard
 

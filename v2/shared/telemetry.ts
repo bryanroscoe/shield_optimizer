@@ -41,6 +41,8 @@ export const ACTION_COMMANDS: Readonly<Record<string, TelemetryAction>> = {
   set_home_any: "launcher",
   disable_stock_launcher: "launcher",
   disable_setup_helper: "launcher",
+  enable_fire_os_launcher: "launcher",
+  disable_fire_os_launcher: "launcher",
   write_setting: "settings_write",
   set_display_scaling: "settings_write",
   set_private_dns: "settings_write",
@@ -87,6 +89,7 @@ const QUIET_COMMANDS = new Set([
   "upload_imported",
   "inspect_imported_apks",
   "install_imported_apks",
+  "install_verified_launcher_apk",
 ]);
 
 /// Codes that are expected states, not failures worth reporting.
@@ -120,7 +123,7 @@ const LAUNCHER_SWITCHES = new Set(["set_default_launcher", "disable_stock_launch
 /// Calls that try to hand Home to an app. Their failure with no known shape
 /// means Android didn't switch Home; other launcher-screen calls (disabling
 /// a launcher or the setup helper) keep `unknown`.
-const HOME_SWITCHES = new Set([...LAUNCHER_SWITCHES, "set_home_any"]);
+const HOME_SWITCHES = new Set([...LAUNCHER_SWITCHES, "set_home_any", "enable_fire_os_launcher"]);
 
 /// Did a command that resolved actually succeed? Several report failure in
 /// their result (`{ ok: false, message }`) rather than by rejecting. `null`

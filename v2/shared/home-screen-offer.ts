@@ -25,6 +25,40 @@ export function onStockHome(
   return row.stock;
 }
 
+/// The parts of `fire_os_launcher_status` needed to decide whether a Fire TV is
+/// still effectively on Amazon's stock home screen.
+export interface FireOsHomeStatus {
+  fire_os: "fire_os" | "not_fire_os" | "unknown";
+  active_launcher: string | null;
+  settings_readable: boolean;
+}
+
+/// Whether the home-screen offer should show once `onStockHome` answered true,
+/// accounting for Fire OS (where `current_launcher` stays Amazon's launcher
+/// even when a custom launcher's accessibility service is active).
+///
+/// Returns `{ show: boolean; fireOs: boolean }`.
+export function resolveHomeOffer(
+  rows: readonly HomeRow[] | null | undefined,
+  currentPackage: string | null | undefined,
+  fireOsStatus: FireOsHomeStatus | null | undefined,
+): { show: boolean; fireOs: boolean } {
+  if (onStockHome(rows, currentPackage) !== true) {
+    return { show: false, fireOs: false };
+  }
+  if (fireOsStatus?.fire_os === "fire_os") {
+    return {
+      show: fireOsStatus.settings_readable && fireOsStatus.active_launcher === null,
+      fireOs: true,
+    };
+  }
+  // Amazon's launcher with missing or unknown Fire OS status claims nothing.
+  if (currentPackage?.trim() === "com.amazon.tv.launcher") {
+    return { show: false, fireOs: false };
+  }
+  return { show: true, fireOs: false };
+}
+
 const STORAGE_KEY = "atvopt.homeScreenOfferDismissed";
 
 /// The key a dismissal is filed under: the TV's verified hardware id, never its

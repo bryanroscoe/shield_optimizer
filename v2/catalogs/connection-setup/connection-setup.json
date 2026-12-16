@@ -672,7 +672,8 @@
           ],
           "connect": "port",
           "notes": [
-            "Port 5555 opens without pairing. Accept the prompt on the TV."
+            "Port 5555 opens without pairing. Accept the prompt on the TV.",
+            "Newer Fire TVs running Vega OS aren't Android and can't be reached over ADB."
           ],
           "sources": [
             "examples/amazon-fire-tv-stick-4k-2023/debloat.txt",

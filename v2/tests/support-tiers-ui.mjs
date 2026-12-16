@@ -67,7 +67,10 @@ async function tiersOnTheDeviceList({ browser, base }) {
   assert.equal(await fire.locator(".support-badge").innerText(), "Not supported");
   const banner = fire.locator(".support-banner");
   assert.equal(await banner.getAttribute("role"), "alert");
-  assert.match(await banner.innerText(), /This TV isn't supported: Fire OS blocks the changes this app makes\./);
+  assert.match(
+    await banner.innerText(),
+    /This TV isn't supported: Fire OS blocks some changes, including disabling Amazon's launcher\./,
+  );
   assert.equal(await fire.evaluate((el) => el.tagName), "A", "an unsupported TV is not blocked from opening");
 
   // The device page header carries the same badge and banner.
@@ -75,6 +78,94 @@ async function tiersOnTheDeviceList({ browser, base }) {
   await page.locator(".device-header .support-banner").waitFor();
   assert.equal(await page.locator(".device-header .support-badge").first().innerText(), "Not supported");
   await page.close();
+}
+
+// Fire OS with unreadable accessibility settings: nothing is marked current,
+// the free Turn off stays, Turn on isn't offered, and Retry reads again.
+async function fireOsUnreadableSettings({ browser, base }) {
+  const page = await newPage(browser, ["fireTv", "fireTvProjectivyInstalled", "fireOsSettingsUnreadable"]);
+  await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
+  await page.getByRole("tab", { name: "Launcher" }).click();
+  const panel = page.locator("#tabpanel-launcher");
+  const unreadable = panel.locator(".launcher-fire-os-unreadable");
+  await unreadable.waitFor();
+  assert.match(await unreadable.innerText(), /Couldn't read this TV's accessibility settings/);
+  assert.equal(await panel.locator(".launcher-list li.is-current").count(), 0, "no launcher is marked current");
+  assert.equal(await panel.locator(".launcher-list .tag", { hasText: "ACTIVE" }).count(), 0);
+  const projectivy = panel.locator(".launcher-list li").filter({ hasText: "com.spocky.projengmenu" });
+  assert.equal(await projectivy.getByRole("button", { name: "Turn off" }).count(), 1, "the free undo stays reachable");
+  assert.equal(await projectivy.getByRole("button", { name: "Turn on" }).count(), 0, "no Turn on from a failed read");
+  assert.match(await panel.locator(".launcher-foot").innerText(), /Couldn't read/);
+
+  // Once the settings read, Retry shows the real state with Turn on.
+  await page.evaluate(() => localStorage.removeItem("shieldopt.demo.fireOsSettingsUnreadable"));
+  await unreadable.getByRole("button", { name: "Retry" }).click();
+  await unreadable.waitFor({ state: "detached" });
+  assert.equal(await projectivy.getByRole("button", { name: "Turn on" }).count(), 1);
+  assert.equal(await projectivy.getByRole("button", { name: "Turn off" }).count(), 0);
+  const stock = panel.locator(".launcher-list li").filter({ hasText: "com.amazon.tv.launcher" });
+  assert.equal(await stock.evaluate((el) => el.classList.contains("is-current")), true);
+  await page.close();
+}
+
+// Fire OS registered-but-inactive, restore-pending, and unknown Fire OS detection.
+async function fireOsEdgeStates({ browser, base }) {
+  // 1. Registered but inactive: free Turn off stays reachable alongside Turn on.
+  {
+    const page = await newPage(browser, ["fireTv", "fireTvProjectivyInstalled", "fireOsRegisteredInactive"]);
+    await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
+    await page.getByRole("tab", { name: "Launcher" }).click();
+    const panel = page.locator("#tabpanel-launcher");
+    const projectivy = panel.locator(".launcher-list li").filter({ hasText: "com.spocky.projengmenu" });
+    await projectivy.getByText("Service registered · not active").waitFor();
+    assert.equal(await projectivy.getByRole("button", { name: "Turn off" }).count(), 1);
+    assert.equal(await projectivy.getByRole("button", { name: "Turn on" }).count(), 1);
+    await page.close();
+  }
+
+  // 2. Restore pending (component gone, accessibility_enabled still 1): Finish undo stays reachable.
+  {
+    const page = await newPage(browser, ["fireTv", "fireTvProjectivyInstalled", "fireOsRestorePending"]);
+    await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
+    await page.getByRole("tab", { name: "Launcher" }).click();
+    const panel = page.locator("#tabpanel-launcher");
+    const projectivy = panel.locator(".launcher-list li").filter({ hasText: "com.spocky.projengmenu" });
+    await projectivy.getByRole("button", { name: "Finish undo" }).waitFor();
+    await page.close();
+  }
+
+  // 3. Unknown Fire OS status: Retry banner shown and Play Store / stock-disable / Advanced hidden,
+  //    including while a Retry request is still in flight.
+  {
+    const page = await newPage(browser, ["fireTv", "fireOsUnknown"]);
+    await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
+    await page.getByRole("tab", { name: "Launcher" }).click();
+    const panel = page.locator("#tabpanel-launcher");
+    const unknown = panel.locator(".launcher-fire-os-unknown");
+    await unknown.waitFor();
+    assert.equal(await panel.getByRole("button", { name: /Open Play Store/ }).count(), 0);
+    assert.equal(await panel.getByRole("button", { name: /^Disable$/ }).count(), 0);
+    assert.equal(await panel.locator(".home-picker").count(), 0);
+
+    // Hold the retry in flight and confirm ordinary Android actions never flash back.
+    await page.evaluate(() => {
+      const internals = window.__TAURI_INTERNALS__;
+      const prev = internals.invoke;
+      internals.invoke = (command, args = {}) =>
+        command === "fire_os_launcher_status"
+          ? new Promise((resolve) => {
+              window.__releaseFireOsRetry = () => resolve(prev(command, args));
+            })
+          : prev(command, args);
+    });
+    await unknown.getByRole("button", { name: "Retry" }).click();
+    await unknown.getByRole("button", { name: "Checking…" }).waitFor();
+    assert.equal(await panel.getByRole("button", { name: /Open Play Store/ }).count(), 0);
+    assert.equal(await panel.getByRole("button", { name: /^Disable$/ }).count(), 0);
+    assert.equal(await panel.locator(".home-picker").count(), 0);
+    await page.evaluate(() => window.__releaseFireOsRetry?.());
+    await page.close();
+  }
 }
 
 async function telemetrySetting({ browser, base }) {
@@ -170,10 +261,12 @@ async function main() {
     browser = await chromium.launch();
     const base = serverURL(server);
     await tiersOnTheDeviceList({ browser, base });
+    await fireOsUnreadableSettings({ browser, base });
+    await fireOsEdgeStates({ browser, base });
     await telemetrySetting({ browser, base });
     await errorsAndReports({ browser, base });
     console.log(
-      "Support tiers UI passed: compact supported Shield cards, warnings for other tiers, the not-supported banner on list and header (row still opens), the one-time report notice and the on-by-default switch (disabled when the build has no endpoint), and a failed connect shown with its code, Details and Copy details while the same code is reported.",
+      "Support tiers UI passed: compact supported Shield cards, warnings for other tiers, the not-supported banner on list and header (row still opens), Fire OS launcher rows that claim nothing when accessibility settings can't be read (free Turn off kept, Retry reads again), the one-time report notice and the on-by-default switch (disabled when the build has no endpoint), and a failed connect shown with its code, Details and Copy details while the same code is reported.",
     );
   } finally {
     await browser?.close().catch((e) => console.error("browser cleanup failed", e));

@@ -22,26 +22,44 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+### Fire TV launcher support and safety guards (#499)
+
+- Desktop and Android: **Fire OS launcher switching via accessibility service (untested on Fire TV hardware).** On detected Fire OS devices (an `AFT*` model or `com.amazon.tv.launcher` installed; unreadable stays unknown and pauses launcher controls with Retry until detection succeeds, and Fire tablets don't count), the Launcher screen leaves Amazon's launcher enabled and untouched, links to the developer's official release page instead of the Play Store (the app never downloads APKs itself), verifies picked and already-installed launcher APKs against pinned package IDs and every present APK Signature Scheme block (v2, v3, v3.1) before sideloading or granting accessibility access, and enables the launcher's accessibility service (starting with Projectivy Launcher) only after an explicit confirmation and read-back check. A failed enable rolls back only the changes made by this operation while preserving other services. Undo removes only that component, stays available and free when a service is registered-but-inactive or waiting to finish restoring the master switch, and restores `accessibility_enabled` only for verified hardware IDs where ATV Optimizer turned it on, no other services remain, and no system accessibility feature (including the accessibility shortcut target) is on or unreadable. Mobile checks Pro before showing consent and keeps undo and APK install free. Fire TV stays **Not supported** until tested on hardware; Snapshots never capture accessibility settings and skip Home switching on Fire OS targets.
+- Desktop and Android: **Fire OS safety guards and clearer protected-package messages.** `com.amazon.tv.launcher`, `com.amazon.tv.settings.v2`, `com.amazon.firehomestarter`, `com.amazon.tv.ime`, and `com.amazon.webview.chromium` are now on the do-not-disable list, and Fire OS `"Cannot disable/enable a protected package"` refusals during Optimize or app actions now show a clear explanation (including when the TV exits with status 0).
+- Desktop and Android: **Fire TV setup guide and post-Optimize offer updated.** Setup help notes that newer Fire TVs running Vega OS aren't Android and can't be reached over ADB; Optimize's post-run home screen link now reads "Switch home screen" and hides on Fire OS when a custom launcher's accessibility service is already active or unreadable.
+
+## v2-2.6.1 — 2026-12-15
+
+Maintenance release with multi-network and IPv6 discovery fixes, Linux built-in ADB and AppImage fixes, stronger boot-protection and Home-screen guards, 537 bundled CleanYourTV device lists, and the experimental screen view on Remote.
+
+### Desktop and shared fixes
+
 - Desktop: **Scan LAN checks every network the computer is on** (#492), up to four, starting with the default gateway's. VPN, virtual machine, bridge and container adapters are left out (on Windows, any adapter Windows doesn't mark as hardware), and Settings › ADB › Scan LAN networks can pick any one network, those included. With a full-tunnel VPN on, the computer's own networks are still checked, and the VPN's network is skipped unless its adapter looks like ordinary Ethernet and holds the default gateway (then it is swept as the gateway's network, as before). The scan result names the networks it checked. `ATV_OPTIMIZER_SUBNET` overrides both.
 - Built-in ADB: **Scan LAN connects over IPv4 when a TV advertises it, and IPv6 works** (#491). A TV heard on two network adapters is no longer skipped over IPv4, ULA and global IPv6 addresses no longer get an interface zone (Windows refused them with os error 10049), and a TV reached on one address no longer leaves failed rows for its others. An address still connecting, and any open connection, is left alone.
 - Desktop and Android: **Add by IP accepts IPv6** (#491): `fd00::1` or `[fd00::1]`, and on desktop `[fd00::1]:5555`. A zone such as `%17` is kept on a link-local `fe80::` address and dropped from any other, so a TV saved with one still reconnects.
-- Desktop and Android: **BBC iPlayer for Shield is in the app list** (#489). `com.nvidia.bbciplayer` is now Safe to remove if unused instead of Unknown, with no default selection.
-- Desktop: **Retry transient Health app-list failures** (#452). Health retries a failed installed-package lookup once and records the fallback in the debug session log instead of silently labeling running processes as `not a package`.
-- Desktop and Android: **25 more TVs show Beta** instead of Not verified from anonymous reports (#273), and standalone report error events no longer inflate unsupported-TV percentages.
-- Android: **Disconnect from the Dashboard TV menu now asks first** (#460), matching Devices and More.
-- Android: **Send text stays above the keyboard** (#460) on Android 15 and earlier.
-- Android: **Scanning no longer lists this phone and calls unconfirmed finds "devices", not "TVs"** (#460).
 - Built-in ADB: **Approving a TV no longer blocks other actions, and Disconnect always cancels an in-flight connection** (#460).
-- **Experimental screen view on Remote** (desktop and Android). Turn it on in Settings › Experimental (desktop) or More › Settings (Android) to see a picture of the TV screen, refreshed about once a second, beside the remote buttons. It works on the same network only, protected video shows black, and it keeps the TV busy while it is open. Off by default.
-- Desktop and Android: **Display scaling is labeled advanced and its help explains what it's for.** Most TVs draw their menus at 1080p, and the 4K preset draws them natively for sharper text, mostly useful with a third-party launcher. The help now says the stock launcher and many apps are designed for the device's default and may look wrong at other sizes, instead of presenting lower sizes as a speed-up.
-- Android: **Setup warns when your phone is on mobile data alone.** Find your TV, pairing, connecting and saved-TV reconnect say to put the phone and TV on the same Wi-Fi (or another local network they share) when mobile data is the phone's only network. Nothing is blocked, and Wi-Fi alongside mobile data, a VPN, a hotspot or an unknown network never shows it. It clears as soon as Wi-Fi is back. No new permissions.
-- Android: **Buy Pro or restore a purchase before pairing a TV.** Find your TV and saved-TV reconnect link to the same Pro sheet the app uses elsewhere, so a purchase can be bought or restored with no TV connected.
-- Android: setup's radar rings no longer cross the help link above them, and reconnect's cards no longer touch.
 - Linux: **The built-in ADB engine starts on Ubuntu and Debian** (#464). Their default settings make the app's data folder writable by the user's own group, which the engine refused, so the app used Google platform-tools instead and Settings said the built-in engine couldn't set up its key. A folder writable by everyone, or by a group other than the user's main group, is still refused.
 - Linux: **The AppImage installs in AppImage managers again and shows its icon** (#457). Its `.DirIcon` pointed at a folder that only existed on the build machine, so AppManager refused it with "Symlink target not found". Releases now make every link in the AppImage relative and stop if one would still be broken.
+- Desktop: **Retry transient Health app-list failures** (#452). Health retries a failed installed-package lookup once and records the fallback in the debug session log instead of silently labeling running processes as `not a package`.
+- **Experimental screen view on Remote** (desktop and Android). Turn it on in Settings › Experimental (desktop) or More › Settings (Android) to see a picture of the TV screen, refreshed about once a second, beside the remote buttons. It works on the same network only, protected video shows black, and it keeps the TV busy while it is open. Off by default.
+- Desktop and Android: **Display scaling is labeled advanced and its help explains what it's for.** Most TVs draw their menus at 1080p, and the 4K preset draws them natively for sharper text, mostly useful with a third-party launcher. The help now says the stock launcher and many apps are designed for the device's default and may look wrong at other sizes, instead of presenting lower sizes as a speed-up.
+
+### Safety, catalog and device support
+
 - Desktop and Android: **Stronger boot-protection and Home guards.** Core Android modules (`ext.services`, `ext.shared`, `modulemetadata`, `com.google.android.overlay.modules.*`), SDK sandboxes, `com.android.phone`, core media/telephony providers, and MediaTek TV middleware (`com.cltv.mal`, `com.mediatek.tis`, `com.mediatek.tv.service`, `com.mediatek.tv.agent`) are now hard-protected against disable and uninstall. The last-Home guard also ignores `com.android.provision`, vendor `FallbackHome` stubs, and factory-test screens (`factorytest` / `factory_test` / `factorymode`) so they can never be mistaken for a usable remaining launcher.
 - Desktop and Android: **Debugging-off reminder.** The connection setup help in both apps now reminds you to turn debugging back off on the TV when you're finished.
 - Desktop and Android: **Newer CleanYourTV lists.** The bundled copy now has 537 device lists (up from 427 in 2.6.0 / 0.1.7), including the 2015 Shield TV, and the lists already there carry their authors' latest notes. Device & app catalog and Optimize use them the same way as before.
+- Desktop and Android: **9 more reviewed optional apps in the catalog** (#489, #496, #497): BBC iPlayer for Shield (`com.nvidia.bbciplayer`), Red Bull TV, iQIYI Video, Boosteroid Cloud Gaming TV, Stan., SONY PICTURES CORE, Airtel Xstream Play, Paramount+ (International) and Sony LIV, all starting on Keep.
+- Desktop and Android: **32 more TVs show Beta** instead of Not verified from anonymous reports (#273, #478), and standalone report error events no longer inflate unsupported-TV percentages.
+
+### Android app (shipped in 0.1.8 or queued on main)
+
+- **Setup warns when your phone is on mobile data alone.** Find your TV, pairing, connecting and saved-TV reconnect say to put the phone and TV on the same Wi-Fi (or another local network they share) when mobile data is the phone's only network. Nothing is blocked, and Wi-Fi alongside mobile data, a VPN, a hotspot or an unknown network never shows it. It clears as soon as Wi-Fi is back. No new permissions.
+- **Buy Pro or restore a purchase before pairing a TV.** Find your TV and saved-TV reconnect link to the same Pro sheet the app uses elsewhere, so a purchase can be bought or restored with no TV connected.
+- Setup's radar rings no longer cross the help link above them, and reconnect's cards no longer touch.
+- **Disconnect from the Dashboard TV menu now asks first** (#460), matching Devices and More.
+- **Send text stays above the keyboard** (#460) on Android 15 and earlier.
+- **Scanning no longer lists this phone and calls unconfirmed finds "devices", not "TVs"** (#460).
 
 ## v2-2.6.0 — 2026-11-30
 
