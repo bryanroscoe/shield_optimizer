@@ -239,14 +239,24 @@
     );
   });
 
+  function isRemote2DisconnectedMsg(message: string): boolean {
+    return /^REMOTE2_(?:LOST|NOT_READY)\b/.test(message);
+  }
+
   function dispatchRemote2Key(
     tvId: Remote2Id,
     gen: number,
     key: string,
     action: Remote2KeyAction,
     repeat = false,
-  ) {
-    if (destroyed || queuedWork >= 8 || (repeat && queuedWork > 0)) return;
+  ): boolean {
+    if (destroyed) return false;
+    // Reserve 1 slot for a matching release (`up`) so an accepted `down` can
+    // never be stranded without its release when the queue nears capacity.
+    if (action !== "up") {
+      const limit = action === "down" ? 7 : 8;
+      if (queuedWork >= limit || (repeat && queuedWork > 0)) return false;
+    }
     enqueue(async () => {
       if (
         destroyed ||
@@ -280,7 +290,9 @@
         return;
       }
       remoteMessage = r.message;
+      if (isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
     });
+    return true;
   }
 
   function dispatchAdbKey(
@@ -341,8 +353,9 @@
     lastPointerPress = performance.now();
     if (route.via === "remote2") {
       releaseHold();
-      heldR2Key = { key, tvId: route.tvId, gen: route.generation };
-      dispatchRemote2Key(route.tvId, route.generation, key, "down");
+      if (dispatchRemote2Key(route.tvId, route.generation, key, "down")) {
+        heldR2Key = { key, tvId: route.tvId, gen: route.generation };
+      }
       return;
     }
     sendKey(key);
@@ -466,6 +479,7 @@
           showKeyboardModal = false;
         } else {
           modalError = r.message;
+          if (isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
         }
       } else {
         const start = performance.now();
@@ -477,6 +491,7 @@
           showKeyboardModal = false;
         } else {
           modalError = r.message;
+          if (isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
         }
       }
     } catch (e) {
@@ -660,6 +675,7 @@
         const msg = r.ok ? `Opened ${label}.` : r.message;
         appsMessage = msg;
         remoteMessage = r.ok ? "" : msg;
+        if (!r.ok && isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
       });
       return;
     }

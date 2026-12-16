@@ -165,10 +165,38 @@ class Remote2 {
     }
   }
 
+  async refreshStatus(): Promise<Remote2Status | null> {
+    const id = this.activeId;
+    const gen = this.currentGen;
+    if (!id) return null;
+    const fresh = await api.remote2Status().catch(() => null);
+    if (this.activeId !== id || this.currentGen !== gen) return null;
+    if (fresh && typeof fresh === "object" && fresh.tvId === id && fresh.generation === gen) {
+      this.status = fresh;
+      return fresh;
+    }
+    if (this.status.liveness === "live" && fresh !== null) {
+      this.status = {
+        ...IDLE_STATUS,
+        tvId: id,
+        generation: gen,
+        liveness: "lost",
+      };
+      return this.status;
+    }
+    return fresh;
+  }
+
   async resume(): Promise<void> {
-    if (!this.activeId) return;
-    if (this.live || this.status.liveness === "connecting") return;
-    await this.activate(this.activeId, { asTarget: false });
+    const id = this.activeId;
+    const gen = this.currentGen;
+    if (!id || this.status.liveness === "connecting") return;
+    const fresh = await this.refreshStatus();
+    if (this.activeId !== id || this.currentGen !== gen) return;
+    if (fresh?.tvId === id && fresh.generation === gen && fresh.liveness === "live") {
+      return;
+    }
+    await this.activate(id, { asTarget: false });
   }
 
   async deactivate(explicit: boolean): Promise<void> {

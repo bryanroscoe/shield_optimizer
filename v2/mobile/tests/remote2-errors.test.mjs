@@ -48,9 +48,16 @@ after(async () => {
   await server?.close();
 });
 
-function installBackend() {
+function installBackend(options = {}) {
   localStorage.clear();
   window.wirelessConnectCount = 0;
+  window.remote2ConnectCount = 0;
+  window.remote2StatusCount = 0;
+  window.remote2KeyLog = [];
+  window.pendingRemote2Keys = [];
+  window.stallRemote2Keys = Boolean(options.stallKeys);
+  window.simulateLive = Boolean(options.simulateLive);
+  window.failSendKey = Boolean(options.failSendKey);
   window.remote2Saved = [
     {
       id: "r2:bedroom",
@@ -68,7 +75,7 @@ function installBackend() {
   window.remote2Status = {
     tvId: "r2:bedroom",
     generation: 1,
-    liveness: "lost",
+    liveness: options.simulateLive ? "live" : "lost",
     power: "unknown",
     volume: null,
     textField: null,
@@ -113,8 +120,23 @@ function installBackend() {
         case "remote2_list_saved":
           return window.remote2Saved;
         case "remote2_status":
-          return window.remote2Status;
+          window.remote2StatusCount += 1;
+          return { ...window.remote2Status };
         case "remote2_connect":
+          window.remote2ConnectCount += 1;
+          if (window.simulateLive) {
+            window.remote2Status = {
+              tvId: args.tvId,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: window.remote2Saved[0] };
+          }
           return {
             ok: false,
             code: "REMOTE2_UNREACHABLE",
@@ -122,12 +144,28 @@ function installBackend() {
             tv: window.remote2Saved[0],
           };
         case "remote2_send_key":
-          return {
-            ok: false,
-            message: "REMOTE2_LOST: Connection dropped",
-            transport: "remote2",
-            delivered: "not-sent",
-          };
+          window.remote2KeyLog.push({ key: args.key, action: args.action });
+          if (window.stallRemote2Keys) {
+            return new Promise((resolve) => {
+              window.pendingRemote2Keys.push(() =>
+                resolve({
+                  ok: true,
+                  message: "Sent.",
+                  transport: "remote2",
+                  delivered: "written",
+                }),
+              );
+            });
+          }
+          if (window.failSendKey || !window.simulateLive) {
+            return {
+              ok: false,
+              message: "REMOTE2_LOST: Connection dropped",
+              transport: "remote2",
+              delivered: "not-sent",
+            };
+          }
+          return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
         default:
           return null;
       }
@@ -156,4 +194,122 @@ test("Remote v2 failure renders inline remote2 banner without ADB ConnectionBann
   await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
   assert.equal(await page.getByText(/isn't responding\. Reconnecting/).count(), 0);
   assert.equal(await page.evaluate(() => window.wirelessConnectCount), 0);
+});
+
+test("resume refreshes native status after background suspend and REMOTE2_LOST send surfaces lost banner", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend, { simulateLive: true });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  // Backend quietly suspended while frontend still thinks status is live (no event emitted).
+  const wasLive = await page.evaluate(async () => {
+    window.remote2Status.liveness = "lost";
+    window.remote2StatusCount = 0;
+    window.remote2ConnectCount = 0;
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const before = remote2.live;
+    await remote2.resume();
+    return before;
+  });
+  assert.equal(wasLive, true);
+
+  assert.equal(await page.evaluate(() => window.remote2StatusCount > 0), true);
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 1);
+
+  // If a press fails with REMOTE2_LOST while frontend thinks it is live, banner still appears.
+  await page.evaluate(() => {
+    window.remote2Status.liveness = "lost";
+    window.failSendKey = true;
+  });
+  await page.getByRole("button", { name: "Volume up" }).click();
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+});
+
+test("Remote v2 queue reserves slot for D-pad up release and rejects down cleanly at capacity", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend, { simulateLive: true, stallKeys: true });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  const volUp = page.getByRole("button", { name: "Volume up" });
+  const dpadUp = page.getByRole("button", { name: "Up", exact: true });
+  const dpadDown = page.getByRole("button", { name: "Down", exact: true });
+
+  // 6 queued short commands.
+  for (let i = 0; i < 6; i++) {
+    await volUp.click();
+  }
+  // Accepted `down` reaches 7, another short press reaches 8 (queue full), then `pointerup` MUST still send `up`.
+  await dpadUp.dispatchEvent("pointerdown");
+  await volUp.click();
+  await dpadUp.dispatchEvent("pointerup");
+
+  // Drain queued commands sequentially so each promise in `enqueue()` resolves.
+  await page.evaluate(async () => {
+    while (window.pendingRemote2Keys.length > 0 || window.remote2KeyLog.length < 9) {
+      const resolveNext = window.pendingRemote2Keys.shift();
+      if (resolveNext) resolveNext();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+
+  const firstBatch = await page.evaluate(() => [...window.remote2KeyLog]);
+  assert.ok(
+    firstBatch.some((e) => e.key === "up" && e.action === "down"),
+    "down at 6->7 queued is dispatched",
+  );
+  assert.ok(
+    firstBatch.some((e) => e.key === "up" && e.action === "up"),
+    "matching up release MUST NOT be dropped even when queuedWork === 8",
+  );
+
+  // Reset log; fill queue to 7 short presses -> new `down` must be rejected (no orphaned down or up).
+  await page.evaluate(() => {
+    window.remote2KeyLog = [];
+  });
+  for (let i = 0; i < 7; i++) {
+    await volUp.click();
+  }
+  await dpadDown.dispatchEvent("pointerdown");
+  await dpadDown.dispatchEvent("pointerup");
+
+  await page.evaluate(async () => {
+    while (window.pendingRemote2Keys.length > 0 || window.remote2KeyLog.length < 7) {
+      const resolveNext = window.pendingRemote2Keys.shift();
+      if (resolveNext) resolveNext();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+
+  const secondBatch = await page.evaluate(() => [...window.remote2KeyLog]);
+  assert.equal(
+    secondBatch.some((e) => e.key === "down"),
+    false,
+    "down when queue >= 7 is rejected without stranding up",
+  );
 });

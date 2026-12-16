@@ -717,9 +717,9 @@ impl Remote2Manager {
     /// past `REMOTE_BACKGROUND_GRACE`, while retaining `active.tv_id` so resume
     /// can redial immediately.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub async fn suspend(&self) {
+    pub async fn suspend(&self, app: Option<&AppHandle>) {
         self.pairings.lock().await.clear();
-        let previous = {
+        let (previous, suspended) = {
             let mut guard = self.active.lock().await;
             let Some(cur) = guard.as_mut() else {
                 return;
@@ -730,8 +730,12 @@ impl Remote2Manager {
             cur.status.liveness = "lost".to_string();
             cur.status.last_error = None;
             cur.status.text_field = None;
-            cur.session.take()
+            let suspended = cur.status.clone();
+            (cur.session.take(), suspended)
         };
+        if let Some(handle) = app {
+            let _ = handle.emit("remote2-state", &suspended);
+        }
         if let Some(session) = previous {
             if let Ok(owned) = Arc::try_unwrap(session) {
                 owned.close().await;
@@ -890,7 +894,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let manager = Remote2Manager::new(dir.path().to_path_buf());
         manager.set_connecting("r2:11", 7).await.unwrap();
-        manager.suspend().await;
+        manager.suspend(None).await;
         let status = manager.status().await;
         assert_eq!(status.tv_id.as_deref(), Some("r2:11"));
         assert_eq!(status.liveness, "lost");

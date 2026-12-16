@@ -53,7 +53,7 @@ pub fn handle_window_event(app: &tauri::AppHandle, event: &tauri::WindowEvent) {
                     tracing::info!("background grace expired; closing remote sessions");
                     app.state::<AppState>().drop_all_remote_sessions().await;
                     app.state::<crate::remote2_manager::Remote2Manager>()
-                        .suspend()
+                        .suspend(Some(&app))
                         .await;
                 }
             });
