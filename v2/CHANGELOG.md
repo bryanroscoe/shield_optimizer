@@ -22,6 +22,8 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop and Android: **Performance & memory tuning in Tweaks (Beta, opt-in).** Turn it on in **Settings › Experimental** (desktop) or **More › Settings** (Android) to reveal live-verified controls for real background process caps (`device_config activity_manager max_cached_processes`), app compaction (`use_compaction`), independent slow service restarts and background CPU limits (`activity_manager_constants` key composition), and fewer background wake-ups (using the Android-version-appropriate backends — `global.alarm_manager_constants` and `global.job_scheduler_constants` on Android 10–11, or `device_config alarm_manager` and `jobscheduler` on Android 12+ — verified against `dumpsys alarm` and `dumpsys jobscheduler`), with Android version detection and Phenotype caveats.
+
 ### Per-app background restriction and boot/background discovery
 
 - Desktop and Android: **Per-app background restriction (`Keep asleep`, `Strict block`, `Wake up`, untested on TV hardware).** Each app's details panel/sheet reads its background `appops` state (`RUN_ANY_IN_BACKGROUND`, `RUN_IN_BACKGROUND`, `WAKE_LOCK`, `START_FOREGROUND`) and verifies every write with read-back. `Keep asleep` restricts `RUN_ANY_IN_BACKGROUND`; `Strict block` restricts all four ops and stops background processes with `am kill` (Pro-gated on Android via `Feature::AppPermissionWrite` and guarded against protected system packages and active roles); `Wake up` restores defaults. Older Android builds lacking `RUN_ANY_IN_BACKGROUND` (Android 8 and earlier) report unsupported cleanly.

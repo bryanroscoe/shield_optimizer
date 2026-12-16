@@ -46,6 +46,8 @@ import type {
   OptimizePlan,
   PerformanceProfile,
   PerformanceResult,
+  PerformanceTuningAction,
+  PerformanceTuningResult,
   OtherPackage,
   PermissionState,
   PrivateDnsResult,
@@ -355,6 +357,8 @@ export const api = {
     call<PrivateDnsState>("get_private_dns", { serial }),
   setPrivateDns: (serial: string, mode: string, hostname?: string) =>
     call<PrivateDnsResult>("set_private_dns", { serial, mode, hostname }),
+  setPerformanceTuning: (serial: string, action: PerformanceTuningAction) =>
+    call<PerformanceTuningResult>("set_performance_tuning", { serial, action }),
 
   // ---- Snapshots (5.2) — all Pro (Snapshot) ----
   listSnapshots: () => call<SnapshotFile[]>("list_snapshots"),

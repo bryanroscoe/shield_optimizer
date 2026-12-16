@@ -30,6 +30,7 @@ import type {
   MediaCapabilities,
   OptimizePlan,
   OptimizePlanItem,
+  PerformanceTuningAction,
   RecentBackgroundApp,
   SnapshotApplyPlan,
   SnapshotFile,
@@ -725,7 +726,77 @@ const tweaks: TweaksState = {
   encoded_surround_output_enabled_formats: "5,6,18,14,7,8",
   screensaver_components: "com.google.android.backdrop/.Backdrop",
   screensaver_enabled: "1",
+  performance: {
+    device_config_supported: true,
+    max_cached_processes_override: null,
+    use_compaction_live: false,
+    use_compaction_override: null,
+    slow_service_restarts: "off",
+    bg_cpu_limit: "off",
+    activity_manager_constants: null,
+    fewer_wakeups: "off",
+    alarm_wakeups: "off",
+    alarm_backend: "global_constants",
+    jobscheduler_wakeups: "off",
+    jobscheduler_backend: "global_constants",
+    alarm_manager_constants: null,
+    job_scheduler_constants: null,
+  },
 };
+
+const DEMO_SLOW_RESTARTS: ReadonlyArray<readonly [string, string]> = [
+  ["service_restart_duration", "30000"],
+  ["service_min_restart_time_between", "60000"],
+];
+const DEMO_BG_CPU: ReadonlyArray<readonly [string, string]> = [
+  ["power_check_interval", "60000"],
+  ["power_check_max_cpu_1", "10"],
+  ["power_check_max_cpu_2", "10"],
+  ["power_check_max_cpu_3", "5"],
+  ["power_check_max_cpu_4", "2"],
+];
+const DEMO_ALARM_WAKEUPS: ReadonlyArray<readonly [string, string]> = [
+  ["min_interval", "900000"],
+  ["allow_while_idle_long_time", "1800000"],
+];
+const DEMO_JOBSCHEDULER_API30: ReadonlyArray<readonly [string, string]> = [
+  ["max_job_max_bg_on_normal", "2"],
+  ["max_job_max_bg_off_normal", "2"],
+  ["min_ready_non_active_jobs_count", "10"],
+];
+
+function demoComposeConstants(
+  existing: string | null,
+  managed: ReadonlyArray<readonly [string, string]>,
+  enabled: boolean,
+): string | null {
+  const entries: Array<[string, string]> = [];
+  if (existing && existing.trim() && existing.trim() !== "null") {
+    for (const part of existing.trim().split(",")) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (!k) continue;
+      const hit = entries.find((e) => e[0] === k);
+      if (hit) hit[1] = v;
+      else entries.push([k, v]);
+    }
+  }
+  if (enabled) {
+    for (const [k, v] of managed) {
+      const hit = entries.find((e) => e[0] === k);
+      if (hit) hit[1] = v;
+      else entries.push([k, v]);
+    }
+  } else {
+    const keys = new Set(managed.map(([k]) => k));
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (keys.has(entries[i][0])) entries.splice(i, 1);
+    }
+  }
+  return entries.length === 0 ? null : entries.map(([k, v]) => `${k}=${v}`).join(",");
+}
 
 let savedSnapshots = 0;
 const snapshots: SnapshotFile[] = [
@@ -1544,6 +1615,98 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     }
     case "get_tweaks":
       return tweaks;
+    case "set_performance_tuning": {
+      const action = args.action as PerformanceTuningAction;
+      const perf = tweaks.performance!;
+      switch (action.kind) {
+        case "background_process_cap": {
+          if (action.preset === "moderate") {
+            tweaks.cached_process_limit = 8;
+            perf.max_cached_processes_override = "8";
+            return {
+              ok: true,
+              unsupported: false,
+              message: "Background process cap set to 8 apps (CUR_MAX_CACHED_PROCESSES=8).",
+            };
+          }
+          if (action.preset === "strict") {
+            tweaks.cached_process_limit = 4;
+            perf.max_cached_processes_override = "4";
+            return {
+              ok: true,
+              unsupported: false,
+              message: "Background process cap set to 4 apps (CUR_MAX_CACHED_PROCESSES=4).",
+            };
+          }
+          tweaks.cached_process_limit = 32;
+          perf.max_cached_processes_override = null;
+          return {
+            ok: true,
+            unsupported: false,
+            message: "Background process cap reset to system default (CUR_MAX_CACHED_PROCESSES=32).",
+          };
+        }
+        case "app_compaction":
+          perf.use_compaction_live = action.enabled;
+          perf.use_compaction_override = action.enabled ? "true" : null;
+          return {
+            ok: true,
+            unsupported: false,
+            message: action.enabled
+              ? "App compaction enabled (CachedAppOptimizer use_compaction=true)."
+              : "App compaction reset to system default (use_compaction=false).",
+          };
+        case "slow_service_restarts":
+          perf.activity_manager_constants = demoComposeConstants(
+            perf.activity_manager_constants,
+            DEMO_SLOW_RESTARTS,
+            action.enabled,
+          );
+          perf.slow_service_restarts = action.enabled ? "on" : "off";
+          return {
+            ok: true,
+            unsupported: false,
+            message: action.enabled
+              ? "Slow service restarts enabled."
+              : "Slow service restarts reset to system default.",
+          };
+        case "bg_cpu_limit":
+          perf.activity_manager_constants = demoComposeConstants(
+            perf.activity_manager_constants,
+            DEMO_BG_CPU,
+            action.enabled,
+          );
+          perf.bg_cpu_limit = action.enabled ? "on" : "off";
+          return {
+            ok: true,
+            unsupported: false,
+            message: action.enabled
+              ? "Background CPU limit enabled."
+              : "Background CPU limit reset to system default.",
+          };
+        case "fewer_wakeups":
+          perf.alarm_manager_constants = demoComposeConstants(
+            perf.alarm_manager_constants,
+            DEMO_ALARM_WAKEUPS,
+            action.enabled,
+          );
+          perf.job_scheduler_constants = demoComposeConstants(
+            perf.job_scheduler_constants,
+            DEMO_JOBSCHEDULER_API30,
+            action.enabled,
+          );
+          perf.alarm_wakeups = action.enabled ? "on" : "off";
+          perf.jobscheduler_wakeups = action.enabled ? "on" : "off";
+          perf.fewer_wakeups = action.enabled ? "on" : "off";
+          return {
+            ok: true,
+            unsupported: false,
+            message: action.enabled
+              ? "Fewer background wake-ups enabled (Alarm Manager + JobScheduler verified)."
+              : "Background wake-up limits reset to system defaults.",
+          };
+      }
+    }
     case "list_dir":
       return demoFiles(args.path as string);
     case "list_storage_volumes":

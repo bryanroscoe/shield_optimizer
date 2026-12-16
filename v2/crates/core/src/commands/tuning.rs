@@ -4,13 +4,21 @@
 use serde::Serialize;
 use tauri::State;
 
+use crate::engine::tuning::{
+    alarm_config_for_sdk, build_performance_state, compose_constants_list,
+    is_device_config_error_output, is_device_config_unsupported, jobscheduler_config_for_sdk,
+    parse_activity_settings, parse_alarm_settings, parse_device_config_value,
+    parse_jobscheduler_settings, parse_sdk_version, PerformanceStateInputs,
+    PerformanceTuningAction, PerformanceTuningState, WakeupBackend, BG_CPU_LIMIT_ENTRIES,
+    SLOW_SERVICE_RESTARTS_ENTRIES,
+};
 use crate::license::Feature;
 
 use super::{is_valid_setting_key, quote_shell_arg, AppState};
 
 /// Snapshot of all the settings the Tweaks UI reads/writes. Matches the keys
-/// in `engine::snapshot::tracked_setting_keys` so a snapshot save captures
-/// the same surface.
+/// in `engine::snapshot::tracked_setting_keys` for legacy settings, plus live
+/// performance & memory tuning state.
 #[derive(Serialize)]
 pub struct TweaksState {
     /// `1` / `0` / `null` for each HDMI-CEC sub-toggle.
@@ -31,9 +39,8 @@ pub struct TweaksState {
     /// version left behind.
     pub background_process_limit: Option<String>,
     /// The limit Android is actually applying to cached background processes,
-    /// `CUR_MAX_CACHED_PROCESSES` from `dumpsys activity settings`. Developer
-    /// options' "Background process limit" sets this in memory. `None` when
-    /// the device did not report it.
+    /// `CUR_MAX_CACHED_PROCESSES` from `dumpsys activity settings`.
+    /// `None` when the device did not report it.
     pub cached_process_limit: Option<u32>,
     /// Encoded-audio passthrough: `0` Auto, `1` Never, `2` Always, `3` Manual.
     /// Decides whether TrueHD / DTS-HD reach the receiver untouched or get
@@ -51,6 +58,9 @@ pub struct TweaksState {
     /// default screensaver running while this stays on, so "None" has to
     /// turn this off too, not just blank the component.
     pub screensaver_enabled: Option<String>,
+    /// Live performance & memory tuning controls (`device_config`,
+    /// `activity_manager_constants`, `alarm_manager_constants`).
+    pub performance: PerformanceTuningState,
 }
 
 /// AOSP's built-in "Basic Daydream" — a component every Android TV build
@@ -59,8 +69,12 @@ pub struct TweaksState {
 pub const BASIC_DAYDREAM_COMPONENT: &str =
     "com.android.dreams.basic/com.android.dreams.basic.BasicDream";
 
-/// Every Tweaks setting, read together; the cached-limit read comes last.
-const TWEAK_READS: [&str; 15] = [
+const REQUIRED_TWEAK_READS: usize = 17;
+
+/// Every Tweaks setting, read together; optional `getprop`, `dumpsys`, and
+/// `device_config` reads come last so older Android builds still return
+/// required settings.
+const TWEAK_READS: [&str; 25] = [
     "settings get global hdmi_control_enabled",
     "settings get global hdmi_control_auto_wakeup_enabled",
     "settings get global hdmi_control_auto_device_off_enabled",
@@ -75,7 +89,17 @@ const TWEAK_READS: [&str; 15] = [
     "settings get global encoded_surround_output_enabled_formats",
     "settings get secure screensaver_components",
     "settings get secure screensaver_enabled",
-    CACHED_LIMIT_READ,
+    "settings get global activity_manager_constants",
+    "settings get global alarm_manager_constants",
+    "settings get global job_scheduler_constants",
+    "getprop ro.build.version.sdk",
+    "dumpsys activity settings",
+    "device_config get activity_manager max_cached_processes",
+    "device_config get activity_manager use_compaction",
+    "device_config get alarm_manager min_interval",
+    "device_config get jobscheduler concurrency_max_bg_screen_on_normal",
+    "device_config get jobscheduler concurrency_max_bg_screen_off_normal",
+    "device_config get jobscheduler min_ready_non_active_jobs_count",
 ];
 
 /// `get_tweaks` — batch-fetch all Tweaks-relevant settings (split into
@@ -94,39 +118,888 @@ pub(crate) async fn get_tweaks_for(
     let out = crate::adb::shell_checked_batch(adb, serial, &commands)
         .await
         .map_err(|e| format!("settings get: {e}"))?;
-    // The cached-limit read is optional: a device that hides it still gets its
-    // settings, and the UI shows the limit as unknown.
-    let required = (0..commands.len() - 1).collect::<Vec<_>>();
-    let mut sections = crate::adb::parse_checked_batch(&out.stdout, commands.len(), &required)?;
-    let cached_process_limit = sections.pop().as_deref().and_then(parse_cached_limit);
-    let mut values = sections
-        .into_iter()
-        .map(|value| (value != "null").then_some(value));
+    // `getprop`, `dumpsys activity settings`, and `device_config get` reads
+    // are optional: older Android devices without `device_config` still get
+    // their settings.
+    let required: Vec<usize> = (0..REQUIRED_TWEAK_READS).collect();
+    let sections =
+        crate::adb::parse_checked_batch_sections(&out.stdout, commands.len(), &required)?;
+
+    let android_sdk = (sections[17].status == 0)
+        .then(|| parse_sdk_version(&sections[17].stdout))
+        .flatten();
+
+    let activity_settings = if sections[18].status == 0 {
+        parse_activity_settings(&sections[18].stdout)
+    } else {
+        Default::default()
+    };
+    let cached_process_limit = activity_settings.cur_max_cached_processes;
+
+    let dc_sections = &sections[19..25];
+    let device_config_supported = dc_sections
+        .iter()
+        .all(|s| s.status == 0 && !is_device_config_error_output(&s.stdout));
+
+    let dc_value = |idx: usize| -> Option<String> {
+        if device_config_supported {
+            parse_device_config_value(&sections[idx].stdout)
+        } else {
+            None
+        }
+    };
+    let max_cached_processes_override = dc_value(19);
+    let use_compaction_override = dc_value(20);
+    let alarm_min_interval_override = dc_value(21);
+    let job_concurrency_max_bg_on_normal = dc_value(22);
+    let job_concurrency_max_bg_off_normal = dc_value(23);
+    let job_min_ready_non_active = dc_value(24);
+
+    let mut values = sections[..REQUIRED_TWEAK_READS]
+        .iter()
+        .map(|s| (s.stdout != "null").then(|| s.stdout.clone()));
+
+    let hdmi_control_enabled = values.next().flatten();
+    let hdmi_control_auto_wakeup_enabled = values.next().flatten();
+    let hdmi_control_auto_device_off_enabled = values.next().flatten();
+    let hdmi_system_audio_control_enabled = values.next().flatten();
+    let match_content_frame_rate = values.next().flatten();
+    let long_press_timeout = values.next().flatten();
+    let window_animation_scale = values.next().flatten();
+    let transition_animation_scale = values.next().flatten();
+    let animator_duration_scale = values.next().flatten();
+    let background_process_limit = values.next().flatten();
+    let encoded_surround_output = values.next().flatten();
+    let encoded_surround_output_enabled_formats = values.next().flatten();
+    let screensaver_components = values.next().flatten();
+    let screensaver_enabled = values.next().flatten();
+    let activity_manager_constants = values.next().flatten().filter(|s| !s.trim().is_empty());
+    let alarm_manager_constants = values.next().flatten().filter(|s| !s.trim().is_empty());
+    let job_scheduler_constants = values.next().flatten().filter(|s| !s.trim().is_empty());
+
+    let performance = build_performance_state(PerformanceStateInputs {
+        android_sdk,
+        device_config_supported,
+        activity_settings: &activity_settings,
+        activity_manager_constants: activity_manager_constants.as_deref(),
+        alarm_manager_constants: alarm_manager_constants.as_deref(),
+        job_scheduler_constants: job_scheduler_constants.as_deref(),
+        max_cached_processes_override: max_cached_processes_override.as_deref(),
+        use_compaction_override: use_compaction_override.as_deref(),
+        alarm_min_interval_override: alarm_min_interval_override.as_deref(),
+        job_concurrency_max_bg_on_normal: job_concurrency_max_bg_on_normal.as_deref(),
+        job_concurrency_max_bg_off_normal: job_concurrency_max_bg_off_normal.as_deref(),
+        job_min_ready_non_active: job_min_ready_non_active.as_deref(),
+    });
+
     Ok(TweaksState {
-        hdmi_control_enabled: values.next().flatten(),
-        hdmi_control_auto_wakeup_enabled: values.next().flatten(),
-        hdmi_control_auto_device_off_enabled: values.next().flatten(),
-        hdmi_system_audio_control_enabled: values.next().flatten(),
-        match_content_frame_rate: values.next().flatten(),
-        long_press_timeout: values.next().flatten(),
-        window_animation_scale: values.next().flatten(),
-        transition_animation_scale: values.next().flatten(),
-        animator_duration_scale: values.next().flatten(),
-        background_process_limit: values.next().flatten(),
-        encoded_surround_output: values.next().flatten(),
-        encoded_surround_output_enabled_formats: values.next().flatten(),
-        screensaver_components: values.next().flatten(),
-        screensaver_enabled: values.next().flatten(),
+        hdmi_control_enabled,
+        hdmi_control_auto_wakeup_enabled,
+        hdmi_control_auto_device_off_enabled,
+        hdmi_system_audio_control_enabled,
+        match_content_frame_rate,
+        long_press_timeout,
+        window_animation_scale,
+        transition_animation_scale,
+        animator_duration_scale,
+        background_process_limit,
         cached_process_limit,
+        encoded_surround_output,
+        encoded_surround_output_enabled_formats,
+        screensaver_components,
+        screensaver_enabled,
+        performance,
     })
 }
 
-const CACHED_LIMIT_READ: &str = "dumpsys activity settings | grep CUR_MAX_CACHED_PROCESSES";
-
+#[cfg(test)]
 fn parse_cached_limit(text: &str) -> Option<u32> {
-    text.lines()
-        .find_map(|line| line.trim().strip_prefix("CUR_MAX_CACHED_PROCESSES="))
-        .and_then(|v| v.trim().parse().ok())
+    parse_activity_settings(text).cur_max_cached_processes
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PerformanceTuningResult {
+    pub ok: bool,
+    pub unsupported: bool,
+    pub message: String,
+}
+
+enum DeviceConfigExec {
+    Ok,
+    Unsupported,
+    Failed(String),
+}
+
+async fn run_device_config(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    cmd: &str,
+) -> Result<DeviceConfigExec, String> {
+    match adb.shell(serial, cmd).await {
+        Ok(out) => {
+            if is_device_config_unsupported(out.exit_code, &out.stdout, &out.stderr) {
+                Ok(DeviceConfigExec::Unsupported)
+            } else if !super::verification::succeeded(&out)
+                || is_device_config_error_output(&out.stdout)
+            {
+                Ok(DeviceConfigExec::Failed(super::verification::failure_text(
+                    &out,
+                )))
+            } else {
+                Ok(DeviceConfigExec::Ok)
+            }
+        }
+        Err(crate::adb::AdbError::NonZeroExit { code, stderr }) => {
+            if is_device_config_unsupported(code, "", &stderr) {
+                Ok(DeviceConfigExec::Unsupported)
+            } else {
+                let text = stderr.trim();
+                let msg = match code {
+                    Some(c) if text.is_empty() => format!("exit status {c}"),
+                    Some(c) => format!("exit status {c}: {text}"),
+                    None if text.is_empty() => "no exit status".to_string(),
+                    None => text.to_string(),
+                };
+                Ok(DeviceConfigExec::Failed(msg))
+            }
+        }
+        Err(e) => Err(format!("{cmd}: {e}")),
+    }
+}
+
+async fn read_existing_setting(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    namespace: &str,
+    key: &str,
+) -> Result<Option<String>, String> {
+    let cmd = format!("settings get {namespace} {key}");
+    let raw = super::verification::checked_read(adb, serial, &cmd)
+        .await
+        .map_err(|_| format!("Could not read current {namespace}.{key}; nothing changed."))?;
+    let trimmed = raw.trim();
+    if trimmed.lines().any(|line| {
+        let l = line.trim();
+        l.starts_with("Error")
+            || l.starts_with("Failure")
+            || l.starts_with("java.")
+            || l.contains("Exception")
+    }) {
+        return Err(format!(
+            "The TV reported an error reading {namespace}.{key}; nothing changed."
+        ));
+    }
+    if trimmed.is_empty() || trimmed == "null" {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
+    }
+}
+
+fn perf_err(message: impl Into<String>) -> PerformanceTuningResult {
+    PerformanceTuningResult {
+        ok: false,
+        unsupported: false,
+        message: message.into(),
+    }
+}
+
+fn perf_ok(message: impl Into<String>) -> PerformanceTuningResult {
+    PerformanceTuningResult {
+        ok: true,
+        unsupported: false,
+        message: message.into(),
+    }
+}
+
+async fn read_device_config_and_activity_settings(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    device_config_key: &str,
+) -> Result<
+    (
+        Option<String>,
+        crate::engine::tuning::ActivitySettingsSnapshot,
+    ),
+    String,
+> {
+    let get_cmd = format!("device_config get activity_manager {device_config_key}");
+    let cmds = [get_cmd.as_str(), "dumpsys activity settings"];
+    let out = crate::adb::shell_checked_batch(adb, serial, &cmds)
+        .await
+        .map_err(|e| format!("{e}"))?;
+    let sections = crate::adb::parse_checked_batch(&out.stdout, 2, &[0, 1])?;
+    if is_device_config_error_output(&sections[0]) {
+        return Err(sections[0].trim().to_string());
+    }
+    Ok((
+        parse_device_config_value(&sections[0]),
+        parse_activity_settings(&sections[1]),
+    ))
+}
+
+async fn apply_cached_process_cap(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    preset: crate::engine::tuning::CachedProcessCap,
+    settle_wait: Option<std::time::Duration>,
+) -> Result<PerformanceTuningResult, String> {
+    let cmd = match preset.target_value() {
+        Some((_, value)) => {
+            format!("device_config put activity_manager max_cached_processes {value}")
+        }
+        None => "device_config delete activity_manager max_cached_processes".to_string(),
+    };
+    match run_device_config(adb, serial, &cmd).await? {
+        DeviceConfigExec::Unsupported => {
+            return Ok(PerformanceTuningResult {
+                ok: false,
+                unsupported: true,
+                message:
+                    "Not supported on this TV: Android 10 or newer with device_config is required."
+                        .into(),
+            });
+        }
+        DeviceConfigExec::Failed(msg) => {
+            return Ok(perf_err(format!(
+                "Could not update background process cap: {msg}"
+            )));
+        }
+        DeviceConfigExec::Ok => {}
+    }
+
+    let (actual_override, mut snapshot) =
+        match read_device_config_and_activity_settings(adb, serial, "max_cached_processes").await {
+            Ok(res) => res,
+            Err(e) => {
+                return Ok(perf_err(format!(
+                    "Sent, but live background process state could not be read back ({e})."
+                )));
+            }
+        };
+
+    match preset.target_value() {
+        Some((target_num, target_str)) => {
+            if actual_override.as_deref() != Some(target_str) {
+                return Ok(perf_err(format!(
+                    "Sent, but device_config reports max_cached_processes = {} instead of {target_str}.",
+                    actual_override.as_deref().unwrap_or("unset")
+                )));
+            }
+            if let Some(live) = snapshot.cur_max_cached_processes {
+                if live != target_num {
+                    if let Some(wait) = settle_wait {
+                        tokio::time::sleep(wait).await;
+                        if let Ok(text) = super::verification::checked_read(
+                            adb,
+                            serial,
+                            "dumpsys activity settings",
+                        )
+                        .await
+                        {
+                            snapshot = parse_activity_settings(&text);
+                        }
+                    }
+                }
+            }
+            match snapshot.cur_max_cached_processes {
+                Some(live) if live != target_num => Ok(perf_err(format!(
+                    "device_config was written, but Android still reports CUR_MAX_CACHED_PROCESSES={live} instead of {target_num}."
+                ))),
+                Some(live) => Ok(perf_ok(format!(
+                    "Background process cap set to {live} apps (CUR_MAX_CACHED_PROCESSES={live})."
+                ))),
+                None => Ok(perf_ok(format!(
+                    "Background process cap override confirmed ({target_str} apps); Android did not report CUR_MAX_CACHED_PROCESSES."
+                ))),
+            }
+        }
+        None => {
+            if let Some(val) = actual_override {
+                return Ok(perf_err(format!(
+                    "Sent delete, but device_config still reports max_cached_processes = {val}."
+                )));
+            }
+            Ok(perf_ok(match snapshot.cur_max_cached_processes {
+                Some(live) => format!(
+                    "Background process cap reset to system default (CUR_MAX_CACHED_PROCESSES={live})."
+                ),
+                None => "Background process cap reset to system default.".to_string(),
+            }))
+        }
+    }
+}
+
+async fn apply_app_compaction(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    enabled: bool,
+    settle_wait: Option<std::time::Duration>,
+) -> Result<PerformanceTuningResult, String> {
+    let cmd = if enabled {
+        "device_config put activity_manager use_compaction true"
+    } else {
+        "device_config delete activity_manager use_compaction"
+    };
+    match run_device_config(adb, serial, cmd).await? {
+        DeviceConfigExec::Unsupported => {
+            return Ok(PerformanceTuningResult {
+                ok: false,
+                unsupported: true,
+                message:
+                    "Not supported on this TV: Android 10 or newer with device_config is required."
+                        .into(),
+            });
+        }
+        DeviceConfigExec::Failed(msg) => {
+            return Ok(perf_err(format!("Could not update app compaction: {msg}")));
+        }
+        DeviceConfigExec::Ok => {}
+    }
+
+    let (actual_override, mut snapshot) =
+        match read_device_config_and_activity_settings(adb, serial, "use_compaction").await {
+            Ok(res) => res,
+            Err(e) => {
+                return Ok(perf_err(format!(
+                    "Sent, but live app compaction state could not be read back ({e})."
+                )));
+            }
+        };
+
+    if enabled {
+        if actual_override.as_deref() != Some("true") {
+            return Ok(perf_err(format!(
+                "Sent, but device_config reports use_compaction = {} instead of true.",
+                actual_override.as_deref().unwrap_or("unset")
+            )));
+        }
+        if snapshot.use_compaction == Some(false) {
+            if let Some(wait) = settle_wait {
+                tokio::time::sleep(wait).await;
+                if let Ok(text) =
+                    super::verification::checked_read(adb, serial, "dumpsys activity settings")
+                        .await
+                {
+                    snapshot = parse_activity_settings(&text);
+                }
+            }
+        }
+        match snapshot.use_compaction {
+            Some(false) => Ok(perf_err(
+                "device_config was written, but CachedAppOptimizer still reports use_compaction=false.",
+            )),
+            Some(true) => Ok(perf_ok(
+                "App compaction enabled (CachedAppOptimizer use_compaction=true).",
+            )),
+            None => Ok(perf_ok(
+                "App compaction override confirmed (use_compaction=true); CachedAppOptimizer status was not reported in dumpsys.",
+            )),
+        }
+    } else {
+        if let Some(val) = actual_override {
+            return Ok(perf_err(format!(
+                "Sent delete, but device_config still reports use_compaction = {val}."
+            )));
+        }
+        Ok(perf_ok(match snapshot.use_compaction {
+            Some(live) => {
+                format!("App compaction reset to system default (use_compaction={live}).")
+            }
+            None => "App compaction reset to system default.".to_string(),
+        }))
+    }
+}
+
+async fn apply_activity_manager_constant_group(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    label: &str,
+    entries: &[(&str, &str)],
+    enabled: bool,
+    settle_wait: Option<std::time::Duration>,
+) -> PerformanceTuningResult {
+    let existing =
+        match read_existing_setting(adb, serial, "global", "activity_manager_constants").await {
+            Ok(v) => v,
+            Err(msg) => return perf_err(msg),
+        };
+    let next = compose_constants_list(existing.as_deref(), entries, enabled);
+    if let Err(e) = super::verification::put_setting_confirmed(
+        adb,
+        serial,
+        "global",
+        "activity_manager_constants",
+        next.as_deref(),
+    )
+    .await
+    {
+        return perf_err(format!("{label} failed: {e}"));
+    }
+
+    if enabled {
+        let find_mismatch = |snapshot: &crate::engine::tuning::ActivitySettingsSnapshot| {
+            entries.iter().find_map(|&(key, expected)| {
+                snapshot
+                    .activity_constants
+                    .get(key)
+                    .filter(|actual| actual.as_str() != expected)
+                    .map(|actual| (key, expected, actual.clone()))
+            })
+        };
+        if let Ok(text) =
+            super::verification::checked_read(adb, serial, "dumpsys activity settings").await
+        {
+            let mut snapshot = parse_activity_settings(&text);
+            if find_mismatch(&snapshot).is_some() {
+                if let Some(wait) = settle_wait {
+                    tokio::time::sleep(wait).await;
+                    if let Ok(retry_text) =
+                        super::verification::checked_read(adb, serial, "dumpsys activity settings")
+                            .await
+                    {
+                        snapshot = parse_activity_settings(&retry_text);
+                    }
+                }
+            }
+            if let Some((key, expected, actual)) = find_mismatch(&snapshot) {
+                return perf_err(format!(
+                    "{label} setting was saved, but dumpsys activity settings still reports {key}={actual} instead of {expected}."
+                ));
+            }
+        }
+        perf_ok(format!("{label} enabled."))
+    } else {
+        perf_ok(format!("{label} reset to system default."))
+    }
+}
+
+enum DeviceConfigApplyOutcome {
+    Ok,
+    Unsupported,
+    Failed(String),
+}
+
+async fn apply_device_config_entries(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    namespace: &str,
+    entries: &[(&str, &str)],
+    enabled: bool,
+) -> Result<DeviceConfigApplyOutcome, String> {
+    for &(key, val) in entries {
+        let cmd = if enabled {
+            format!("device_config put {namespace} {key} {val}")
+        } else {
+            format!("device_config delete {namespace} {key}")
+        };
+        match run_device_config(adb, serial, &cmd).await? {
+            DeviceConfigExec::Ok => {}
+            DeviceConfigExec::Unsupported => return Ok(DeviceConfigApplyOutcome::Unsupported),
+            DeviceConfigExec::Failed(msg) => {
+                return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                    "{key} failed: {msg}"
+                )));
+            }
+        }
+    }
+
+    let verify_cmds: Vec<String> = entries
+        .iter()
+        .map(|(key, _)| format!("device_config get {namespace} {key}"))
+        .collect();
+    let cmd_refs: Vec<&str> = verify_cmds.iter().map(String::as_str).collect();
+    let required: Vec<usize> = (0..cmd_refs.len()).collect();
+    let sections = match crate::adb::shell_checked_batch(adb, serial, &cmd_refs).await {
+        Ok(out) => match crate::adb::parse_checked_batch(&out.stdout, cmd_refs.len(), &required) {
+            Ok(s) => s,
+            Err(e) => {
+                return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                    "{namespace} readback failed ({e})"
+                )));
+            }
+        },
+        Err(e) => {
+            return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                "{namespace} readback failed ({e})"
+            )));
+        }
+    };
+
+    for (section, &(key, expected)) in sections.iter().zip(entries.iter()) {
+        if is_device_config_error_output(section) {
+            return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                "{key} readback errored: {}",
+                section.trim()
+            )));
+        }
+        let actual = parse_device_config_value(section);
+        if enabled {
+            if actual.as_deref() != Some(expected) {
+                return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                    "{key} reports {} instead of {expected}",
+                    actual.as_deref().unwrap_or("unset")
+                )));
+            }
+        } else if let Some(val) = actual {
+            return Ok(DeviceConfigApplyOutcome::Failed(format!(
+                "{key} still reports {val}"
+            )));
+        }
+    }
+    Ok(DeviceConfigApplyOutcome::Ok)
+}
+
+async fn verify_dumpsys_with_retry<F>(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    cmd: &str,
+    entries: &[(&str, &str)],
+    settle_wait: Option<std::time::Duration>,
+    check: F,
+) -> Result<(), String>
+where
+    F: Fn(&str, &[(&str, &str)]) -> Result<(), String>,
+{
+    let first_err = match super::verification::checked_read(adb, serial, cmd).await {
+        Ok(text) => match check(&text, entries) {
+            Ok(()) => return Ok(()),
+            Err(err) => err,
+        },
+        Err(_) => format!("{cmd} could not be read back"),
+    };
+
+    if let Some(wait) = settle_wait {
+        tokio::time::sleep(wait).await;
+        return match super::verification::checked_read(adb, serial, cmd).await {
+            Ok(text) => check(&text, entries),
+            Err(_) => Err(format!("{cmd} could not be read back")),
+        };
+    }
+
+    Err(first_err)
+}
+
+fn check_alarm_dumpsys(text: &str, entries: &[(&str, &str)]) -> Result<(), String> {
+    let parsed = parse_alarm_settings(text);
+    for &(key, expected_str) in entries {
+        let Ok(expected_ms) = expected_str.parse::<u64>() else {
+            return Err(format!("invalid expected duration for {key}"));
+        };
+        match parsed.get(key) {
+            Some(&actual_ms) if actual_ms == expected_ms => {}
+            Some(&actual_ms) => {
+                return Err(format!(
+                    "dumpsys alarm still reports {key}={actual_ms}ms instead of {expected_ms}ms"
+                ));
+            }
+            None => {
+                return Err(format!("dumpsys alarm did not report {key}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_jobscheduler_dumpsys(text: &str, entries: &[(&str, &str)]) -> Result<(), String> {
+    let parsed = parse_jobscheduler_settings(text);
+    for &(key, expected) in entries {
+        match parsed.get(key).map(String::as_str) {
+            Some(actual) if actual == expected => {}
+            Some(actual) => {
+                return Err(format!(
+                    "dumpsys jobscheduler still reports {key}={actual} instead of {expected}"
+                ));
+            }
+            None => {
+                return Err(format!("dumpsys jobscheduler did not report {key}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn apply_fewer_wakeups(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    enabled: bool,
+    settle_wait: Option<std::time::Duration>,
+) -> Result<PerformanceTuningResult, String> {
+    let sdk = super::verification::checked_read(adb, serial, "getprop ro.build.version.sdk")
+        .await
+        .ok()
+        .and_then(|raw| parse_sdk_version(&raw));
+    let Some(sdk) = sdk else {
+        return Ok(PerformanceTuningResult {
+            ok: false,
+            unsupported: true,
+            message:
+                "Could not determine this TV's Android version (ro.build.version.sdk); nothing changed."
+                    .into(),
+        });
+    };
+
+    let (alarm_backend, alarm_entries) = alarm_config_for_sdk(Some(sdk), true);
+    let (js_backend, js_entries) = jobscheduler_config_for_sdk(Some(sdk), true);
+    if alarm_backend == WakeupBackend::Unsupported && js_backend == WakeupBackend::Unsupported {
+        return Ok(PerformanceTuningResult {
+            ok: false,
+            unsupported: true,
+            message: format!("Background wake-up limits are not supported on Android SDK {sdk}."),
+        });
+    }
+
+    match alarm_backend {
+        WakeupBackend::GlobalConstants => {
+            let existing =
+                match read_existing_setting(adb, serial, "global", "alarm_manager_constants").await
+                {
+                    Ok(v) => v,
+                    Err(msg) => return Ok(perf_err(msg)),
+                };
+            let next = compose_constants_list(existing.as_deref(), alarm_entries, enabled);
+            if let Err(e) = super::verification::put_setting_confirmed(
+                adb,
+                serial,
+                "global",
+                "alarm_manager_constants",
+                next.as_deref(),
+            )
+            .await
+            {
+                return Ok(perf_err(format!("Fewer background wake-ups failed: {e}")));
+            }
+            if enabled {
+                match verify_dumpsys_with_retry(
+                    adb,
+                    serial,
+                    "dumpsys alarm",
+                    alarm_entries,
+                    settle_wait,
+                    check_alarm_dumpsys,
+                )
+                .await
+                {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Ok(perf_err(format!(
+                            "Alarm Manager setting was saved, but {e}."
+                        )));
+                    }
+                }
+            }
+        }
+        WakeupBackend::DeviceConfig => {
+            match apply_device_config_entries(adb, serial, "alarm_manager", alarm_entries, enabled)
+                .await?
+            {
+                DeviceConfigApplyOutcome::Ok => {}
+                DeviceConfigApplyOutcome::Unsupported => {
+                    return Ok(PerformanceTuningResult {
+                        ok: false,
+                        unsupported: true,
+                        message:
+                            "Not supported on this TV: Android 12+ device_config alarm_manager is unavailable."
+                                .into(),
+                    });
+                }
+                DeviceConfigApplyOutcome::Failed(msg) => {
+                    return Ok(perf_err(format!("Alarm Manager device_config {msg}.")));
+                }
+            }
+            if enabled {
+                match verify_dumpsys_with_retry(
+                    adb,
+                    serial,
+                    "dumpsys alarm",
+                    alarm_entries,
+                    settle_wait,
+                    check_alarm_dumpsys,
+                )
+                .await
+                {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Ok(perf_err(format!(
+                            "Alarm Manager device_config was written, but {e}."
+                        )));
+                    }
+                }
+            }
+        }
+        WakeupBackend::Unsupported => {}
+    }
+
+    let action_word = if enabled { "updated" } else { "reset" };
+    match js_backend {
+        WakeupBackend::Unsupported => {
+            return Ok(PerformanceTuningResult {
+                ok: true,
+                unsupported: true,
+                message: format!(
+                    "Alarm Manager wake-up limits {action_word}. JobScheduler limits are not supported on Android SDK {sdk}."
+                ),
+            });
+        }
+        WakeupBackend::GlobalConstants => {
+            let existing =
+                match read_existing_setting(adb, serial, "global", "job_scheduler_constants").await
+                {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        return Ok(perf_err(format!(
+                            "Alarm Manager limits {action_word}, but {msg}"
+                        )));
+                    }
+                };
+            let next = compose_constants_list(existing.as_deref(), js_entries, enabled);
+            if let Err(e) = super::verification::put_setting_confirmed(
+                adb,
+                serial,
+                "global",
+                "job_scheduler_constants",
+                next.as_deref(),
+            )
+            .await
+            {
+                return Ok(perf_err(format!(
+                    "Alarm Manager limits {action_word}, but JobScheduler failed: {e}"
+                )));
+            }
+            if enabled {
+                match verify_dumpsys_with_retry(
+                    adb,
+                    serial,
+                    "dumpsys jobscheduler",
+                    js_entries,
+                    settle_wait,
+                    check_jobscheduler_dumpsys,
+                )
+                .await
+                {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Ok(perf_err(format!(
+                            "Alarm Manager limits {action_word} and global.job_scheduler_constants was saved, but {e}."
+                        )));
+                    }
+                }
+            }
+        }
+        WakeupBackend::DeviceConfig => {
+            match apply_device_config_entries(adb, serial, "jobscheduler", js_entries, enabled)
+                .await?
+            {
+                DeviceConfigApplyOutcome::Ok => {}
+                DeviceConfigApplyOutcome::Unsupported => {
+                    return Ok(PerformanceTuningResult {
+                        ok: true,
+                        unsupported: true,
+                        message: format!(
+                            "Alarm Manager wake-up limits {action_word}. JobScheduler device_config is unavailable on this TV."
+                        ),
+                    });
+                }
+                DeviceConfigApplyOutcome::Failed(msg) => {
+                    return Ok(perf_err(format!(
+                        "Alarm Manager limits {action_word}, but JobScheduler {msg}."
+                    )));
+                }
+            }
+            if enabled {
+                match verify_dumpsys_with_retry(
+                    adb,
+                    serial,
+                    "dumpsys jobscheduler",
+                    js_entries,
+                    settle_wait,
+                    check_jobscheduler_dumpsys,
+                )
+                .await
+                {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Ok(perf_err(format!(
+                            "Alarm Manager limits {action_word} and JobScheduler device_config was written, but {e}."
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(perf_ok(if enabled {
+        "Fewer background wake-ups enabled (Alarm Manager + JobScheduler verified)."
+    } else {
+        "Background wake-up limits reset to system defaults."
+    }))
+}
+
+/// Apply or reset one performance & memory tuning control, verifying live readback.
+#[tauri::command]
+pub async fn set_performance_tuning(
+    state: State<'_, AppState>,
+    serial: String,
+    action: PerformanceTuningAction,
+) -> Result<PerformanceTuningResult, String> {
+    set_performance_tuning_for(state.inner(), &serial, action).await
+}
+
+pub(crate) async fn set_performance_tuning_for(
+    state: &AppState,
+    serial: &str,
+    action: PerformanceTuningAction,
+) -> Result<PerformanceTuningResult, String> {
+    state.require_pro(Feature::TweaksWrite)?;
+    let adb = state.adb_snapshot().await;
+    set_performance_tuning_impl(
+        adb.as_ref(),
+        serial,
+        action,
+        Some(std::time::Duration::from_millis(150)),
+    )
+    .await
+}
+
+pub(crate) async fn set_performance_tuning_impl(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    action: PerformanceTuningAction,
+    settle_wait: Option<std::time::Duration>,
+) -> Result<PerformanceTuningResult, String> {
+    match action {
+        PerformanceTuningAction::BackgroundProcessCap { preset } => {
+            apply_cached_process_cap(adb, serial, preset, settle_wait).await
+        }
+        PerformanceTuningAction::AppCompaction { enabled } => {
+            apply_app_compaction(adb, serial, enabled, settle_wait).await
+        }
+        PerformanceTuningAction::SlowServiceRestarts { enabled } => {
+            Ok(apply_activity_manager_constant_group(
+                adb,
+                serial,
+                "Slow service restarts",
+                SLOW_SERVICE_RESTARTS_ENTRIES,
+                enabled,
+                settle_wait,
+            )
+            .await)
+        }
+        PerformanceTuningAction::BgCpuLimit { enabled } => {
+            Ok(apply_activity_manager_constant_group(
+                adb,
+                serial,
+                "Background CPU limit",
+                BG_CPU_LIMIT_ENTRIES,
+                enabled,
+                settle_wait,
+            )
+            .await)
+        }
+        PerformanceTuningAction::FewerWakeups { enabled } => {
+            apply_fewer_wakeups(adb, serial, enabled, settle_wait).await
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -902,6 +1775,7 @@ mod tests {
 
     #[tokio::test]
     async fn tweaks_preserve_empty_values_without_shifting_audio_settings() {
+        use crate::engine::tuning::{TuningToggleState, WakeupBackend};
         let output = ok_reads(&[
             "",
             "1",
@@ -917,15 +1791,25 @@ mod tests {
             "5,6,99",
             "com.android.dreams.basic/com.android.dreams.basic.BasicDream",
             "1",
-            "  CUR_MAX_CACHED_PROCESSES=32",
+            "service_restart_duration=30000,service_min_restart_time_between=60000",
+            "null",
+            "null",
+            "30",
+            "  CUR_MAX_CACHED_PROCESSES=8\n  use_compaction=true\n",
+            "8",
+            "true",
+            "null",
+            "null",
+            "null",
+            "null",
         ]);
         let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &output);
         let log = adb.shell_log();
         let tweaks = get_tweaks_for(&adb, "serial").await.unwrap();
-        // Fifteen reads are too long for one call on older adb.
+        // Twenty-five reads are too long for one call on older adb.
         assert!(log.lock().unwrap().len() > 1);
         assert_eq!(tweaks.background_process_limit, None);
-        assert_eq!(tweaks.cached_process_limit, Some(32));
+        assert_eq!(tweaks.cached_process_limit, Some(8));
         assert_eq!(tweaks.hdmi_control_enabled.as_deref(), Some(""));
         assert_eq!(
             tweaks.hdmi_control_auto_wakeup_enabled.as_deref(),
@@ -942,15 +1826,39 @@ mod tests {
             Some("com.android.dreams.basic/com.android.dreams.basic.BasicDream")
         );
         assert_eq!(tweaks.screensaver_enabled.as_deref(), Some("1"));
+        assert!(tweaks.performance.device_config_supported);
+        assert_eq!(
+            tweaks.performance.alarm_backend,
+            WakeupBackend::GlobalConstants
+        );
+        assert_eq!(
+            tweaks.performance.jobscheduler_backend,
+            WakeupBackend::GlobalConstants
+        );
+        assert_eq!(
+            tweaks.performance.max_cached_processes_override.as_deref(),
+            Some("8")
+        );
+        assert_eq!(tweaks.performance.use_compaction_live, Some(true));
+        assert_eq!(
+            tweaks.performance.use_compaction_override.as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            tweaks.performance.slow_service_restarts,
+            TuningToggleState::On
+        );
+        assert_eq!(tweaks.performance.bg_cpu_limit, TuningToggleState::Off);
+        assert_eq!(tweaks.performance.fewer_wakeups, TuningToggleState::Off);
     }
 
     #[tokio::test]
     async fn tweaks_reject_failed_or_truncated_readback() {
-        let mut failed = ok_reads(&["null"; 15]);
+        let mut failed = ok_reads(&["null"; 25]);
         failed[0].1 = 1;
         let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &failed);
         assert!(get_tweaks_for(&adb, "serial").await.is_err());
-        let truncated = settings_output(&["null"; 14]);
+        let truncated = settings_output(&["null"; 24]);
         for output in [truncated, "null\n".into()] {
             let adb = MockAdb::default().on_shell("settings get", &output);
             assert!(get_tweaks_for(&adb, "serial").await.is_err());
@@ -960,12 +1868,507 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unreadable_cached_limit_is_unknown_not_fatal() {
-        let mut reads = ok_reads(&["null"; 14]);
-        reads.push(("", 1));
+    async fn an_unreadable_cached_limit_or_missing_device_config_is_not_fatal() {
+        let mut reads = ok_reads(&["null"; 17]);
+        reads.extend(std::iter::repeat_n(("", 1), 8));
         let adb = MockAdb::default().on_checked_reads(&super::TWEAK_READS, &reads);
         let tweaks = get_tweaks_for(&adb, "serial").await.unwrap();
         assert_eq!(tweaks.cached_process_limit, None);
+        assert!(!tweaks.performance.device_config_supported);
+        assert_eq!(tweaks.performance.alarm_wakeups, None);
+        assert_eq!(tweaks.performance.jobscheduler_wakeups, None);
+    }
+
+    #[tokio::test]
+    async fn set_performance_tuning_requires_pro_before_running_adb() {
+        use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction};
+        let mock = MockAdb::default();
+        let log = mock.shell_log();
+        let state = crate::commands::AppState::new(
+            std::sync::Arc::new(mock),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        let err = super::set_performance_tuning_for(
+            &state,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Moderate,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, "LOCKED:tweaks_write");
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cached_process_cap_writes_verifies_retries_and_handles_unsupported() {
+        use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction};
+
+        // 1. Supported and confirmed on first readback.
+        let ok_readback = settings_output(&["8", "  CUR_MAX_CACHED_PROCESSES=8\n"]);
+        let mock = MockAdb::default().on_shell(
+            "device_config get activity_manager max_cached_processes",
+            &ok_readback,
+        );
+        let res = super::set_performance_tuning_impl(
+            &mock,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Moderate,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "{}", res.message);
+        assert!(!res.unsupported);
+
+        // 2. Settles after one retry.
+        let stale_then_ok = MockAdb::default()
+            .on_shell(
+                "device_config get activity_manager max_cached_processes",
+                &settings_output(&["4", "  CUR_MAX_CACHED_PROCESSES=32\n"]),
+            )
+            .on_shell(
+                "dumpsys activity settings",
+                &settings_output(&["  CUR_MAX_CACHED_PROCESSES=4\n"]),
+            );
+        let res = super::set_performance_tuning_impl(
+            &stale_then_ok,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Strict,
+            },
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "{}", res.message);
+
+        // 3. Still differs after retry -> ok: false.
+        let mismatch = MockAdb::default()
+            .on_shell(
+                "device_config get activity_manager max_cached_processes",
+                &settings_output(&["4", "  CUR_MAX_CACHED_PROCESSES=32\n"]),
+            )
+            .on_shell(
+                "dumpsys activity settings",
+                &settings_output(&["  CUR_MAX_CACHED_PROCESSES=32\n"]),
+            );
+        let res = super::set_performance_tuning_impl(
+            &mismatch,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Strict,
+            },
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("32"), "{}", res.message);
+
+        // 4. Reset deletes and confirms null.
+        let reset_ok = MockAdb::default().on_shell(
+            "device_config get activity_manager max_cached_processes",
+            &settings_output(&["null", "  CUR_MAX_CACHED_PROCESSES=32\n"]),
+        );
+        let res = super::set_performance_tuning_impl(
+            &reset_ok,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Reset,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "{}", res.message);
+
+        // 5. Unsupported (exit 127).
+        let unsupported = MockAdb::default().on_shell_exit(
+            "device_config put",
+            "/system/bin/sh: device_config: not found",
+            127,
+        );
+        let res = super::set_performance_tuning_impl(
+            &unsupported,
+            "TV",
+            PerformanceTuningAction::BackgroundProcessCap {
+                preset: CachedProcessCap::Moderate,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.unsupported);
+    }
+
+    #[tokio::test]
+    async fn app_compaction_verifies_readback_and_handles_unsupported() {
+        use crate::engine::tuning::PerformanceTuningAction;
+        let ok = MockAdb::default().on_shell(
+            "device_config get activity_manager use_compaction",
+            &settings_output(&["true", "  use_compaction=true\n"]),
+        );
+        let res = super::set_performance_tuning_impl(
+            &ok,
+            "TV",
+            PerformanceTuningAction::AppCompaction { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "{}", res.message);
+
+        let mismatch = MockAdb::default().on_shell(
+            "device_config get activity_manager use_compaction",
+            &settings_output(&["true", "  use_compaction=false\n"]),
+        );
+        let res = super::set_performance_tuning_impl(
+            &mismatch,
+            "TV",
+            PerformanceTuningAction::AppCompaction { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+
+        let unsupported = MockAdb::default().on_shell_exit(
+            "device_config delete",
+            "Can't find service: device_config",
+            255,
+        );
+        let res = super::set_performance_tuning_impl(
+            &unsupported,
+            "TV",
+            PerformanceTuningAction::AppCompaction { enabled: false },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.unsupported);
+    }
+
+    #[tokio::test]
+    async fn activity_manager_constants_preserve_unrelated_and_abort_on_failed_preread() {
+        use crate::engine::tuning::PerformanceTuningAction;
+
+        // Failed pre-read aborts without writing.
+        let bad_read = MockAdb::default()
+            .on_shell_err("settings get global activity_manager_constants", "offline");
+        let log = bad_read.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &bad_read,
+            "TV",
+            PerformanceTuningAction::SlowServiceRestarts { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            !log.lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("settings put") || c.starts_with("settings delete")),
+            "{:?}",
+            log.lock().unwrap()
+        );
+
+        // Existing custom + bg CPU keys are preserved when disabling slow restarts.
+        let combined = "custom_flag=1,service_restart_duration=30000,service_min_restart_time_between=60000,power_check_interval=60000,power_check_max_cpu_1=10,power_check_max_cpu_2=10,power_check_max_cpu_3=5,power_check_max_cpu_4=2";
+        let expected_after = "custom_flag=1,power_check_interval=60000,power_check_max_cpu_1=10,power_check_max_cpu_2=10,power_check_max_cpu_3=5,power_check_max_cpu_4=2";
+        let mock = MockAdb::default()
+            .on_shell(
+                "settings get global activity_manager_constants",
+                &settings_output(&[combined]),
+            )
+            .on_shell(
+                "settings list global",
+                &dns_list(&format!("activity_manager_constants={expected_after}")),
+            );
+        let log = mock.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &mock,
+            "TV",
+            PerformanceTuningAction::SlowServiceRestarts { enabled: false },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "{}", res.message);
+        assert!(log.lock().unwrap().contains(&format!(
+            "settings put global activity_manager_constants '{expected_after}'"
+        )));
+
+        // If dumpsys activity settings still reports stale constant after retry, fail.
+        let stale_dumpsys = MockAdb::default()
+            .on_shell(
+                "settings get global activity_manager_constants",
+                &settings_output(&["null"]),
+            )
+            .on_shell(
+                "settings list global",
+                &dns_list(
+                    "activity_manager_constants=service_restart_duration=30000,service_min_restart_time_between=60000",
+                ),
+            )
+            .on_shell(
+                "dumpsys activity settings",
+                &settings_output(&["  service_restart_duration=1000\n"]),
+            );
+        let res = super::set_performance_tuning_impl(
+            &stale_dumpsys,
+            "TV",
+            PerformanceTuningAction::SlowServiceRestarts { enabled: true },
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("service_restart_duration=1000"));
+    }
+
+    #[tokio::test]
+    async fn fewer_wakeups_selects_backend_by_sdk_and_verifies_dumpsys() {
+        use crate::engine::tuning::PerformanceTuningAction;
+
+        let alarm_expected = "min_interval=900000,allow_while_idle_long_time=1800000";
+        let js_api30_after = "heavy_use_factor=0.9,max_job_max_bg_on_normal=2,max_job_max_bg_off_normal=2,min_ready_non_active_jobs_count=10";
+
+        // 1. API 30 (Android 11 / SHIELD): writes global.alarm_manager_constants + global.job_scheduler_constants
+        // while preserving unrelated user keys, never calls device_config, and verifies dumpsys.
+        let api30 = MockAdb::default()
+            .on_shell("getprop ro.build.version.sdk", &settings_output(&["30"]))
+            .on_shell(
+                "settings get global alarm_manager_constants",
+                &settings_output(&["null"]),
+            )
+            .on_shell(
+                "settings get global job_scheduler_constants",
+                &settings_output(&["heavy_use_factor=0.9"]),
+            )
+            .on_shell(
+                "settings list global",
+                &dns_list(&format!(
+                    "alarm_manager_constants={alarm_expected}\njob_scheduler_constants={js_api30_after}"
+                )),
+            )
+            .on_shell(
+                "dumpsys alarm",
+                &settings_output(&[
+                    "  Settings:\n    min_interval=+15m0s0ms\n    allow_while_idle_long_time=+30m0s0ms\n",
+                ]),
+            )
+            .on_shell(
+                "dumpsys jobscheduler",
+                &settings_output(&[
+                    "  Settings:\n    min_ready_non_active_jobs_count=10\n    max_job_max_bg_on_normal=2\n    max_job_max_bg_off_normal=2\n",
+                ]),
+            );
+        let log30 = api30.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &api30,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok && !res.unsupported, "{}", res.message);
+        let cmds30 = log30.lock().unwrap().clone();
+        assert!(
+            cmds30.iter().any(|c| c.contains(&format!(
+                "settings put global job_scheduler_constants '{js_api30_after}'"
+            ))),
+            "{cmds30:?}"
+        );
+        assert!(
+            !cmds30.iter().any(|c| c.contains("device_config")),
+            "API 30 must not write device_config: {cmds30:?}"
+        );
+
+        // 2. API 30 stale dumpsys jobscheduler -> retry still shows 6 instead of 2 -> ok: false.
+        let stale_js_30 = MockAdb::default()
+            .on_shell("getprop ro.build.version.sdk", &settings_output(&["30"]))
+            .on_shell(
+                "settings get global alarm_manager_constants",
+                &settings_output(&["null"]),
+            )
+            .on_shell(
+                "settings get global job_scheduler_constants",
+                &settings_output(&["null"]),
+            )
+            .on_shell(
+                "settings list global",
+                &dns_list(&format!(
+                    "alarm_manager_constants={alarm_expected}\njob_scheduler_constants=max_job_max_bg_on_normal=2,max_job_max_bg_off_normal=2,min_ready_non_active_jobs_count=10"
+                )),
+            )
+            .on_shell(
+                "dumpsys alarm",
+                &settings_output(&[
+                    "  Settings:\n    min_interval=+15m0s0ms\n    allow_while_idle_long_time=+30m0s0ms\n",
+                ]),
+            )
+            .on_shell(
+                "dumpsys jobscheduler",
+                &settings_output(&[
+                    "  Settings:\n    min_ready_non_active_jobs_count=10\n    max_job_max_bg_on_normal=6\n    max_job_max_bg_off_normal=2\n",
+                ]),
+            );
+        let res = super::set_performance_tuning_impl(
+            &stale_js_30,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            Some(Duration::ZERO),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("max_job_max_bg_on_normal=6"),
+            "{}",
+            res.message
+        );
+
+        // 3. API 31 (Android 12): uses device_config alarm_manager + jobscheduler and never touches Settings.Global.
+        let api31 = MockAdb::default()
+            .on_shell("getprop ro.build.version.sdk", &settings_output(&["31"]))
+            .on_shell(
+                "device_config get alarm_manager",
+                &settings_output(&["900000"]),
+            )
+            .on_shell(
+                "device_config get jobscheduler",
+                &settings_output(&["2", "2", "10"]),
+            )
+            .on_shell(
+                "dumpsys alarm",
+                &settings_output(&["  Settings:\n    min_interval=+15m0s0ms\n"]),
+            )
+            .on_shell(
+                "dumpsys jobscheduler",
+                &settings_output(&[
+                    "  Settings:\n    min_ready_non_active_jobs_count=10 \n    concurrency_max_bg_screen_on_normal=2 \n    concurrency_max_bg_screen_off_normal=2 \n",
+                ]),
+            );
+        let log31 = api31.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &api31,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok && !res.unsupported, "{}", res.message);
+        let cmds31 = log31.lock().unwrap().clone();
+        assert!(
+            cmds31
+                .iter()
+                .any(|c| c == "device_config put alarm_manager min_interval 900000"),
+            "{cmds31:?}"
+        );
+        assert!(
+            cmds31.iter().any(
+                |c| c == "device_config put jobscheduler concurrency_max_bg_screen_on_normal 2"
+            ),
+            "{cmds31:?}"
+        );
+        assert!(
+            !cmds31.iter().any(|c| c.contains("settings put")),
+            "API 31 must not write Settings.Global wakeup constants: {cmds31:?}"
+        );
+
+        // 4. API 34 (Android 14+): device_config alarm_manager + jobscheduler min_ready_non_active_jobs_count.
+        let api34 = MockAdb::default()
+            .on_shell("getprop ro.build.version.sdk", &settings_output(&["34"]))
+            .on_shell(
+                "device_config get alarm_manager",
+                &settings_output(&["900000"]),
+            )
+            .on_shell("device_config get jobscheduler", &settings_output(&["10"]))
+            .on_shell(
+                "dumpsys alarm",
+                &settings_output(&["  Settings:\n    min_interval=+15m0s0ms\n"]),
+            )
+            .on_shell(
+                "dumpsys jobscheduler",
+                &settings_output(&["  Settings:\n    min_ready_non_active_jobs_count=10 \n"]),
+            );
+        let res = super::set_performance_tuning_impl(
+            &api34,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok && !res.unsupported, "{}", res.message);
+
+        // 5. API 28 (Android 9): Alarm Manager succeeds & verified, JobScheduler unsupported without touching device_config or job_scheduler_constants.
+        let api28 = MockAdb::default()
+            .on_shell("getprop ro.build.version.sdk", &settings_output(&["28"]))
+            .on_shell(
+                "settings get global alarm_manager_constants",
+                &settings_output(&["null"]),
+            )
+            .on_shell(
+                "settings list global",
+                &dns_list(&format!("alarm_manager_constants={alarm_expected}")),
+            )
+            .on_shell(
+                "dumpsys alarm",
+                &settings_output(&[
+                    "  Settings:\n    min_interval=+15m0s0ms\n    allow_while_idle_long_time=+30m0s0ms\n",
+                ]),
+            );
+        let log28 = api28.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &api28,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok && res.unsupported, "{}", res.message);
+        let cmds28 = log28.lock().unwrap().clone();
+        assert!(
+            !cmds28
+                .iter()
+                .any(|c| c.contains("job_scheduler_constants") || c.contains("device_config")),
+            "{cmds28:?}"
+        );
+
+        // 6. Unreadable SDK -> ok: false, unsupported: true, zero writes.
+        let no_sdk = MockAdb::default();
+        let log_none = no_sdk.shell_log();
+        let res = super::set_performance_tuning_impl(
+            &no_sdk,
+            "TV",
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok && res.unsupported, "{}", res.message);
+        assert!(
+            !log_none
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("settings put") || c.starts_with("device_config put")),
+            "{:?}",
+            log_none.lock().unwrap()
+        );
     }
 
     #[test]

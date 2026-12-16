@@ -26,6 +26,7 @@ pub mod snapshot;
 pub mod support;
 pub mod telemetry;
 pub mod telemetry_diag;
+pub mod tuning;
 pub mod types;
 
 pub use app_lists::{AppList, AppListBundle};

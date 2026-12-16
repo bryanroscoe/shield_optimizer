@@ -1,15 +1,20 @@
 <script lang="ts">
   import HelpDetails from "$lib/components/HelpDetails.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
   import { onMount, onDestroy } from "svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { api } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
+  import { uiPrefs } from "$lib/ui-prefs.svelte";
   import type {
     TweaksState,
     SettingNamespace,
     DisplayScalePreset,
     CurrentDisplayScaling,
     PrivateDnsState,
+    PerformanceTuningAction,
+    PerformanceTuningState,
+    TuningToggleState,
   } from "$lib/types";
 
   let { serial, onSettingsChanged }: { serial: string; onSettingsChanged?: () => void } = $props();
@@ -243,6 +248,73 @@
     const same = w === t.transition_animation_scale && w === t.animator_duration_scale;
     if (!same) return `mixed (${w ?? "?"} / ${t.transition_animation_scale ?? "?"} / ${t.animator_duration_scale ?? "?"})`;
     return w === "0" ? "Off" : w === "0.5" ? "Fast (0.5×)" : w === "1" ? "Default (1×)" : w ? `${w}×` : "Unset (default)";
+  }
+
+  const perf = $derived(tweaks?.performance ?? null);
+
+  function toggleStateLabel(state: TuningToggleState | null | undefined): string {
+    if (state === "on") return "On";
+    if (state === "custom") return "Custom / modified";
+    return "Default (off)";
+  }
+
+  function wakeupsUnsupported(p: PerformanceTuningState | null): boolean {
+    return p != null && p.alarm_backend === "unsupported" && p.jobscheduler_backend === "unsupported";
+  }
+
+  function wakeupsBackendSummary(p: PerformanceTuningState | null): string {
+    if (!p) return "alarm_manager_constants + job_scheduler_constants";
+    if (p.alarm_backend === "global_constants" && p.jobscheduler_backend === "global_constants") {
+      return "global.alarm_manager_constants + global.job_scheduler_constants";
+    }
+    if (p.alarm_backend === "device_config" && p.jobscheduler_backend === "device_config") {
+      return "device_config alarm_manager + jobscheduler";
+    }
+    if (p.alarm_backend === "global_constants" && p.jobscheduler_backend === "unsupported") {
+      return "global.alarm_manager_constants only (JobScheduler requires Android 10+)";
+    }
+    if (p.alarm_backend === "unsupported" && p.jobscheduler_backend === "unsupported") {
+      return "Unavailable on this TV (Android version could not be confirmed)";
+    }
+    const alarmPart =
+      p.alarm_backend === "device_config"
+        ? "device_config alarm_manager"
+        : p.alarm_backend === "global_constants"
+          ? "global.alarm_manager_constants"
+          : "Alarm Manager unsupported";
+    const jsPart =
+      p.jobscheduler_backend === "device_config"
+        ? "device_config jobscheduler"
+        : p.jobscheduler_backend === "global_constants"
+          ? "global.job_scheduler_constants"
+          : "JobScheduler unsupported";
+    return `${alarmPart} + ${jsPart}`;
+  }
+
+  function capActive(preset: "moderate" | "strict"): boolean {
+    const target = preset === "moderate" ? "8" : "4";
+    return perf?.max_cached_processes_override === target;
+  }
+
+  async function applyPerformanceTuning(action: PerformanceTuningAction, busyId: string) {
+    if (tweaksActionBusy !== null) return;
+    const target = serial;
+    tweaksActionBusy = busyId;
+    tweaksActionMessage = "";
+    try {
+      const r = await api.setPerformanceTuning(target, action);
+      if (!alive || serial !== target) return;
+      tweaksActionMessage = r.message.trim();
+    } catch (e) {
+      if (!alive || serial !== target) return;
+      tweaksActionMessage = `Performance tuning: ${e}`;
+    } finally {
+      if (alive && serial === target) {
+        onSettingsChanged?.();
+        await loadTweaks();
+        tweaksActionBusy = null;
+      }
+    }
   }
 
   // Write a setting, then refresh the on-screen state for that key by
@@ -623,44 +695,277 @@
       </div>
     {/if}
 
-    <h3>Cached background processes</h3>
-    <HelpDetails label="Background process help">
-      <p class="muted small">
-        Android keeps recently used apps in memory so they open faster. This shows
-        how many it will keep. ATV Optimizer can't change that number: earlier
-        versions wrote a setting for it, but the Shield TV we tested ignored that
-        setting and kept its limit at 32.
-      </p>
-      <p class="muted small">
-        To set a limit, open Developer options on the TV and use Background process
-        limit. In standard Android, that choice is cleared when the TV restarts.
-      </p>
-    </HelpDetails>
-    <div class="tweak-row">
-      <div>
-        <div class="current">
-          Current limit:
-          <strong>
-            {tweaks.cached_process_limit !== null
-              ? `Up to ${tweaks.cached_process_limit} cached apps`
-              : "Not reported by this TV"}
-          </strong>
+    {#if uiPrefs.performanceTuning}
+      <h3>Performance &amp; memory <span class="beta-tag">Beta</span></h3>
+      <div class="tweak-grid">
+      <div class="tweak-row" data-tweak="cached-process-cap">
+        <div>
+          <HelpTip label="Background process cap">
+            <p>
+              Caps how many idle apps Android keeps cached in RAM using
+              <code>device_config</code> (<code>activity_manager/max_cached_processes</code>).
+              Lower caps free RAM on 2–3 GB devices.
+            </p>
+            <p>
+              Trade-off: background apps cold-start more often when you switch back to them.
+            </p>
+            <p>
+              Requires Android 10 or newer. On some Google TV builds, Google Play Services
+              background flag sync (Phenotype) may reset <code>device_config</code> overrides
+              back to defaults after a sync or reboot.
+            </p>
+          </HelpTip>
+          <div class="current">
+            Current limit:
+            <strong>
+              {tweaks.cached_process_limit !== null
+                ? `Up to ${tweaks.cached_process_limit} cached apps`
+                : "Not reported by this TV"}
+            </strong>
+          </div>
+          <div class="muted small mono">
+            CUR_MAX_CACHED_PROCESSES = {tweaks.cached_process_limit ?? "(not reported)"}
+            {#if perf?.max_cached_processes_override}
+              · device_config override = {perf.max_cached_processes_override}
+            {/if}
+          </div>
+          {#if !perf?.device_config_supported}
+            <div class="muted small">Requires Android 10+ (device_config unavailable on this TV).</div>
+          {/if}
+          {#if tweaks.background_process_limit !== null}
+            <div class="muted small mono">global.background_process_limit = {tweaks.background_process_limit} (old setting, ignored on the tested Shield TV)</div>
+          {/if}
         </div>
-        <div class="muted small mono">CUR_MAX_CACHED_PROCESSES = {tweaks.cached_process_limit ?? "(not reported)"}</div>
-        {#if tweaks.background_process_limit !== null}
-          <div class="muted small mono">global.background_process_limit = {tweaks.background_process_limit} (old setting, ignored on the tested Shield TV)</div>
-        {/if}
-      </div>
-      {#if tweaks.background_process_limit !== null}
         <div class="row-actions">
           <button
             class="small-action"
-            disabled={tweaksActionBusy === "background_process_limit"}
-            onclick={() => writeTweak("global", "background_process_limit", "", "background_process_limit")}
-          >Remove old setting</button>
+            class:active={capActive("moderate")}
+            disabled={tweaksActionBusy !== null || tweaksLoading || !perf?.device_config_supported}
+            onclick={() => applyPerformanceTuning({ kind: "background_process_cap", preset: "moderate" }, "perf-cap")}
+          >8 apps</button>
+          <button
+            class="small-action"
+            class:active={capActive("strict")}
+            disabled={tweaksActionBusy !== null || tweaksLoading || !perf?.device_config_supported}
+            onclick={() => applyPerformanceTuning({ kind: "background_process_cap", preset: "strict" }, "perf-cap")}
+          >4 apps</button>
+          <button
+            class="small-action"
+            disabled={tweaksActionBusy !== null || tweaksLoading || !perf?.device_config_supported}
+            onclick={() => applyPerformanceTuning({ kind: "background_process_cap", preset: "reset" }, "perf-cap")}
+          >Reset</button>
+          {#if tweaks.background_process_limit !== null}
+            <button
+              class="small-action"
+              disabled={tweaksActionBusy !== null || tweaksLoading}
+              onclick={() => writeTweak("global", "background_process_limit", "", "background_process_limit")}
+            >Remove old setting</button>
+          {/if}
         </div>
-      {/if}
+      </div>
+
+      <div class="tweak-row" data-tweak="app-compaction">
+        <div>
+          <HelpTip label="App compaction">
+            <p>
+              Enables Android's <code>CachedAppOptimizer</code>
+              (<code>activity_manager/use_compaction</code>) to compress inactive background app
+              memory pages instead of leaving them uncompressed.
+            </p>
+            <p>
+              Trade-off: slight background CPU work when compacting or paging apps back in.
+            </p>
+            <p>
+              Requires Android 10 or newer. On some Google TV builds, Play Services Phenotype sync
+              may reset <code>device_config</code> flags.
+            </p>
+          </HelpTip>
+          <div class="current">
+            Current:
+            <strong>
+              {perf?.use_compaction_live === true
+                ? "Enabled"
+                : perf?.use_compaction_live === false
+                  ? "Disabled"
+                  : perf?.use_compaction_override === "true"
+                    ? "Override set"
+                    : "Not reported"}
+            </strong>
+          </div>
+          <div class="muted small mono">
+            CachedAppOptimizer use_compaction = {perf?.use_compaction_live === null || perf?.use_compaction_live === undefined ? "(not reported)" : String(perf.use_compaction_live)}
+            {#if perf?.use_compaction_override}
+              · override = {perf.use_compaction_override}
+            {/if}
+          </div>
+          {#if !perf?.device_config_supported}
+            <div class="muted small">Requires Android 10+ (device_config unavailable on this TV).</div>
+          {/if}
+        </div>
+        <div class="row-actions">
+          <button
+            class="small-action"
+            class:active={perf?.use_compaction_live === true || perf?.use_compaction_override === "true"}
+            disabled={tweaksActionBusy !== null || tweaksLoading || !perf?.device_config_supported}
+            onclick={() => applyPerformanceTuning({ kind: "app_compaction", enabled: true }, "perf-compaction")}
+          >On</button>
+          <button
+            class="small-action"
+            disabled={tweaksActionBusy !== null || tweaksLoading || !perf?.device_config_supported}
+            onclick={() => applyPerformanceTuning({ kind: "app_compaction", enabled: false }, "perf-compaction")}
+          >Reset</button>
+        </div>
+      </div>
+
+      <div class="tweak-row" data-tweak="slow-service-restarts">
+        <div>
+          <HelpTip label="Slow service restarts">
+            <p>
+              Increases background service restart backoff in
+              <code>global.activity_manager_constants</code>
+              (<code>service_restart_duration=30000</code>,
+              <code>service_min_restart_time_between=60000</code>) so killed services wait longer
+              before respawning.
+            </p>
+            <p>
+              Preserves all other keys in <code>activity_manager_constants</code>, including
+              Background CPU limit and any existing custom keys.
+            </p>
+          </HelpTip>
+          <div class="current">Current: <strong>{toggleStateLabel(perf?.slow_service_restarts)}</strong></div>
+          <div class="muted small mono">service_restart_duration=30000, service_min_restart_time_between=60000</div>
+        </div>
+        <div class="row-actions">
+          <button
+            class="small-action"
+            class:active={perf?.slow_service_restarts === "on"}
+            disabled={tweaksActionBusy !== null || tweaksLoading}
+            onclick={() => applyPerformanceTuning({ kind: "slow_service_restarts", enabled: true }, "perf-restarts")}
+          >On</button>
+          <button
+            class="small-action"
+            disabled={tweaksActionBusy !== null || tweaksLoading}
+            onclick={() => applyPerformanceTuning({ kind: "slow_service_restarts", enabled: false }, "perf-restarts")}
+          >Reset</button>
+        </div>
+      </div>
+
+      <div class="tweak-row" data-tweak="bg-cpu-limit">
+        <div>
+          <HelpTip label="Background CPU limit">
+            <p>
+              Tightens Activity Manager's background CPU thresholds in
+              <code>global.activity_manager_constants</code> (<code>power_check_interval=60000</code>,
+              <code>power_check_max_cpu_1..4=10/10/5/2</code>) to curb background CPU hogs.
+            </p>
+            <p>
+              Trade-off: background downloads, library scans, or media servers may be throttled
+              when not in the foreground.
+            </p>
+            <p>
+              Preserves all other keys in <code>activity_manager_constants</code>.
+            </p>
+          </HelpTip>
+          <div class="current">Current: <strong>{toggleStateLabel(perf?.bg_cpu_limit)}</strong></div>
+          <div class="muted small mono">power_check_interval=60000, max_cpu_1..4=10,10,5,2</div>
+        </div>
+        <div class="row-actions">
+          <button
+            class="small-action"
+            class:active={perf?.bg_cpu_limit === "on"}
+            disabled={tweaksActionBusy !== null || tweaksLoading}
+            onclick={() => applyPerformanceTuning({ kind: "bg_cpu_limit", enabled: true }, "perf-cpu")}
+          >On</button>
+          <button
+            class="small-action"
+            disabled={tweaksActionBusy !== null || tweaksLoading}
+            onclick={() => applyPerformanceTuning({ kind: "bg_cpu_limit", enabled: false }, "perf-cpu")}
+          >Reset</button>
+        </div>
+      </div>
+
+      <div class="tweak-row" data-tweak="fewer-wakeups">
+        <div>
+          <HelpTip label="Fewer background wake-ups">
+            <p>
+              Widens Alarm Manager interval limits (<code>min_interval=900000</code>, plus
+              <code>allow_while_idle_long_time=1800000</code> on Android 8–11) and caps JobScheduler
+              background concurrency (<code>2</code> simultaneous background jobs on Android 10–13,
+              and <code>min_ready_non_active_jobs_count=10</code> on Android 11+), verifying live
+              <code>dumpsys alarm</code> and <code>dumpsys jobscheduler</code> state.
+            </p>
+            <p>
+              Backend follows the TV's Android version: Android 10–11 use
+              <code>global.alarm_manager_constants</code> + <code>global.job_scheduler_constants</code>;
+              Android 12+ use <code>device_config</code> (<code>alarm_manager</code> +
+              <code>jobscheduler</code>).
+            </p>
+            <p>
+              Trade-off: background syncing, update checks, and notifications can run less often.
+              On Android 8–9, only Alarm Manager applies; on Android 12+ Google TV builds, Play
+              Services Phenotype sync may reset <code>device_config</code> flags.
+            </p>
+          </HelpTip>
+          <div class="current">Current: <strong>{toggleStateLabel(perf?.fewer_wakeups)}</strong></div>
+          <div class="muted small mono">
+            {wakeupsBackendSummary(perf)}
+          </div>
+        </div>
+        <div class="row-actions">
+          <button
+            class="small-action"
+            class:active={perf?.fewer_wakeups === "on"}
+            disabled={tweaksActionBusy !== null || tweaksLoading || wakeupsUnsupported(perf)}
+            onclick={() => applyPerformanceTuning({ kind: "fewer_wakeups", enabled: true }, "perf-wakeups")}
+          >On</button>
+          <button
+            class="small-action"
+            disabled={tweaksActionBusy !== null || tweaksLoading || wakeupsUnsupported(perf)}
+            onclick={() => applyPerformanceTuning({ kind: "fewer_wakeups", enabled: false }, "perf-wakeups")}
+          >Reset</button>
+        </div>
+      </div>
     </div>
+    {:else}
+      <h3>Cached background processes</h3>
+      <HelpDetails label="Background process help">
+        <p class="muted small">
+          Android keeps recently used apps in memory so they open faster. This shows
+          how many it will keep. ATV Optimizer doesn't write the legacy setting for it
+          because the Shield TV we tested ignored it and kept its limit at 32.
+        </p>
+        <p class="muted small">
+          To set a limit, open Developer options on the TV and use Background process
+          limit (cleared when the TV restarts), or turn on experimental Android 10+
+          memory and background tuning in Settings › Experimental.
+        </p>
+      </HelpDetails>
+      <div class="tweak-row">
+        <div>
+          <div class="current">
+            Current limit:
+            <strong>
+              {tweaks.cached_process_limit !== null
+                ? `Up to ${tweaks.cached_process_limit} cached apps`
+                : "Not reported by this TV"}
+            </strong>
+          </div>
+          <div class="muted small mono">CUR_MAX_CACHED_PROCESSES = {tweaks.cached_process_limit ?? "(not reported)"}</div>
+          {#if tweaks.background_process_limit !== null}
+            <div class="muted small mono">global.background_process_limit = {tweaks.background_process_limit} (old setting, ignored on the tested Shield TV)</div>
+          {/if}
+        </div>
+        {#if tweaks.background_process_limit !== null}
+          <div class="row-actions">
+            <button
+              class="small-action"
+              disabled={tweaksActionBusy === "background_process_limit"}
+              onclick={() => writeTweak("global", "background_process_limit", "", "background_process_limit")}
+            >Remove old setting</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
 
     <h3>Long-press timeout</h3>
     <p class="muted small">Lower values make accidental long presses more likely.</p>
@@ -947,11 +1252,19 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
     padding: 0.7rem 0.9rem;
     background: var(--bg-surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
+  }
+  .tweak-row > :first-child {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .tweak-row .mono {
+    overflow-wrap: anywhere;
   }
   .tweak-row + .tweak-row {
     margin-top: 0.4rem;
@@ -1002,5 +1315,17 @@
   .scale-option .scale-title {
     font-weight: 500;
     font-size: 0.92rem;
+  }
+  .beta-tag {
+    margin-left: 0.35rem;
+    padding: 0.05rem 0.35rem;
+    border-radius: var(--radius-sm);
+    background: var(--warn-surface-2);
+    color: var(--warn);
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: middle;
   }
 </style>
