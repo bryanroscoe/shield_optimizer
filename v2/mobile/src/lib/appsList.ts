@@ -11,6 +11,7 @@ import type { AppEntry, OtherPackage } from "./types";
 import type { PackageState } from "./recommendation";
 
 export type StatusFilter = "all" | "enabled" | "disabled";
+export type ActivityFilter = "all" | "boot" | "background";
 
 /// One row as the screen, the detail sheet and the action menu see it.
 export interface AppItem {
@@ -45,6 +46,9 @@ export interface ListFilters {
   status: StatusFilter;
   showSystem: boolean;
   hideNotInstalled: boolean;
+  activity?: ActivityFilter;
+  bootPackages?: ReadonlySet<string> | null;
+  recentBackgroundPackages?: ReadonlySet<string> | null;
 }
 
 export function normalizeQuery(query: string): string {
@@ -123,6 +127,12 @@ function matchesStatus(item: AppItem, status: StatusFilter): boolean {
   return true;
 }
 
+function matchesActivity(item: AppItem, f: ListFilters): boolean {
+  if (!f.activity || f.activity === "all") return true;
+  if (f.activity === "boot") return f.bootPackages?.has(item.package) ?? false;
+  return f.recentBackgroundPackages?.has(item.package) ?? false;
+}
+
 /// Catalogue rows passing every filter. "Show system apps" does not apply:
 /// the catalogue does not record which entries are system packages, and most
 /// of what it covers is preinstalled, so hiding them would hide the section.
@@ -131,6 +141,7 @@ export function filterCatalog(items: AppItem[], f: ListFilters): AppItem[] {
     (item) =>
       !(f.hideNotInstalled && item.state === "missing") &&
       matchesStatus(item, f.status) &&
+      matchesActivity(item, f) &&
       matchesQuery(item, f.query),
   );
 }
@@ -140,6 +151,7 @@ export function filterOthers(items: AppItem[], f: ListFilters): AppItem[] {
     (item) =>
       (f.showSystem || item.system !== true) &&
       matchesStatus(item, f.status) &&
+      matchesActivity(item, f) &&
       matchesQuery(item, f.query),
   );
 }

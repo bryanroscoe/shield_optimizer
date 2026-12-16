@@ -21,6 +21,9 @@
     CurrentLauncher,
     FireOsLauncherStatus,
     AppEntry,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionState,
+    RecentBackgroundApp,
     SnapshotFile,
     SnapshotApplyPlan,
     SnapshotSaveOutcome,
@@ -348,6 +351,27 @@
   /// Whether each of the three reads above landed, and when. An empty map
   /// beside an unavailable read means "we don't know", never "nothing".
   let appMeasures = $state<AppMeasurements>(idleMeasurements());
+  type ActivityFilter = "all" | "boot" | "background";
+  let appActivityFilter = $state<ActivityFilter>("all");
+  let bootPackages = $state<Set<string> | null>(null);
+  let bootReadError = $state(false);
+  let recentBgMap = $state<Record<string, RecentBackgroundApp>>({});
+  let recentBgReady = $state(false);
+  let recentBgError = $state(false);
+  let bgLevelMap = $state<Record<string, BackgroundRestrictionLevel>>({});
+
+  function handleBackgroundChanged(pkg: string, state: BackgroundRestrictionState | null) {
+    if (!state) return;
+    bgLevelMap = { ...bgLevelMap, [pkg]: state.level };
+  }
+
+  function matchesActivityFilter(pkg: string): boolean {
+    if (appActivityFilter === "boot") return bootPackages?.has(pkg) ?? false;
+    if (appActivityFilter === "background") {
+      return recentBgReady && Object.prototype.hasOwnProperty.call(recentBgMap, pkg);
+    }
+    return true;
+  }
 
   function appDetails(pkg: string): AppDetailInputs {
     return {
@@ -396,6 +420,7 @@
         const st = appStates[a.package];
         if (keptPackages.has(a.package) || st === "disabled" || st === "missing") return false;
       }
+      if (!matchesActivityFilter(a.package)) return false;
       return matchesSearch(a.name, a.package);
     }),
   );
@@ -403,6 +428,7 @@
     otherPackages.filter((o) => {
       if (packageStateFilter !== "all" && (o.enabled ? "enabled" : "disabled") !== packageStateFilter) return false;
       if (!showSystemOthers && o.system) return false;
+      if (!matchesActivityFilter(o.package)) return false;
       return matchesSearch(o.name ?? o.package, o.package);
     }),
   );
@@ -821,6 +847,12 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     if (appMutationInFlight) appActionBusy = null;
     appActionMessage = "";
@@ -884,16 +916,40 @@
     const context = capturePageContext();
     const request = ++enrichmentRequest;
     appMeasures = loadingMeasurements();
-    const [mem, usage, storage] = await Promise.allSettled([
+    const [mem, usage, storage, boot, recent] = await Promise.allSettled([
       api.appMemoryMap(context.serial),
       api.appUsageMap(context.serial),
       api.appStorageMap(context.serial),
+      api.bootPackages(context.serial),
+      api.recentBackgroundPackages(context.serial),
     ]);
     if (!pageContextIsCurrent(context) || request !== enrichmentRequest) return;
     const at = Date.now();
     appMemory = mem.status === "fulfilled" ? mem.value : {};
     appUsage = usage.status === "fulfilled" ? usage.value : {};
     appStorage = storage.status === "fulfilled" ? storage.value : {};
+    if (boot.status === "fulfilled" && Array.isArray(boot.value)) {
+      bootPackages = new Set(boot.value.filter((p): p is string => typeof p === "string"));
+      bootReadError = false;
+    } else {
+      bootPackages = null;
+      bootReadError = true;
+    }
+    if (recent.status === "fulfilled" && Array.isArray(recent.value)) {
+      const next: Record<string, RecentBackgroundApp> = {};
+      for (const item of recent.value) {
+        if (item && typeof item.package === "string" && typeof item.summary === "string") {
+          next[item.package] = item;
+        }
+      }
+      recentBgMap = next;
+      recentBgReady = true;
+      recentBgError = false;
+    } else {
+      recentBgMap = {};
+      recentBgReady = false;
+      recentBgError = true;
+    }
     appMeasures = {
       memory: settled(mem, at),
       usage: settled(usage, at),
@@ -1359,6 +1415,7 @@
   function openInAppList(pkg: string) {
     appSearch = pkg;
     packageStateFilter = "all";
+    appActivityFilter = "all";
     hideNotInstalled = false;
     hideDecided = false;
     showSystemOthers = true;
@@ -2323,6 +2380,12 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     appsLoaded = false;
     appsLoading = false;
@@ -2373,7 +2436,7 @@
     homePickerMessage = ""; homePickerOk = false; stockConfirmOpen = false; stockHoldsHomeFor = null;
     appStatesResync++; appStatesResyncing = false; statesUnreadAfterRun = false; othersStaleAfterRun = false; optimizeRunActive = false;
     apps = []; appsLoaded = false; appsErr = null; appStates = {}; packageSafety = {}; appActionBusy = null; appActionMessage = ""; appActionError = null; appActionWarning = null;
-    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; hideNotInstalled = true; showSystemOthers = false;
+    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; appActivityFilter = "all"; bootPackages = null; bootReadError = false; recentBgMap = {}; recentBgReady = false; recentBgError = false; bgLevelMap = {}; hideNotInstalled = true; showSystemOthers = false;
     clonePkg = null; cloneTargets = [];
     snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewPath = null; previewErr = null; saveResult = "";
     snapshotDeletePath = null; snapshotDeleteMsg = ""; snapshotDeleteErr = null;
@@ -3623,6 +3686,14 @@
             <option value="disabled">Disabled only</option>
           </select>
         </label>
+        <label class="app-state-filter">
+          Activity
+          <select aria-label="Background activity" bind:value={appActivityFilter}>
+            <option value="all">All activity</option>
+            <option value="boot">Starts at boot</option>
+            <option value="background">Ran in background</option>
+          </select>
+        </label>
         <label class="inline-check">
           <input type="checkbox" bind:checked={hideNotInstalled} />
           Hide not installed
@@ -3637,6 +3708,11 @@
         </label>
         <RemovalHelp />
       </div>
+      {#if appActivityFilter === "boot" && bootReadError}
+        <p class="muted small">Couldn't read boot receivers from this TV, so "Starts at boot" is unavailable.</p>
+      {:else if appActivityFilter === "background" && recentBgError}
+        <p class="muted small">Couldn't read recent background process stats from this TV.</p>
+      {/if}
       {#if appsErr}
         <div class="error">{appsErr}</div>
       {/if}
@@ -3714,6 +3790,10 @@
                 onToggleDetail={() =>
                   (expandedSafety = expandedSafety === a.package ? null : a.package)}
                 details={appDetails(a.package)}
+                startsAtBoot={bootPackages?.has(a.package) ?? false}
+                recentBackground={recentBgMap[a.package] ?? null}
+                backgroundLevel={bgLevelMap[a.package] ?? null}
+                onBackgroundChanged={handleBackgroundChanged}
               >
                 {#snippet actions()}
                 <td class="rec-cell controls-start">
@@ -3942,6 +4022,10 @@
                     onToggleDetail={() =>
                       (expandedSafety = expandedSafety === o.package ? null : o.package)}
                     details={appDetails(o.package)}
+                    startsAtBoot={bootPackages?.has(o.package) ?? false}
+                    recentBackground={recentBgMap[o.package] ?? null}
+                    backgroundLevel={bgLevelMap[o.package] ?? null}
+                    onBackgroundChanged={handleBackgroundChanged}
                   >
                     {#snippet actions()}
                     <td class="rec-cell controls-start">

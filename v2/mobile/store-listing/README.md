@@ -78,5 +78,12 @@ folder (`mobile-release-preflight.yml`). Each file must be:
 and fails when it doesn't exist. How releases use these files, and how to change the text on a
 release already on Play, is in `../RELEASE.md` ("What's new").
 
+## Data safety
+
+`data-safety.csv` is the app's whole Play Data safety declaration, in Play Console's export
+format. `../scripts/play-data-safety.py` checks it and, with `--apply`, sends it over the Play API;
+see `../RELEASE.md` ("Change the Data safety declaration") and `../PLAY-CONSOLE-WALKTHROUGH.md`
+§2.2a for what each answer means.
+
 The mobile release track is separate from desktop `v2-*` releases. See `../RELEASE.md` and
 `../PLAY-CONSOLE-WALKTHROUGH.md` for artifact and Console gates.

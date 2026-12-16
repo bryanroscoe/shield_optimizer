@@ -46,6 +46,7 @@ export const ACTION_COMMANDS: Readonly<Record<string, TelemetryAction>> = {
   write_setting: "settings_write",
   set_display_scaling: "settings_write",
   set_private_dns: "settings_write",
+  set_app_background_restriction: "settings_write",
   set_performance_tuning: "settings_write",
   pair_device: "pairing",
   wireless_pair: "pairing",
@@ -91,6 +92,10 @@ const QUIET_COMMANDS = new Set([
   "inspect_imported_apks",
   "install_imported_apks",
   "install_verified_launcher_apk",
+  // Best-effort discovery / appops status reads that can fail cleanly on older builds.
+  "boot_packages",
+  "recent_background_packages",
+  "app_background_state",
 ]);
 
 /// Codes that are expected states, not failures worth reporting.

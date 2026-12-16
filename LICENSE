@@ -1,14 +1,26 @@
 Copyright (c) 2026 Bryan Roscoe. All rights reserved.
 
-ATV Optimizer is free of charge. The source code in this repository is published
-for transparency and review.
+The source code in this repository is published for transparency and review.
 
 You may install and use the official builds of ATV Optimizer published by the
-copyright holder.
+copyright holder. The desktop application is free of charge; the Android
+application is free to download with optional paid Pro features.
 
-Flathub (flathub.org) may build this software from this repository's source code
-and distribute the resulting, unmodified packages to end users free of charge.
-This permission is granted to Flathub only.
+Users of Gentoo Linux may build and install the native Linux desktop application
+only from this repository's unmodified tagged release source code using an
+ebuild, solely for their own personal use and free of charge. Gentoo and the
+GURU repository may publish such ebuilds (and include this LICENSE text as
+required by Portage/GURU), provided that ebuilds fetch this repository's source
+directly from this repository and forbid source mirroring and binary
+redistribution (for example, via RESTRICT="mirror bindist"). This permission
+covers local source builds for personal use only; it does not permit mirroring
+or redistributing this repository's source code or any resulting builds or
+packages (including binary packages or binhosts).
+
+This permission applies exclusively to the native Linux desktop application; it
+grants no right to build, package, modify, or distribute the Android mobile
+application (v2/mobile/), Flatpak packages (v2/flatpak/), or any other component
+in this repository.
 
 No one else may copy, modify, or distribute this software, in whole or in part,
 without the prior written permission of the copyright holder.

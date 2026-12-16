@@ -201,6 +201,29 @@ export const api = {
   /// Raw `appops get` mode string for one op. Read-only, free.
   getAppOp: (serial: string, pkg: string, op: string) =>
     call<string>("get_app_op", { serial, package: pkg, op }),
+  /// Background appops status (`RUN_ANY_IN_BACKGROUND`, etc.). Read-only, free.
+  appBackgroundState: (serial: string, pkg: string) =>
+    call<import("./types").BackgroundRestrictionState>("app_background_state", {
+      serial,
+      package: pkg,
+    }),
+  /// Apply Keep asleep / Strict block / Wake up background restriction. Pro (AppPermissionWrite).
+  setAppBackgroundRestriction: (
+    serial: string,
+    pkg: string,
+    mode: import("./types").BackgroundRestrictionMode,
+  ) =>
+    call<import("./types").BackgroundRestrictionResult>("set_app_background_restriction", {
+      serial,
+      package: pkg,
+      mode,
+    }),
+  /// Packages with `BOOT_COMPLETED` receivers. Read-only, free.
+  bootPackages: (serial: string) =>
+    call<string[]>("boot_packages", { serial }),
+  /// Packages with recent background activity from `dumpsys procstats --hours 3`. Read-only, free.
+  recentBackgroundPackages: (serial: string) =>
+    call<import("./types").RecentBackgroundApp[]>("recent_background_packages", { serial }),
 
   // ---- Maintenance ----
   trimCaches: (serial: string) =>

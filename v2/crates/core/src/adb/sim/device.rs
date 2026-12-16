@@ -159,6 +159,9 @@ pub struct Device {
     /// categories and for `am start` of a package. Filled by `synthesize`.
     #[serde(default)]
     pub launch: Vec<LaunchActivity>,
+    /// Packages declaring `BOOT_COMPLETED` receivers, for `query-receivers`.
+    #[serde(default)]
+    pub boot_receivers: Vec<String>,
     pub uptime_base: f64,
 }
 
@@ -191,6 +194,7 @@ impl Device {
             input_log: Vec::new(),
             started: Vec::new(),
             launch: Vec::new(),
+            boot_receivers: Vec::new(),
             uptime_base: 86_400.0,
         }
     }
@@ -340,6 +344,20 @@ impl Device {
                 "Starting: Intent {{ cmp={component} }}\nError: Activity class {{{component}}} does not exist.\n"
             ))
         })
+    }
+
+    fn query_boot_receivers(&self) -> String {
+        let lines: String = self
+            .boot_receivers
+            .iter()
+            .filter(|pkg| self.usable(pkg))
+            .map(|pkg| format!("{pkg}/.BootReceiver\n"))
+            .collect();
+        if lines.is_empty() {
+            "No receivers found\n".to_string()
+        } else {
+            lines
+        }
     }
 
     fn query_home(&self, components: bool) -> String {
@@ -521,6 +539,15 @@ impl Device {
                 } else {
                     return None;
                 }
+            }
+            "query-receivers" => {
+                if !rest
+                    .iter()
+                    .any(|a| a == "android.intent.action.BOOT_COMPLETED")
+                {
+                    return None;
+                }
+                Out::ok(self.query_boot_receivers())
             }
             "resolve-activity" => {
                 if !rest.iter().any(|a| a == "android.intent.category.HOME") {
@@ -774,8 +801,36 @@ impl Device {
 
     fn appops(&mut self, args: &[String]) -> Option<Out> {
         let sub = args.first()?.as_str();
-        let pkg = args.get(1)?;
-        let op = args.get(2)?;
+        if sub == "write-settings" {
+            return Some(Out::ok(""));
+        }
+        let mut pos = args[1..].iter().map(String::as_str);
+        let mut positional: [&str; 3] = [""; 3];
+        let mut count = 0;
+        while let Some(arg) = pos.next() {
+            if arg == "--user" {
+                let _ = pos.next();
+                continue;
+            }
+            if arg == "--uid" || arg.starts_with("--") {
+                continue;
+            }
+            if count < positional.len() {
+                positional[count] = arg;
+                count += 1;
+            }
+        }
+        if count < 2 {
+            return None;
+        }
+        let pkg = positional[0];
+        let op = positional[1];
+        if self.sdk() < 28 && op == "RUN_ANY_IN_BACKGROUND" && matches!(sub, "get" | "set") {
+            return Some(Out::err(
+                format!("Error: Unknown operation string: {op}\n"),
+                255,
+            ));
+        }
         let key = format!("{pkg}|{op}");
         Some(match sub {
             "get" => {
@@ -787,8 +842,12 @@ impl Device {
                 Out::ok(format!("{op}: {mode}\n"))
             }
             "set" => {
-                self.appops
-                    .insert(key, args.get(3).cloned().unwrap_or_else(|| "allow".into()));
+                let mode = if count >= 3 {
+                    positional[2].to_string()
+                } else {
+                    "allow".into()
+                };
+                self.appops.insert(key, mode);
                 Out::ok("")
             }
             _ => return None,
@@ -811,6 +870,7 @@ impl Device {
         Some(Out::ok(match first {
             "package" if args.len() == 2 => self.dumpsys_package(&args[1]),
             "usagestats" => self.usagestats(clock),
+            "procstats" => self.procstats(),
             // AOSP's default, served only for a profile with no capture, so a
             // generated profile never writes it out as if the device said it.
             "activity" if args.len() == 2 && args[1] == "settings" => self.render_activity_settings(
@@ -1068,6 +1128,49 @@ impl Device {
                 i % 7 + 1
             ));
         }
+        out
+    }
+
+    fn procstats(&self) -> String {
+        let mut out = String::from("AGGREGATED OVER LAST 3 HOURS:\n");
+        let fg_candidate = "com.google.android.youtube.tv";
+        if self.usable(fg_candidate) {
+            out.push_str(&format!(
+                "  * {fg_candidate} / u0a42 / v1:\n      TOTAL: 100%\n      Top: 82.0%\n      Cached: 18.0%\n"
+            ));
+        }
+        let bg_candidates = [
+            ("com.plexapp.android", 14.2, Some(10.0)),
+            ("com.netflix.ninja", 4.5, Some(18.0)),
+            ("com.google.android.feedback", 2.1, Some(14.5)),
+            ("com.nvidia.shield.remote.server", 1.8, None),
+        ];
+        let mut emitted = false;
+        for (pkg, bg, cached) in bg_candidates {
+            if !self.usable(pkg) {
+                continue;
+            }
+            emitted = true;
+            out.push_str(&format!(
+                "  * {pkg} / u0a48 / v1:\n      TOTAL: 100%\n      Bg: {bg:.1}%\n"
+            ));
+            if let Some(c) = cached {
+                out.push_str(&format!("      Cached: {c:.1}%\n"));
+            }
+        }
+        if !emitted {
+            for (pkg, _) in self
+                .packages
+                .iter()
+                .filter(|(n, _)| self.usable(n) && n != fg_candidate)
+                .take(3)
+            {
+                out.push_str(&format!(
+                    "  * {pkg} / u0a55 / v1:\n      TOTAL: 100%\n      Bg: 5.0%\n      Cached: 12.0%\n"
+                ));
+            }
+        }
+        out.push_str("\nRun time Stats:\n  SOff/Norm: +2h45m00s100ms (91.7%)\n");
         out
     }
 
