@@ -264,15 +264,24 @@
     const origAdbSerial = session.isConnected ? session.serial : "";
     const origAdbGen = session.generation;
     enqueue(async () => {
-      if (
-        destroyed ||
+      if (destroyed) return;
+      if (action === "up") {
+        if (holdToken && !holdToken.sent) return;
+        if (
+          remote2.status.liveness !== "live" ||
+          remote2.status.tvId !== tvId ||
+          remote2.status.generation !== gen
+        ) {
+          return;
+        }
+      } else if (
         route.via !== "remote2" ||
         route.tvId !== tvId ||
         route.generation !== gen
       ) {
         return;
       }
-      if (holdToken) holdToken.sent = true;
+      if (holdToken && action === "down") holdToken.sent = true;
       const r = await api.remote2SendKey(tvId, gen, key, action);
       const sameOriginTarget = () =>
         !destroyed &&
@@ -386,13 +395,18 @@
       if (teardown) {
         enqueue(async () => {
           if (!held.sent) return;
-          if (remote2.activeId !== held.tvId || remote2.status.generation !== held.gen) {
+          if (
+            remote2.activeId !== held.tvId ||
+            remote2.status.liveness !== "live" ||
+            remote2.status.tvId !== held.tvId ||
+            remote2.status.generation !== held.gen
+          ) {
             return;
           }
           await api.remote2SendKey(held.tvId, held.gen, held.key, "up").catch(() => {});
         });
       } else {
-        dispatchRemote2Key(held.tvId, held.gen, held.key, "up");
+        dispatchRemote2Key(held.tvId, held.gen, held.key, "up", false, held);
       }
     }
   }
