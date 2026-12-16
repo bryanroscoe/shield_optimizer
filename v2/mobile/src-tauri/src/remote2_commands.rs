@@ -182,6 +182,7 @@ pub async fn remote2_pair_start(
     }
     let pair_port = port.unwrap_or(6467);
     let identity = manager.identity().await?;
+    let (seq, pairing_id) = manager.begin_pairing().await;
 
     let (session, server_key) = match PairingSession::start(
         &clean_host,
@@ -206,13 +207,14 @@ pub async fn remote2_pair_start(
 
     let fp_id = server_key.fingerprint.id();
     let already_saved = manager.get_saved(&fp_id).await.is_some();
-    let pairing_id = manager.next_pairing_id();
     let ident = Remote2Identity::from(&server_key.fingerprint);
 
-    manager
-        .replace_pairing(
+    if !manager
+        .install_pairing(
+            seq,
             pairing_id.clone(),
             PendingPairing {
+                seq,
                 host: clean_host,
                 pairing_port: pair_port,
                 advertised_name,
@@ -220,7 +222,13 @@ pub async fn remote2_pair_start(
                 started_at: Instant::now(),
             },
         )
-        .await;
+        .await
+    {
+        return Err(remote2_err(
+            codes::STALE,
+            "A newer pairing request already started.",
+        ));
+    }
 
     Ok(Remote2PairStart {
         pairing_id,

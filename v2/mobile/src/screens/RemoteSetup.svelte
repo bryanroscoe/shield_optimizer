@@ -49,6 +49,11 @@
   let pairedTv = $state<Remote2SavedTv | null>(null);
   let customName = $state("");
   let connectingDone = $state(false);
+  // Track pairing attempts and unmount state outside reactive state so late
+  // async completions after Back, Cancel, or navigation clean up instead of
+  // reviving an abandoned session.
+  let pairingAttempt = 0;
+  let destroyed = false;
 
   const hexCode = $derived(hexDigits.join("").toUpperCase());
   const codeComplete = $derived(/^[0-9A-F]{6}$/.test(hexCode));
@@ -70,12 +75,14 @@
     void phoneNetwork.refresh();
     try {
       const res = await api.remote2Discover();
+      if (destroyed) return;
       discovered = res.tvs;
       scanError = res.error;
     } catch (e) {
+      if (destroyed) return;
       scanError = String(e);
     } finally {
-      scanning = false;
+      if (!destroyed) scanning = false;
     }
   }
 
@@ -86,24 +93,39 @@
   ) {
     const cleanHost = host.trim();
     if (!cleanHost || pairingStarting) return;
+    const existingId = pairingId;
+    const attempt = ++pairingAttempt;
     targetHost = cleanHost;
     targetPort = port;
     targetAdvertisedName = advertisedName;
     pairingStarting = true;
+    pairingSubmitting = false;
     pairingError = "";
     pairingSessionEnded = false;
     hexDigits = ["", "", "", "", "", ""];
     pairingId = "";
     step = "code";
+    if (existingId) {
+      void api.remote2PairCancel(existingId).catch(() => {});
+    }
     try {
       const res = await api.remote2PairStart(
         cleanHost,
         port,
         advertisedName,
       );
+      if (destroyed || attempt !== pairingAttempt) {
+        void api.remote2PairCancel(res.pairingId).catch(() => {});
+        return;
+      }
       pairingId = res.pairingId;
-      requestAnimationFrame(() => digitInputs[0]?.focus());
+      requestAnimationFrame(() => {
+        if (!destroyed && attempt === pairingAttempt) {
+          digitInputs[0]?.focus();
+        }
+      });
     } catch (e) {
+      if (destroyed || attempt !== pairingAttempt) return;
       const msg = String(e);
       if (msg.includes("REMOTE2_UNREACHABLE") || msg.includes("REMOTE2_UNSUPPORTED_TV")) {
         pairingError =
@@ -113,23 +135,31 @@
       }
       pairingSessionEnded = true;
     } finally {
-      pairingStarting = false;
+      if (!destroyed && attempt === pairingAttempt) {
+        pairingStarting = false;
+      }
     }
   }
 
   async function cancelCurrentPairing() {
+    pairingAttempt += 1;
     const id = pairingId;
     pairingId = "";
+    if (!destroyed) {
+      pairingStarting = false;
+      pairingSubmitting = false;
+    }
     if (id) {
       await api.remote2PairCancel(id).catch(() => {});
     }
   }
 
   async function backFromCode() {
-    await cancelCurrentPairing();
+    const cancelPromise = cancelCurrentPairing();
     pairingError = "";
     pairingSessionEnded = false;
     step = "find";
+    await cancelPromise;
   }
 
   function handleManualPair() {
@@ -171,20 +201,28 @@
 
   async function submitCode() {
     if (!codeComplete || !pairingId || pairingSubmitting) return;
+    const attempt = pairingAttempt;
+    const id = pairingId;
     pairingSubmitting = true;
     pairingError = "";
     try {
       const saved = await api.remote2PairFinish(
-        pairingId,
+        id,
         hexCode,
         targetAdvertisedName,
       );
+      if (destroyed || attempt !== pairingAttempt) {
+        void remote2.load();
+        return;
+      }
       pairingId = "";
       pairedTv = saved;
       customName = targetAdvertisedName?.trim() || saved.name;
       await remote2.load();
+      if (destroyed || attempt !== pairingAttempt) return;
       step = "done";
     } catch (e) {
+      if (destroyed || attempt !== pairingAttempt) return;
       const msg = String(e);
       if (msg.includes("REMOTE2_BAD_CODE")) {
         pairingError = "That doesn't match the code on the TV.";
@@ -199,7 +237,9 @@
         pairingError = msg;
       }
     } finally {
-      pairingSubmitting = false;
+      if (!destroyed && attempt === pairingAttempt) {
+        pairingSubmitting = false;
+      }
     }
   }
 
@@ -215,6 +255,7 @@
         // Keep previously stored name on rename failure.
       }
     }
+    if (destroyed) return;
     setRemoteLaunchMode(activeTv.id, activeTv.name, true);
     void remote2.activate(activeTv.id);
     const hw = normalizeHardwareId(
@@ -237,6 +278,7 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
     setLocalBack(null);
     void cancelCurrentPairing();
   });

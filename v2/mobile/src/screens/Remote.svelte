@@ -8,6 +8,7 @@
   import {
     adbFeaturesAvailable,
     canFallbackAfterRemote2Error,
+    linkedRemoteTv,
     routeFor,
     type Remote2RouteView,
     type RemoteTarget,
@@ -505,9 +506,11 @@
       );
     }
     return (
-      hasAdbFeatures &&
       remote2.epoch === target.r2Epoch &&
-      sameTv({ serial: target.serial, epoch: target.epoch })
+      sameTv({ serial: target.serial, epoch: target.epoch }) &&
+      (effectiveTarget.kind === "adb" ||
+        (effectiveTarget.kind === "remote2" &&
+          linkedRemoteTv(effectiveTarget, sessionView, remote2.saved) !== null))
     );
   }
 

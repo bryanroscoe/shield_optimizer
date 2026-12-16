@@ -24,7 +24,7 @@ internal const val CAST_SERVICE_TYPE = "_googlecast._tcp."
 internal const val REMOTE_SERVICE_TYPE = "_androidtvremote2._tcp."
 internal val DISCOVERY_SERVICE_TYPES = ADB_SERVICE_TYPES + CAST_SERVICE_TYPE + REMOTE_SERVICE_TYPE
 
-internal enum class DiscoveryMode {
+enum class DiscoveryMode {
   ADB,
   REMOTE,
   ALL,
@@ -71,7 +71,7 @@ internal fun remoteFriendlyName(instance: String?): String? =
 /** Remote v2 `bt` TXT field for display/debug metadata only, never identity. */
 internal fun txtBt(value: ByteArray?): String? = castFriendlyName(value)
 
-internal data class DiscoveredRemoteTv(
+data class DiscoveredRemoteTv(
   val name: String,
   val host: String,
   val port: Int,

@@ -440,11 +440,18 @@ fn parse_store_json(raw: &str) -> Result<Vec<Remote2SavedTv>, String> {
 }
 
 pub struct PendingPairing {
+    pub seq: u64,
     pub host: String,
     pub pairing_port: u16,
     pub advertised_name: Option<String>,
     pub session: PairingSession,
     pub started_at: Instant,
+}
+
+#[derive(Default)]
+struct PairingSlots {
+    latest_seq: u64,
+    sessions: HashMap<String, PendingPairing>,
 }
 
 pub struct ActiveRemote {
@@ -459,9 +466,8 @@ pub struct Remote2Manager {
     dir: PathBuf,
     identity: OnceCell<Arc<ClientIdentity>>,
     store: Arc<Mutex<SavedStore>>,
-    pairings: Mutex<HashMap<String, PendingPairing>>,
+    pairings: Mutex<PairingSlots>,
     pub(crate) active: Arc<Mutex<Option<ActiveRemote>>>,
-    next_pairing_seq: std::sync::atomic::AtomicU64,
 }
 
 impl Remote2Manager {
@@ -482,9 +488,8 @@ impl Remote2Manager {
             dir,
             identity: OnceCell::new(),
             store: Arc::new(Mutex::new(store)),
-            pairings: Mutex::new(HashMap::new()),
+            pairings: Mutex::new(PairingSlots::default()),
             active: Arc::new(Mutex::new(None)),
-            next_pairing_seq: std::sync::atomic::AtomicU64::new(1),
         }
     }
 
@@ -514,38 +519,57 @@ impl Remote2Manager {
         &self.store
     }
 
-    pub fn next_pairing_id(&self) -> String {
-        let n = self
-            .next_pairing_seq
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        format!("pair-{n}")
+    pub async fn begin_pairing(&self) -> (u64, String) {
+        let mut slots = self.pairings.lock().await;
+        slots.latest_seq += 1;
+        slots.sessions.clear();
+        let seq = slots.latest_seq;
+        (seq, format!("pair-{seq}"))
     }
 
-    pub async fn replace_pairing(&self, pairing_id: String, pending: PendingPairing) {
-        let mut map = self.pairings.lock().await;
-        map.clear(); // At most one pending pairing at a time.
-        map.insert(pairing_id, pending);
+    pub async fn install_pairing(
+        &self,
+        seq: u64,
+        pairing_id: String,
+        pending: PendingPairing,
+    ) -> bool {
+        let mut slots = self.pairings.lock().await;
+        if slots.latest_seq != seq {
+            return false;
+        }
+        slots.sessions.clear();
+        slots.sessions.insert(pairing_id, pending);
+        true
     }
 
     pub async fn take_pairing(&self, pairing_id: &str) -> Result<PendingPairing, String> {
-        let mut map = self.pairings.lock().await;
+        let mut slots = self.pairings.lock().await;
         let now = Instant::now();
-        map.retain(|_, v| now.saturating_duration_since(v.started_at) < PAIRING_TTL);
-        map.remove(pairing_id)
+        slots
+            .sessions
+            .retain(|_, v| now.saturating_duration_since(v.started_at) < PAIRING_TTL);
+        slots
+            .sessions
+            .remove(pairing_id)
             .ok_or_else(|| remote2_err(codes::PAIRING_CLOSED, "Pairing timed out. Start again."))
     }
 
     pub async fn put_back_pairing_if_empty(&self, pairing_id: String, pending: PendingPairing) {
-        let mut map = self.pairings.lock().await;
-        if map.is_empty()
+        let mut slots = self.pairings.lock().await;
+        if slots.latest_seq == pending.seq
+            && slots.sessions.is_empty()
             && Instant::now().saturating_duration_since(pending.started_at) < PAIRING_TTL
         {
-            map.insert(pairing_id, pending);
+            slots.sessions.insert(pairing_id, pending);
         }
     }
 
     pub async fn remove_pairing(&self, pairing_id: &str) {
-        self.pairings.lock().await.remove(pairing_id);
+        let mut slots = self.pairings.lock().await;
+        slots.sessions.remove(pairing_id);
+        if pairing_id == format!("pair-{}", slots.latest_seq) {
+            slots.latest_seq += 1;
+        }
     }
 
     pub async fn status(&self) -> Remote2Status {
@@ -718,7 +742,11 @@ impl Remote2Manager {
     /// can redial immediately.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub async fn suspend(&self, app: Option<&AppHandle>) {
-        self.pairings.lock().await.clear();
+        {
+            let mut slots = self.pairings.lock().await;
+            slots.latest_seq += 1;
+            slots.sessions.clear();
+        }
         let (previous, suspended) = {
             let mut guard = self.active.lock().await;
             let Some(cur) = guard.as_mut() else {
@@ -899,5 +927,105 @@ mod tests {
         assert_eq!(status.tv_id.as_deref(), Some("r2:11"));
         assert_eq!(status.liveness, "lost");
         assert_eq!(status.last_error, None);
+    }
+
+    #[tokio::test]
+    async fn stale_pairing_start_cannot_overwrite_newer_session_and_cancel_prevents_resurrection() {
+        use atv_remote2::mock_tv::{MockOptions, MockTv};
+
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Remote2Manager::new(dir.path().to_path_buf());
+        let id = manager.identity().await.unwrap();
+        let tv = MockTv::start(MockOptions::default()).await;
+
+        let (seq1, id1) = manager.begin_pairing().await;
+        let (seq2, id2) = manager.begin_pairing().await;
+
+        let (sess1, _) = PairingSession::start(
+            "127.0.0.1",
+            tv.pairing_port(),
+            id.clone(),
+            "ATV Optimizer",
+            atv_remote2::Timeouts::default(),
+        )
+        .await
+        .unwrap();
+        let (sess2, _) = PairingSession::start(
+            "127.0.0.1",
+            tv.pairing_port(),
+            id.clone(),
+            "ATV Optimizer",
+            atv_remote2::Timeouts::default(),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            manager
+                .install_pairing(
+                    seq2,
+                    id2.clone(),
+                    PendingPairing {
+                        seq: seq2,
+                        host: "127.0.0.1".into(),
+                        pairing_port: tv.pairing_port(),
+                        advertised_name: None,
+                        session: sess2,
+                        started_at: Instant::now(),
+                    },
+                )
+                .await
+        );
+        assert!(
+            !manager
+                .install_pairing(
+                    seq1,
+                    id1.clone(),
+                    PendingPairing {
+                        seq: seq1,
+                        host: "127.0.0.1".into(),
+                        pairing_port: tv.pairing_port(),
+                        advertised_name: None,
+                        session: sess1,
+                        started_at: Instant::now(),
+                    },
+                )
+                .await
+        );
+
+        let pending2 = manager.take_pairing(&id2).await.unwrap();
+        manager.remove_pairing(&id2).await;
+        manager.put_back_pairing_if_empty(id2.clone(), pending2).await;
+        assert!(manager.take_pairing(&id2).await.is_err());
+
+        let (seq3, id3) = manager.begin_pairing().await;
+        manager.suspend(None).await;
+        let (sess3, _) = PairingSession::start(
+            "127.0.0.1",
+            tv.pairing_port(),
+            id,
+            "ATV Optimizer",
+            atv_remote2::Timeouts::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !manager
+                .install_pairing(
+                    seq3,
+                    id3,
+                    PendingPairing {
+                        seq: seq3,
+                        host: "127.0.0.1".into(),
+                        pairing_port: tv.pairing_port(),
+                        advertised_name: None,
+                        session: sess3,
+                        started_at: Instant::now(),
+                    },
+                )
+                .await
+        );
+
+        tv.shutdown().await;
     }
 }
