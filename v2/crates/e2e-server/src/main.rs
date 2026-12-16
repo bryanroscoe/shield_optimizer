@@ -266,6 +266,7 @@ impl Server {
                         "uninstalled": pick(&|p| !p.installed),
                     },
                     "settings": d.settings,
+                    "device_config": d.device_config,
                     "home": {
                         "resolved": probe.resolve_home(&stock),
                         "preferred": d.home.preferred,

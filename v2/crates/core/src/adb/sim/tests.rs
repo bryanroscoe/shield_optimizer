@@ -288,6 +288,248 @@ async fn the_background_process_limit_key_does_not_move_the_real_limit() {
 }
 
 #[tokio::test]
+async fn real_performance_tuning_controls_update_and_verify_against_simulated_shield() {
+    use crate::commands::tuning::{get_tweaks_for, set_performance_tuning_impl};
+    use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction, TuningToggleState};
+
+    let sim = shield_world();
+    let serial = "192.0.2.1:5555";
+
+    let initial = get_tweaks_for(&sim, serial).await.unwrap();
+    assert!(initial.performance.device_config_supported);
+    assert_eq!(initial.cached_process_limit, Some(32));
+    assert_eq!(initial.performance.use_compaction_live, Some(false));
+    assert_eq!(
+        initial.performance.slow_service_restarts,
+        TuningToggleState::Off
+    );
+    assert_eq!(initial.performance.bg_cpu_limit, TuningToggleState::Off);
+    assert_eq!(initial.performance.fewer_wakeups, TuningToggleState::Off);
+
+    // 1. Real background process cap (8 -> 4 -> reset).
+    let res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::BackgroundProcessCap {
+            preset: CachedProcessCap::Moderate,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res.ok, "{}", res.message);
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.cached_process_limit, Some(8));
+    assert_eq!(
+        t.performance.max_cached_processes_override.as_deref(),
+        Some("8")
+    );
+
+    let res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::BackgroundProcessCap {
+            preset: CachedProcessCap::Strict,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res.ok, "{}", res.message);
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.cached_process_limit, Some(4));
+
+    let res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::BackgroundProcessCap {
+            preset: CachedProcessCap::Reset,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res.ok, "{}", res.message);
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.cached_process_limit, Some(32));
+    assert_eq!(t.performance.max_cached_processes_override, None);
+
+    // 2. App compaction (true -> reset).
+    let res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::AppCompaction { enabled: true },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res.ok, "{}", res.message);
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.use_compaction_live, Some(true));
+    assert_eq!(
+        t.performance.use_compaction_override.as_deref(),
+        Some("true")
+    );
+
+    let res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::AppCompaction { enabled: false },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(res.ok, "{}", res.message);
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.use_compaction_live, Some(false));
+    assert_eq!(t.performance.use_compaction_override, None);
+
+    // 3. Slow service restarts & BG CPU limit share activity_manager_constants cleanly.
+    sim.shell(
+        serial,
+        "settings put global activity_manager_constants custom_user_key=99",
+    )
+    .await
+    .unwrap();
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::SlowServiceRestarts { enabled: true },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::BgCpuLimit { enabled: true },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.slow_service_restarts, TuningToggleState::On);
+    assert_eq!(t.performance.bg_cpu_limit, TuningToggleState::On);
+    assert!(t
+        .performance
+        .activity_manager_constants
+        .as_deref()
+        .unwrap()
+        .contains("custom_user_key=99"));
+
+    // Disabling SlowServiceRestarts keeps BgCpuLimit & custom_user_key.
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::SlowServiceRestarts { enabled: false },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.slow_service_restarts, TuningToggleState::Off);
+    assert_eq!(t.performance.bg_cpu_limit, TuningToggleState::On);
+    assert!(t
+        .performance
+        .activity_manager_constants
+        .as_deref()
+        .unwrap()
+        .contains("custom_user_key=99"));
+
+    // 4. Fewer wake-ups (on -> reset).
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::FewerWakeups { enabled: true },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.fewer_wakeups, TuningToggleState::On);
+    assert_eq!(t.performance.alarm_wakeups, TuningToggleState::On);
+    assert_eq!(
+        t.performance.jobscheduler_wakeups,
+        Some(TuningToggleState::On)
+    );
+
+    assert!(
+        set_performance_tuning_impl(
+            &sim,
+            serial,
+            PerformanceTuningAction::FewerWakeups { enabled: false },
+            None,
+        )
+        .await
+        .unwrap()
+        .ok
+    );
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.fewer_wakeups, TuningToggleState::Off);
+    assert_eq!(t.performance.alarm_manager_constants, None);
+    assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+}
+
+#[tokio::test]
+async fn pre_android_10_device_reports_device_config_unsupported_honestly() {
+    use crate::commands::tuning::{get_tweaks_for, set_performance_tuning_impl};
+    use crate::engine::tuning::{CachedProcessCap, PerformanceTuningAction, TuningToggleState};
+
+    let sim = shield_world();
+    {
+        let mut w = sim.world();
+        let d = w.devices.get_mut(SHIELD_SERIAL).unwrap();
+        d.props.insert("ro.build.version.sdk".into(), "28".into());
+    }
+    let serial = "192.0.2.1:5555";
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert!(!t.performance.device_config_supported);
+    assert_eq!(t.performance.jobscheduler_wakeups, None);
+
+    let cap_res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::BackgroundProcessCap {
+            preset: CachedProcessCap::Moderate,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!cap_res.ok);
+    assert!(cap_res.unsupported);
+
+    let wakeup_res = set_performance_tuning_impl(
+        &sim,
+        serial,
+        PerformanceTuningAction::FewerWakeups { enabled: true },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(wakeup_res.ok);
+    assert!(wakeup_res.unsupported);
+
+    let t = get_tweaks_for(&sim, serial).await.unwrap();
+    assert_eq!(t.performance.alarm_wakeups, TuningToggleState::On);
+    assert_eq!(t.performance.fewer_wakeups, TuningToggleState::On);
+    assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+}
+
+#[tokio::test]
 async fn unknown_commands_are_named() {
     let sim = shield_world();
     let err = sim

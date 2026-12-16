@@ -27,6 +27,9 @@ async function open(t, screen, options = {}) {
   t.after(() => page.close());
   await page.addInitScript((options) => {
     localStorage.clear();
+    if (options.performanceTuning) {
+      localStorage.setItem("atv.performanceTuning.v1", "1");
+    }
     window.calls = [];
     window.handlers = {};
     window.activeHost = "A";
@@ -35,8 +38,23 @@ async function open(t, screen, options = {}) {
       hdmi_control_enabled: "1",
       match_content_frame_rate: "1",
       long_press_timeout: "400",
+      cached_process_limit: Object.hasOwn(options, "cachedProcessLimit") ? options.cachedProcessLimit : 32,
+      background_process_limit: Object.hasOwn(options, "legacyBgLimit") ? options.legacyBgLimit : null,
       screensaver_components: Object.hasOwn(options, "screensaver") ? options.screensaver : "com.google.android.backdrop/.Backdrop",
       screensaver_enabled: Object.hasOwn(options, "screensaverEnabled") ? options.screensaverEnabled : "1",
+      performance: {
+        device_config_supported: Object.hasOwn(options, "deviceConfigSupported") ? options.deviceConfigSupported : true,
+        max_cached_processes_override: null,
+        use_compaction_live: false,
+        use_compaction_override: null,
+        slow_service_restarts: "off",
+        bg_cpu_limit: "off",
+        activity_manager_constants: null,
+        fewer_wakeups: "off",
+        alarm_wakeups: "off",
+        jobscheduler_wakeups: Object.hasOwn(options, "deviceConfigSupported") && !options.deviceConfigSupported ? null : "off",
+        alarm_manager_constants: null,
+      },
     };
     window.hooks = options.hooks ?? "enabled";
     window.mic = options.mic ?? "granted";
@@ -72,6 +90,52 @@ async function open(t, screen, options = {}) {
           if (!options.pro) throw "LOCKED:tweaks_write";
           window.tweaks[args.key] = args.value || null;
           return { ok: true, message: "done" };
+        case "set_performance_tuning": {
+          if (!options.pro) throw "LOCKED:tweaks_write";
+          const action = args.action;
+          const perf = window.tweaks.performance;
+          if (action.kind === "background_process_cap") {
+            if (!perf.device_config_supported) return { ok: false, unsupported: true, message: "Requires Android 10+." };
+            if (action.preset === "moderate") {
+              window.tweaks.cached_process_limit = 8;
+              perf.max_cached_processes_override = "8";
+              return { ok: true, unsupported: false, message: "Background process cap set to 8 apps." };
+            }
+            if (action.preset === "strict") {
+              window.tweaks.cached_process_limit = 4;
+              perf.max_cached_processes_override = "4";
+              return { ok: true, unsupported: false, message: "Background process cap set to 4 apps." };
+            }
+            window.tweaks.cached_process_limit = 32;
+            perf.max_cached_processes_override = null;
+            return { ok: true, unsupported: false, message: "Background process cap reset." };
+          }
+          if (action.kind === "app_compaction") {
+            if (!perf.device_config_supported) return { ok: false, unsupported: true, message: "Requires Android 10+." };
+            perf.use_compaction_live = action.enabled;
+            perf.use_compaction_override = action.enabled ? "true" : null;
+            return { ok: true, unsupported: false, message: action.enabled ? "App compaction enabled." : "App compaction reset." };
+          }
+          if (action.kind === "slow_service_restarts") {
+            perf.slow_service_restarts = action.enabled ? "on" : "off";
+            return { ok: true, unsupported: false, message: action.enabled ? "Slow service restarts enabled." : "Slow service restarts reset." };
+          }
+          if (action.kind === "bg_cpu_limit") {
+            perf.bg_cpu_limit = action.enabled ? "on" : "off";
+            return { ok: true, unsupported: false, message: action.enabled ? "Background CPU limit enabled." : "Background CPU limit reset." };
+          }
+          if (action.kind === "fewer_wakeups") {
+            perf.alarm_wakeups = action.enabled ? "on" : "off";
+            if (perf.device_config_supported) perf.jobscheduler_wakeups = action.enabled ? "on" : "off";
+            perf.fewer_wakeups = action.enabled ? "on" : "off";
+            return {
+              ok: true,
+              unsupported: !perf.device_config_supported,
+              message: perf.device_config_supported ? "Fewer wake-ups updated." : "Alarm Manager updated; JobScheduler requires Android 10+.",
+            };
+          }
+          return { ok: true, unsupported: false, message: "done" };
+        }
         default: return { ok: true, message: "done" };
       }
     } };
@@ -776,4 +840,98 @@ test("display scaling and screensaver help match desktop's visible/help split", 
     await page.getByRole("dialog").waitFor({ state: "detached" });
   }
   assert.equal(await page.getByText("Cached background processes").count(), 0);
+});
+
+test("Performance & memory controls stay hidden until turned on in More › Settings", async (t) => {
+  const page = await open(t, "tweaks", { pro: true });
+  assert.equal(await page.locator('[data-tweak="cached-process-cap"]').count(), 0);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const card = page.getByTestId("settings-card");
+  const toggle = card.getByRole("switch", { name: /Performance & memory tuning/ });
+  await toggle.scrollIntoViewIfNeeded();
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
+  assert.ok((await toggle.boundingBox()).height >= 44, "the switch is a full touch target");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-checked"), "true");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.performanceTuning.v1")), "1");
+
+  await card.getByRole("button", { name: "About performance & memory tuning" }).click();
+  const help = page.getByRole("dialog", { name: "About performance & memory tuning" });
+  await help.getByText("experimental", { exact: false }).waitFor();
+  await help.getByText("Phenotype", { exact: false }).waitFor();
+  await page.keyboard.press("Escape");
+  await help.waitFor({ state: "detached" });
+
+  await page.getByRole("button", { name: "Tweaks", exact: true }).click();
+  await page.getByText("Performance & memory", { exact: false }).waitFor();
+  await page.getByText("Beta", { exact: true }).waitFor();
+  await page.locator('[data-tweak="cached-process-cap"]').waitFor();
+});
+
+test("Free users see performance & memory status; changing one opens the paywall", async (t) => {
+  const page = await open(t, "tweaks", { performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "8 apps", exact: true }).click();
+  await page.getByRole("heading", { name: /Unlock ATV Optimizer Pro/ }).waitFor();
+  assert.deepEqual(await writes(page, "set_performance_tuning"), [{ serial: "A:5555", action: { kind: "background_process_cap", preset: "moderate" } }]);
+  assert.equal(await page.evaluate(() => window.tweaks.cached_process_limit), 32);
+});
+
+test("Pro users can toggle all 5 performance & memory controls, clean legacy setting, and read ? caveats", async (t) => {
+  const page = await open(t, "tweaks", { pro: true, legacyBgLimit: "2", performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "8 apps", exact: true }).click();
+  await cap.getByText("Up to 8 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "4 apps", exact: true }).click();
+  await cap.getByText("Up to 4 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "Reset background process cap", exact: true }).click();
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+
+  await cap.getByRole("button", { name: "Remove old setting" }).click();
+  await page.waitForFunction(() => window.tweaks.background_process_limit === null);
+  assert.equal(await cap.getByRole("button", { name: "Remove old setting" }).count(), 0);
+
+  const comp = page.locator('[data-tweak="app-compaction"]');
+  await comp.getByRole("button", { name: "On", exact: true }).click();
+  await comp.getByText("Enabled", { exact: true }).waitFor();
+  await comp.getByRole("button", { name: "Default", exact: true }).click();
+  await comp.getByText("Disabled", { exact: true }).waitFor();
+
+  const restarts = page.locator('[data-tweak="slow-service-restarts"]');
+  await restarts.getByRole("button", { name: "On", exact: true }).click();
+  await restarts.getByText("On", { exact: true }).first().waitFor();
+
+  const cpu = page.locator('[data-tweak="bg-cpu-limit"]');
+  await cpu.getByRole("button", { name: "On", exact: true }).click();
+  await cpu.getByText("On", { exact: true }).first().waitFor();
+
+  const wakeups = page.locator('[data-tweak="fewer-wakeups"]');
+  await wakeups.getByRole("button", { name: "On", exact: true }).click();
+  await wakeups.getByText("On", { exact: true }).first().waitFor();
+
+  // Check ? HelpSheet caveats and narrow 320px width fit.
+  await page.setViewportSize({ width: 320, height: 812 });
+  await cap.getByRole("button", { name: "About background process cap", exact: true }).click();
+  const helpDialog = page.getByRole("dialog", { name: "About background process cap" });
+  await helpDialog.getByText(/Phenotype/).waitFor();
+  await helpDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await helpDialog.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+});
+
+test("Pre-Android 10 devices disable device_config controls while keeping settings-based tuning active", async (t) => {
+  const page = await open(t, "tweaks", { pro: true, deviceConfigSupported: false, performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  const comp = page.locator('[data-tweak="app-compaction"]');
+  const restarts = page.locator('[data-tweak="slow-service-restarts"]');
+  const wakeups = page.locator('[data-tweak="fewer-wakeups"]');
+
+  await cap.getByText(/Requires Android 10 or newer/).waitFor();
+  assert.equal(await cap.getByRole("button", { name: "8 apps", exact: true }).isDisabled(), true);
+  assert.equal(await comp.getByRole("button", { name: "On", exact: true }).isDisabled(), true);
+  assert.equal(await restarts.getByRole("button", { name: "On", exact: true }).isDisabled(), false);
+  await wakeups.getByRole("button", { name: "On", exact: true }).click();
+  await page.getByText(/JobScheduler requires Android 10\+/).waitFor();
 });

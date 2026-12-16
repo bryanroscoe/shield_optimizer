@@ -46,6 +46,7 @@ export const ACTION_COMMANDS: Readonly<Record<string, TelemetryAction>> = {
   write_setting: "settings_write",
   set_display_scaling: "settings_write",
   set_private_dns: "settings_write",
+  set_performance_tuning: "settings_write",
   pair_device: "pairing",
   wireless_pair: "pairing",
 };

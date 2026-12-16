@@ -351,6 +351,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         tuning::get_display_scaling,
         tuning::get_private_dns,
         tuning::set_private_dns,
+        tuning::set_performance_tuning,
         optimize::prepare_optimize,
         optimize::apply_performance_settings,
         update::check_for_update,

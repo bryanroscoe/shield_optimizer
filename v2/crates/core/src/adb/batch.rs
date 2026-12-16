@@ -191,13 +191,21 @@ pub fn checked_batch_command(cmds: &[&str]) -> String {
         .join(&format!("; echo {BATCH_SEPARATOR}; "))
 }
 
+/// One section of a checked batch, preserving its device-side exit status so
+/// optional reads can distinguish a failed command from an empty success.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedSection {
+    pub stdout: String,
+    pub status: i32,
+}
+
 /// Required reads must distinguish an empty successful list from a failed
 /// command. Optional reads still need a completion marker to detect truncation.
-pub fn parse_checked_batch(
+pub fn parse_checked_batch_sections(
     output: &str,
     n: usize,
     required: &[usize],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<CheckedSection>, String> {
     let raw: Vec<_> = output.split(BATCH_SEPARATOR).collect();
     if raw.len() != n {
         return Err("Incomplete device response. Retry the read.".into());
@@ -231,12 +239,25 @@ pub fn parse_checked_batch(
                     i + 1
                 ));
             }
-            if status != 0 {
-                return Ok(String::new());
-            }
-            Ok(body.trim_matches(['\n', '\r']).to_string())
+            let stdout = if status != 0 {
+                String::new()
+            } else {
+                body.trim_matches(['\n', '\r']).to_string()
+            };
+            Ok(CheckedSection { stdout, status })
         })
         .collect()
+}
+
+/// Required reads must distinguish an empty successful list from a failed
+/// command. Optional reads still need a completion marker to detect truncation.
+pub fn parse_checked_batch(
+    output: &str,
+    n: usize,
+    required: &[usize],
+) -> Result<Vec<String>, String> {
+    parse_checked_batch_sections(output, n, required)
+        .map(|sections| sections.into_iter().map(|s| s.stdout).collect())
 }
 
 /// Join `cmds` into one command string for `AdbDriver::shell`.
@@ -302,6 +323,20 @@ mod tests {
                 .is_err()
         );
         assert_eq!(parse_checked_batch(&output, 2, &[0]).unwrap()[1], "");
+        let sections = parse_checked_batch_sections(&output, 2, &[0]).unwrap();
+        assert_eq!(
+            sections,
+            vec![
+                CheckedSection {
+                    stdout: "package:com.example".into(),
+                    status: 0,
+                },
+                CheckedSection {
+                    stdout: String::new(),
+                    status: 1,
+                },
+            ]
+        );
     }
 
     #[cfg(unix)]

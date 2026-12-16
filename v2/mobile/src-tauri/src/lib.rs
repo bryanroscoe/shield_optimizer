@@ -439,6 +439,7 @@ pub fn run() {
             tuning::set_display_scaling,
             tuning::get_private_dns,
             tuning::set_private_dns,
+            tuning::set_performance_tuning,
             snapshot::delete_snapshot,
             snapshot::snapshot_dir_path,
             snapshot::list_snapshots,

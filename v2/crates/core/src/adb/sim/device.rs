@@ -129,6 +129,8 @@ pub struct Device {
     /// Insertion-ordered package table.
     pub packages: Vec<(String, Package)>,
     pub settings: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    pub device_config: BTreeMap<String, BTreeMap<String, String>>,
     pub home: HomeState,
     /// Canned outputs for read-only commands, keyed by the exact command.
     pub texts: BTreeMap<String, String>,
@@ -173,6 +175,7 @@ impl Device {
                 .iter()
                 .map(|n| (n.to_string(), BTreeMap::new()))
                 .collect(),
+            device_config: BTreeMap::new(),
             home: HomeState::default(),
             texts: BTreeMap::new(),
             files: BTreeMap::new(),
@@ -659,6 +662,79 @@ impl Device {
         }
     }
 
+    fn device_config(&mut self, args: &[String]) -> Out {
+        if self.sdk() < 29 {
+            return Out::err("/system/bin/sh: device_config: not found\n", 127);
+        }
+        let usage = || {
+            Out::err(
+                "usage: device_config [get|put|delete|list] NAMESPACE [KEY] [VALUE]\n",
+                1,
+            )
+        };
+        let Some(verb) = args.first().map(String::as_str) else {
+            return usage();
+        };
+        match verb {
+            "get" => match (args.get(1), args.get(2)) {
+                (Some(ns), Some(key)) => {
+                    let value = self
+                        .device_config
+                        .get(ns.as_str())
+                        .and_then(|table| table.get(key.as_str()))
+                        .cloned()
+                        .unwrap_or_else(|| "null".into());
+                    Out::ok(format!("{value}\n"))
+                }
+                _ => usage(),
+            },
+            "put" => match (args.get(1), args.get(2), args.get(3)) {
+                (Some(ns), Some(key), Some(val)) => {
+                    self.device_config
+                        .entry(ns.clone())
+                        .or_default()
+                        .insert(key.clone(), val.clone());
+                    Out::ok("")
+                }
+                _ => usage(),
+            },
+            "delete" => match (args.get(1), args.get(2)) {
+                (Some(ns), Some(key)) => {
+                    if let Some(table) = self.device_config.get_mut(ns.as_str()) {
+                        table.remove(key.as_str());
+                    }
+                    Out::ok("")
+                }
+                _ => usage(),
+            },
+            "list" => match args.get(1) {
+                Some(ns) => {
+                    let body = self
+                        .device_config
+                        .get(ns.as_str())
+                        .map(|table| {
+                            table
+                                .iter()
+                                .map(|(k, v)| format!("{k}={v}\n"))
+                                .collect::<String>()
+                        })
+                        .unwrap_or_default();
+                    Out::ok(body)
+                }
+                None => {
+                    let mut body = String::new();
+                    for (ns, table) in &self.device_config {
+                        for (k, v) in table {
+                            body.push_str(&format!("{ns}/{k}={v}\n"));
+                        }
+                    }
+                    Out::ok(body)
+                }
+            },
+            _ => usage(),
+        }
+    }
+
     fn getprop(&self, args: &[String]) -> Out {
         match args.first() {
             Some(k) => Out::ok(format!("{}\n", self.prop(k))),
@@ -725,6 +801,9 @@ impl Device {
             let text = text.clone();
             return Some(Out::ok(match args.first().map(String::as_str) {
                 Some("meminfo") if args.len() == 1 => self.without_stopped_processes(&text),
+                Some("activity") if args.len() == 2 && args[1] == "settings" => {
+                    self.render_activity_settings(&text)
+                }
                 _ => text,
             }));
         }
@@ -734,13 +813,71 @@ impl Device {
             "usagestats" => self.usagestats(clock),
             // AOSP's default, served only for a profile with no capture, so a
             // generated profile never writes it out as if the device said it.
-            "activity" if args.len() == 2 && args[1] == "settings" => {
-                "ACTIVITY MANAGER SETTINGS (dumpsys activity settings) activity_manager_constants:\n  max_cached_processes=32\n\n  CUR_MAX_CACHED_PROCESSES=32\n  CUR_MAX_EMPTY_PROCESSES=16\n".into()
-            }
+            "activity" if args.len() == 2 && args[1] == "settings" => self.render_activity_settings(
+                "ACTIVITY MANAGER SETTINGS (dumpsys activity settings) activity_manager_constants:\n  max_cached_processes=32\n  power_check_interval=300000\n  power_check_max_cpu_1=25\n  power_check_max_cpu_2=25\n  power_check_max_cpu_3=10\n  power_check_max_cpu_4=2\n  service_restart_duration=1000\n  service_min_restart_time_between=10000\n\n  CUR_MAX_CACHED_PROCESSES=32\n  CUR_MAX_EMPTY_PROCESSES=16\nCachedAppOptimizer settings\n  use_compaction=false\n",
+            ),
             // Synthetic: see `webview_update`.
             "webviewupdate" if args.len() == 1 => self.webview_update(),
             _ => return None,
         }))
+    }
+
+    /// Overlay live `device_config` and `activity_manager_constants` changes
+    /// onto `dumpsys activity settings` while continuing to ignore
+    /// `global.background_process_limit` (#99).
+    fn render_activity_settings(&self, base: &str) -> String {
+        let cap_override = self
+            .device_config
+            .get("activity_manager")
+            .and_then(|ns| ns.get("max_cached_processes"))
+            .and_then(|v| v.parse::<u32>().ok());
+        let compaction_override = self
+            .device_config
+            .get("activity_manager")
+            .and_then(|ns| ns.get("use_compaction"))
+            .filter(|v| matches!(v.as_str(), "true" | "false"))
+            .cloned();
+        let am_constants: BTreeMap<String, String> = self
+            .settings
+            .get("global")
+            .and_then(|ns| ns.get("activity_manager_constants"))
+            .map(|raw| {
+                crate::engine::tuning::parse_constants_list(raw)
+                    .into_iter()
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let mut out = String::new();
+        for line in base.lines() {
+            let indent_len = line.len() - line.trim_start().len();
+            let indent = &line[..indent_len];
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("CUR_MAX_CACHED_PROCESSES=") {
+                if let Some(cap) = cap_override {
+                    out.push_str(&format!("{indent}CUR_MAX_CACHED_PROCESSES={cap}\n"));
+                    continue;
+                }
+            } else if trimmed.starts_with("max_cached_processes=") {
+                if let Some(cap) = cap_override {
+                    out.push_str(&format!("{indent}max_cached_processes={cap}\n"));
+                    continue;
+                }
+            } else if trimmed.starts_with("use_compaction=") {
+                if let Some(ref comp) = compaction_override {
+                    out.push_str(&format!("{indent}use_compaction={comp}\n"));
+                    continue;
+                }
+            } else if let Some((k, _)) = trimmed.split_once('=') {
+                if let Some(val) = am_constants.get(k) {
+                    out.push_str(&format!("{indent}{k}={val}\n"));
+                    continue;
+                }
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
     }
 
     /// A disabled or uninstalled app has no process; drop its rows from the
@@ -1160,11 +1297,13 @@ impl DeviceShell<'_> {
             }
             "getprop" => dev.getprop(args),
             "settings" => dev.settings(args),
+            "device_config" => dev.device_config(args),
             "pm" => return dev.pm(args, self.stock),
             "cmd" => match args.first().map(String::as_str) {
                 Some("package") => return dev.pm(&args[1..], self.stock),
                 Some("role") => return dev.role(&args[1..]),
                 Some("appops") => return dev.appops(&args[1..]),
+                Some("device_config") => dev.device_config(&args[1..]),
                 _ => return None,
             },
             "appops" => return dev.appops(args),

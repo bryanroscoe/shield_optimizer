@@ -1,4 +1,5 @@
 import type { SupportInfo } from "../../../shared/support";
+import type { PerformanceTuningState } from "../../../shared/tuning";
 // Typed contract for the ATV Optimizer mobile frontend.
 // Keep in sync with v2/src/lib (desktop) and crates/core — these mirror the
 // Rust types in crates/core/src/engine/types.rs and the command return shapes.
@@ -360,6 +361,14 @@ export interface SetHomeAnyResult {
   diagnostics: string[];
 }
 
+export type {
+  CachedProcessCap,
+  TuningToggleState,
+  PerformanceTuningAction,
+  PerformanceTuningState,
+  PerformanceTuningResult,
+} from "../../../shared/tuning";
+
 // ---- Tweaks (crates/core/src/commands/tuning.rs) ----
 
 /// Every field is `"1"` / `"0"` / a raw value string, or null when unset on the
@@ -390,6 +399,7 @@ export interface TweaksState {
   screensaver_components: string | null;
   /// `secure.screensaver_enabled`: whether Daydream runs at all.
   screensaver_enabled: string | null;
+  performance?: PerformanceTuningState;
 }
 
 export interface WriteResult {

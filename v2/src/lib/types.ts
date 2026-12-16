@@ -4,6 +4,7 @@
 import type { SupportInfo } from "../../shared/support";
 import type { TemperatureReading } from "../../shared/health";
 import type { LocalNetworkStatus } from "./adb-errors";
+import type { PerformanceTuningState } from "../../shared/tuning";
 
 export type ConnectionType = "network" | "usb";
 export type DeviceStatus = "device" | "unauthorized" | "offline";
@@ -670,6 +671,14 @@ export interface RebootResult {
   message: string;
 }
 
+export type {
+  CachedProcessCap,
+  TuningToggleState,
+  PerformanceTuningAction,
+  PerformanceTuningState,
+  PerformanceTuningResult,
+} from "../../shared/tuning";
+
 export interface TweaksState {
   hdmi_control_enabled: string | null;
   hdmi_control_auto_wakeup_enabled: string | null;
@@ -697,6 +706,7 @@ export interface TweaksState {
   /// component with this still on can fall back to a framework/vendor
   /// default, so "None" has to turn this off too.
   screensaver_enabled: string | null;
+  performance?: PerformanceTuningState;
 }
 
 export type SettingNamespace = "global" | "secure" | "system";
