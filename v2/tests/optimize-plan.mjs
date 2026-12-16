@@ -197,14 +197,15 @@ async function main() {
     server = await createServer({ root: V2, server: { host: "127.0.0.1", port: await freePort(), strictPort: true, hmr: false } });
     await server.listen();
     const catalog = JSON.parse(await readFile(join(V2, "crates/core/data/app-lists/common.json"), "utf8"));
-    const { recommendation, effectiveMethod, canOfferUninstall } = await server.ssrLoadModule("/src/lib/recommendation.ts");
+    const { recommendation, effectiveMethod, canOfferUninstall, canOfferStoreUninstall, isReinstallable, sideloadSource } = await server.ssrLoadModule("/src/lib/recommendation.ts");
     for (const record of reviewed) {
       const entry = catalog.find((app) => app.package === record.package);
       assert.ok(entry, record.package);
       assert.equal(entry.default_optimize, false);
       assert.equal(entry.default_restore, false);
       assert.equal(effectiveMethod(entry), "disable");
-      assert.equal(canOfferUninstall(entry), true);
+      const expectUninstall = isReinstallable(entry) || sideloadSource(entry.package) !== null;
+      assert.equal(canOfferUninstall(entry), expectUninstall, record.package);
       const safety = { status: "ready", verdict: { kind: "caution", source: "reviewed_catalog", reason: entry.optimize_description } };
       for (const state of ["enabled", "disabled", "missing"]) {
         const result = recommendation(entry, state, safety);
@@ -215,6 +216,11 @@ async function main() {
         }
       }
     }
+    const mobiOffice = catalog.find((app) => app.package === "com.mobisystems.office");
+    assert.ok(mobiOffice, "com.mobisystems.office in common.json");
+    assert.equal(mobiOffice.play_store, false);
+    assert.equal(canOfferUninstall(mobiOffice), false);
+    assert.equal(canOfferStoreUninstall(mobiOffice), false);
     console.log(`Reviewed catalog state checks passed: ${reviewed.length * 3} enabled/disabled/missing cases.`);
     const { suggestedMethod, installSource, uninstallOutcome } = await server.ssrLoadModule("/src/lib/recommendation.ts");
     for (const pkg of ["com.att.tv", "com.google.android.tv", "com.disney.datg.videoplatforms.android.watchdc"]) {
