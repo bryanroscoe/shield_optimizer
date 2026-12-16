@@ -343,7 +343,7 @@ class SerialResolveQueueTest {
   @Test fun remoteRowsNeverCountAsAdbOrLeakIntoAdbSnapshot() {
     val results = DiscoveredServices()
     val remoteKey = ServiceKey("Living Room", REMOTE_SERVICE_TYPE)
-    val remoteTv = discoveredRemoteTv(" Living Room ", REMOTE_SERVICE_TYPE, 6466, listOf(ip("192.168.1.50")), emptySet())
+    val remoteTv = discoveredRemoteTv(" Living Room ", REMOTE_SERVICE_TYPE, 6466, listOf(InetAddress.getByName("192.168.1.50")), emptySet())
     assertNotNull(remoteTv)
     results.upsert(remoteKey, DiscoveredAdbDevice(remoteTv!!.name, remoteTv.host, remoteTv.port, remoteTv.service))
     assertEquals(0, results.count())
