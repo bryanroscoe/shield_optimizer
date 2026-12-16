@@ -255,7 +255,7 @@
 {#snippet snapshotHelp()}
   <HelpSheet title="What snapshots include">
     <p>A snapshot records disabled and absent apps, your Home app and display, audio, HDMI-CEC and screensaver settings. Use it to set this TV up the same way again, for example after a factory reset.</p>
-    <p>Restoring disables the apps it recorded as disabled, with no per-app choice, and never re-enables or reinstalls apps. Recorded absent apps are skipped because this TV's hardware ID isn't verified against the snapshot.</p>
+    <p>Restoring disables the apps it recorded as disabled, with no per-app choice, and never re-enables or reinstalls apps. Recorded absent apps are skipped because this TV's hardware ID isn't verified against the snapshot. Fire OS launcher accessibility settings aren't stored in snapshots; turn them on again from Launcher after restoring.</p>
   </HelpSheet>
 {/snippet}
 

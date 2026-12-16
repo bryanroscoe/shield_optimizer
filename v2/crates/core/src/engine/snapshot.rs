@@ -807,6 +807,34 @@ mod tests {
         assert!(is_tracked_setting("secure.screensaver_enabled"));
         assert!(!is_tracked_setting("system.screensaver_enabled"));
         assert!(!is_tracked_setting("screensaver_enabled"));
+        // Fire OS accessibility settings are intentionally never captured,
+        // written, or deleted by snapshots: restoring them would grant
+        // screen-reading access without fresh consent.
+        assert!(!is_tracked_setting("secure.enabled_accessibility_services"));
+        assert!(!is_tracked_setting("secure.accessibility_enabled"));
+        for key in [
+            "secure.enabled_accessibility_services",
+            "secure.accessibility_enabled",
+        ] {
+            let mut snap = sample_snapshot();
+            snap.settings.insert(key.into(), "1".into());
+            let plan = compute_apply_plan(
+                &snap,
+                &ApplyPlanInputs {
+                    target_device_type: DeviceType::GoogleTv,
+                    currently_disabled: &[],
+                    currently_installed: &[],
+                    current_settings: &BTreeMap::new(),
+                    current_launcher: None,
+                    home_handlers: None,
+                    launchers: &LauncherCatalog::default(),
+                    catalog: &[],
+                },
+            );
+            assert!(!plan.settings_to_write.contains_key(key));
+            assert!(!plan.settings_to_delete.contains(&key.to_string()));
+            assert!(plan.settings_refused.contains(&key.to_string()));
+        }
     }
 
     #[test]

@@ -468,10 +468,12 @@ impl World {
                 Reply::Out(Out::ok(format!("{local}: 1 file pushed, 0 skipped.\n")))
             }
             ["pull", remote, local] => {
-                let body = self
-                    .devices
-                    .get(&serial)
-                    .and_then(|d| d.files.get(*remote).cloned());
+                let body: Option<Vec<u8>> = self.devices.get(&serial).and_then(|d| {
+                    d.binary_files
+                        .get(*remote)
+                        .cloned()
+                        .or_else(|| d.files.get(*remote).map(|s| s.as_bytes().to_vec()))
+                });
                 match body {
                     Some(body) => {
                         let path = std::path::Path::new(local);

@@ -38,7 +38,7 @@
   import { sendTelemetry } from "../lib/api";
   import { recordAction } from "../../../shared/telemetry";
   import { destructiveWarning } from "../../../shared/support";
-  import { dismissHomeOffer, homeOfferDismissed, onStockHome } from "../../../shared/home-screen-offer";
+  import { dismissHomeOffer, homeOfferDismissed, onStockHome, resolveHomeOffer } from "../../../shared/home-screen-offer";
   import CleanYourTvListCard from "../../../shared/components/CleanYourTvListCard.svelte";
   import {
     activeLists,
@@ -100,6 +100,7 @@
   /// quiet link to Launcher. Dismissing it is remembered by hardware id; a TV
   /// without one keeps it hidden until this screen closes.
   let homeOffer = $state(false);
+  let homeOfferFireOs = $state(false);
   let homeOfferHidden = $state(false);
   let homeOfferRequest = 0;
   let snapshotSaving = $state(false);
@@ -686,11 +687,13 @@
     snapshotResult = null;
     ++homeOfferRequest;
     homeOffer = false;
+    homeOfferFireOs = false;
   }
 
   async function checkHomeOffer(serial: string, generation: number) {
     const request = ++homeOfferRequest;
     homeOffer = false;
+    homeOfferFireOs = false;
     const id = hardwareId;
     let dismissed = false;
     try {
@@ -702,7 +705,12 @@
     try {
       const [rows, current] = await Promise.all([api.listLaunchers(serial), api.currentLauncher(serial)]);
       if (request !== homeOfferRequest || !sessionCurrent(serial, generation) || hardwareId !== id) return;
-      homeOffer = onStockHome(rows, current?.package) === true;
+      if (onStockHome(rows, current?.package) !== true) return;
+      const fireOs = await api.fireOsLauncherStatus(serial).catch(() => null);
+      if (request !== homeOfferRequest || !sessionCurrent(serial, generation) || hardwareId !== id) return;
+      const verdict = resolveHomeOffer(rows, current?.package, fireOs);
+      homeOffer = verdict.show;
+      homeOfferFireOs = verdict.fireOs;
     } catch {
       // An unreadable Home app claims nothing, so there is no link.
     }
@@ -1334,8 +1342,8 @@
       {#if mode === "optimize" && homeOffer}
         <div class="home-offer" role="status">
           <span class="msr" aria-hidden="true">home</span>
-          <span class="home-offer-text">Still on the stock home screen.</span>
-          <button class="home-offer-link" onclick={() => navigate("launcher")}>Get a better home screen</button>
+          <span class="home-offer-text">{homeOfferFireOs ? "Still on Amazon's home screen." : "Still on the stock home screen."}</span>
+          <button class="home-offer-link" onclick={() => navigate("launcher")}>Switch home screen</button>
           <button class="home-offer-dismiss" onclick={dismissHome}>Dismiss</button>
         </div>
       {/if}

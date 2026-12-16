@@ -215,29 +215,37 @@ of being labeled "ADB not found".
 - **Fire OS launcher switching (#499, untested on Fire TV hardware).** Pure Fire OS detection
   (`engine/detection.rs`: `fire_os_evidence`) counts a model starting `AFT` or
   `com.amazon.tv.launcher` installed; maker `Amazon` alone is not evidence (Fire tablets and
-  Echo devices are Amazon-made). Unreadable properties or a failed package read return
-  `Unknown`, never `NotFireOs`. Telemetry keeps its own stricter `is_fire_tv` (maker Amazon AND
-  model `AFT*`). `launchers.json` carries a `fire_os` block (currently Projectivy only) with its
-  exact accessibility service component, pinned APK signing certificate SHA-256 digest(s), and
+  Echo devices are Amazon-made). Unreadable properties or a failed/empty package read return
+  `Unknown`, never `NotFireOs`. When Fire OS detection fails or returns `Unknown`, both apps
+  show a Retry notice and withhold Play Store / stock-disable / Advanced launcher controls until
+  detection succeeds. Telemetry keeps its own stricter `is_fire_tv` (maker Amazon AND model
+  `AFT*`). `launchers.json` carries a `fire_os` block (currently Projectivy only) with its exact
+  accessibility service component, pinned APK signing certificate SHA-256 digest(s), and
   official release page URL. The app never downloads APKs itself: the user picks the APK,
-  `engine/apk_verify.rs` verifies both `AndroidManifest.xml` package id and APK Signature Scheme
-  v2/v3 signatures against the pinned certificate digest (tested against the real Projectivy
-  certificate) before sideloading (`install_verified_launcher_apk`); desktop copies the picked
-  file to an app-private temp file, verifies and installs that copy. Amazon's stock launcher
-  (`com.amazon.tv.launcher`) and core Fire OS packages (`com.amazon.tv.settings.v2`,
-  `com.amazon.firehomestarter`, `com.amazon.tv.ime`, `com.amazon.webview.chromium`) are on
-  `NEVER_DISABLE`. `enable_fire_os_launcher` refuses unless the TV reports Fire OS, appends only
-  the catalogued component to `enabled_accessibility_services` (preserving existing services),
-  records (by verified hardware id, else in memory) that it is turning `accessibility_enabled`
-  on before setting it to 1, and reads both back; any failure after the writes rolls both
-  settings back and clears that record only once the rollback reads back confirmed.
-  `disable_fire_os_launcher` removes only that component and restores `accessibility_enabled 0`
-  only when we turned it on, no other services remain, and none of the system accessibility
-  features that rely on it (magnification, color correction, inversion, high-contrast text,
-  captions, the accessibility shortcut) reads on or unreadable. Both apps show "couldn't read"
-  with Retry, and keep the free Turn off, when the accessibility settings can't be read. Fire
-  TV stays `not_supported` in `device-support.json` until hardware evidence exists. Snapshots
-  do not capture or restore accessibility settings.
+  `engine/apk_verify.rs` verifies every present APK Signature Scheme block (v2, v3, v3.1;
+  duplicate scheme IDs are rejected) against the pinned certificate digest **before** lazily
+  parsing `AndroidManifest.xml` for the package ID (bounded pre-copy staging on desktop and
+  single-file 512 MiB `launcher_apk` SAF import on mobile; desktop sweeps abandoned staging
+  files at startup). Before enabling, `enable_fire_os_launcher` also pulls `base.apk` from the
+  TV via `pm path` and runs the same signature/package check so a repackaged sideload cannot
+  receive an accessibility grant. Amazon's stock launcher (`com.amazon.tv.launcher`) and core
+  Fire OS packages (`com.amazon.tv.settings.v2`, `com.amazon.firehomestarter`,
+  `com.amazon.tv.ime`, `com.amazon.webview.chromium`) are on `NEVER_DISABLE`. Fire OS enable
+  and undo serialize per TV (`fire_os_mutation_lock`), persist `accessibility_enabled`
+  ownership exclusively under verified hardware IDs (never an IP/transport address), fail
+  closed if the tracking file is corrupt/unwritable, re-read live services on rollback so
+  intervening services are preserved, re-disable the package on rollback if enable ran
+  `pm enable`, and expose `registered_launchers` and `restore_pending_launchers` alongside
+  `active_launcher` so registered-but-inactive and pending-global-restore states always offer a
+  free **Turn off** / **Finish undo** action. `disable_fire_os_launcher` removes only the
+  launcher component, skips redundant writes when already absent, permits component-only
+  removal even when `accessibility_enabled` is unreadable or the TV has no verified hardware
+  ID, and restores `accessibility_enabled 0` only when we turned it on for that verified
+  hardware ID, no other services remain, and none of the system accessibility features
+  (magnification, color correction, inversion, high-contrast text, captions, accessibility
+  shortcut + target) reads on or unreadable. Fire TV stays `not_supported` in
+  `device-support.json` until hardware evidence exists. Snapshots never capture or restore
+  accessibility settings and skip ordinary Home switching on confirmed Fire OS targets.
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).

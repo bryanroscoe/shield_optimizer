@@ -189,7 +189,7 @@ const fireTvDevice: Device = {
   },
   support: {
     tier: "not_supported",
-    note: "Fire OS blocks some changes; launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware.",
+    note: "Fire OS blocks some changes, including disabling Amazon's launcher.",
   },
 };
 
@@ -1258,32 +1258,85 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       // it once the package has been split off — not the whole component.
       return { package: "com.spocky.projengmenu", activity: ".MainActivity" };
     case "fire_os_launcher_status":
+      if (demoFlag("fireOsUnknown")) {
+        return {
+          fire_os: "unknown",
+          active_launcher: null,
+          registered_launchers: [],
+          restore_pending_launchers: [],
+          accessibility_enabled: null,
+          enabled_services: [],
+          settings_readable: false,
+          services_readable: false,
+          enabled_readable: false,
+        };
+      }
       // `fireOsSettingsUnreadable`: Fire OS, but the accessibility settings
       // couldn't be read.
       if (String(args.serial ?? "") === fireTvDevice.serial && demoFlag("fireOsSettingsUnreadable")) {
         return {
           fire_os: "fire_os",
           active_launcher: null,
+          registered_launchers: [],
+          restore_pending_launchers: [],
           accessibility_enabled: null,
           enabled_services: [],
           settings_readable: false,
+          services_readable: false,
+          enabled_readable: false,
+        };
+      }
+      // `fireOsRegisteredInactive`: component registered while accessibility_enabled=0.
+      if (String(args.serial ?? "") === fireTvDevice.serial && demoFlag("fireOsRegisteredInactive")) {
+        return {
+          fire_os: "fire_os",
+          active_launcher: null,
+          registered_launchers: ["com.spocky.projengmenu"],
+          restore_pending_launchers: [],
+          accessibility_enabled: false,
+          enabled_services: [PROJECTIVY_FIRE_OS.accessibility_service],
+          settings_readable: true,
+          services_readable: true,
+          enabled_readable: true,
+        };
+      }
+      // `fireOsRestorePending`: component already gone, accessibility_enabled still 1.
+      if (String(args.serial ?? "") === fireTvDevice.serial && demoFlag("fireOsRestorePending")) {
+        return {
+          fire_os: "fire_os",
+          active_launcher: null,
+          registered_launchers: [],
+          restore_pending_launchers: ["com.spocky.projengmenu"],
+          accessibility_enabled: true,
+          enabled_services: [],
+          settings_readable: true,
+          services_readable: true,
+          enabled_readable: true,
         };
       }
       if (String(args.serial ?? "") === fireTvDevice.serial) {
         return {
           fire_os: "fire_os",
           active_launcher: fireTvActiveLauncher,
+          registered_launchers: fireTvActiveLauncher ? [fireTvActiveLauncher] : [],
+          restore_pending_launchers: [],
           accessibility_enabled: fireTvActiveLauncher !== null,
           enabled_services: fireTvActiveLauncher ? [PROJECTIVY_FIRE_OS.accessibility_service] : [],
           settings_readable: true,
+          services_readable: true,
+          enabled_readable: true,
         };
       }
       return {
         fire_os: "not_fire_os",
         active_launcher: null,
+        registered_launchers: [],
+        restore_pending_launchers: [],
         accessibility_enabled: null,
         enabled_services: [],
         settings_readable: false,
+        services_readable: false,
+        enabled_readable: false,
       };
     case "enable_fire_os_launcher": {
       const pkg = String(args.package ?? "");
@@ -1605,8 +1658,13 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         still_advertised: false,
         message: `Disconnected ${String(args.serial)}.`,
       };
-    case "plugin:dialog|open":
-      return demoValue("openPath") ?? "/Users/demo/Downloads/ProjectivyLauncher-4.74-c101-xda-release.apk";
+    case "plugin:dialog|open": {
+      const override = demoValue("openPath");
+      if (override !== null) return override;
+      const options = (args.options ?? args) as { directory?: boolean } | undefined;
+      if (options?.directory) return "/Users/demo/Downloads";
+      return "/Users/demo/Downloads/ProjectivyLauncher-4.74-c101-xda-release.apk";
+    }
     case "plugin:dialog|save":
       // The save dialog picks a fixed path; Cancel is a stored null.
       return demoValue("savePath") ?? "/Users/demo/Downloads/app-report.json";
@@ -1617,7 +1675,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return null;
     }
     case "list_launchable_apps":
-      // What the Remote's Apps key lists: named where the catalog knows the
+      // What the Remote's Open app picker lists: named where the catalog knows the
       // app, one sideload the lists don't know, and a phone-only app.
       return [
         { package: "com.amazon.amazonvideo.livingroom", name: "Amazon Prime Video", tv: true },

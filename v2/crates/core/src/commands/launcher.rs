@@ -8,9 +8,10 @@ use crate::engine::{
     fire_os_evidence, format_accessibility_services, is_last_enabled_home_handler,
     is_valid_component_name, is_valid_package_name, launcher_rows, paired_transient_holders,
     parse_accessibility_enabled, parse_accessibility_services, pick_current_home,
-    remove_accessibility_service, should_restore_accessibility_disabled, system_accessibility_use,
-    ActiveRoles, DeviceProperties, FireOsEvidence, HomeReading, LauncherStatus,
-    SystemAccessibilityUse, SYSTEM_ACCESSIBILITY_FEATURES,
+    registered_fire_os_launchers, remove_accessibility_service,
+    should_restore_accessibility_disabled, system_accessibility_use, ActiveRoles, DeviceProperties,
+    FireOsEvidence, HomeReading, LauncherCatalog, LauncherStatus, SystemAccessibilityUse,
+    ACCESSIBILITY_SHORTCUT_TARGET_KEY, SYSTEM_ACCESSIBILITY_FEATURES,
 };
 use crate::license::Feature;
 
@@ -2373,14 +2374,19 @@ pub async fn channel_provider_disabled(
 // Fire OS launcher support: APK verification + accessibility-service switch
 // ---------------------------------------------------------------------------
 
-/// Hard cap on the size of a user-picked launcher APK before we inspect it.
-const MAX_LAUNCHER_APK_BYTES: u64 = 512 * 1024 * 1024;
+/// Hard cap on the size of a launcher APK before we stage or inspect it.
+/// Shared by core verification, desktop staging, and mobile picker caps.
+pub const MAX_LAUNCHER_APK_BYTES: u64 = 512 * 1024 * 1024;
 /// Cap on reading a ZIP Central Directory into memory.
 const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Verify a user-picked APK file against `expected_package` and the pinned
-/// `allowed_signers` SHA-256 certificate digests using bounded reads and
-/// 1 MiB streaming chunks.
+/// Verify a user-picked or pulled APK file against `expected_package` and the
+/// pinned `allowed_signers` SHA-256 certificate digests using bounded reads
+/// and 1 MiB streaming chunks.
+///
+/// Cryptographic signature verification runs BEFORE reading, inflating, or
+/// parsing `AndroidManifest.xml`, so unverified/crafted manifests are never
+/// decompressed or parsed.
 pub fn verify_launcher_apk_file(
     path: &std::path::Path,
     expected_package: &str,
@@ -2413,7 +2419,7 @@ pub fn verify_launcher_apk_file(
         ));
     }
 
-    let tail_len = file_len.min(EOCD_SEARCH_BYTES) as usize;
+    let tail_len = file_len.min(EOCD_SEARCH_BYTES + 20) as usize;
     let tail_start = file_len - tail_len as u64;
     file.seek(SeekFrom::Start(tail_start))
         .map_err(|e| ApkVerifyError::InvalidApk(format!("seek failed: {e}")))?;
@@ -2443,6 +2449,42 @@ pub fn verify_launcher_apk_file(
         .map_err(|e| ApkVerifyError::InvalidApk(format!("read signing block: {e}")))?;
     let signers = parse_signing_block_signers(&signing_block)?;
 
+    // 1. Stream the three v2/v3 signed sections in 1 MiB chunks and verify
+    //    every present scheme's signatures against `allowed_signers` FIRST.
+    let mut hasher = ChunkedDigestBuilder::new();
+    let mut chunk_buf = vec![0u8; V2_CHUNK_BYTES];
+    let mut feed_range = |start: u64, end: u64| -> Result<(), ApkVerifyError> {
+        file.seek(SeekFrom::Start(start))
+            .map_err(|e| ApkVerifyError::InvalidApk(format!("seek section: {e}")))?;
+        let mut remaining = end
+            .checked_sub(start)
+            .ok_or_else(|| ApkVerifyError::InvalidApk("invalid APK section range".into()))?;
+        while remaining > 0 {
+            let take = (remaining as usize).min(V2_CHUNK_BYTES);
+            file.read_exact(&mut chunk_buf[..take])
+                .map_err(|e| ApkVerifyError::InvalidApk(format!("read section: {e}")))?;
+            hasher.feed_chunk(&chunk_buf[..take]);
+            remaining -= take as u64;
+        }
+        Ok(())
+    };
+    feed_range(0, layout.signing_block_offset)?;
+    feed_range(cd_offset, eocd_offset)?;
+
+    let eocd_rel = (eocd_offset - tail_start) as usize;
+    let eocd_patched = patch_eocd_for_v2_digest(&tail[eocd_rel..], layout.signing_block_offset)?;
+    hasher.feed_section(&eocd_patched);
+    let content_digests = hasher.finalize();
+
+    let signer_sha256 = verify_signers(
+        &signers,
+        &content_digests,
+        expected_package,
+        allowed_signers,
+    )?;
+
+    // 2. Only once the APK's cryptographic signature is verified, read the
+    //    signed Central Directory and verify AndroidManifest.xml's package id.
     if cd_size > MAX_CENTRAL_DIRECTORY_BYTES {
         return Err(ApkVerifyError::InvalidApk(
             "ZIP central directory is unexpectedly large".into(),
@@ -2503,39 +2545,6 @@ pub fn verify_launcher_apk_file(
         });
     }
 
-    // Stream the three v2/v3 signed sections in 1 MiB chunks.
-    let mut hasher = ChunkedDigestBuilder::new();
-    let mut chunk_buf = vec![0u8; V2_CHUNK_BYTES];
-    let mut feed_range = |start: u64, end: u64| -> Result<(), ApkVerifyError> {
-        file.seek(SeekFrom::Start(start))
-            .map_err(|e| ApkVerifyError::InvalidApk(format!("seek section: {e}")))?;
-        let mut remaining = end
-            .checked_sub(start)
-            .ok_or_else(|| ApkVerifyError::InvalidApk("invalid APK section range".into()))?;
-        while remaining > 0 {
-            let take = (remaining as usize).min(V2_CHUNK_BYTES);
-            file.read_exact(&mut chunk_buf[..take])
-                .map_err(|e| ApkVerifyError::InvalidApk(format!("read section: {e}")))?;
-            hasher.feed_chunk(&chunk_buf[..take]);
-            remaining -= take as u64;
-        }
-        Ok(())
-    };
-    feed_range(0, layout.signing_block_offset)?;
-    feed_range(cd_offset, eocd_offset)?;
-
-    let eocd_rel = (eocd_offset - tail_start) as usize;
-    let eocd_patched = patch_eocd_for_v2_digest(&tail[eocd_rel..], layout.signing_block_offset)?;
-    hasher.feed_section(&eocd_patched);
-    let content_digests = hasher.finalize();
-
-    let signer_sha256 = verify_signers(
-        &signers,
-        &content_digests,
-        expected_package,
-        allowed_signers,
-    )?;
-
     Ok(VerifiedApk {
         package: actual_package,
         signer_sha256,
@@ -2559,6 +2568,161 @@ pub fn verify_catalog_launcher_apk(
     verify_launcher_apk_file(path, package, &fire_os.apk_signer_sha256).map_err(|e| e.to_string())
 }
 
+/// Per-serial async lock serializing Fire OS accessibility mutations so
+/// concurrent Enable/Turn-off requests against the same TV cannot interleave.
+fn fire_os_mutation_lock(serial: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let map = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(
+        guard
+            .entry(serial.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+    )
+}
+
+fn quote_single(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Pull the already-installed `base.apk` for `package` from the TV into a
+/// private staging file and verify its package id and v2/v3/v3.1 signing
+/// certificate against `allowed_signers` before granting accessibility access.
+async fn verify_installed_launcher_apk(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    data_dir: &std::path::Path,
+    package: &str,
+    launcher_name: &str,
+    allowed_signers: &[String],
+    diagnostics: &mut Vec<String>,
+) -> Result<(), String> {
+    use crate::engine::install_outcome::{parse_pm_paths, pm_path_failed};
+
+    let path_out = adb
+        .shell(serial, &format!("pm path {package}"))
+        .await
+        .map_err(|e| {
+            format!(
+                "Couldn't check the installed copy of {launcher_name} ({e}). Nothing was changed."
+            )
+        })?;
+    if pm_path_failed(path_out.exit_code, &path_out.stdout, &path_out.stderr) {
+        diagnostics.push(format!(
+            "pm path {package} -> {}",
+            path_out.combined().trim()
+        ));
+        return Err(format!(
+            "Couldn't locate the installed APK for {launcher_name}. Nothing was changed."
+        ));
+    }
+    let remotes = parse_pm_paths(&path_out.stdout).map_err(|e| {
+        diagnostics.push(format!("pm path parse -> {e}"));
+        format!("Couldn't verify the installed copy of {launcher_name}: {e}. Nothing was changed.")
+    })?;
+    let Some(remote_apk) = remotes
+        .iter()
+        .find(|p| p.ends_with("/base.apk"))
+        .or_else(|| remotes.first())
+    else {
+        return Err(format!(
+            "Couldn't find an installed APK path for {launcher_name}. Nothing was changed."
+        ));
+    };
+
+    let staging_dir = data_dir.join("sideload-staging");
+    let staged = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&staging_dir)?;
+        tempfile::Builder::new()
+            .prefix("installed-verify-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+    })
+    .await
+    .map_err(|e| format!("Couldn't prepare APK verification staging: {e}. Nothing was changed."))?
+    .map_err(|e| format!("Couldn't prepare APK verification staging: {e}. Nothing was changed."))?;
+
+    match adb
+        .pull_limited(serial, remote_apk, staged.path(), MAX_LAUNCHER_APK_BYTES)
+        .await
+    {
+        Ok(()) => {}
+        Err(crate::adb::AdbError::Unsupported { .. }) => {
+            // Subprocess / simulator fallback: bound the remote file before pulling.
+            let stat_out = adb
+                .shell(serial, &format!("stat -c %s {}", quote_single(remote_apk)))
+                .await
+                .map_err(|e| {
+                    format!(
+                        "Couldn't check the installed APK size for {launcher_name} ({e}). Nothing was changed."
+                    )
+                })?;
+            let remote_size: u64 = stat_out
+                .stdout
+                .trim()
+                .lines()
+                .next()
+                .and_then(|l| l.trim().parse().ok())
+                .ok_or_else(|| {
+                    format!(
+                        "Couldn't read the installed APK size for {launcher_name}. Nothing was changed."
+                    )
+                })?;
+            if remote_size > MAX_LAUNCHER_APK_BYTES {
+                return Err(format!(
+                    "The installed APK for {launcher_name} exceeds the 512 MiB verification limit. Nothing was changed."
+                ));
+            }
+            let local_str = staged.path().to_string_lossy().into_owned();
+            adb.raw_transfer(&["-s", serial, "pull", remote_apk, &local_str])
+                .await
+                .map_err(|e| {
+                    diagnostics.push(format!("pull {remote_apk} -> {e}"));
+                    format!(
+                        "Couldn't read the installed APK for {launcher_name} to verify its signature ({e}). Nothing was changed."
+                    )
+                })?;
+        }
+        Err(e) => {
+            diagnostics.push(format!("pull_limited {remote_apk} -> {e}"));
+            return Err(format!(
+                "Couldn't read the installed APK for {launcher_name} to verify its signature ({e}). Nothing was changed."
+            ));
+        }
+    }
+
+    let verify_path = staged.path().to_path_buf();
+    let verify_pkg = package.to_string();
+    let pins = allowed_signers.to_vec();
+    let verified = tokio::task::spawn_blocking(move || {
+        verify_launcher_apk_file(&verify_path, &verify_pkg, &pins)
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}. Nothing was changed."))?;
+    // Delete staged copy immediately after verification.
+    drop(staged);
+
+    match verified {
+        Ok(v) => {
+            diagnostics.push(format!(
+                "verified installed {package} APK signer {}",
+                &v.signer_sha256[..12]
+            ));
+            Ok(())
+        }
+        Err(err) => {
+            diagnostics.push(format!("installed APK verification failed: {err}"));
+            Err(format!(
+                "The copy of {launcher_name} installed on this TV didn't pass signature \
+                 verification ({err}) Uninstall it and install the official APK with Install APK \
+                 before turning on its accessibility service."
+            ))
+        }
+    }
+}
+
 const READ_ACCESSIBILITY_SERVICES: &str = "settings get secure enabled_accessibility_services";
 const FIRE_OS_ENABLE_PREFLIGHT: [&str; 7] = [
     super::LIST_PACKAGES,
@@ -2578,7 +2742,20 @@ pub struct FireOsLauncherStatus {
     /// Pure Fire OS detection verdict: `"fire_os"`, `"not_fire_os"`, or `"unknown"`.
     pub fire_os: FireOsEvidence,
     /// Catalog launcher currently active via its accessibility service, if any.
+    /// Requires the package to be installed and enabled, its component
+    /// registered, and `accessibility_enabled == Some(true)`.
     pub active_launcher: Option<String>,
+    /// Catalog launchers whose Fire OS accessibility component is present in
+    /// `enabled_accessibility_services`, regardless of `accessibility_enabled`
+    /// or whether the package is currently installed/enabled. Keeps free Turn
+    /// off reachable for registered-but-inactive or residual registrations.
+    pub registered_launchers: Vec<String>,
+    /// Catalog launchers for which ATV Optimizer recorded turning
+    /// `accessibility_enabled` on for this verified TV, whose component is
+    /// already removed while `accessibility_enabled` is still on (for example,
+    /// after a partial rollback or when a system feature held it on). Keeps a
+    /// free Finish undo action reachable.
+    pub restore_pending_launchers: Vec<String>,
     /// Current `settings secure accessibility_enabled` (`None` when unreadable
     /// or not queried on non-Fire OS devices).
     pub accessibility_enabled: Option<bool>,
@@ -2586,6 +2763,10 @@ pub struct FireOsLauncherStatus {
     pub enabled_services: Vec<String>,
     /// True when both accessibility settings were read and parsed cleanly.
     pub settings_readable: bool,
+    /// True when `enabled_accessibility_services` was read and parsed cleanly.
+    pub services_readable: bool,
+    /// True when `accessibility_enabled` was read and parsed cleanly.
+    pub enabled_readable: bool,
 }
 
 /// Result of enabling or turning off a Fire OS launcher's accessibility
@@ -2603,7 +2784,7 @@ pub struct FireOsLauncherActionResult {
 /// `fire_os_launcher_status` — report whether the connected device is Fire OS
 /// (pure evidence from props + installed packages; unreadable stays `unknown`)
 /// and, when it is Fire OS, which catalog launcher's accessibility service is
-/// active.
+/// active, registered, or awaiting undo completion.
 #[tauri::command]
 pub async fn fire_os_launcher_status(
     state: State<'_, AppState>,
@@ -2616,16 +2797,26 @@ pub async fn fire_os_launcher_status_impl(
     state: &AppState,
     serial: &str,
 ) -> Result<FireOsLauncherStatus, String> {
+    fire_os_launcher_status_with_catalog(state, serial, launchers()).await
+}
+
+async fn fire_os_launcher_status_with_catalog(
+    state: &AppState,
+    serial: &str,
+    catalog: &LauncherCatalog,
+) -> Result<FireOsLauncherStatus, String> {
     let adb = state.adb_snapshot().await;
     let probe = [
         "getprop ro.product.manufacturer",
         "getprop ro.product.model",
         super::LIST_PACKAGES,
+        super::LIST_DISABLED_PACKAGES,
+        HARDWARE_ID_READ,
     ];
     let out = crate::adb::shell_checked_batch(&*adb, serial, &probe)
         .await
         .map_err(|e| format!("fire_os_launcher_status probe: {e}"))?;
-    let sections = crate::adb::parse_checked_batch(&out.stdout, 3, &[])?;
+    let sections = crate::adb::parse_checked_batch(&out.stdout, 5, &[])?;
 
     let props = DeviceProperties {
         manufacturer: sections[0].trim().to_string(),
@@ -2634,8 +2825,10 @@ pub async fn fire_os_launcher_status_impl(
     };
     let props_opt = (!props.manufacturer.is_empty() || !props.model.is_empty()).then_some(&props);
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[2]);
-    // A failed package read is not an empty list: it claims nothing.
-    let packages_read = crate::adb::parse_checked_batch(&out.stdout, 3, &[2]).is_ok();
+    // A failed or empty package read is not proof of absence: an Android
+    // device never has zero installed packages.
+    let packages_read =
+        crate::adb::parse_checked_batch(&out.stdout, 5, &[2]).is_ok() && !installed_pkgs.is_empty();
     let installed_opt = packages_read.then_some(installed_pkgs.as_slice());
     let verdict = fire_os_evidence(props_opt, installed_opt);
 
@@ -2643,11 +2836,27 @@ pub async fn fire_os_launcher_status_impl(
         return Ok(FireOsLauncherStatus {
             fire_os: verdict,
             active_launcher: None,
+            registered_launchers: Vec::new(),
+            restore_pending_launchers: Vec::new(),
             accessibility_enabled: None,
             enabled_services: Vec::new(),
             settings_readable: false,
+            services_readable: false,
+            enabled_readable: false,
         });
     }
+
+    let disabled_read = crate::adb::parse_checked_batch(&out.stdout, 5, &[3]).is_ok();
+    let disabled_pkgs = if disabled_read {
+        crate::adb::parse_disabled_packages_output(&sections[3])
+    } else {
+        Vec::new()
+    };
+    let hardware_id = non_empty_trimmed(&sections[4]);
+    let device = home_tracking::TrackedDevice {
+        serial,
+        hardware_id: hardware_id.as_deref(),
+    };
 
     let settings_cmd = [READ_ACCESSIBILITY_SERVICES, READ_ACCESSIBILITY_ENABLED];
     let settings_out = match crate::adb::shell_checked_batch(&*adb, serial, &settings_cmd).await {
@@ -2656,34 +2865,56 @@ pub async fn fire_os_launcher_status_impl(
             return Ok(FireOsLauncherStatus {
                 fire_os: verdict,
                 active_launcher: None,
+                registered_launchers: Vec::new(),
+                restore_pending_launchers: Vec::new(),
                 accessibility_enabled: None,
                 enabled_services: Vec::new(),
                 settings_readable: false,
+                services_readable: false,
+                enabled_readable: false,
             });
         }
     };
-    let Ok(settings_sections) = crate::adb::parse_checked_batch(&settings_out.stdout, 2, &[0, 1])
+    let Ok(settings_sections) = crate::adb::parse_checked_batch(&settings_out.stdout, 2, &[])
     else {
         return Ok(FireOsLauncherStatus {
             fire_os: verdict,
             active_launcher: None,
+            registered_launchers: Vec::new(),
+            restore_pending_launchers: Vec::new(),
             accessibility_enabled: None,
             enabled_services: Vec::new(),
             settings_readable: false,
+            services_readable: false,
+            enabled_readable: false,
         });
     };
 
-    let parsed_services = parse_accessibility_services(&settings_sections[0]);
-    let parsed_enabled = parse_accessibility_enabled(&settings_sections[1]);
-    let (settings_readable, enabled_services, accessibility_enabled) =
-        match (parsed_services, parsed_enabled) {
-            (Some(services), Some(enabled)) => (true, services, Some(enabled)),
-            _ => (false, Vec::new(), None),
-        };
-    let active_launcher = if settings_readable {
+    let services_ok = crate::adb::parse_checked_batch(&settings_out.stdout, 2, &[0]).is_ok();
+    let enabled_ok = crate::adb::parse_checked_batch(&settings_out.stdout, 2, &[1]).is_ok();
+    let parsed_services = services_ok
+        .then(|| parse_accessibility_services(&settings_sections[0]))
+        .flatten();
+    let parsed_enabled = enabled_ok
+        .then(|| parse_accessibility_enabled(&settings_sections[1]))
+        .flatten();
+
+    let services_readable = parsed_services.is_some();
+    let enabled_readable = parsed_enabled.is_some();
+    let settings_readable = services_readable && enabled_readable;
+    let enabled_services = parsed_services.unwrap_or_default();
+    let accessibility_enabled = parsed_enabled;
+
+    let registered_launchers = if services_readable {
+        registered_fire_os_launchers(catalog, &enabled_services)
+    } else {
+        Vec::new()
+    };
+    let active_launcher = if settings_readable && packages_read && disabled_read {
         active_fire_os_launcher(
-            launchers(),
+            catalog,
             &installed_pkgs,
+            &disabled_pkgs,
             &enabled_services,
             accessibility_enabled,
         )
@@ -2691,13 +2922,146 @@ pub async fn fire_os_launcher_status_impl(
         None
     };
 
+    let restore_pending_launchers = if accessibility_enabled == Some(true) && services_readable {
+        match home_tracking::recorded_fire_os_accessibility_launchers(
+            &state.data_dir,
+            device,
+            catalog,
+        )
+        .await
+        {
+            Ok(recorded) => recorded
+                .into_iter()
+                .filter(|pkg| !registered_launchers.iter().any(|r| r == pkg))
+                .collect(),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read fire-os accessibility tracking for status");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
     Ok(FireOsLauncherStatus {
         fire_os: verdict,
         active_launcher,
+        registered_launchers,
+        restore_pending_launchers,
         accessibility_enabled,
         enabled_services,
         settings_readable,
+        services_readable,
+        enabled_readable,
     })
+}
+
+/// Write `enabled_accessibility_services`, deleting the key (with empty-put
+/// fallback) when `services` is empty.
+async fn write_accessibility_services(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    services: &[String],
+    prefix: &str,
+    diagnostics: &mut Vec<String>,
+) -> Result<(), String> {
+    if services.is_empty() {
+        let del = adb
+            .shell(
+                serial,
+                "settings delete secure enabled_accessibility_services",
+            )
+            .await;
+        if let Some(failure) = command_failure(&del) {
+            diagnostics.push(format!(
+                "{prefix}settings delete secure enabled_accessibility_services -> {failure}; trying empty put"
+            ));
+            let put_empty = adb
+                .shell(
+                    serial,
+                    "settings put secure enabled_accessibility_services ''",
+                )
+                .await;
+            if let Some(put_failure) = command_failure(&put_empty) {
+                diagnostics.push(format!(
+                    "{prefix}settings put secure enabled_accessibility_services '' -> {put_failure}"
+                ));
+                return Err(put_failure);
+            }
+            diagnostics.push(format!(
+                "{prefix}settings put secure enabled_accessibility_services '' -> ok"
+            ));
+        } else {
+            diagnostics.push(format!(
+                "{prefix}settings delete secure enabled_accessibility_services -> ok"
+            ));
+        }
+        Ok(())
+    } else {
+        let formatted = format_accessibility_services(services);
+        let put_cmd = format!("settings put secure enabled_accessibility_services '{formatted}'");
+        let put = adb.shell(serial, &put_cmd).await;
+        if let Some(failure) = command_failure(&put) {
+            diagnostics.push(format!(
+                "{prefix}settings put secure enabled_accessibility_services -> {failure}"
+            ));
+            return Err(failure);
+        }
+        diagnostics.push(format!(
+            "{prefix}settings put secure enabled_accessibility_services -> ok"
+        ));
+        Ok(())
+    }
+}
+
+/// Read all system accessibility feature keys + shortcut target in one batch,
+/// evaluating each section's exit status individually so one failed key does
+/// not discard another key's positive reading.
+async fn read_system_accessibility_use(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    diagnostics: &mut Vec<String>,
+) -> SystemAccessibilityUse {
+    let mut feature_reads: Vec<String> = SYSTEM_ACCESSIBILITY_FEATURES
+        .iter()
+        .map(|(key, _)| format!("settings get secure {key}"))
+        .collect();
+    feature_reads.push(format!(
+        "settings get secure {ACCESSIBILITY_SHORTCUT_TARGET_KEY}"
+    ));
+    let feature_cmds: Vec<&str> = feature_reads.iter().map(String::as_str).collect();
+    let total = feature_cmds.len();
+    let out = match crate::adb::shell_checked_batch(adb, serial, &feature_cmds).await {
+        Ok(o) => o,
+        Err(err) => {
+            diagnostics.push(format!("system accessibility features read failed: {err}"));
+            return system_accessibility_use(&[], None);
+        }
+    };
+    let sections = match crate::adb::parse_checked_batch(&out.stdout, total, &[]) {
+        Ok(s) => s,
+        Err(err) => {
+            diagnostics.push(format!("system accessibility features parse failed: {err}"));
+            return system_accessibility_use(&[], None);
+        }
+    };
+    let mut per_key: Vec<Option<String>> = Vec::with_capacity(total);
+    for (idx, val) in sections.into_iter().enumerate() {
+        if crate::adb::parse_checked_batch(&out.stdout, total, &[idx]).is_ok() {
+            per_key.push(Some(val));
+        } else {
+            per_key.push(None);
+        }
+    }
+    diagnostics.push(format!("system accessibility features -> {per_key:?}"));
+    let feature_vals: Vec<Option<&str>> = per_key[..SYSTEM_ACCESSIBILITY_FEATURES.len()]
+        .iter()
+        .map(|v| v.as_deref())
+        .collect();
+    let shortcut_target = per_key
+        .get(SYSTEM_ACCESSIBILITY_FEATURES.len())
+        .and_then(|v| v.as_deref());
+    system_accessibility_use(&feature_vals, shortcut_target)
 }
 
 /// `enable_fire_os_launcher` — enable a catalog custom launcher's pinned
@@ -2734,7 +3098,19 @@ pub async fn enable_fire_os_launcher_impl(
     serial: &str,
     package: &str,
 ) -> Result<FireOsLauncherActionResult, String> {
+    enable_fire_os_launcher_with_catalog(state, serial, package, launchers()).await
+}
+
+async fn enable_fire_os_launcher_with_catalog(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    catalog: &LauncherCatalog,
+) -> Result<FireOsLauncherActionResult, String> {
     state.require_pro(Feature::LauncherTakeover)?;
+    let _serial_lock = fire_os_mutation_lock(serial);
+    let _mutation_guard = _serial_lock.lock().await;
+
     let mut diagnostics = Vec::new();
     let fail = |message: String,
                 active_launcher: Option<String>,
@@ -2760,7 +3136,7 @@ pub async fn enable_fire_os_launcher_impl(
             diagnostics,
         );
     }
-    let Some(entry) = launchers().custom.iter().find(|e| e.package == package) else {
+    let Some(entry) = catalog.custom.iter().find(|e| e.package == package) else {
         return fail(
             format!("{package} is not a supported Fire OS launcher. Nothing was changed."),
             None,
@@ -2825,7 +3201,8 @@ pub async fn enable_fire_os_launcher_impl(
         ..Default::default()
     };
     let props_opt = (!props.manufacturer.is_empty() || !props.model.is_empty()).then_some(&props);
-    let evidence = fire_os_evidence(props_opt, Some(installed_pkgs.as_slice()));
+    let installed_opt = (!installed_pkgs.is_empty()).then_some(installed_pkgs.as_slice());
+    let evidence = fire_os_evidence(props_opt, installed_opt);
     if evidence != FireOsEvidence::FireOs {
         diagnostics.push(format!("fire_os evidence -> {evidence:?}"));
         return fail(
@@ -2884,12 +3261,89 @@ pub async fn enable_fire_os_launcher_impl(
         );
     };
 
+    // Verify the copy already installed on the TV against the pinned signing
+    // certificate before granting it accessibility permissions.
+    if let Err(reason) = verify_installed_launcher_apk(
+        &*adb,
+        serial,
+        &state.data_dir,
+        package,
+        &entry.name,
+        &fire_os.apk_signer_sha256,
+        &mut diagnostics,
+    )
+    .await
+    {
+        return fail(
+            reason,
+            active_fire_os_launcher(
+                catalog,
+                &installed_pkgs,
+                &disabled_pkgs,
+                &existing_services,
+                Some(was_enabled),
+            ),
+            Some(was_enabled),
+            existing_services,
+            diagnostics,
+        );
+    }
+
+    // Record before mutating any device state, so a failure after writing (a
+    // lost reply, an unreadable read-back) never leaves accessibility on with
+    // no undo ownership record. If the tracking file is corrupt/unwritable,
+    // fail closed BEFORE changing the TV.
+    let mut recorded_ownership = false;
+    if !was_enabled {
+        match home_tracking::record_fire_os_accessibility_turned_on(
+            &state.data_dir,
+            device,
+            component,
+        )
+        .await
+        {
+            Ok(recorded) => recorded_ownership = recorded,
+            Err(err) => {
+                diagnostics.push(format!("tracking record failed: {err}"));
+                return fail(
+                    format!(
+                        "Couldn't save the accessibility undo record ({err}), so nothing was changed."
+                    ),
+                    active_fire_os_launcher(
+                        catalog,
+                        &installed_pkgs,
+                        &disabled_pkgs,
+                        &existing_services,
+                        Some(was_enabled),
+                    ),
+                    Some(was_enabled),
+                    existing_services,
+                    diagnostics,
+                );
+            }
+        }
+    }
+
+    let was_already_registered = existing_services
+        .iter()
+        .any(|s| components_match(s, component));
+
     // If the target launcher itself is disabled, re-enable it before turning
     // on its accessibility service. Amazon's stock launcher is never touched.
-    if disabled_pkgs.iter().any(|p| p == package) {
+    let mut re_enabled_package = false;
+    let mut current_disabled_pkgs = disabled_pkgs.clone();
+    if current_disabled_pkgs.iter().any(|p| p == package) {
         let res = adb.shell(serial, &format!("pm enable {package}")).await;
         if let Some(failure) = command_failure(&res) {
             diagnostics.push(format!("pm enable {package} -> {failure}"));
+            if recorded_ownership {
+                let _ = home_tracking::clear_fire_os_accessibility_turned_on(
+                    &state.data_dir,
+                    device,
+                    component,
+                )
+                .await;
+            }
             return fail(
                 format!("Couldn't enable {package} before turning on its service: {failure}"),
                 None,
@@ -2899,61 +3353,37 @@ pub async fn enable_fire_os_launcher_impl(
             );
         }
         diagnostics.push(format!("pm enable {package} -> ok"));
+        re_enabled_package = true;
+        current_disabled_pkgs.retain(|p| p != package);
     }
 
-    let next_services = add_accessibility_service(&existing_services, component);
-    let formatted = format_accessibility_services(&next_services);
-    let put_services_cmd =
-        format!("settings put secure enabled_accessibility_services '{formatted}'");
-    let put_services_res = adb.shell(serial, &put_services_cmd).await;
-    if let Some(failure) = command_failure(&put_services_res) {
-        diagnostics.push(format!(
-            "settings put secure enabled_accessibility_services -> {failure}"
-        ));
-        // The write may have landed before the reply was lost.
-        let rollback = rollback_fire_os_accessibility(
-            &*adb,
-            serial,
-            &existing_services,
-            was_enabled,
-            &mut diagnostics,
-        )
-        .await;
-        return fail(
-            format!(
-                "Fire OS refused to update enabled_accessibility_services: {failure}{}",
-                rollback.note()
-            ),
-            active_fire_os_launcher(
-                launchers(),
-                &installed_pkgs,
-                &rollback.services,
-                rollback.enabled,
-            ),
-            rollback.enabled,
-            rollback.services,
-            diagnostics,
-        );
-    }
-    diagnostics.push("settings put secure enabled_accessibility_services -> ok".into());
-
-    // Record before turning accessibility_enabled on, so a failure from here
-    // on (a lost reply, an unreadable read-back) never leaves it on with no
-    // record for undo to act on. Cleared only once a rollback is confirmed.
-    if !was_enabled {
-        home_tracking::record_fire_os_accessibility_turned_on(&state.data_dir, device, component)
-            .await;
-    }
     let undo_writes = EnableUndo {
         state,
         adb: &*adb,
         serial,
         device,
+        package,
         component,
-        prior_services: &existing_services,
+        was_already_registered,
         was_enabled,
+        recorded_ownership,
+        re_enabled_package,
         installed_pkgs: &installed_pkgs,
+        disabled_pkgs: &current_disabled_pkgs,
+        catalog,
     };
+
+    let next_services = add_accessibility_service(&existing_services, component);
+    if let Err(failure) =
+        write_accessibility_services(&*adb, serial, &next_services, "", &mut diagnostics).await
+    {
+        return undo_writes
+            .fail(
+                format!("Fire OS refused to update enabled_accessibility_services: {failure}"),
+                diagnostics,
+            )
+            .await;
+    }
 
     let put_enabled_res = adb
         .shell(serial, "settings put secure accessibility_enabled 1")
@@ -3005,7 +3435,13 @@ pub async fn enable_fire_os_launcher_impl(
 
     let services = read_services.clone().unwrap_or_default();
     let present = services.iter().any(|s| components_match(s, component));
-    let active_now = active_fire_os_launcher(launchers(), &installed_pkgs, &services, read_enabled);
+    let active_now = active_fire_os_launcher(
+        catalog,
+        &installed_pkgs,
+        &current_disabled_pkgs,
+        &services,
+        read_enabled,
+    );
 
     if read_services.is_some() && present && read_enabled == Some(true) {
         Ok(FireOsLauncherActionResult {
@@ -3037,22 +3473,29 @@ pub async fn enable_fire_os_launcher_impl(
     }
 }
 
-/// Everything a failed enable needs to put the TV back as it was.
+/// Everything a failed enable needs to undo ONLY the changes it made without
+/// clobbering intervening accessibility services.
 struct EnableUndo<'a> {
     state: &'a AppState,
     adb: &'a dyn crate::adb::AdbDriver,
     serial: &'a str,
     device: home_tracking::TrackedDevice<'a>,
+    package: &'a str,
     component: &'a str,
-    prior_services: &'a [String],
+    was_already_registered: bool,
     was_enabled: bool,
+    recorded_ownership: bool,
+    re_enabled_package: bool,
     installed_pkgs: &'a [String],
+    disabled_pkgs: &'a [String],
+    catalog: &'a LauncherCatalog,
 }
 
 impl EnableUndo<'_> {
-    /// Roll the writes back and report `message` as a failure. The record that
+    /// Roll our writes back and report `message` as a failure. The record that
     /// we turned `accessibility_enabled` on is cleared only once the rollback
-    /// is confirmed, so an unconfirmed one leaves undo able to turn it off.
+    /// confirms `accessibility_enabled == 0`, so an unconfirmed rollback leaves
+    /// Finish undo able to turn it off.
     async fn fail(
         &self,
         message: String,
@@ -3061,25 +3504,41 @@ impl EnableUndo<'_> {
         let rollback = rollback_fire_os_accessibility(
             self.adb,
             self.serial,
-            self.prior_services,
+            self.package,
+            self.component,
+            self.was_already_registered,
             self.was_enabled,
+            self.re_enabled_package,
             &mut diagnostics,
         )
         .await;
-        if rollback.confirmed && !self.was_enabled {
-            home_tracking::clear_fire_os_accessibility_turned_on(
+        if rollback.accessibility_restored && self.recorded_ownership {
+            if let Err(err) = home_tracking::clear_fire_os_accessibility_turned_on(
                 &self.state.data_dir,
                 self.device,
                 self.component,
             )
-            .await;
+            .await
+            {
+                diagnostics.push(format!("rollback clear tracking failed: {err}"));
+            }
         }
+        let disabled_after: Vec<String> = if rollback.package_re_disabled {
+            let mut d = self.disabled_pkgs.to_vec();
+            if !d.iter().any(|p| p == self.package) {
+                d.push(self.package.to_string());
+            }
+            d
+        } else {
+            self.disabled_pkgs.to_vec()
+        };
         Ok(FireOsLauncherActionResult {
             ok: false,
             message: format!("{message}{}", rollback.note()),
             active_launcher: active_fire_os_launcher(
-                launchers(),
+                self.catalog,
                 self.installed_pkgs,
+                &disabled_after,
                 &rollback.services,
                 rollback.enabled,
             ),
@@ -3093,6 +3552,8 @@ impl EnableUndo<'_> {
 /// What a rollback of the enable writes read back.
 struct FireOsRollback {
     confirmed: bool,
+    accessibility_restored: bool,
+    package_re_disabled: bool,
     services: Vec<String>,
     enabled: Option<bool>,
 }
@@ -3102,68 +3563,102 @@ impl FireOsRollback {
         if self.confirmed {
             " The accessibility settings were put back as they were."
         } else {
-            " Couldn't confirm the accessibility settings were put back; use Turn off to undo."
+            " Couldn't confirm the accessibility settings were put back; use Turn off or Finish undo."
         }
     }
 }
 
-/// Put `enabled_accessibility_services` back to `prior_services` and, when it
-/// was off before, `accessibility_enabled` back to `0`, then read both back.
-/// `confirmed` only when the read-back matches the prior values.
+/// Re-read current `enabled_accessibility_services` so any intervening service
+/// added concurrently is preserved, remove ONLY `component` (unless it was
+/// already registered before enable), and restore `accessibility_enabled` to
+/// `0` only when it was off before, no other services remain, and no system
+/// accessibility feature is on or unreadable.
+#[allow(clippy::too_many_arguments)]
 async fn rollback_fire_os_accessibility(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
-    prior_services: &[String],
+    package: &str,
+    component: &str,
+    was_already_registered: bool,
     was_enabled: bool,
+    re_enabled_package: bool,
     diagnostics: &mut Vec<String>,
 ) -> FireOsRollback {
     let mut writes_ok = true;
-    if prior_services.is_empty() {
-        let del = adb
-            .shell(
-                serial,
-                "settings delete secure enabled_accessibility_services",
-            )
-            .await;
-        if let Some(failure) = command_failure(&del) {
-            diagnostics.push(format!(
-                "rollback: settings delete secure enabled_accessibility_services -> {failure}"
-            ));
-            writes_ok = false;
-        } else {
-            diagnostics.push(
-                "rollback: settings delete secure enabled_accessibility_services -> ok".into(),
-            );
+    let mut remaining_known_empty = false;
+
+    if !was_already_registered {
+        let current = crate::adb::shell_checked_batch(adb, serial, &[READ_ACCESSIBILITY_SERVICES])
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|o| crate::adb::parse_checked_batch(&o.stdout, 1, &[0]))
+            .ok()
+            .and_then(|s| parse_accessibility_services(&s[0]));
+        match current {
+            Some(current_services) => {
+                let next = remove_accessibility_service(&current_services, component);
+                remaining_known_empty = next.is_empty();
+                if current_services
+                    .iter()
+                    .any(|s| components_match(s, component))
+                    && write_accessibility_services(adb, serial, &next, "rollback: ", diagnostics)
+                        .await
+                        .is_err()
+                {
+                    writes_ok = false;
+                }
+            }
+            None => {
+                diagnostics.push(
+                    "rollback: couldn't re-read enabled_accessibility_services; refusing to overwrite"
+                        .into(),
+                );
+                writes_ok = false;
+            }
         }
     } else {
-        let formatted = format_accessibility_services(prior_services);
-        let put = adb
-            .shell(
-                serial,
-                &format!("settings put secure enabled_accessibility_services '{formatted}'"),
-            )
-            .await;
-        if let Some(failure) = command_failure(&put) {
+        // Component was already registered before we started; check whether list is empty (it's not).
+        remaining_known_empty = false;
+    }
+
+    if !was_enabled && remaining_known_empty {
+        let features = read_system_accessibility_use(adb, serial, diagnostics).await;
+        if features == SystemAccessibilityUse::NoneOn {
+            let off = adb
+                .shell(serial, "settings put secure accessibility_enabled 0")
+                .await;
+            if let Some(failure) = command_failure(&off) {
+                diagnostics.push(format!(
+                    "rollback: settings put secure accessibility_enabled 0 -> {failure}"
+                ));
+                writes_ok = false;
+            } else {
+                diagnostics
+                    .push("rollback: settings put secure accessibility_enabled 0 -> ok".into());
+            }
+        } else {
             diagnostics.push(format!(
-                "rollback: settings put secure enabled_accessibility_services -> {failure}"
+                "rollback: left accessibility_enabled on because system features reported {features:?}"
             ));
             writes_ok = false;
-        } else {
-            diagnostics
-                .push("rollback: settings put secure enabled_accessibility_services -> ok".into());
         }
     }
-    if !was_enabled {
-        let off = adb
-            .shell(serial, "settings put secure accessibility_enabled 0")
+
+    let mut package_re_disabled = false;
+    if re_enabled_package {
+        let dis = adb
+            .shell(serial, &format!("pm disable-user --user 0 {package}"))
             .await;
-        if let Some(failure) = command_failure(&off) {
+        if let Some(failure) = command_failure(&dis) {
             diagnostics.push(format!(
-                "rollback: settings put secure accessibility_enabled 0 -> {failure}"
+                "rollback: pm disable-user --user 0 {package} -> {failure}"
             ));
             writes_ok = false;
         } else {
-            diagnostics.push("rollback: settings put secure accessibility_enabled 0 -> ok".into());
+            diagnostics.push(format!(
+                "rollback: pm disable-user --user 0 {package} -> ok"
+            ));
+            package_re_disabled = true;
         }
     }
 
@@ -3178,6 +3673,8 @@ async fn rollback_fire_os_accessibility(
             diagnostics.push(format!("rollback read-back failed: {err}"));
             return FireOsRollback {
                 confirmed: false,
+                accessibility_restored: false,
+                package_re_disabled,
                 services: Vec::new(),
                 enabled: None,
             };
@@ -3190,14 +3687,15 @@ async fn rollback_fire_os_accessibility(
         sections[0].trim(),
         sections[1].trim()
     ));
-    let services_restored = services.as_ref().is_some_and(|read| {
-        read.len() == prior_services.len()
-            && prior_services
-                .iter()
-                .all(|p| read.iter().any(|r| components_match(r, p)))
+    let component_restored = services.as_ref().is_some_and(|read| {
+        let present = read.iter().any(|r| components_match(r, component));
+        present == was_already_registered
     });
+    let accessibility_restored = was_enabled || enabled == Some(false);
     FireOsRollback {
-        confirmed: writes_ok && services_restored && enabled == Some(was_enabled),
+        confirmed: writes_ok && component_restored && accessibility_restored,
+        accessibility_restored,
+        package_re_disabled,
         services: services.unwrap_or_default(),
         enabled,
     }
@@ -3206,7 +3704,8 @@ async fn rollback_fire_os_accessibility(
 /// `disable_fire_os_launcher` — undo for `enable_fire_os_launcher`. Removes
 /// only the launcher's configured accessibility component, leaves all other
 /// accessibility services untouched, and restores `accessibility_enabled` to `0`
-/// only when we turned it on and no other services remain.
+/// only when we turned it on for this verified TV, no other services remain,
+/// and no system accessibility feature is on or unreadable.
 ///
 /// Intentionally ungated (free) so recovery / undo always works.
 #[tauri::command]
@@ -3240,6 +3739,18 @@ pub async fn disable_fire_os_launcher_impl(
     serial: &str,
     package: &str,
 ) -> Result<FireOsLauncherActionResult, String> {
+    disable_fire_os_launcher_with_catalog(state, serial, package, launchers()).await
+}
+
+async fn disable_fire_os_launcher_with_catalog(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    catalog: &LauncherCatalog,
+) -> Result<FireOsLauncherActionResult, String> {
+    let _serial_lock = fire_os_mutation_lock(serial);
+    let _mutation_guard = _serial_lock.lock().await;
+
     let mut diagnostics = Vec::new();
     let fail = |message: String,
                 active_launcher: Option<String>,
@@ -3265,7 +3776,7 @@ pub async fn disable_fire_os_launcher_impl(
             diagnostics,
         );
     }
-    let Some(entry) = launchers().custom.iter().find(|e| e.package == package) else {
+    let Some(entry) = catalog.custom.iter().find(|e| e.package == package) else {
         return fail(
             format!("{package} is not a supported Fire OS launcher. Nothing was changed."),
             None,
@@ -3291,6 +3802,7 @@ pub async fn disable_fire_os_launcher_impl(
     let adb = state.adb_snapshot().await;
     let preflight = [
         super::LIST_PACKAGES,
+        super::LIST_DISABLED_PACKAGES,
         HARDWARE_ID_READ,
         READ_ACCESSIBILITY_SERVICES,
         READ_ACCESSIBILITY_ENABLED,
@@ -3298,7 +3810,10 @@ pub async fn disable_fire_os_launcher_impl(
     let out = crate::adb::shell_checked_batch(&*adb, serial, &preflight)
         .await
         .map_err(|e| format!("Fire OS launcher undo preflight: {e}"))?;
-    let sections = match crate::adb::parse_checked_batch(&out.stdout, 4, &[2, 3]) {
+    // Require `enabled_accessibility_services` (section 3) to succeed; allow
+    // `accessibility_enabled` (section 4) to fail so component-only removal
+    // still works when the global switch can't be read.
+    let sections = match crate::adb::parse_checked_batch(&out.stdout, 5, &[3]) {
         Ok(s) => s,
         Err(err) => {
             diagnostics.push(format!("preflight failed: {err}"));
@@ -3314,15 +3829,16 @@ pub async fn disable_fire_os_launcher_impl(
     };
 
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[0]);
-    let hardware_id = non_empty_trimmed(&sections[1]);
+    let disabled_pkgs = crate::adb::parse_disabled_packages_output(&sections[1]);
+    let hardware_id = non_empty_trimmed(&sections[2]);
     let device = home_tracking::TrackedDevice {
         serial,
         hardware_id: hardware_id.as_deref(),
     };
-    let Some(existing_services) = parse_accessibility_services(&sections[2]) else {
+    let Some(existing_services) = parse_accessibility_services(&sections[3]) else {
         diagnostics.push(format!(
             "unreadable enabled_accessibility_services: {:?}",
-            sections[2].trim()
+            sections[3].trim()
         ));
         return fail(
             "Couldn't parse the TV's current accessibility services, so nothing was changed."
@@ -3333,62 +3849,28 @@ pub async fn disable_fire_os_launcher_impl(
             diagnostics,
         );
     };
-    let current_enabled = parse_accessibility_enabled(&sections[3]);
-
-    let remaining = remove_accessibility_service(&existing_services, component);
-    if remaining.is_empty() {
-        let del_res = adb
-            .shell(
-                serial,
-                "settings delete secure enabled_accessibility_services",
-            )
-            .await;
-        if let Some(failure) = command_failure(&del_res) {
-            diagnostics.push(format!(
-                "settings delete secure enabled_accessibility_services -> {failure}; trying empty put"
-            ));
-            let put_empty = adb
-                .shell(
-                    serial,
-                    "settings put secure enabled_accessibility_services ''",
-                )
-                .await;
-            if let Some(put_failure) = command_failure(&put_empty) {
-                diagnostics.push(format!(
-                    "settings put secure enabled_accessibility_services '' -> {put_failure}"
-                ));
-                return fail(
-                    format!(
-                        "Fire OS refused to clear enabled_accessibility_services: {put_failure}"
-                    ),
-                    active_fire_os_launcher(
-                        launchers(),
-                        &installed_pkgs,
-                        &existing_services,
-                        current_enabled,
-                    ),
-                    current_enabled,
-                    existing_services,
-                    diagnostics,
-                );
-            }
-            diagnostics.push("settings put secure enabled_accessibility_services '' -> ok".into());
-        } else {
-            diagnostics.push("settings delete secure enabled_accessibility_services -> ok".into());
-        }
+    let current_enabled = if crate::adb::parse_checked_batch(&out.stdout, 5, &[4]).is_ok() {
+        parse_accessibility_enabled(&sections[4])
     } else {
-        let formatted = format_accessibility_services(&remaining);
-        let put_cmd = format!("settings put secure enabled_accessibility_services '{formatted}'");
-        let put_res = adb.shell(serial, &put_cmd).await;
-        if let Some(failure) = command_failure(&put_res) {
-            diagnostics.push(format!(
-                "settings put secure enabled_accessibility_services -> {failure}"
-            ));
+        None
+    };
+
+    let component_was_present = existing_services
+        .iter()
+        .any(|s| components_match(s, component));
+    let mut confirmed_services = existing_services.clone();
+
+    if component_was_present {
+        let remaining = remove_accessibility_service(&existing_services, component);
+        if let Err(failure) =
+            write_accessibility_services(&*adb, serial, &remaining, "", &mut diagnostics).await
+        {
             return fail(
                 format!("Fire OS refused to update enabled_accessibility_services: {failure}"),
                 active_fire_os_launcher(
-                    launchers(),
+                    catalog,
                     &installed_pkgs,
+                    &disabled_pkgs,
                     &existing_services,
                     current_enabled,
                 ),
@@ -3397,38 +3879,90 @@ pub async fn disable_fire_os_launcher_impl(
                 diagnostics,
             );
         }
-        diagnostics.push("settings put secure enabled_accessibility_services -> ok".into());
+        // Confirm the updated service list before deciding whether to flip
+        // `accessibility_enabled` off.
+        let post_services =
+            crate::adb::shell_checked_batch(&*adb, serial, &[READ_ACCESSIBILITY_SERVICES])
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|o| crate::adb::parse_checked_batch(&o.stdout, 1, &[0]))
+                .ok()
+                .and_then(|s| parse_accessibility_services(&s[0]));
+        let Some(services_after) = post_services else {
+            diagnostics.push("post-remove enabled_accessibility_services read-back failed".into());
+            return fail(
+                "Sent the undo command, but couldn't read enabled_accessibility_services back to confirm."
+                    .to_string(),
+                None,
+                current_enabled,
+                Vec::new(),
+                diagnostics,
+            );
+        };
+        if services_after
+            .iter()
+            .any(|s| components_match(s, component))
+        {
+            return fail(
+                format!(
+                    "Undo did not take effect: {component} is still present in enabled_accessibility_services."
+                ),
+                active_fire_os_launcher(
+                    catalog,
+                    &installed_pkgs,
+                    &disabled_pkgs,
+                    &services_after,
+                    current_enabled,
+                ),
+                current_enabled,
+                services_after,
+                diagnostics,
+            );
+        }
+        confirmed_services = services_after;
     }
 
-    let we_enabled =
-        home_tracking::did_we_turn_on_fire_os_accessibility(&state.data_dir, device, component)
-            .await;
     let mut kept_on_reason: Option<String> = None;
-    let mut restore_disabled = should_restore_accessibility_disabled(we_enabled, &remaining);
+    let we_enabled = match home_tracking::did_we_turn_on_fire_os_accessibility(
+        &state.data_dir,
+        device,
+        component,
+    )
+    .await
+    {
+        Ok(flag) => flag,
+        Err(err) => {
+            diagnostics.push(format!("tracking read failed: {err}"));
+            if confirmed_services.is_empty() && current_enabled != Some(false) {
+                kept_on_reason = Some(
+                    "Left accessibility turned on because the app's undo record couldn't be read."
+                        .to_string(),
+                );
+            }
+            false
+        }
+    };
+
+    if !we_enabled
+        && kept_on_reason.is_none()
+        && crate::commands::devices::verified_hardware_id(device.hardware_id.unwrap_or(""))
+            .is_none()
+        && confirmed_services.is_empty()
+        && current_enabled == Some(true)
+    {
+        kept_on_reason = Some(
+            "Left accessibility turned on because this TV's hardware ID couldn't be verified."
+                .to_string(),
+        );
+    }
+
+    let mut restore_disabled =
+        should_restore_accessibility_disabled(we_enabled, &confirmed_services)
+            && current_enabled != Some(false);
     if restore_disabled {
         // Other system accessibility features rely on accessibility_enabled
         // without appearing in enabled_accessibility_services.
-        let feature_reads: Vec<String> = SYSTEM_ACCESSIBILITY_FEATURES
-            .iter()
-            .map(|(key, _)| format!("settings get secure {key}"))
-            .collect();
-        let feature_cmds: Vec<&str> = feature_reads.iter().map(String::as_str).collect();
-        let all: Vec<usize> = (0..feature_cmds.len()).collect();
-        let readings = crate::adb::shell_checked_batch(&*adb, serial, &feature_cmds)
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|o| crate::adb::parse_checked_batch(&o.stdout, feature_cmds.len(), &all));
-        let use_now = match &readings {
-            Ok(values) => {
-                diagnostics.push(format!("system accessibility features -> {values:?}"));
-                let values: Vec<Option<&str>> = values.iter().map(|v| Some(v.as_str())).collect();
-                system_accessibility_use(&values)
-            }
-            Err(err) => {
-                diagnostics.push(format!("system accessibility features read failed: {err}"));
-                system_accessibility_use(&[])
-            }
-        };
+        let use_now = read_system_accessibility_use(&*adb, serial, &mut diagnostics).await;
         match use_now {
             SystemAccessibilityUse::NoneOn => {}
             SystemAccessibilityUse::On(names) => {
@@ -3449,6 +3983,7 @@ pub async fn disable_fire_os_launcher_impl(
             }
         }
     }
+
     if restore_disabled {
         let off_res = adb
             .shell(serial, "settings put secure accessibility_enabled 0")
@@ -3462,49 +3997,65 @@ pub async fn disable_fire_os_launcher_impl(
         }
     }
 
-    // Read both settings back to confirm removal.
-    let readback_cmd = [READ_ACCESSIBILITY_SERVICES, READ_ACCESSIBILITY_ENABLED];
-    let readback_out = crate::adb::shell_checked_batch(&*adb, serial, &readback_cmd)
-        .await
-        .map_err(|e| format!("Fire OS accessibility undo read-back: {e}"))?;
-    let readback_sections = match crate::adb::parse_checked_batch(&readback_out.stdout, 2, &[0, 1])
-    {
-        Ok(s) => s,
-        Err(err) => {
-            diagnostics.push(format!("read-back failed: {err}"));
+    // Read both settings back to confirm final state whenever we mutated
+    // anything (or when `current_enabled` was unreadable).
+    let (services, read_enabled) = if component_was_present || restore_disabled {
+        let readback_cmd = [READ_ACCESSIBILITY_SERVICES, READ_ACCESSIBILITY_ENABLED];
+        let readback_out = crate::adb::shell_checked_batch(&*adb, serial, &readback_cmd)
+            .await
+            .map_err(|e| format!("Fire OS accessibility undo read-back: {e}"))?;
+        let readback_sections = match crate::adb::parse_checked_batch(&readback_out.stdout, 2, &[0])
+        {
+            Ok(s) => s,
+            Err(err) => {
+                diagnostics.push(format!("read-back failed: {err}"));
+                return fail(
+                        "Sent the undo command, but couldn't read the accessibility settings back to confirm."
+                            .to_string(),
+                        None,
+                        None,
+                        Vec::new(),
+                        diagnostics,
+                    );
+            }
+        };
+        let read_services = parse_accessibility_services(&readback_sections[0]);
+        let read_enabled = if crate::adb::parse_checked_batch(&readback_out.stdout, 2, &[1]).is_ok()
+        {
+            parse_accessibility_enabled(&readback_sections[1])
+        } else {
+            None
+        };
+        diagnostics.push(format!(
+            "read-back enabled_accessibility_services -> {}",
+            readback_sections[0].trim()
+        ));
+        diagnostics.push(format!(
+            "read-back accessibility_enabled -> {}",
+            readback_sections[1].trim()
+        ));
+        let Some(services) = read_services else {
             return fail(
-                    "Sent the undo command, but couldn't read the accessibility settings back to confirm."
-                        .to_string(),
-                    None,
-                    None,
-                    Vec::new(),
-                    diagnostics,
-                );
-        }
+                "Couldn't parse the TV's accessibility services after undo.".to_string(),
+                None,
+                read_enabled,
+                Vec::new(),
+                diagnostics,
+            );
+        };
+        (services, read_enabled)
+    } else {
+        (confirmed_services, current_enabled)
     };
 
-    let read_services = parse_accessibility_services(&readback_sections[0]);
-    let read_enabled = parse_accessibility_enabled(&readback_sections[1]);
-    diagnostics.push(format!(
-        "read-back enabled_accessibility_services -> {}",
-        readback_sections[0].trim()
-    ));
-    diagnostics.push(format!(
-        "read-back accessibility_enabled -> {}",
-        readback_sections[1].trim()
-    ));
-
-    let Some(services) = read_services else {
-        return fail(
-            "Couldn't parse the TV's accessibility services after undo.".to_string(),
-            None,
-            read_enabled,
-            Vec::new(),
-            diagnostics,
-        );
-    };
     let still_present = services.iter().any(|s| components_match(s, component));
-    let active_now = active_fire_os_launcher(launchers(), &installed_pkgs, &services, read_enabled);
+    let active_now = active_fire_os_launcher(
+        catalog,
+        &installed_pkgs,
+        &disabled_pkgs,
+        &services,
+        read_enabled,
+    );
 
     if still_present {
         return fail(
@@ -3521,7 +4072,7 @@ pub async fn disable_fire_os_launcher_impl(
         return fail(
             format!(
                 "Removed {} from enabled_accessibility_services, but accessibility_enabled did not \
-                 read back as 0.",
+                 read back as 0. Use Finish undo to try again.",
                 entry.name
             ),
             active_now,
@@ -3531,28 +4082,47 @@ pub async fn disable_fire_os_launcher_impl(
         );
     }
 
-    // Keep the record while accessibility_enabled stays on because of
-    // something else, so a later undo can still turn it off once nothing
-    // needs it.
-    if restore_disabled || !we_enabled {
-        home_tracking::clear_fire_os_accessibility_turned_on(&state.data_dir, device, component)
-            .await;
+    // Clear the ownership record only once accessibility_enabled is confirmed
+    // off (either restored by us or already off). Keep it while accessibility
+    // stays on because of another service or system feature, so Finish undo
+    // remains reachable later.
+    if we_enabled && (restore_disabled || read_enabled == Some(false)) {
+        if let Err(err) =
+            home_tracking::clear_fire_os_accessibility_turned_on(&state.data_dir, device, component)
+                .await
+        {
+            diagnostics.push(format!("clear tracking failed: {err}"));
+        }
     }
+
     let message = if let Some(reason) = kept_on_reason {
-        format!(
-            "Turned off {}'s accessibility service. {reason}",
-            entry.name
-        )
+        if component_was_present {
+            format!(
+                "Turned off {}'s accessibility service. {reason}",
+                entry.name
+            )
+        } else {
+            format!(
+                "{}'s accessibility service was already off. {reason}",
+                entry.name
+            )
+        }
     } else if !services.is_empty() {
         format!(
             "Turned off {}'s accessibility service. Your other accessibility services were left enabled.",
             entry.name
         )
     } else if restore_disabled {
-        format!(
-            "Turned off {}'s accessibility service and restored accessibility_enabled to off.",
-            entry.name
-        )
+        if component_was_present {
+            format!(
+                "Turned off {}'s accessibility service and restored accessibility_enabled to off.",
+                entry.name
+            )
+        } else {
+            "Restored accessibility_enabled to off.".to_string()
+        }
+    } else if !component_was_present {
+        format!("{}'s accessibility service is already off.", entry.name)
     } else {
         format!(
             "Turned off {}'s accessibility service. {} no longer replaces Amazon's home screen.",
@@ -6100,6 +6670,28 @@ mod tests {
     const TALKBACK_SVC: &str =
         "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService";
 
+    fn test_projectivy_fixture() -> &'static (Vec<u8>, String, LauncherCatalog) {
+        static FIXTURE: std::sync::OnceLock<(Vec<u8>, String, LauncherCatalog)> =
+            std::sync::OnceLock::new();
+        FIXTURE.get_or_init(|| {
+            let (apk, hash) =
+                crate::engine::apk_verify::tests::build_test_signed_apk(PROJECTIVY_PKG);
+            let mut cat = launchers().clone();
+            for entry in &mut cat.custom {
+                if entry.package == PROJECTIVY_PKG {
+                    if let Some(fire_os) = entry.fire_os.as_mut() {
+                        fire_os.apk_signer_sha256 = vec![hash.clone()];
+                    }
+                }
+            }
+            (apk, hash, cat)
+        })
+    }
+
+    fn test_catalog() -> &'static LauncherCatalog {
+        &test_projectivy_fixture().2
+    }
+
     fn sim_fire_tv(serial: &str, with_projectivy: bool) -> crate::adb::sim::Device {
         use crate::adb::sim::{Device, Package};
         let mut dev = Device::new(serial);
@@ -6126,6 +6718,10 @@ mod tests {
                 PROJECTIVY_PKG,
                 "com.spocky.projengmenu.ui.home.MainActivity",
                 0,
+            );
+            dev.binary_files.insert(
+                format!("/data/app/~~sim/{PROJECTIVY_PKG}-1/base.apk"),
+                test_projectivy_fixture().0.clone(),
             );
         }
         dev
@@ -6254,9 +6850,14 @@ mod tests {
             .insert("accessibility_enabled".into(), "1".into());
         let (state, _dir) = state_with_sim(dev);
 
-        let enabled = enable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(enabled.ok, "{}", enabled.message);
         assert_eq!(enabled.active_launcher.as_deref(), Some(PROJECTIVY_PKG));
         assert_eq!(enabled.accessibility_enabled, Some(true));
@@ -6265,16 +6866,26 @@ mod tests {
             vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC.to_string()]
         );
 
-        // Status reflects Projectivy active.
-        let status = fire_os_launcher_status_impl(&state, "fire:5555")
+        // Status reflects Projectivy active and registered.
+        let status = fire_os_launcher_status_with_catalog(&state, "fire:5555", test_catalog())
             .await
             .unwrap();
         assert_eq!(status.active_launcher.as_deref(), Some(PROJECTIVY_PKG));
+        assert_eq!(
+            status.registered_launchers,
+            vec![PROJECTIVY_PKG.to_string()]
+        );
+        assert!(status.restore_pending_launchers.is_empty());
 
         // Undo removes ONLY Projectivy and leaves TalkBack + accessibility_enabled=1 intact.
-        let undone = disable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert_eq!(undone.active_launcher, None);
         assert_eq!(undone.enabled_services, vec![TALKBACK_SVC.to_string()]);
@@ -6283,16 +6894,26 @@ mod tests {
         // Case 2: no prior services and accessibility_enabled was off (0/null).
         // Enabling turns accessibility_enabled to 1; undo restores it back to 0.
         let (state, _dir) = state_with_sim(sim_fire_tv("fire2:5555", true));
-        let enabled = enable_fire_os_launcher_impl(&state, "fire2:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire2:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(enabled.ok, "{}", enabled.message);
         assert_eq!(enabled.accessibility_enabled, Some(true));
         assert_eq!(enabled.enabled_services, vec![PROJECTIVY_SVC.to_string()]);
 
-        let undone = disable_fire_os_launcher_impl(&state, "fire2:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire2:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert_eq!(undone.active_launcher, None);
         assert!(undone.enabled_services.is_empty());
@@ -6306,13 +6927,23 @@ mod tests {
             .unwrap()
             .insert("accessibility_enabled".into(), "1".into());
         let (state, _dir) = state_with_sim(dev3);
-        let enabled = enable_fire_os_launcher_impl(&state, "fire3:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire3:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(enabled.ok, "{}", enabled.message);
-        let undone = disable_fire_os_launcher_impl(&state, "fire3:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire3:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert!(undone.enabled_services.is_empty());
         assert_eq!(undone.accessibility_enabled, Some(true));
@@ -6322,17 +6953,27 @@ mod tests {
     async fn fire_os_enable_fails_when_readback_omits_component_or_target_missing() {
         // Missing Projectivy -> refused before writing settings.
         let (state, _dir) = state_with_sim(sim_fire_tv("fire:5555", false));
-        let res = enable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(!res.ok);
         assert!(res.message.contains("isn't installed"), "{}", res.message);
 
         // Launcher without fire_os config -> refused.
         let (state, _dir) = state_with_sim(sim_fire_tv("fire:5555", true));
-        let res = enable_fire_os_launcher_impl(&state, "fire:5555", "me.efesser.flauncher")
-            .await
-            .unwrap();
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            "me.efesser.flauncher",
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(!res.ok);
         assert!(
             res.message.contains("Fire OS accessibility configuration"),
@@ -6340,35 +6981,69 @@ mod tests {
             res.message
         );
 
-        // Read-back drops the component (Fire OS ignored the settings put) -> reports ok=false.
-        let readback_empty = format!(
-            "null\n{status}0\n{BATCH_SEPARATOR}\n\
-             1\n{status}0\n",
-            status = crate::adb::BATCH_STATUS
+        // Repackaged / unpinned APK already installed on the TV -> refused before
+        // touching any accessibility setting.
+        let mut rogue_dev = sim_fire_tv("fire-rogue:5555", true);
+        let (rogue_apk, _) =
+            crate::engine::apk_verify::tests::build_test_signed_apk(PROJECTIVY_PKG);
+        rogue_dev.binary_files.insert(
+            format!("/data/app/~~sim/{PROJECTIVY_PKG}-1/base.apk"),
+            rogue_apk,
         );
-        let mock = MockAdb::default()
-            .on_checked_reads(
-                &FIRE_OS_ENABLE_PREFLIGHT,
-                &[
-                    (
-                        format!("package:com.amazon.tv.launcher\npackage:{PROJECTIVY_PKG}")
-                            .as_str(),
-                        0,
-                    ),
-                    ("", 0),
-                    ("G071K80912340ABC", 0),
-                    ("null", 0),
-                    ("0", 0),
-                    ("Amazon", 0),
-                    ("AFTKRT", 0),
-                ],
-            )
-            .on_shell("settings put secure enabled_accessibility_services", "")
-            .on_shell("settings put secure accessibility_enabled 1", "")
-            .on_shell(READ_ACCESSIBILITY_SERVICES, &readback_empty);
-        let res = enable_fire_os_launcher_impl(&state_with(mock), "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let (state, _dir) = state_with_sim(rogue_dev);
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-rogue:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok, "repackaged APK must be refused");
+        assert!(
+            res.message.contains("signature verification"),
+            "{}",
+            res.message
+        );
+        assert_eq!(
+            read_setting(&state, "fire-rogue:5555", "enabled_accessibility_services").await,
+            "null"
+        );
+        assert_eq!(
+            read_setting(&state, "fire-rogue:5555", "accessibility_enabled").await,
+            "null"
+        );
+
+        // Read-back drops the component (Fire OS ignored the settings put) -> reports ok=false.
+        let mut dev = sim_fire_tv("fire-drop:5555", true);
+        dev.settings
+            .get_mut("secure")
+            .unwrap()
+            .insert("accessibility_enabled".into(), "0".into());
+        let (state, _dir) = state_with_sim_faults(
+            dev,
+            vec![crate::adb::sim::FaultRule {
+                serial: None,
+                scope: crate::adb::sim::FaultScope::Shell,
+                matches: "settings put secure enabled_accessibility_services".into(),
+                effect: crate::adb::sim::FaultEffect::Fail {
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    exit_code: 0,
+                },
+                times: Some(1),
+                after: 0,
+                fired: 0,
+            }],
+        );
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-drop:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(!res.ok, "read-back omitting component must fail");
         assert!(res.message.contains("read-back"), "{}", res.message);
     }
@@ -6400,9 +7075,14 @@ mod tests {
             sim_fire_tv("fire:5555", true),
             vec![shell_fault(READ_ACCESSIBILITY_ENABLED, 1, 1)],
         );
-        let res = enable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(!res.ok, "{}", res.message);
         assert!(
             res.message.contains("put back as they were"),
@@ -6418,26 +7098,25 @@ mod tests {
             read_setting(&state, "fire:5555", "enabled_accessibility_services").await,
             "null"
         );
-        let comp = launchers()
+        let comp = test_catalog()
             .fire_os_config(PROJECTIVY_PKG)
             .unwrap()
             .accessibility_service
             .clone();
-        assert!(
-            !home_tracking::did_we_turn_on_fire_os_accessibility(
-                &state.data_dir,
-                fire_tv_tracked("fire:5555"),
-                &comp
-            )
-            .await
-        );
+        assert!(!home_tracking::did_we_turn_on_fire_os_accessibility(
+            &state.data_dir,
+            fire_tv_tracked("fire:5555"),
+            &comp
+        )
+        .await
+        .unwrap());
     }
 
     #[tokio::test]
-    async fn fire_os_enable_unconfirmed_rollback_keeps_the_record_for_undo() {
+    async fn fire_os_enable_unconfirmed_rollback_keeps_record_and_exposes_restore_pending() {
         // The read-back fails, and so does the rollback's write of
-        // accessibility_enabled 0, so it stays on. The record must survive so
-        // undo can still turn it off.
+        // accessibility_enabled 0, so it stays on while the component is gone.
+        // Status must surface restore_pending_launchers so the UI offers Finish undo.
         let (state, _dir) = state_with_sim_faults(
             sim_fire_tv("fire:5555", true),
             vec![
@@ -6445,45 +7124,165 @@ mod tests {
                 shell_fault("settings put secure accessibility_enabled 0", 0, 1),
             ],
         );
-        let res = enable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(!res.ok, "{}", res.message);
         assert!(res.message.contains("Couldn't confirm"), "{}", res.message);
         assert_eq!(
             read_setting(&state, "fire:5555", "accessibility_enabled").await,
             "1"
         );
-        let comp = launchers()
+        let comp = test_catalog()
             .fire_os_config(PROJECTIVY_PKG)
             .unwrap()
             .accessibility_service
             .clone();
-        assert!(
-            home_tracking::did_we_turn_on_fire_os_accessibility(
-                &state.data_dir,
-                fire_tv_tracked("fire:5555"),
-                &comp
-            )
-            .await
-        );
+        assert!(home_tracking::did_we_turn_on_fire_os_accessibility(
+            &state.data_dir,
+            fire_tv_tracked("fire:5555"),
+            &comp
+        )
+        .await
+        .unwrap());
 
-        let undone = disable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
+        let status = fire_os_launcher_status_with_catalog(&state, "fire:5555", test_catalog())
             .await
             .unwrap();
+        assert_eq!(status.active_launcher, None);
+        assert!(status.registered_launchers.is_empty());
+        assert_eq!(
+            status.restore_pending_launchers,
+            vec![PROJECTIVY_PKG.to_string()]
+        );
+
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert_eq!(undone.accessibility_enabled, Some(false));
         assert_eq!(
             read_setting(&state, "fire:5555", "accessibility_enabled").await,
             "0"
         );
+        assert!(!home_tracking::did_we_turn_on_fire_os_accessibility(
+            &state.data_dir,
+            fire_tv_tracked("fire:5555"),
+            &comp
+        )
+        .await
+        .unwrap());
+        let status_after =
+            fire_os_launcher_status_with_catalog(&state, "fire:5555", test_catalog())
+                .await
+                .unwrap();
+        assert!(status_after.restore_pending_launchers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn fire_os_registered_inactive_unidentified_tv_and_corrupt_tracking_behave_safely() {
+        // 1. Registered but inactive (accessibility_enabled=0): active is None,
+        //    registered_launchers still contains Projectivy so Turn off stays reachable.
+        let mut dev = sim_fire_tv("fire-inactive:5555", true);
+        dev.settings.get_mut("secure").unwrap().insert(
+            "enabled_accessibility_services".into(),
+            PROJECTIVY_SVC.into(),
+        );
+        dev.settings
+            .get_mut("secure")
+            .unwrap()
+            .insert("accessibility_enabled".into(), "0".into());
+        let (state, _dir) = state_with_sim(dev);
+        let status =
+            fire_os_launcher_status_with_catalog(&state, "fire-inactive:5555", test_catalog())
+                .await
+                .unwrap();
+        assert_eq!(status.active_launcher, None);
+        assert_eq!(
+            status.registered_launchers,
+            vec![PROJECTIVY_PKG.to_string()]
+        );
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-inactive:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(undone.ok, "{}", undone.message);
+        assert!(undone.enabled_services.is_empty());
+
+        // 2. Unidentified TV (no ro.serialno): undo removes the component and
+        //    preserves accessibility_enabled with a plain explanation.
+        let mut no_id = sim_fire_tv("fire-noid:5555", true);
+        no_id.props.remove("ro.serialno");
+        let (state, _dir) = state_with_sim(no_id);
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-noid:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(enabled.ok, "{}", enabled.message);
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-noid:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(undone.ok, "{}", undone.message);
+        assert!(undone.enabled_services.is_empty());
+        assert_eq!(undone.accessibility_enabled, Some(true));
         assert!(
-            !home_tracking::did_we_turn_on_fire_os_accessibility(
-                &state.data_dir,
-                fire_tv_tracked("fire:5555"),
-                &comp
+            undone.message.contains("hardware ID couldn't be verified"),
+            "{}",
+            undone.message
+        );
+
+        // 3. Corrupt tracking file: enable fails closed BEFORE mutating the TV.
+        let (state, _dir) = state_with_sim(sim_fire_tv("fire-corrupt:5555", true));
+        std::fs::write(
+            state.data_dir.join("fire-os-accessibility.json"),
+            "{corrupt json",
+        )
+        .unwrap();
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-corrupt:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("undo record"), "{}", res.message);
+        assert_eq!(
+            read_setting(
+                &state,
+                "fire-corrupt:5555",
+                "enabled_accessibility_services"
             )
-            .await
+            .await,
+            "null"
+        );
+        assert_eq!(
+            read_setting(&state, "fire-corrupt:5555", "accessibility_enabled").await,
+            "null"
         );
     }
 
@@ -6583,13 +7382,23 @@ mod tests {
             "1".into(),
         );
         let (state, _dir) = state_with_sim(dev);
-        let enabled = enable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(enabled.ok, "{}", enabled.message);
-        let undone = disable_fire_os_launcher_impl(&state, "fire:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert!(undone.enabled_services.is_empty());
         assert_eq!(undone.accessibility_enabled, Some(true));
@@ -6598,19 +7407,18 @@ mod tests {
             "{}",
             undone.message
         );
-        let comp = launchers()
+        let comp = test_catalog()
             .fire_os_config(PROJECTIVY_PKG)
             .unwrap()
             .accessibility_service
             .clone();
-        assert!(
-            home_tracking::did_we_turn_on_fire_os_accessibility(
-                &state.data_dir,
-                fire_tv_tracked("fire:5555"),
-                &comp
-            )
-            .await
-        );
+        assert!(home_tracking::did_we_turn_on_fire_os_accessibility(
+            &state.data_dir,
+            fire_tv_tracked("fire:5555"),
+            &comp
+        )
+        .await
+        .unwrap());
 
         // A feature that can't be read also leaves it on.
         let (state, _dir) = state_with_sim_faults(
@@ -6621,13 +7429,23 @@ mod tests {
                 1,
             )],
         );
-        let enabled = enable_fire_os_launcher_impl(&state, "fire2:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let enabled = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire2:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(enabled.ok, "{}", enabled.message);
-        let undone = disable_fire_os_launcher_impl(&state, "fire2:5555", PROJECTIVY_PKG)
-            .await
-            .unwrap();
+        let undone = disable_fire_os_launcher_with_catalog(
+            &state,
+            "fire2:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
         assert!(undone.ok, "{}", undone.message);
         assert_eq!(undone.accessibility_enabled, Some(true));
         assert!(

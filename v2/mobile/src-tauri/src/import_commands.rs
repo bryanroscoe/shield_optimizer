@@ -62,17 +62,43 @@ impl ImportPurpose {
         match self {
             ImportPurpose::Upload => (MAX_IMPORT_FILE_BYTES, MAX_IMPORT_TOTAL_BYTES),
             ImportPurpose::Apk => (MAX_APK_IMPORT_BYTES, MAX_APK_IMPORT_BYTES),
+            ImportPurpose::LauncherApk => {
+                let cap = atv_optimizer_core::commands::launcher::MAX_LAUNCHER_APK_BYTES;
+                (cap, cap)
+            }
         }
+    }
+
+    /// Maximum number of files accepted for one pick.
+    pub fn max_files(self) -> u32 {
+        match self {
+            ImportPurpose::LauncherApk => 1,
+            ImportPurpose::Upload | ImportPurpose::Apk => MAX_IMPORT_FILES,
+        }
+    }
+
+    fn requires_apk(self) -> bool {
+        matches!(self, ImportPurpose::Apk | ImportPurpose::LauncherApk)
+    }
+}
+
+fn format_byte_limit(bytes: u64) -> String {
+    if bytes >= (1 << 30) && bytes.is_multiple_of(1 << 30) {
+        format!("{} GiB", bytes >> 30)
+    } else {
+        format!("{} MiB", bytes >> 20)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ImportPurpose {
     /// Files › Upload to TV: any file.
     Upload,
     /// Install APK: `.apk` files only.
     Apk,
+    /// Fire OS verified launcher APK: one `.apk` file, capped at 512 MiB.
+    LauncherApk,
 }
 
 /// One staged copy of a picked document.
@@ -234,10 +260,13 @@ pub fn stage_picked(
     picked: &[PickedDocument],
     purpose: ImportPurpose,
 ) -> Result<Vec<StagedFile>, String> {
-    if picked.is_empty() || picked.len() > MAX_IMPORT_FILES as usize {
-        return Err(format!(
-            "Pick between 1 and {MAX_IMPORT_FILES} files. Nothing was imported."
-        ));
+    let max_files = purpose.max_files();
+    if picked.is_empty() || picked.len() > max_files as usize {
+        return Err(if max_files == 1 {
+            "Pick a single .apk file. Nothing was imported.".into()
+        } else {
+            format!("Pick between 1 and {max_files} files. Nothing was imported.")
+        });
     }
     let root = dir
         .canonicalize()
@@ -252,7 +281,7 @@ pub fn stage_picked(
             &safe_import_name(&document.name, index),
             staged.iter().map(|f| f.name.as_str()),
         );
-        if purpose == ImportPurpose::Apk && !is_apk_name(&name) {
+        if purpose.requires_apk() && !is_apk_name(&name) {
             return Err(format!(
                 "{name} isn't an .apk file. Pick only .apk files to install. Nothing was imported."
             ));
@@ -271,18 +300,18 @@ pub fn stage_picked(
         }
         if meta.len() > max_file {
             return Err(format!(
-                "{name} is over the {} GiB limit. Nothing was imported.",
-                max_file >> 30
+                "{name} is over the {} limit. Nothing was imported.",
+                format_byte_limit(max_file)
             ));
         }
         total = total.saturating_add(meta.len());
         if total > max_total {
             return Err(format!(
-                "These files are over the {} GiB limit together. Nothing was imported.",
-                max_total >> 30
+                "These files are over the {} limit together. Nothing was imported.",
+                format_byte_limit(max_total)
             ));
         }
-        if purpose == ImportPurpose::Apk && meta.len() == 0 {
+        if purpose.requires_apk() && meta.len() == 0 {
             return Err(format!("{name} is empty. Nothing was imported."));
         }
         let path = root.join(format!("{index:03}-{name}"));
@@ -377,13 +406,14 @@ pub async fn import_pick(
     let handle = app.clone();
     let target = dir.to_string_lossy().into_owned();
     let (max_file, max_total) = purpose.caps();
+    let max_files = purpose.max_files();
     let reply = blocking(
         PICK_TIMEOUT,
         "The file picker didn't finish in time. Nothing was imported.",
         move || {
             handle
                 .adb()
-                .pick_documents(&target, MAX_IMPORT_FILES, max_file, max_total)
+                .pick_documents(&target, max_files, max_file, max_total)
                 .map_err(|e| e.to_string())
         },
     )
@@ -672,7 +702,7 @@ pub fn read_native_abis(path: &Path) -> Option<Vec<String>> {
 
 fn apk_batch(store: &ImportStore, batch: &str) -> Result<Arc<StagedBatch>, String> {
     let batch = store.get(batch)?;
-    if batch.purpose != ImportPurpose::Apk || !batch.files.iter().all(|f| is_apk_name(&f.name)) {
+    if !batch.purpose.requires_apk() || !batch.files.iter().all(|f| is_apk_name(&f.name)) {
         return Err("Those picked files aren't an APK set.".into());
     }
     Ok(batch)
@@ -1677,11 +1707,45 @@ mod tests {
             serde_json::from_str::<ImportPurpose>(r#""apk""#).unwrap(),
             ImportPurpose::Apk
         );
+        assert_eq!(
+            serde_json::from_str::<ImportPurpose>(r#""launcher_apk""#).unwrap(),
+            ImportPurpose::LauncherApk
+        );
+        assert_eq!(
+            ImportPurpose::LauncherApk.caps(),
+            (512 * 1024 * 1024, 512 * 1024 * 1024)
+        );
+        assert_eq!(ImportPurpose::LauncherApk.max_files(), 1);
     }
 
     #[tokio::test]
     async fn verified_launcher_apk_refuses_unpinned_or_multi_file_batch_without_adb() {
         let root = tempfile::tempdir().unwrap();
+        // Multi-file LauncherApk pick refused at staging time.
+        let stage_dir = root.path().join("stage-multi");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        let p0 = stage_dir.join("0.part");
+        let p1 = stage_dir.join("1.part");
+        std::fs::write(&p0, b"a").unwrap();
+        std::fs::write(&p1, b"b").unwrap();
+        assert!(stage_picked(
+            &stage_dir,
+            &[
+                PickedDocument {
+                    name: "base.apk".into(),
+                    file: p0.to_string_lossy().into(),
+                    size: 1,
+                },
+                PickedDocument {
+                    name: "split.apk".into(),
+                    file: p1.to_string_lossy().into(),
+                    size: 1,
+                },
+            ],
+            ImportPurpose::LauncherApk,
+        )
+        .is_err());
+
         // Multi-file batch refused before touching ADB.
         let (store, id, _) = staged(
             root.path(),
@@ -1703,10 +1767,10 @@ mod tests {
         assert!(res.message.contains("single official launcher APK"));
         assert!(tv.calls().is_empty());
 
-        // Single bogus APK refused before touching ADB.
+        // Single bogus LauncherApk refused before touching ADB.
         let (store, id, _) = staged(
             root.path(),
-            ImportPurpose::Apk,
+            ImportPurpose::LauncherApk,
             &[("bad.apk", b"not a zip")],
         );
         let tv = Arc::new(Tv::new());

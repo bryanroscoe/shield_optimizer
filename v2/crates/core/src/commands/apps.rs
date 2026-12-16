@@ -2110,19 +2110,49 @@ mod tests {
             result.message
         );
 
-        let state = state_with(MockAdb::default().on_shell_err(
-            "pm disable-user",
-            "Security exception: Cannot disable a protected package: com.amazon.device.software.ota",
-        ));
-        let result = disable_package_impl(&state, "serial", "com.amazon.device.software.ota")
+        // Fire OS protected-package refusal on BOTH nonzero exit and legacy zero exit.
+        for exit_zero in [false, true] {
+            let refusal = "Security exception: Cannot disable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm disable-user", refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm disable-user", refusal)
+            };
+            let result = disable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
             .await
             .unwrap();
-        assert!(!result.ok);
-        assert!(
-            result.message.contains("protected package"),
-            "{}",
-            result.message
-        );
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+
+            let enable_refusal =
+                "Security exception: Cannot enable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm enable", enable_refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm enable", enable_refusal)
+            };
+            let result = enable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
+            .await
+            .unwrap();
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+        }
     }
 
     #[tokio::test]

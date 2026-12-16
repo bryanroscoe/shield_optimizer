@@ -35,9 +35,10 @@ function memoryStorage(fail = false) {
 }
 
 async function moduleChecks(server) {
-  const { onStockHome, homeOfferDismissed, dismissHomeOffer } = await server.ssrLoadModule("/shared/home-screen-offer.ts");
+  const { onStockHome, resolveHomeOffer, homeOfferDismissed, dismissHomeOffer } = await server.ssrLoadModule("/shared/home-screen-offer.ts");
   const rows = [
     { entry: { package: STOCK }, stock: true, setup_helper: false },
+    { entry: { package: "com.amazon.tv.launcher" }, stock: true, setup_helper: false },
     { entry: { package: CUSTOM }, stock: false, setup_helper: false },
     { entry: { package: "com.google.android.tungsten.setupwraith" }, stock: false, setup_helper: true },
   ];
@@ -47,6 +48,26 @@ async function moduleChecks(server) {
   assert.equal(onStockHome(rows, "not.listed"), null, "a Home app outside the list is unknown");
   assert.equal(onStockHome(rows, null), null, "an unreadable Home app is unknown");
   assert.equal(onStockHome(null, STOCK), null, "no list is unknown");
+  assert.deepEqual(
+    resolveHomeOffer(rows, "com.amazon.tv.launcher", { fire_os: "fire_os", active_launcher: CUSTOM, settings_readable: true }),
+    { show: false, fireOs: true },
+    "active Fire OS accessibility launcher suppresses the offer",
+  );
+  assert.deepEqual(
+    resolveHomeOffer(rows, "com.amazon.tv.launcher", { fire_os: "fire_os", active_launcher: null, settings_readable: false }),
+    { show: false, fireOs: true },
+    "unreadable Fire OS settings suppress the offer",
+  );
+  assert.deepEqual(
+    resolveHomeOffer(rows, "com.amazon.tv.launcher", { fire_os: "fire_os", active_launcher: null, settings_readable: true }),
+    { show: true, fireOs: true },
+    "Fire OS with no active custom launcher shows Amazon wording",
+  );
+  assert.deepEqual(
+    resolveHomeOffer(rows, "com.amazon.tv.launcher", null),
+    { show: false, fireOs: false },
+    "Amazon stock launcher with unreadable Fire OS status claims nothing",
+  );
 
   const storage = memoryStorage();
   assert.equal(homeOfferDismissed(storage, "ABC123"), false);
@@ -156,7 +177,7 @@ try {
     await runPlan(page, panel);
     await offer.waitFor();
     assert.match(await offer.innerText(), /Still on the stock home screen\./);
-    const link = offer.getByRole("button", { name: "Get a better home screen", exact: true });
+    const link = offer.getByRole("button", { name: "Switch home screen", exact: true });
     const dismiss = offer.getByRole("button", { name: "Dismiss", exact: true });
     assert.ok(await link.isVisible());
     if (evidence) {
@@ -236,7 +257,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const panel = await openOptimize(page, base, STOCK);
     await runPlan(page, panel);
-    await panel.locator(".home-offer").getByRole("button", { name: "Get a better home screen", exact: true }).click();
+    await panel.locator(".home-offer").getByRole("button", { name: "Switch home screen", exact: true }).click();
     const launcher = page.locator("#tabpanel-launcher");
     await launcher.waitFor();
     const reads = await homeReads(page);

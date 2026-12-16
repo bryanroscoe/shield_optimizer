@@ -60,12 +60,17 @@ copy and alt text in `listing.json`. Verify the deployed policy, signed Android 
 Console setup and physical/purchase matrix separately; these changes do not clear those gates.
 
 Fire OS launcher switching (#499) is wired on mobile alongside desktop: `fire_os_launcher_status`
-and `install_verified_launcher_apk` (using the existing SAF APK picker — never downloading APKs
-in-app, per Play policy) are Free, `enable_fire_os_launcher` keeps the `LauncherTakeover` Pro
-gate behind an explicit accessibility confirmation, and `disable_fire_os_launcher` (undo) stays
-Free. When the accessibility settings can't be read, the screen says so with Retry, marks no
-launcher active and offers only the free Turn off. Fire TV stays `not_supported` and remains
-untested on real Fire TV hardware; snapshots do not capture accessibility settings.
+and `install_verified_launcher_apk` (using the single-file 512 MiB `launcher_apk` SAF picker —
+never downloading APKs in-app, per Play policy) are Free; `enable_fire_os_launcher` checks Pro
+(`LauncherTakeover`) before showing the explicit accessibility consent dialog and verifies the
+installed APK's signature on the TV before granting access; and `disable_fire_os_launcher`
+(undo / Finish undo) stays Free whenever the component is registered, settings are unreadable,
+or a global accessibility restore is pending. When Fire OS detection itself is unknown or fails,
+the Launcher screen pauses with Retry instead of falling back to Google TV controls; when
+accessibility settings can't be read, it says so with Retry, marks no launcher active and offers
+only the free Turn off. Tracking persists strictly by verified hardware ID (never IP/address).
+Fire TV stays `not_supported` and remains untested on real Fire TV hardware; snapshots do not
+capture accessibility settings and skip Android Home switching on confirmed Fire OS targets.
 
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
