@@ -124,9 +124,15 @@ async function exercise(browser, base) {
     await reclaimCard.getByText("YouTube", { exact: true }).waitFor();
     await reclaimCard.getByText("NVIDIA Games", { exact: true }).waitFor();
 
-    page.once("dialog", (d) => d.dismiss());
+    let reclaimDialogMessage = "";
+    page.once("dialog", (d) => {
+      reclaimDialogMessage = d.message();
+      d.dismiss();
+    });
     await reclaimCard.getByRole("button", { name: "Reclaim (2)" }).click();
     await page.waitForTimeout(100);
+    assert.match(reclaimDialogMessage, /permanently deletes.*saved app data/i);
+    assert.match(reclaimDialogMessage, /logins/i);
     assert.equal(
       await page.evaluate(
         () => window.__DIAG_CALLS__.filter((c) => c.command === "reclaim_disabled_system_updates").length,

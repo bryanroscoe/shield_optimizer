@@ -643,7 +643,7 @@
           </ul>
         {/if}
         <HelpSheet title="About storage cleanup">
-          <p>Clear caches trims app cache across the TV and runs fstrim when supported. Scanning finds disabled preinstalled apps still carrying downloaded updates under /data/app/; reclaiming removes those updates and immediately re-disables each app for user 0 (Protected apps are excluded).</p>
+          <p>Clear caches trims app cache across the TV and runs fstrim when supported. Scanning finds disabled preinstalled apps still carrying downloaded updates under /data/app/; reclaiming (Android 10+ only) downgrades them back to factory versions — permanently deleting saved app data (logins, settings, and downloads) — and immediately re-disables each app for user 0 (Protected apps are excluded).</p>
         </HelpSheet>
       </section>
 
@@ -806,7 +806,8 @@
     icon="delete"
     danger
     title="Reclaim disabled app updates?"
-    message={`Removes downloaded /data/app/ updates for ${disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
+    warning="Downgrading updated system apps back to factory versions permanently deletes their saved data (logins, settings, and downloads) and cannot be undone by re-enabling them."
+    message={`Requires Android 10+. Removes downloaded /data/app/ updates for ${disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
     confirmLabel="Reclaim updates"
     onConfirm={confirmReclaimUpdates}
     onCancel={() => {

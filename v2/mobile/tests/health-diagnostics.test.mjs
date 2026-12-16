@@ -229,7 +229,10 @@ test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and updat
   await page.getByRole("button", { name: /Scan disabled app updates/ }).click();
   await page.getByText("YouTube", { exact: true }).waitFor();
   await page.getByRole("button", { name: /Reclaim \(1\)/ }).click();
-  await page.getByRole("button", { name: "Reclaim updates", exact: true }).click();
+  const reclaimDialog = page.getByRole("dialog", { name: "Reclaim disabled app updates?" });
+  await reclaimDialog.getByText(/permanently deletes.*saved data/i).waitFor();
+  await reclaimDialog.getByText(/logins/i).waitFor();
+  await reclaimDialog.getByRole("button", { name: "Reclaim updates", exact: true }).click();
   await page.getByText("Reclaimed updates for 1 disabled app(s) (100.0 MB freed on /data).").first().waitFor();
   await page.getByText("Update removed; app remains disabled.").waitFor();
 

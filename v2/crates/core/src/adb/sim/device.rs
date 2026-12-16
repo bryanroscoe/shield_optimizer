@@ -517,6 +517,17 @@ impl Device {
                 self.data_avail_kb = self.data_avail_kb.saturating_add(49_152);
                 Out::ok("")
             }
+            "help" => {
+                if self.sdk() >= 29 {
+                    Out::ok(
+                        "  uninstall-system-updates [<PACKAGE_NAME>]\n    Remove updates to the given system application and fall back to its /system version.\n",
+                    )
+                } else {
+                    Out::ok(
+                        "  uninstall-system-updates\n    Remove updates to all system applications and fall back to their /system version.\n",
+                    )
+                }
+            }
             "path" => match target(rest) {
                 Some(p) => match self.package(&p) {
                     Some(pkg) if pkg.installed => {

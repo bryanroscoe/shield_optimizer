@@ -693,7 +693,8 @@
     const count = disabledUpdates.length;
     const ok = await confirmAction(
       `Reclaim downloaded updates for ${count} disabled preinstalled app(s)?\n\n` +
-        `This runs pm uninstall-system-updates and immediately re-disables each app for user 0 so none come back enabled. Protected apps are excluded.`,
+        `Warning: downgrading an updated system app back to its factory version permanently deletes its saved app data (logins, settings, and downloads) and cannot be undone by re-enabling it.\n\n` +
+        `Requires Android 10+. Runs pm uninstall-system-updates and immediately re-disables each app for user 0 so none come back enabled; Protected apps are excluded.`,
     );
     if (!ok || !pageContextIsCurrent(context)) return;
     reclaimBusy = true;
@@ -3415,9 +3416,10 @@
           <HelpDetails label="How reclaiming disabled updates works">
             <p class="muted small">
               Preinstalled apps disabled after updating can keep a large Play Store APK under
-              <code>/data/app/</code>. Reclaiming runs <code>pm uninstall-system-updates</code>
-              and immediately re-disables each package for user 0 so it stays off; Protected
-              packages are never touched.
+              <code>/data/app/</code>. Reclaiming (Android 10+ only) downgrades each app back to its
+              factory version with <code>pm uninstall-system-updates</code> — which permanently deletes
+              its saved data (logins, settings, and downloads) — and immediately re-disables it for
+              user 0. Protected packages are never touched.
             </p>
           </HelpDetails>
           {#if updatesErr}

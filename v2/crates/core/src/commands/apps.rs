@@ -18,9 +18,10 @@ use crate::adb::{
     AppStorage, AppUsage,
 };
 use crate::engine::maintenance::{
-    find_reclaimable_system_updates, has_data_app_path, kb_to_mb_1dp, mb_delta,
-    parse_df_data_available_kb, parse_foreground_packages, parse_mem_available_kb,
-    parse_system_packages_with_paths, select_trimmable_processes,
+    check_scoped_system_update_uninstall_support, find_reclaimable_system_updates,
+    has_data_app_path, kb_to_mb_1dp, mb_delta, parse_df_data_available_kb,
+    parse_foreground_packages, parse_mem_available_kb, parse_system_packages_with_paths,
+    select_trimmable_processes,
 };
 use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
 use crate::engine::{
@@ -1239,17 +1240,37 @@ async fn reclaim_disabled_system_updates_inner(
         "df -k /data",
         LIST_SYSTEM_PACKAGES_PATHS,
         super::LIST_DISABLED_PACKAGES,
+        "getprop ro.build.version.sdk",
+        "pm help 2>&1 | grep uninstall-system-updates",
     ];
     let out = shell_checked_batch(&*adb, serial, &reads)
         .await
         .map_err(|e| format!("reclaim updates scan: {e}"))?;
-    let sections = parse_checked_batch_sections(&out.stdout, 3)?;
-    if sections[1].0 != 0 || sections[2].0 != 0 {
-        return Err("Failed to read system or disabled package list.".to_string());
-    }
+    let sections = parse_checked_batch_sections(&out.stdout, 5)?;
     let before_kb = (sections[0].0 == 0)
         .then(|| parse_df_data_available_kb(&sections[0].1))
         .flatten();
+    if sections[1].0 != 0 || sections[2].0 != 0 {
+        return Err("Failed to read system or disabled package list.".to_string());
+    }
+    let sdk_raw = if sections[3].0 == 0 {
+        sections[3].1.as_str()
+    } else {
+        ""
+    };
+    if let Err(reason) = check_scoped_system_update_uninstall_support(sdk_raw, &sections[4].1) {
+        let before_mb = before_kb.map(kb_to_mb_1dp);
+        return Ok(ReclaimUpdatesResult {
+            ok: false,
+            reclaimed_count: 0,
+            failed_count: 0,
+            before_available_mb: before_mb,
+            after_available_mb: before_mb,
+            reclaimed_mb: Some(0.0),
+            packages: Vec::new(),
+            message: reason,
+        });
+    }
     let system_paths = parse_system_packages_with_paths(&sections[1].1);
     let disabled: HashSet<String> = parse_disabled_packages_output(&sections[2].1)
         .into_iter()
@@ -3584,8 +3605,16 @@ package:/system/app/Other/Other.apk=com.example.other\n";
                     "df -k /data",
                     LIST_SYSTEM_PACKAGES_PATHS,
                     crate::commands::LIST_DISABLED_PACKAGES,
+                    "getprop ro.build.version.sdk",
+                    "pm help 2>&1 | grep uninstall-system-updates",
                 ],
-                &[(df_before, 0), (sys_paths, 0), (disabled, 0)],
+                &[
+                    (df_before, 0),
+                    (sys_paths, 0),
+                    (disabled, 0),
+                    ("30\n", 0),
+                    ("  uninstall-system-updates [<PACKAGE_NAME>]\n", 0),
+                ],
             )
             .on_checked_reads(
                 &[
@@ -3622,5 +3651,73 @@ package:/system/app/Other/Other.apk=com.example.other\n";
         assert_eq!(res.reclaimed_mb, Some(160.0));
         assert!(res.packages[0].data_app_removed);
         assert!(res.packages[0].remained_disabled);
+    }
+
+    #[tokio::test]
+    async fn reclaim_disabled_system_updates_refuses_android_9_and_unscoped_pm_help() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let sys_paths = "package:/data/app/YouTubeTV-1/base.apk=com.google.android.youtube.tv\n";
+        let disabled = "package:com.google.android.youtube.tv\n";
+        let df = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 7000000 3000000 70% /data\n";
+
+        // 1. Android 9 (SDK 28): must refuse before issuing `pm uninstall-system-updates`.
+        let mock_pie = MockAdb::default().on_checked_reads(
+            &[
+                "df -k /data",
+                LIST_SYSTEM_PACKAGES_PATHS,
+                crate::commands::LIST_DISABLED_PACKAGES,
+                "getprop ro.build.version.sdk",
+                "pm help 2>&1 | grep uninstall-system-updates",
+            ],
+            &[
+                (df, 0),
+                (sys_paths, 0),
+                (disabled, 0),
+                ("28\n", 0),
+                ("  uninstall-system-updates\n", 0),
+            ],
+        );
+        let log_pie = mock_pie.shell_log();
+        let state_pie = state_with(mock_pie);
+        let res_pie = reclaim_disabled_system_updates_impl(&state_pie, "serial", None)
+            .await
+            .unwrap();
+        assert!(!res_pie.ok, "{}", res_pie.message);
+        assert!(res_pie.message.contains("SDK 28"), "{}", res_pie.message);
+        assert!(log_pie
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.contains("pm uninstall-system-updates")));
+
+        // 2. SDK 30 whose `pm help` omits a package parameter: must refuse too.
+        let mock_unscoped = MockAdb::default().on_checked_reads(
+            &[
+                "df -k /data",
+                LIST_SYSTEM_PACKAGES_PATHS,
+                crate::commands::LIST_DISABLED_PACKAGES,
+                "getprop ro.build.version.sdk",
+                "pm help 2>&1 | grep uninstall-system-updates",
+            ],
+            &[
+                (df, 0),
+                (sys_paths, 0),
+                (disabled, 0),
+                ("30\n", 0),
+                ("  uninstall-system-updates\n", 0),
+            ],
+        );
+        let log_unscoped = mock_unscoped.shell_log();
+        let state_unscoped = state_with(mock_unscoped);
+        let res_unscoped = reclaim_disabled_system_updates_impl(&state_unscoped, "serial", None)
+            .await
+            .unwrap();
+        assert!(!res_unscoped.ok, "{}", res_unscoped.message);
+        assert!(log_unscoped
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.contains("pm uninstall-system-updates")));
     }
 }

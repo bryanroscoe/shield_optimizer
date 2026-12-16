@@ -12,6 +12,12 @@ use regex::Regex;
 use super::launcher::is_valid_package_name;
 use super::safety::is_never_disable;
 
+/// Minimum Android SDK level (Android 10 / Q = API 29) where
+/// `pm uninstall-system-updates <pkg>` is scoped to a single package. On
+/// Android 9 and earlier the command ignores the package name and strips updates
+/// from every updated system app.
+pub const MIN_SCOPED_UNINSTALL_SYSTEM_UPDATES_SDK: u32 = 29;
+
 /// Cap the number of `am send-trim-memory` calls per run so one batch stays
 /// well within command/timeout budgets.
 pub const MAX_TRIM_PROCESSES: usize = 50;
@@ -250,6 +256,42 @@ pub fn find_reclaimable_system_updates(
     out
 }
 
+/// Verify that the connected device supports package-scoped
+/// `pm uninstall-system-updates <pkg>` rather than Android 9's global
+/// (all-system-apps) implementation. Fails closed if SDK < 29, unreadable, or
+/// if `pm help` does not show a package argument on `uninstall-system-updates`.
+pub fn check_scoped_system_update_uninstall_support(
+    sdk_raw: &str,
+    pm_help_output: &str,
+) -> Result<(), String> {
+    let sdk: u32 = sdk_raw.trim().parse().map_err(|_| {
+        "Refusing update reclaim: couldn't verify Android SDK version (Android 10 / SDK 29+ is required for package-scoped pm uninstall-system-updates).".to_string()
+    })?;
+    if sdk < MIN_SCOPED_UNINSTALL_SYSTEM_UPDATES_SDK {
+        return Err(format!(
+            "Refusing update reclaim on Android SDK {sdk}: Android 9 and earlier ignore the package name in pm uninstall-system-updates and remove updates from every system app on the TV (Android 10+ required)."
+        ));
+    }
+    let has_pkg_arg = pm_help_output.lines().any(|line| {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("uninstall-system-updates") else {
+            return false;
+        };
+        if !rest.starts_with(char::is_whitespace) {
+            return false;
+        }
+        let lower = rest.to_ascii_lowercase();
+        lower.contains("package") || lower.contains("pkg")
+    });
+    if !has_pkg_arg {
+        return Err(
+            "Refusing update reclaim: this TV's `pm help` did not confirm package-scoped `uninstall-system-updates [<PACKAGE_NAME>]` support, so running it could strip updates from unrelated system apps."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 /// Inspect `pm path <pkg>` output to verify whether any APK path remains under
 /// `/data/app/`. Returns `None` if no valid `package:/...` path was reported.
 pub fn has_data_app_path(pm_path_output: &str) -> Option<bool> {
@@ -438,5 +480,41 @@ Filesystem     1K-blocks    Used Available Use% Mounted on\n\
             mb_delta(Some(3_145_728), Some(3_276_800)),
             (Some(3072.0), Some(3200.0), Some(128.0))
         );
+    }
+
+    #[test]
+    fn verifies_scoped_system_update_uninstall_support() {
+        assert!(check_scoped_system_update_uninstall_support(
+            "30\n",
+            "  uninstall-system-updates [<PACKAGE_NAME>]\n",
+        )
+        .is_ok());
+        assert!(check_scoped_system_update_uninstall_support(
+            "29",
+            "uninstall-system-updates [PACKAGE]",
+        )
+        .is_ok());
+
+        // Android 9 ignores package args and strips every system app update.
+        let err_pie = check_scoped_system_update_uninstall_support(
+            "28\n",
+            "  uninstall-system-updates\n    Remove updates to all system applications.\n",
+        )
+        .unwrap_err();
+        assert!(err_pie.contains("SDK 28"), "{err_pie}");
+
+        // SDK >= 29 whose pm help still lacks a package argument fails closed too.
+        assert!(
+            check_scoped_system_update_uninstall_support("30", "  uninstall-system-updates\n",)
+                .is_err()
+        );
+        assert!(check_scoped_system_update_uninstall_support("30", "").is_err());
+
+        // Unreadable SDK fails closed even when pm help looks scoped.
+        assert!(check_scoped_system_update_uninstall_support(
+            "",
+            "  uninstall-system-updates [<PACKAGE_NAME>]\n",
+        )
+        .is_err());
     }
 }

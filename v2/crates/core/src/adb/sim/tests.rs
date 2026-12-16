@@ -777,5 +777,38 @@ async fn diagnostics_and_maintenance_commands_run_cleanly_on_simulator() {
     assert!(reclaimed.packages[0].remained_disabled);
     assert!(!enabled(&sim, "com.nvidia.tegrazone3"));
 
+    // Android 9 (SDK 28) refuses update reclaim cleanly without mutating apps.
+    {
+        let mut w = sim.world();
+        let d = w.devices.get_mut(SHIELD_SERIAL).unwrap();
+        d.props.insert("ro.build.version.sdk".into(), "28".into());
+        let (_, tegra) = d
+            .packages
+            .iter_mut()
+            .find(|(name, _)| name == "com.nvidia.tegrazone3")
+            .unwrap();
+        tegra.enabled = false;
+        tegra.updated_on_data = true;
+    }
+    let pie_refused = reclaim_disabled_system_updates_impl(&st, serial, None)
+        .await
+        .unwrap();
+    assert!(!pie_refused.ok, "{}", pie_refused.message);
+    assert!(
+        pie_refused.message.contains("SDK 28"),
+        "{}",
+        pie_refused.message
+    );
+    assert_eq!(pie_refused.reclaimed_count, 0);
+    assert!(
+        sim.world()
+            .devices
+            .get(SHIELD_SERIAL)
+            .unwrap()
+            .package("com.nvidia.tegrazone3")
+            .unwrap()
+            .updated_on_data
+    );
+
     assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
 }
