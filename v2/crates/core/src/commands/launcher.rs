@@ -3892,24 +3892,18 @@ async fn disable_fire_os_launcher_with_catalog(
     let lock_key = fire_os_lock_key(serial, probed_hw.as_deref());
     let _tv_lock = fire_os_mutation_lock(&lock_key);
     let _mutation_guard = _tv_lock.lock().await;
-    let preflight = [
-        super::LIST_PACKAGES,
-        super::LIST_DISABLED_PACKAGES,
-        HARDWARE_ID_READ,
-        READ_ACCESSIBILITY_SERVICES,
-        READ_ACCESSIBILITY_ENABLED,
-    ];
-    let out = crate::adb::shell_checked_batch(&*adb, serial, &preflight)
+    let out = crate::adb::shell_checked_batch(&*adb, serial, &FIRE_OS_ENABLE_PREFLIGHT)
         .await
         .map_err(|e| format!("Fire OS launcher undo preflight: {e}"))?;
     // Require `enabled_accessibility_services` (section 3) to succeed; allow
-    // `accessibility_enabled` (section 4) to fail so component-only removal
-    // still works when the global switch can't be read.
-    let sections = match crate::adb::parse_checked_batch(&out.stdout, 5, &[3]) {
-        Ok(s) => s,
-        Err(err) => {
-            diagnostics.push(format!("preflight failed: {err}"));
-            return fail(
+    // `accessibility_enabled` (section 4), packages and props to fail so
+    // component-only recovery still works on a degraded Fire TV.
+    let sections =
+        match crate::adb::parse_checked_batch(&out.stdout, FIRE_OS_ENABLE_PREFLIGHT.len(), &[3]) {
+            Ok(s) => s,
+            Err(err) => {
+                diagnostics.push(format!("preflight failed: {err}"));
+                return fail(
                 "Couldn't read the TV's current accessibility settings, so nothing was changed."
                     .to_string(),
                 None,
@@ -3917,11 +3911,29 @@ async fn disable_fire_os_launcher_with_catalog(
                 Vec::new(),
                 diagnostics,
             );
-        }
-    };
+            }
+        };
 
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[0]);
     let disabled_pkgs = crate::adb::parse_disabled_packages_output(&sections[1]);
+    let props = DeviceProperties {
+        manufacturer: sections[5].trim().to_string(),
+        model: sections[6].trim().to_string(),
+        ..Default::default()
+    };
+    let props_opt = (!props.manufacturer.is_empty() || !props.model.is_empty()).then_some(&props);
+    let installed_opt = (!installed_pkgs.is_empty()).then_some(installed_pkgs.as_slice());
+    let evidence = fire_os_evidence(props_opt, installed_opt);
+    if evidence == FireOsEvidence::NotFireOs {
+        diagnostics.push(format!("undo fire_os evidence -> {evidence:?}"));
+        return fail(
+            "This TV reported that it isn't Fire OS, so nothing was changed.".to_string(),
+            None,
+            None,
+            Vec::new(),
+            diagnostics,
+        );
+    }
     let hardware_id = non_empty_trimmed(&sections[2]);
     let locked_lock_key = fire_os_lock_key(serial, hardware_id.as_deref());
     if locked_lock_key != lock_key {
@@ -3955,11 +3967,14 @@ async fn disable_fire_os_launcher_with_catalog(
             diagnostics,
         );
     };
-    let current_enabled = if crate::adb::parse_checked_batch(&out.stdout, 5, &[4]).is_ok() {
-        parse_accessibility_enabled(&sections[4])
-    } else {
-        None
-    };
+    let current_enabled =
+        if crate::adb::parse_checked_batch(&out.stdout, FIRE_OS_ENABLE_PREFLIGHT.len(), &[4])
+            .is_ok()
+        {
+            parse_accessibility_enabled(&sections[4])
+        } else {
+            None
+        };
 
     let component_was_present = existing_services
         .iter()
@@ -7421,11 +7436,23 @@ mod tests {
 
     #[tokio::test]
     async fn fire_os_enable_and_disable_reject_hardware_identity_change_before_mutation() {
-        // 1. Enable: hardware ID probe succeeds before APK verify, then changes/drops
-        //    on the locked preflight -> refused without touching accessibility settings.
+        // 1. Enable: hardware ID changes to a different verified TV between
+        //    APK verification and the locked preflight -> refused without writes.
         let (state, _dir) = state_with_sim_faults(
             sim_fire_tv("fire-swap:5555", true),
-            vec![shell_fault(HARDWARE_ID_READ, 1, 1)],
+            vec![crate::adb::sim::FaultRule {
+                serial: None,
+                scope: crate::adb::sim::FaultScope::Shell,
+                matches: HARDWARE_ID_READ.into(),
+                effect: crate::adb::sim::FaultEffect::Fail {
+                    stdout: "G071OTHER9999999\n".into(),
+                    stderr: String::new(),
+                    exit_code: 0,
+                },
+                times: Some(1),
+                after: 1,
+                fired: 0,
+            }],
         );
         let res = enable_fire_os_launcher_with_catalog(
             &state,
@@ -7450,7 +7477,7 @@ mod tests {
             "null"
         );
 
-        // 2. Disable: hardware ID changes/drops between lock probe and locked preflight.
+        // 2. Disable: hardware ID changes between lock probe and locked preflight.
         let mut dev2 = sim_fire_tv("fire-swap-undo:5555", true);
         dev2.settings.get_mut("secure").unwrap().insert(
             "enabled_accessibility_services".into(),
@@ -7460,8 +7487,22 @@ mod tests {
             .get_mut("secure")
             .unwrap()
             .insert("accessibility_enabled".into(), "1".into());
-        let (state2, _dir2) =
-            state_with_sim_faults(dev2, vec![shell_fault(HARDWARE_ID_READ, 1, 1)]);
+        let (state2, _dir2) = state_with_sim_faults(
+            dev2,
+            vec![crate::adb::sim::FaultRule {
+                serial: None,
+                scope: crate::adb::sim::FaultScope::Shell,
+                matches: HARDWARE_ID_READ.into(),
+                effect: crate::adb::sim::FaultEffect::Fail {
+                    stdout: "G071OTHER9999999\n".into(),
+                    stderr: String::new(),
+                    exit_code: 0,
+                },
+                times: Some(1),
+                after: 1,
+                fired: 0,
+            }],
+        );
         let undo = disable_fire_os_launcher_with_catalog(
             &state2,
             "fire-swap-undo:5555",
@@ -7480,6 +7521,60 @@ mod tests {
             read_setting(
                 &state2,
                 "fire-swap-undo:5555",
+                "enabled_accessibility_services"
+            )
+            .await,
+            PROJECTIVY_SVC
+        );
+
+        // 3. Disable: positively confirmed non-Fire-OS device (Shield) is refused
+        //    without mutating its accessibility services.
+        let mut shield = crate::adb::sim::Device::new("shield-undo:5555");
+        shield
+            .props
+            .insert("ro.product.manufacturer".into(), "NVIDIA".into());
+        shield
+            .props
+            .insert("ro.product.model".into(), "SHIELD Android TV".into());
+        shield
+            .props
+            .insert("ro.serialno".into(), "SHIELD123456".into());
+        shield.add_package(
+            "com.google.android.tvlauncher",
+            crate::adb::sim::Package {
+                system: true,
+                enabled: true,
+                installed: true,
+            },
+        );
+        shield.settings.get_mut("secure").unwrap().insert(
+            "enabled_accessibility_services".into(),
+            PROJECTIVY_SVC.into(),
+        );
+        shield
+            .settings
+            .get_mut("secure")
+            .unwrap()
+            .insert("accessibility_enabled".into(), "1".into());
+        let (state3, _dir3) = state_with_sim(shield);
+        let undo_shield = disable_fire_os_launcher_with_catalog(
+            &state3,
+            "shield-undo:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(!undo_shield.ok, "{}", undo_shield.message);
+        assert!(
+            undo_shield.message.contains("isn't Fire OS"),
+            "{}",
+            undo_shield.message
+        );
+        assert_eq!(
+            read_setting(
+                &state3,
+                "shield-undo:5555",
                 "enabled_accessibility_services"
             )
             .await,
