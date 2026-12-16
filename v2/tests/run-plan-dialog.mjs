@@ -49,9 +49,10 @@ async function builderChecks(server) {
     { package: "c.gone", name: "Gone Service", action: "uninstall", verdict: { kind: "safe", source: "reviewed_catalog", reason: "Service shut down." }, entry: entry("c.gone", { defunct: true }) },
     { package: "d.caution", name: "Careful App", action: "disable", verdict: { kind: "caution", source: "reviewed_catalog", reason: "Voice search stops working" }, entry: entry("d.caution") },
     { package: "e.unknown", name: "Mystery", action: "disable", verdict: { kind: "unknown", source: "none", reason: "No safety rule matched this package." }, entry: null },
+    { package: "f.highrisk", name: "Assistant Core", action: "disable", verdict: { kind: "high_risk", source: "high_risk_list", reason: "Mic breaks" }, entry: null },
   ];
   const { sections, uninstalls } = runConfirmation(items);
-  assert.deepEqual(sections.map((s) => s.kind), ["unknown", "caution", "safe"], "most serious tier first");
+  assert.deepEqual(sections.map((s) => s.kind), ["high_risk", "unknown", "caution", "safe"], "most serious tier first");
   const named = sections.flatMap((s) => s.apps.map((a) => a.package));
   assert.deepEqual([...named].sort(), items.map((i) => i.package).sort(), "every app is named exactly once");
   assert.equal(uninstalls, 2);
@@ -157,7 +158,7 @@ async function exercise({ browser, base }) {
     assert.equal(await dialog.locator(`[data-run-app="${pkg}"]`).count(), 1, `${pkg} named once`);
   }
   const order = await dialog.locator("[data-run-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-run-section")));
-  const rank = { never_disable: 0, unknown: 1, caution: 2, safe: 3, enable: 4 };
+  const rank = { never_disable: 0, high_risk: 1, unknown: 2, caution: 3, safe: 4, enable: 5 };
   assert.deepEqual(order, [...order].sort((a, b) => rank[a] - rank[b]), `tiers most serious first: ${order}`);
   if (uninstallPkg) {
     const outcome = dialog.locator(`[data-run-app="${uninstallPkg}"] [data-run-outcome]`);

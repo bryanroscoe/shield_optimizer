@@ -32,6 +32,7 @@ import type {
   CurrentDisplayScaling,
   CurrentLauncher,
   Device,
+  DeviceMacAddress,
   DeviceReport,
   DeviceType,
   DiscoveryResult,
@@ -79,6 +80,7 @@ import type {
   InstallApkResult,
   UploadConflict,
   UploadOutcome,
+  WakeResult,
 } from "./types";
 
 type PackageState = "enabled" | "disabled" | "missing";
@@ -154,6 +156,10 @@ export const api = {
   listDevices: () => call<Device[]>("list_devices"),
   deviceProfile: (serial: string) =>
     call<Device>("device_profile", { serial }),
+  deviceMacAddress: (serial: string, host: string | null) =>
+    call<DeviceMacAddress>("device_mac_address", { serial, host }),
+  wakeDevice: (mac: string, host: string | null) =>
+    call<WakeResult>("wake_device", { mac, host }),
 
   // ---- Health / catalog ----
   healthReport: (serial: string) =>
@@ -257,6 +263,94 @@ export const api = {
   /// Nvidia-Shield-only remote locator (gated on device_type in the UI).
   findRemote: (serial: string) =>
     call<ConnectResult>("find_remote", { serial }),
+
+  // ---- Android TV Remote Protocol v2 ----
+  remote2Discover: (timeoutMs?: number) =>
+    call<import("./remote2Types").Remote2Discovery>(
+      "remote2_discover",
+      timeoutMs !== undefined ? { timeoutMs } : undefined,
+    ),
+  remote2ListSaved: () =>
+    call<import("./remote2Types").Remote2SavedTv[]>("remote2_list_saved"),
+  remote2PairStart: (host: string, port?: number, advertisedName?: string | null) =>
+    call<import("./remote2Types").Remote2PairStart>("remote2_pair_start", {
+      host,
+      ...(port !== undefined ? { port } : {}),
+      ...(advertisedName ? { advertisedName } : {}),
+    }),
+  remote2PairFinish: (pairingId: string, code: string, name?: string | null) =>
+    call<import("./remote2Types").Remote2SavedTv>("remote2_pair_finish", {
+      pairingId,
+      code,
+      ...(name ? { name } : {}),
+    }),
+  remote2PairCancel: (pairingId: string) =>
+    call<void>("remote2_pair_cancel", { pairingId }),
+  remote2Connect: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    hostHint?: string,
+  ) =>
+    call<import("./remote2Types").Remote2ConnectResult>("remote2_connect", {
+      tvId,
+      generation,
+      ...(hostHint ? { hostHint } : {}),
+    }),
+  remote2Disconnect: (generation: number) =>
+    call<void>("remote2_disconnect", { generation }),
+  remote2Status: () =>
+    call<import("./remote2Types").Remote2Status>("remote2_status"),
+  remote2SendKey: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    key: string,
+    action: import("./remote2Types").Remote2KeyAction,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_send_key", {
+      tvId,
+      generation,
+      key,
+      action,
+    }),
+  remote2SendText: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    text: string,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_send_text", {
+      tvId,
+      generation,
+      text,
+    }),
+  remote2LaunchApp: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    pkg: string,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_launch_app", {
+      tvId,
+      generation,
+      package: pkg,
+    }),
+  remote2Rename: (tvId: import("./remote2Types").Remote2Id, name: string) =>
+    call<import("./remote2Types").Remote2SavedTv>("remote2_rename", {
+      tvId,
+      name,
+    }),
+  remote2Forget: (tvId: import("./remote2Types").Remote2Id) =>
+    call<void>("remote2_forget", { tvId }),
+  remote2VerifyAdbLink: (
+    tvId: import("./remote2Types").Remote2Id,
+    serial: string,
+  ) =>
+    call<import("./remote2Types").Remote2LinkResult>("remote2_verify_adb_link", {
+      tvId,
+      serial,
+    }),
+  remote2TakeLaunchTarget: () =>
+    call<import("./remote2Types").Remote2LaunchTarget | null>(
+      "remote2_take_launch_target",
+    ),
 
   // ---- Optimize ----
   prepareOptimize: (serial: string, deviceType: DeviceType, mode: OptimizeMode) =>

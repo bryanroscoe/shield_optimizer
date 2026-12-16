@@ -20,6 +20,7 @@
     Safety,
     SnapshotSaveOutcome,
   } from "$lib/types";
+  import { daysSinceUsed } from "$lib/usage";
   import AppRow from "$lib/components/AppRow.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import CleanYourTvListCard from "../../../shared/components/CleanYourTvListCard.svelte";
@@ -53,6 +54,7 @@
     serial,
     deviceType,
     appUsage,
+    usageStatus = "idle",
     appDetails,
     keptPackages,
     resetToken,
@@ -73,6 +75,7 @@
     serial: string;
     deviceType: DeviceType;
     appUsage: Record<string, AppUsage>;
+    usageStatus?: "idle" | "loading" | "ready" | "unavailable";
     /// The page's shared measurements for one package, so a row opened here
     /// shows the same RAM, storage and last-used figures as the App List.
     appDetails: (pkg: string) => AppDetailInputs;
@@ -896,14 +899,91 @@
   // given device, so an unfiltered plan is mostly un-actionable "Missing" rows.
   // Filters only the rendered rows — the plan, summary, and counts are untouched.
   let optimizeHideNotInstalled = $state(true);
-  let visibleOptimizeItems = $derived(
-    optimizePlan
-      ? optimizePlan.items.filter(
-          (i) => !(optimizeHideNotInstalled && rowState(i) === "missing"),
-        )
-      : [],
-  );
+  let optimizeSearch = $state("");
+  let optimizeRiskFilter = $state<"all" | "safe" | "caution_high">("all");
+  let optimizeNoRecentUse = $state(false);
+  let usageReady = $derived(usageStatus === "ready");
+
+  $effect(() => {
+    if (!usageReady && optimizeNoRecentUse) optimizeNoRecentUse = false;
+  });
+
+  type CatalogSectionKey = "bloat" | "streaming" | "utilities" | "tv_features";
+  const CATALOG_SECTIONS: readonly { key: CatalogSectionKey; title: string; subtitle: string }[] = [
+    {
+      key: "bloat",
+      title: "Recommended & preinstalled extras",
+      subtitle: "Telemetry, retired services and preinstalled promos",
+    },
+    {
+      key: "streaming",
+      title: "Streaming & partner apps",
+      subtitle: "Standalone video, music and news apps — safe to remove if unused",
+    },
+    {
+      key: "utilities",
+      title: "Media players & tools",
+      subtitle: "Browsers, players, file managers and utilities you keep by choice",
+    },
+    {
+      key: "tv_features",
+      title: "TV features · Caution & High risk",
+      subtitle: "Affects live channels, voice search, casting, Home screen or system updates",
+    },
+  ];
+
+  function catalogSectionKey(item: OptimizePlanItem): CatalogSectionKey {
+    const kind = readySafety(item.entry.package)?.kind;
+    if (kind === "caution" || kind === "high_risk" || item.entry.category === "tv_features") {
+      return "tv_features";
+    }
+    if (item.entry.category === "streaming") return "streaming";
+    if (item.entry.category === "utilities") return "utilities";
+    return "bloat";
+  }
+
+  let visibleOptimizeItems = $derived.by(() => {
+    if (!optimizePlan) return [];
+    const q = optimizeSearch.trim().toLowerCase();
+    return optimizePlan.items.filter((i) => {
+      if (optimizeHideNotInstalled && rowState(i) === "missing") return false;
+      if (q && !i.entry.name.toLowerCase().includes(q) && !i.entry.package.toLowerCase().includes(q)) {
+        return false;
+      }
+      const kind = readySafety(i.entry.package)?.kind;
+      if (optimizeRiskFilter === "safe" && kind !== "safe") return false;
+      if (optimizeRiskFilter === "caution_high" && kind !== "caution" && kind !== "high_risk") {
+        return false;
+      }
+      if (optimizeNoRecentUse && usageReady) {
+        if (naturalAction(i) === null || daysSinceUsed(appUsage[i.entry.package]) !== null) {
+          return false;
+        }
+      }
+      return true;
+    });
+  });
   let visibleCatalogItems = $derived(visibleOptimizeItems.filter((i) => !i.entry.listed_by));
+  let catalogGroups = $derived.by(() => {
+    const buckets: Record<CatalogSectionKey, OptimizePlanItem[]> = {
+      bloat: [],
+      streaming: [],
+      utilities: [],
+      tv_features: [],
+    };
+    for (const item of visibleCatalogItems) {
+      buckets[catalogSectionKey(item)].push(item);
+    }
+    // Sort TV features with Caution ahead of High risk.
+    const tvRank = (item: OptimizePlanItem): number => {
+      const k = readySafety(item.entry.package)?.kind;
+      return k === "caution" ? 0 : k === "high_risk" ? 1 : 2;
+    };
+    buckets.tv_features.sort((a, b) => tvRank(a) - tvRank(b));
+    return CATALOG_SECTIONS.map((meta) => ({ ...meta, items: buckets[meta.key] })).filter(
+      (group) => group.items.length > 0,
+    );
+  });
   let visibleListedItems = $derived(visibleOptimizeItems.filter((i) => !!i.entry.listed_by));
   /// The list rows grouped under their list, in rank order.
   let listedGroups = $derived(
@@ -917,11 +997,11 @@
   );
 
   /// What the plan is made of, in the safety vocabulary — the first thing the
-  /// guided header says, because "N safe, M caution, K protected" is the shape
-  /// of the decision you are about to make. Counted over the rows that are
-  /// actually on the device; a package the TV does not have is not a risk.
+  /// guided header says, because "N safe, M caution, J high risk, K protected"
+  /// is the shape of the decision you are about to make. Counted over the rows
+  /// that are actually on the device; a package the TV does not have is not a risk.
   let planVerdicts = $derived.by(() => {
-    const tally = { safe: 0, caution: 0, protected: 0, unknown: 0, pending: 0 };
+    const tally = { safe: 0, caution: 0, high_risk: 0, protected: 0, unknown: 0, pending: 0 };
     for (const item of optimizePlan?.items ?? []) {
       if (rowState(item) === "missing") continue;
       const safety = safetyByPackage[item.entry.package];
@@ -929,6 +1009,8 @@
         tally.pending++;
       } else if (safety.verdict.kind === "never_disable") {
         tally.protected++;
+      } else if (safety.verdict.kind === "high_risk") {
+        tally.high_risk++;
       } else if (safety.verdict.kind === "caution") {
         tally.caution++;
       } else if (safety.verdict.kind === "safe") {
@@ -955,6 +1037,8 @@
 {@const skip = skipReasonLabel(item)}
 {@const progress = optimizeProgress[item.entry.package]}
 {@const eff = effectiveAction(item)}
+{@const verdictKind = readySafety(item.entry.package)?.kind}
+{@const warnFlag = !skip && isReviewRow(item) && (verdictKind === "caution" || verdictKind === "high_risk")}
 <AppRow
   name={item.entry.name}
   description={item.entry.optimize_description}
@@ -980,7 +1064,7 @@
     (expandedSafety =
       expandedSafety === item.entry.package ? null : item.entry.package)}
   details={appDetails(item.entry.package)}
-  rowClass={!skip && isReviewRow(item)
+  rowClass={warnFlag
     ? eff === "skip" ? "review-flag" : "review-flag acting"
     : eff === "skip"
       ? "dim"
@@ -1137,7 +1221,7 @@
         <div class="step-body">
           <p class="step-text">
             Review the plan below — {planVerdicts.safe} safe to remove, {planVerdicts.caution} caution,
-            {planVerdicts.protected} protected{#if planVerdicts.unknown > 0}, {planVerdicts.unknown} unknown{/if}
+            {planVerdicts.high_risk} high risk, {planVerdicts.protected} protected{#if planVerdicts.unknown > 0}, {planVerdicts.unknown} unknown{/if}
           </p>
           <div class="plan-bulk">
             {#if optimizeMode === "restore"}
@@ -1203,7 +1287,46 @@
       <p class="error small" role="alert">{cytvError}</p>
     {/if}
 
-    <div class="app-toolbar">
+    <div class="app-toolbar optimize-filter-bar">
+      <input
+        class="filter-search"
+        type="search"
+        aria-label="Filter Optimize apps"
+        placeholder="Filter by app or package…"
+        bind:value={optimizeSearch}
+      />
+      <div class="filter-pills" role="group" aria-label="Filter by risk tier">
+        <button
+          class="filter-pill"
+          class:active={optimizeRiskFilter === "all"}
+          aria-pressed={optimizeRiskFilter === "all"}
+          onclick={() => (optimizeRiskFilter = "all")}
+        >All</button>
+        <button
+          class="filter-pill"
+          class:active={optimizeRiskFilter === "safe"}
+          aria-pressed={optimizeRiskFilter === "safe"}
+          onclick={() => (optimizeRiskFilter = "safe")}
+        >Safe</button>
+        <button
+          class="filter-pill"
+          class:active={optimizeRiskFilter === "caution_high"}
+          aria-pressed={optimizeRiskFilter === "caution_high"}
+          onclick={() => (optimizeRiskFilter = "caution_high")}
+        >Caution &amp; High risk</button>
+      </div>
+      <label
+        class="inline-check"
+        class:disabled-check={!usageReady}
+        data-tip={usageReady
+          ? "No recent foreground use in Android's ~1 year rolling usage history"
+          : usageStatus === "loading"
+            ? "Reading app usage from the TV…"
+            : "Usage history is unavailable on this TV"}
+      >
+        <input type="checkbox" bind:checked={optimizeNoRecentUse} disabled={!usageReady} />
+        No recent use{#if !usageReady} ({usageStatus === "loading" ? "loading…" : "unavailable"}){/if}
+      </label>
       <label class="inline-check">
         <input type="checkbox" bind:checked={optimizeHideNotInstalled} />
         Hide not installed
@@ -1226,18 +1349,28 @@
           <th>Action</th>
         </tr>
       </thead>
-      <tbody>
-        {#if listedGroups.length > 0}
-          <tr class="listed-heading">
+      {#if catalogGroups.length === 0 && listedGroups.length === 0}
+        <tbody>
+          <tr class="empty-filter-row">
+            <td colspan="6" class="muted small">No apps match the current filter.</td>
+          </tr>
+        </tbody>
+      {/if}
+      {#each catalogGroups as group (group.key)}
+        <tbody data-optimize-group={group.key}>
+          <tr class="category-heading">
             <th colspan="6" scope="colgroup">
-              <div class="listed-heading-inner"><strong>ATV Optimizer catalog</strong></div>
+              <div class="listed-heading-inner">
+                <strong>{group.title} ({group.items.length})</strong>
+                <span class="muted small">{group.subtitle}</span>
+              </div>
             </th>
           </tr>
-        {/if}
-        {#each visibleCatalogItems as item (item.entry.package)}
-          {@render planRow(item)}
-        {/each}
-      </tbody>
+          {#each group.items as item (item.entry.package)}
+            {@render planRow(item)}
+          {/each}
+        </tbody>
+      {/each}
       {#each listedGroups as group (group.profile.profile)}
         <!-- Each CleanYourTV list's rows sit under its name, in rank order
              after the catalog, so where a row came from is never in doubt. -->
@@ -1762,7 +1895,8 @@
     letter-spacing: 0.06em;
     opacity: 0.8;
   }
-  /* The CleanYourTV group's heading row and each row's link to its line. */
+  /* Category and CleanYourTV group heading rows. */
+  .category-heading th,
   .listed-heading th {
     text-align: left;
     padding: 0.9rem 0 0.5rem;
@@ -1795,17 +1929,60 @@
     cursor: pointer;
   }
   .listed-source:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The review advice, in the same amber as the row it tints. */
+  /* Calm neutral pill for optional apps — amber warns belong on Caution rows. */
   .review-pill {
     display: inline-block;
     margin-top: 0.3rem;
     padding: 0.1rem 0.5rem;
-    border: 1px solid var(--warn-border);
+    border: 1px solid var(--border);
     border-radius: var(--radius-pill);
-    background: var(--warn-surface-2);
-    color: var(--warn);
+    background: var(--bg-button);
+    color: var(--fg-muted);
     font-size: 0.68rem;
     white-space: nowrap;
+  }
+  .optimize-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.8rem;
+  }
+  .filter-search {
+    min-width: 12rem;
+    flex: 1 1 13rem;
+    max-width: 20rem;
+    padding: 0.32rem 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--fg-primary);
+    font-size: 0.84rem;
+  }
+  .filter-pills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .filter-pill {
+    padding: 0.24rem 0.6rem;
+    font-size: 0.78rem;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--fg-secondary);
+  }
+  .filter-pill.active {
+    background: var(--bg-button);
+    border-color: var(--fg-muted);
+    color: var(--fg-primary);
+    font-weight: 600;
+  }
+  .disabled-check {
+    opacity: 0.6;
+  }
+  .empty-filter-row td {
+    padding: 1.25rem 0.75rem;
+    text-align: center;
   }
   /* Terminal rows (not installed / already in target state) can't be acted on —
      a neutral pill, distinct from an armed Keep pill so "nothing to do here"

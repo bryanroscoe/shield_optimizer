@@ -66,7 +66,7 @@ test("uninstall is only recommended when the store can give the app back", () =>
 
 test("no recommendation label ever says Remove", () => {
   const states = ["enabled", "disabled", "missing", null];
-  const verdicts = [ready("safe"), ready("caution"), ready("unknown"), ready("never_disable"), undefined];
+  const verdicts = [ready("safe"), ready("caution"), ready("high_risk"), ready("unknown"), ready("never_disable"), undefined];
   for (const e of [entry(), entry({ play_store: true }), entry({ default_optimize: false, review: true })]) {
     for (const s of states) {
       for (const v of verdicts) {
@@ -87,7 +87,10 @@ test("safety labels match the desktop vocabulary", () => {
   assert.equal(safety.SAFETY_TIERS.safe.label, "Safe to remove");
   assert.equal(safety.SAFETY_TIERS.unknown.label, "Unknown");
   assert.equal(safety.SAFETY_TIERS.caution.label, "Caution");
+  assert.equal(safety.SAFETY_TIERS.high_risk.label, "High risk");
   assert.equal(safety.SAFETY_TIERS.never_disable.label, "Protected");
+  assert.equal(safety.SAFETY_TIERS.high_risk.cls, "high-risk");
+  assert.equal(safety.needsConfirm({ kind: "high_risk", reason: "r", source: "high_risk_list" }), true);
   assert.equal(safety.safetyLabel(undefined), "Safety unavailable");
   assert.equal(safety.safetyLabel({ status: "checking" }), "Checking…");
 });

@@ -5,12 +5,13 @@
 /// that defaults to safe is worthless, and one that defaults to unknown for
 /// curated apps is equally worthless in the other direction, because then
 /// nothing stands out when a genuinely unrecognised package appears.
-export type SafetyKind = "never_disable" | "caution" | "safe" | "unknown";
+export type SafetyKind = "never_disable" | "high_risk" | "caution" | "safe" | "unknown";
 
 /// Which reviewed source produced the verdict, so the UI can say where an
 /// answer came from instead of asking the reader to trust a bare word.
 export type SafetySource =
   | "protected_list"
+  | "high_risk_list"
   | "caution_list"
   | "reviewed_catalog"
   | "launcher_list"
@@ -21,9 +22,10 @@ export type Safety = { kind: SafetyKind; reason: string; source: SafetySource };
 const unavailableMessage =
   "Safety information is unavailable. Retry before disabling or uninstalling.";
 
-const KINDS: readonly SafetyKind[] = ["never_disable", "caution", "safe", "unknown"];
+const KINDS: readonly SafetyKind[] = ["never_disable", "high_risk", "caution", "safe", "unknown"];
 const SOURCES: readonly SafetySource[] = [
   "protected_list",
+  "high_risk_list",
   "caution_list",
   "reviewed_catalog",
   "launcher_list",
@@ -35,6 +37,8 @@ export function safetySourceLabel(source: SafetySource): string {
   switch (source) {
     case "protected_list":
       return "On the do-not-disable list";
+    case "high_risk_list":
+      return "On the high-risk list";
     case "caution_list":
       return "On the caution list";
     case "reviewed_catalog":

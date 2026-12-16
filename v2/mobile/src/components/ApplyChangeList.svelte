@@ -70,6 +70,9 @@
   .change-section.caution h4 {
     color: var(--amber);
   }
+  .change-section.high-risk h4 {
+    color: var(--high-risk);
+  }
   .change-section.safe h4 {
     color: var(--teal);
   }
@@ -97,6 +100,9 @@
   }
   .change-section.caution li::before {
     background: var(--amber);
+  }
+  .change-section.high-risk li::before {
+    background: var(--high-risk);
   }
   .change-toggle {
     box-sizing: border-box;

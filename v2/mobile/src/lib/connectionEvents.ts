@@ -20,6 +20,7 @@ export function connectionGeneration(): number {
 }
 
 export function isConnectionLostError(message: string): boolean {
+  if (/^REMOTE2_[A-Z_]+/.test(message.trim())) return false;
   return LOST_PATTERNS.some((p) => p.test(message));
 }
 

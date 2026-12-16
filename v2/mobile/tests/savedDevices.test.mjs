@@ -821,3 +821,32 @@ test("a stored fingerprint survives a read/normalize round trip and sanitizes st
     manufacturer: "NVIDIA",
   });
 });
+
+test("MAC addresses persist only for verified hardware ids and survive reconnects", () => {
+  seed([
+    saved({ hardwareId: "shield-a", mac: "02:00:00:00:00:00" }),
+    saved({ hardwareId: undefined, name: "Id-less TV", mac: "00:04:4b:8c:21:5e" }),
+  ]);
+
+  let rows = savedDevices.listSavedDevices();
+  assert.equal(rows.every((r) => r.mac === undefined), true, "placeholder and id-less MACs are dropped");
+
+  assert.equal(
+    savedDevices.recordSavedMac("shield-a", { hardware_id: "other-id", mac: "00:04:4b:8c:21:5e" }),
+    false,
+    "refuses MAC when hardware_id disagrees",
+  );
+  assert.equal(
+    savedDevices.recordSavedMac("shield-a", { hardware_id: "shield-a", mac: "00:04:4B:8C:21:5E" }),
+    true,
+  );
+  rows = savedDevices.listSavedDevices();
+  assert.equal(rows.find((r) => r.hardwareId === "shield-a")?.mac, "00:04:4b:8c:21:5e");
+
+  savedDevices.rememberDevice("192.168.1.99", 41234, device("shield-a"));
+  assert.equal(
+    savedDevices.listSavedDevices().find((r) => r.hardwareId === "shield-a")?.mac,
+    "00:04:4b:8c:21:5e",
+    "MAC survives host/port update",
+  );
+});

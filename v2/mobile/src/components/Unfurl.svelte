@@ -18,7 +18,7 @@
     context?: string;
     open: boolean;
     onToggle: () => void;
-    tone?: "neutral" | "caution" | "blocked";
+    tone?: "neutral" | "caution" | "high-risk" | "blocked";
     children: Snippet;
   } = $props();
   const id = $props.id();
@@ -63,6 +63,9 @@
   .unfurl-toggle.caution {
     color: var(--amber);
   }
+  .unfurl-toggle.high-risk {
+    color: var(--high-risk);
+  }
   .unfurl-toggle.blocked {
     color: var(--danger);
   }
@@ -96,6 +99,9 @@
   }
   .unfurl-panel.caution {
     border-left-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  }
+  .unfurl-panel.high-risk {
+    border-left-color: color-mix(in srgb, var(--high-risk) 45%, transparent);
   }
   .unfurl-panel.blocked {
     border-left-color: color-mix(in srgb, var(--danger) 45%, transparent);

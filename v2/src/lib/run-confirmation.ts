@@ -37,7 +37,7 @@ export interface RunConfirmSection {
   apps: RunConfirmApp[];
 }
 
-const TIER_ORDER: SafetyKind[] = ["never_disable", "unknown", "caution", "safe"];
+const TIER_ORDER: SafetyKind[] = ["never_disable", "high_risk", "unknown", "caution", "safe"];
 
 /// The Optimize/Restore confirmation, in sections: one per safety tier, most
 /// serious first, then re-enables. Every app is named once.

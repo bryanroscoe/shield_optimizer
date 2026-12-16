@@ -4389,6 +4389,7 @@
         {serial}
         deviceType={device.device_type}
         {appUsage}
+        usageStatus={appMeasures.usage.status}
         {appDetails}
         {keptPackages}
         resetToken={optimizeResetToken}
@@ -5368,7 +5369,7 @@
     letter-spacing: 0.04em;
   }
   .tag.installed { background: var(--ok-surface); color: var(--ok); }
-  .tag.review { background: var(--warn-surface-2); color: var(--warn); }
+  .tag.review { background: var(--bg-button); border: 1px solid var(--border); color: var(--fg-muted); }
   .tag.stock { background: var(--bg-muted); color: var(--accent); }
   .tag.missing { background: var(--bg-muted); color: var(--fg-faint); }
   .tag.disabled { background: var(--warn-surface-2); color: var(--warn); }
@@ -5667,11 +5668,11 @@
   .small-action.recommended.danger:hover:not(:disabled) {
     background: var(--danger-border);
   }
-  /* Review (remove-if-unused): optional, not a default — outlined in the warn
-     color so it reads as "consider this", lighter than a recommended action. */
+  /* Review (remove-if-unused): optional, not a default — calm neutral border
+     for safe apps so amber warns stay reserved for actual trade-offs. */
   .small-action.review-action {
-    border-color: var(--warn);
-    color: var(--warn);
+    border-color: var(--fg-muted);
+    color: var(--fg-primary);
   }
   .small-action.review-action.danger {
     border-color: var(--danger-strong);

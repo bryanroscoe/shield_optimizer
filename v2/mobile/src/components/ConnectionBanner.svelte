@@ -13,7 +13,7 @@
     if (reconnecting) return;
     reconnecting = true;
     try {
-      await session.reconnect();
+      await session.reconnect({ allowWake: true });
     } catch {
       // session.liveness already reflects the failure
     } finally {

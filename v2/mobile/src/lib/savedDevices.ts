@@ -7,7 +7,7 @@
 // This never holds secrets: no keys, no PINs. Just enough to re-open the ADB
 // socket to a TV the phone already trusts.
 
-import type { Device, DeviceFingerprint, SavedDevice } from "./types";
+import type { Device, DeviceFingerprint, DeviceMacAddress, SavedDevice } from "./types";
 import { deviceLabelOf } from "./types";
 import {
   deviceFingerprintOf,
@@ -30,6 +30,21 @@ const KEY = "atv.savedDevices.v1";
 const AUTO_KEY = "atv.autoConnect.v1";
 const MAX = 16;
 const EPOCH = new Date(0).toISOString();
+
+/// Same MAC validity rule as core `mac_address.rs` / `wol.rs`: lowercase
+/// `aa:bb:cc:dd:ee:ff`, not all-zeros, not Android's `02:00:00:00:00:00`
+/// placeholder, and not multicast/broadcast.
+export function normalizeMac(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const mac = raw.trim().toLowerCase();
+  const octets = mac.split(":");
+  if (octets.length !== 6 || octets.some((o) => !/^[0-9a-f]{2}$/.test(o))) return undefined;
+  const first = Number.parseInt(octets[0], 16);
+  if ((first & 1) === 1 || mac === "00:00:00:00:00:00" || mac === "02:00:00:00:00:00") {
+    return undefined;
+  }
+  return mac;
+}
 
 /// Not a security identifier -- just random enough that two rows saved in the
 /// same process tick never collide.
@@ -97,12 +112,16 @@ function normalizeSavedDevice(value: unknown): SavedDevice | null {
   // already verified identity, so a stale fingerprint from before the TV
   // reported one is simply dropped rather than carried forward unused.
   const fingerprint = hardwareId ? undefined : normalizeFingerprint(d.fingerprint);
+  // A MAC is only stored against a verified hardware id; an id-less row must
+  // never carry or target a Wake-on-LAN MAC.
+  const mac = hardwareId ? normalizeMac(d.mac) : undefined;
   return {
     host: d.host.trim(),
     connectPort: d.connectPort,
     ...(hardwareId ? { hardwareId } : {}),
     ...(localId ? { localId } : {}),
     ...(fingerprint ? { fingerprint } : {}),
+    ...(mac ? { mac } : {}),
     name:
       typeof d.name === "string" && d.name.trim() !== ""
         ? d.name.trim()
@@ -267,6 +286,7 @@ export function rememberDevice(
   const fingerprint = combinedHardwareId
     ? undefined
     : (liveFingerprint ?? existing?.fingerprint);
+  const mac = combinedHardwareId ? normalizeMac(existing?.mac) : undefined;
   const list = current.filter((d) => d !== existing);
   list.unshift({
     host,
@@ -276,10 +296,28 @@ export function rememberDevice(
     ...(combinedHardwareId ? { hardwareId: combinedHardwareId } : {}),
     ...(combinedHardwareId ? {} : { localId: existing?.localId ?? randomLocalId() }),
     ...(fingerprint ? { fingerprint } : {}),
+    ...(mac ? { mac } : {}),
     lastUsed: new Date().toISOString(),
   });
   write(list);
   return { mismatch };
+}
+
+/// Store a freshly-read MAC onto the matching verified saved TV. Refuses when
+/// `hardwareId` is missing, `read.hardware_id` disagrees, or `read.mac` is
+/// unusable.
+export function recordSavedMac(hardwareId: string, macRead: DeviceMacAddress): boolean {
+  const expected = normalizeHardwareId(hardwareId);
+  const actual = normalizeHardwareId(macRead?.hardware_id);
+  const mac = normalizeMac(macRead?.mac);
+  if (!expected || actual !== expected || !mac) return false;
+  const current = read();
+  const idx = current.findIndex((row) => normalizeHardwareId(row.hardwareId) === expected);
+  if (idx === -1) return false;
+  if (current[idx].mac === mac) return false;
+  current[idx] = { ...current[idx], mac };
+  write(current);
+  return true;
 }
 
 export function forgetSavedDevice(device: SavedDevice): void {

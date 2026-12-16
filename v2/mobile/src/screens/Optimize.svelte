@@ -9,18 +9,23 @@
   import { canOfferUninstall, reviewLabel, suggestedMethod, uninstallOutcome } from "../lib/recommendation";
   import {
     applyConfirmation,
+    groupOptionalCatalogItems,
     isPlanRecommended,
     isReviewRow,
-    matchesPlanQuery,
+    matchesOptionalFilters,
     naturalAction,
     planItemApp,
     rowPurpose,
     rowSafety,
     type ConfirmItem,
     type ConfirmSection,
+    type OptimizeRiskFilter,
+    type OptionalCategoryGroup,
   } from "../lib/optimizeRows";
+  import { usageLabel } from "../../../shared/usage";
   import type {
     ActionResult,
+    AppUsage,
     InstallSource,
     OptimizeMode,
     OptimizePlan,
@@ -59,6 +64,12 @@
   }
 
   let searchQuery = $state("");
+  let riskFilter = $state<OptimizeRiskFilter>("all");
+  let noRecentUse = $state(false);
+  let groupOpenOverrides = $state<Record<string, boolean>>({});
+  let usageMap = $state<Record<string, AppUsage>>({});
+  let usageStatus = $state<"idle" | "loading" | "ready" | "unavailable">("idle");
+  let usageRequest = 0;
   let sheetApp = $state<AppItem | null>(null);
   let sheetSource = $state<InstallSource>("unknown");
 
@@ -338,9 +349,16 @@
     safetyMap = {};
     safetyFailed = false;
     ++safetyRequest;
+    usageMap = {};
+    usageStatus = "loading";
+    ++usageRequest;
+    riskFilter = "all";
+    noRecentUse = false;
+    groupOpenOverrides = {};
     if (!device || !serial || !session.isConnected) {
       error = "No TV connected.";
       loading = false;
+      usageStatus = "unavailable";
       return;
     }
     try {
@@ -359,6 +377,7 @@
       ) return;
       if (p.mode !== nextMode) {
         error = "The plan came back for the wrong mode. Try again.";
+        usageStatus = "unavailable";
         return;
       }
       plan = p;
@@ -371,6 +390,7 @@
       }
       selected = sel;
       void loadSafety(p, identity);
+      void loadUsage(identity);
     } catch (e) {
       if (
         destroyed ||
@@ -379,11 +399,29 @@
         generation !== session.generation ||
         nextMode !== mode
       ) return;
+      usageStatus = "unavailable";
       const s = String(e);
       if (s.includes("LOCKED:")) locked = true;
       else error = s;
     } finally {
       if (request === planRequest) loading = false;
+    }
+  }
+
+  async function loadUsage(identity: PlanIdentity) {
+    const request = ++usageRequest;
+    usageMap = {};
+    usageStatus = "loading";
+    try {
+      const map = await api.appUsageMap(identity.serial);
+      if (destroyed || request !== usageRequest || !planCurrent(identity)) return;
+      usageMap = map;
+      usageStatus = "ready";
+    } catch {
+      if (destroyed || request !== usageRequest || !planCurrent(identity)) return;
+      usageMap = {};
+      usageStatus = "unavailable";
+      noRecentUse = false;
     }
   }
 
@@ -432,9 +470,10 @@
           !selectionTouched.has(item.entry.package)
         ) {
           next.add(item.entry.package);
-          // A Caution app the plan selects for the person shows what removing it
-          // costs, as one they chose would.
-          if (verdict.kind === "caution") unfurl.add(item.entry.package);
+          // Caution and High risk apps pre-selected by the plan show why upfront.
+          if (verdict.kind === "caution" || verdict.kind === "high_risk") {
+            unfurl.add(item.entry.package);
+          }
         }
       }
       selected = next;
@@ -537,7 +576,41 @@
         ? optionalItems
         : actionable,
   );
-  const visibleItems = $derived(tabItems.filter((it) => matchesPlanQuery(it, searchQuery)));
+  const usageReady = $derived(usageStatus === "ready");
+  const visibleItems = $derived(
+    tabItems.filter((it) =>
+      matchesOptionalFilters(it, {
+        query: searchQuery,
+        riskFilter: mode === "optimize" && activeTab === "optional" ? riskFilter : "all",
+        noRecentUse: mode === "optimize" && activeTab === "optional" ? noRecentUse : false,
+        usageReady,
+        verdict: safetyMap[it.entry.package],
+        usage: usageMap[it.entry.package],
+      }),
+    ),
+  );
+  const optionalCatalogGroups = $derived(
+    mode === "optimize" && activeTab === "optional"
+      ? groupOptionalCatalogItems(visibleItems, (pkg) => safetyMap[pkg])
+      : [],
+  );
+  const visibleListedItems = $derived(
+    visibleItems.filter((it) => !!it.entry.listed_by),
+  );
+  function isGroupOpen(group: OptionalCategoryGroup): boolean {
+    if (searchQuery.trim() || riskFilter !== "all" || (noRecentUse && usageReady)) return true;
+    const override = groupOpenOverrides[group.key];
+    return override !== undefined ? override : !group.defaultCollapsed;
+  }
+  function toggleGroupOpen(group: OptionalCategoryGroup) {
+    const next = !isGroupOpen(group);
+    groupOpenOverrides = { ...groupOpenOverrides, [group.key]: next };
+  }
+  function clearOptionalFilters() {
+    searchQuery = "";
+    riskFilter = "all";
+    noRecentUse = false;
+  }
 
   // Enabling is never destructive, so the never-disable guard only applies to
   // the disable / uninstall directions.
@@ -602,13 +675,17 @@
     explained = next;
   }
 
-  /// Choosing to remove an app unfurls what that costs, at the moment of the
-  /// decision. That includes Safe: some Safe reasons carry a real cost (local
-  /// downloads or recordings lost), and the Apply confirmation folds every
-  /// reason, so the row is where it is seen.
+  /// Choosing to remove a Caution, High risk, or Unknown app unfurls what that
+  /// costs at the moment of the decision; Safe rows stay folded to keep list
+  /// scanning steady while the one-tap "If you remove it" toggle stays available.
   function revealConsequence(it: OptimizePlanItem) {
     if (it.action.kind === "enable") return;
-    if (safetyMap[it.entry.package] && !explained.has(it.entry.package)) {
+    const verdict = safetyMap[it.entry.package];
+    if (
+      verdict &&
+      (verdict.kind === "high_risk" || verdict.kind === "caution" || verdict.kind === "unknown") &&
+      !explained.has(it.entry.package)
+    ) {
       explained = new Set(explained).add(it.entry.package);
     }
   }
@@ -628,9 +705,15 @@
     return `why-${it.entry.package.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   }
 
-  function explainTone(it: OptimizePlanItem, tier: SafetyTier | null): "neutral" | "caution" | "blocked" {
+  function explainTone(
+    it: OptimizePlanItem,
+    tier: SafetyTier | null,
+  ): "neutral" | "caution" | "high-risk" | "blocked" {
     if (it.action.kind === "enable" || !tier) return "neutral";
-    return tier.cls === "caution" ? "caution" : tier.cls === "blocked" ? "blocked" : "neutral";
+    if (tier.cls === "high-risk") return "high-risk";
+    if (tier.cls === "caution") return "caution";
+    if (tier.cls === "blocked") return "blocked";
+    return "neutral";
   }
 
   function keepOptional(it: OptimizePlanItem) {
@@ -1109,6 +1192,51 @@
         {mode === "optimize" ? "Optional apps" : "All catalog"}
       </button>
     </div>
+    {#if mode === "optimize" && activeTab === "optional" && optionalItems.length > 0}
+      <div class="optional-filters" role="group" aria-label="Filter optional apps">
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "all" && !noRecentUse}
+          aria-pressed={riskFilter === "all" && !noRecentUse}
+          onclick={() => {
+            riskFilter = "all";
+            noRecentUse = false;
+          }}
+        >All</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={usageReady && noRecentUse}
+          aria-pressed={usageReady && noRecentUse}
+          disabled={!usageReady}
+          title={usageReady
+            ? "Apps with no recent foreground launch in Android's ~1 year rolling history"
+            : usageStatus === "loading"
+              ? "Reading app usage from the TV…"
+              : "Usage history is unavailable on this TV"}
+          onclick={() => (noRecentUse = !noRecentUse)}
+        >{usageReady
+          ? "No recent use"
+          : usageStatus === "loading"
+            ? "Usage loading…"
+            : "Usage unavailable"}</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "safe"}
+          aria-pressed={riskFilter === "safe"}
+          onclick={() => (riskFilter = riskFilter === "safe" ? "all" : "safe")}
+        >Safe</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "caution_high"}
+          aria-pressed={riskFilter === "caution_high"}
+          onclick={() => (riskFilter = riskFilter === "caution_high" ? "all" : "caution_high")}
+        >Caution &amp; High risk</button>
+      </div>
+    {/if}
     <div class="help-row">
       {#if mode === "optimize"}
         <HelpSheet title="About this plan">
@@ -1172,8 +1300,12 @@
     {/if}
 
     {#if visibleItems.length === 0 && tabItems.length > 0}
-      <p class="lede empty">No apps on this tab match “{searchQuery.trim()}”.</p>
-      <button class="ghost" onclick={() => (searchQuery = "")}>Clear search</button>
+      <p class="lede empty">
+        {searchQuery.trim()
+          ? `No apps on this tab match “${searchQuery.trim()}”.`
+          : "No optional apps match the current filter."}
+      </p>
+      <button class="ghost" onclick={clearOptionalFilters}>Clear filters</button>
     {:else if visibleItems.length === 0}
       {#if mode === "optimize" && activeTab === "recommended" && safetyLoading}
         <p class="lede empty">Checking safety before showing recommendations…</p>
@@ -1190,16 +1322,135 @@
         </p>
       {/if}
     {:else}
-      {@const anyListed = visibleItems.some((it) => it.entry.listed_by)}
-      <div class="optimize-list">
-        {#each visibleItems as item, index (item.entry.package)}
-          {@const source = item.entry.listed_by?.profile ?? ""}
-          {#if anyListed && (index === 0 || (visibleItems[index - 1].entry.listed_by?.profile ?? "") !== source)}
-            <!-- Each source's rows sit under its name, the catalog first and
-                 then each CleanYourTV list in rank order, so where a row came
-                 from is never in doubt. -->
-            {#if item.entry.listed_by}
-              {@const listedBy = item.entry.listed_by}
+      {#snippet optimizeRow(item: OptimizePlanItem)}
+        {@const tier = tierOf(safetyMap[item.entry.package])}
+        {@const hardBlocked = isHardBlocked(item)}
+        {@const shownReason = item.action.kind !== "enable" && tier ? reasonOf(safetyMap[item.entry.package]) : ""}
+        {@const unavailable = item.action.kind !== "enable" && !tier && safetyFailed}
+        {@const purpose = rowPurpose(
+          mode === "optimize" ? item.entry.optimize_description : item.entry.restore_description,
+          shownReason,
+        )}
+        <div class="optimize-item" class:blocked-row={hardBlocked}>
+          <div class="row-main">
+            <button
+              class="item-details"
+              disabled={applying}
+              onclick={() => openSheet(item)}
+              aria-label="Details for {item.entry.name}"
+            >
+              <span class="item-name">{item.entry.name}</span>
+              {#if mode === "optimize" && activeTab === "optional" && item.entry.name !== item.entry.package}
+                <span class="mono item-package">{item.entry.package}</span>
+              {/if}
+              <div class="item-meta">
+                {#if item.action.kind === "enable"}
+                  <span class="tier-chip restore">Restore</span>
+                {:else if safetyLoading}
+                  <span class="tier-chip pending">Checking safety…</span>
+                {:else if tier}
+                  <span class="tier-chip {tier.cls}">{tier.label}</span>
+                {:else}
+                  <span class="tier-chip pending">Safety unavailable</span>
+                {/if}
+                {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
+                  <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
+                {/if}
+                {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry) && !isHardBlocked(item)}
+                  <!-- Disable stays the default; Uninstall is in the app's sheet. -->
+                  <span class="tier-chip review">Uninstall recommended</span>
+                {/if}
+                <span class="mono meta-text">
+                  {actionLabel(item)}{item.memory_mb != null
+                    ? ` · ${Math.round(item.memory_mb)} MB`
+                    : ""}{mode === "optimize" && activeTab === "optional" && usageReady
+                    ? ` · ${usageLabel(usageMap[item.entry.package])}`
+                    : ""}
+                </span>
+              </div>
+              {#if naturalAction(item) === "uninstall" && selected.has(item.entry.package)}
+                <!-- Whether an uninstall can be taken back depends on the app,
+                     so a row set to Uninstall says which case it is. -->
+                <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry).short}</span>
+              {/if}
+            </button>
+            {#if mode === "optimize" && activeTab === "optional"}
+              <div class="choice-group" role="group" aria-label="Choice for {item.entry.name}">
+                <button
+                  class="choice-btn"
+                  class:active={!selected.has(item.entry.package)}
+                  disabled={applying}
+                  aria-pressed={!selected.has(item.entry.package)}
+                  onclick={() => keepOptional(item)}
+                >Keep</button>
+                <button
+                  class="choice-btn action"
+                  class:active={selected.has(item.entry.package) && isSelectable(item)}
+                  disabled={applying || !isSelectable(item)}
+                  aria-pressed={selected.has(item.entry.package) && isSelectable(item)}
+                  aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
+                  onclick={() => chooseOptionalAction(item)}
+                >{actionLabel(item)}</button>
+              </div>
+            {:else}
+              <button
+                class="toggle-switch"
+                class:checked={selected.has(item.entry.package) && isSelectable(item)}
+                disabled={applying || !isSelectable(item)}
+                onclick={() => toggle(item)}
+                aria-label="Toggle {item.entry.name}"
+                aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
+              >
+                <span class="toggle-knob"></span>
+              </button>
+            {/if}
+          </div>
+          {#if shownReason || purpose || unavailable}
+            <Unfurl
+              label={explainLabel(item, tier)}
+              context={item.entry.name}
+              open={explained.has(item.entry.package)}
+              onToggle={() => toggleExplained(item.entry.package)}
+              tone={explainTone(item, tier)}
+            >
+              {#if shownReason}<p class="row-reason" id={consequenceId(item, tier)}>{shownReason}</p>{/if}
+              {#if unavailable}<p class="row-reason">Couldn't load safety details. Retry before selecting this action.</p>{/if}
+              {#if purpose}<p class="row-purpose">{purpose}</p>{/if}
+            </Unfurl>
+          {/if}
+        </div>
+      {/snippet}
+
+      {#if mode === "optimize" && activeTab === "optional"}
+        <div class="optimize-list">
+          {#each optionalCatalogGroups as group (group.key)}
+            {@const open = isGroupOpen(group)}
+            <section class="category-group" data-category-group={group.key}>
+              <button
+                type="button"
+                class="category-heading"
+                aria-expanded={open}
+                onclick={() => toggleGroupOpen(group)}
+              >
+                <span class="category-title-wrap">
+                  <span class="category-title">{group.title} ({group.items.length})</span>
+                  <span class="category-sub">{group.subtitle}</span>
+                </span>
+                <span class="msr category-chevron" class:open aria-hidden="true">expand_more</span>
+              </button>
+              {#if open}
+                <div class="category-items">
+                  {#each group.items as item (item.entry.package)}
+                    {@render optimizeRow(item)}
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          {/each}
+          {#each visibleListedItems as item, index (item.entry.package)}
+            {@const source = item.entry.listed_by?.profile ?? ""}
+            {#if index === 0 || (visibleListedItems[index - 1].entry.listed_by?.profile ?? "") !== source}
+              {@const listedBy = item.entry.listed_by!}
               <div class="listed-heading" data-cleanyourtv-rows={listedBy.profile}>
                 <span>CleanYourTV list for <b>{listedBy.tv}</b></span>
                 <span class="listed-sub">
@@ -1207,106 +1458,33 @@
                   <button class="list-line" onclick={() => void api.openUrl(listedBy.url)}>View list</button>
                 </span>
               </div>
-            {:else}
-              <div class="listed-heading catalog-heading"><b>ATV Optimizer catalog</b></div>
             {/if}
-          {/if}
-          {@const tier = tierOf(safetyMap[item.entry.package])}
-          {@const hardBlocked = isHardBlocked(item)}
-          {@const shownReason = item.action.kind !== "enable" && tier ? reasonOf(safetyMap[item.entry.package]) : ""}
-          {@const unavailable = item.action.kind !== "enable" && !tier && safetyFailed}
-          {@const purpose = rowPurpose(
-            mode === "optimize" ? item.entry.optimize_description : item.entry.restore_description,
-            shownReason,
-          )}
-          <div class="optimize-item" class:blocked-row={hardBlocked}>
-            <div class="row-main">
-              <button
-                class="item-details"
-                disabled={applying}
-                onclick={() => openSheet(item)}
-                aria-label="Details for {item.entry.name}"
-              >
-                <span class="item-name">{item.entry.name}</span>
-                {#if mode === "optimize" && activeTab === "optional" && item.entry.name !== item.entry.package}
-                  <span class="mono item-package">{item.entry.package}</span>
-                {/if}
-                <div class="item-meta">
-                  {#if item.action.kind === "enable"}
-                    <span class="tier-chip restore">Restore</span>
-                  {:else if safetyLoading}
-                    <span class="tier-chip pending">Checking safety…</span>
-                  {:else if tier}
-                    <span class="tier-chip {tier.cls}">{tier.label}</span>
-                  {:else}
-                    <span class="tier-chip pending">Safety unavailable</span>
-                  {/if}
-                  {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
-                    <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
-                  {/if}
-                  {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry) && !isHardBlocked(item)}
-                    <!-- Disable stays the default; Uninstall is in the app's sheet. -->
-                    <span class="tier-chip review">Uninstall recommended</span>
-                  {/if}
-                  <span class="mono meta-text">
-                    {actionLabel(item)}{item.memory_mb != null
-                      ? ` · ${Math.round(item.memory_mb)} MB`
-                      : ""}
+            {@render optimizeRow(item)}
+          {/each}
+        </div>
+      {:else}
+        {@const anyListed = visibleItems.some((it) => it.entry.listed_by)}
+        <div class="optimize-list">
+          {#each visibleItems as item, index (item.entry.package)}
+            {@const source = item.entry.listed_by?.profile ?? ""}
+            {#if anyListed && (index === 0 || (visibleItems[index - 1].entry.listed_by?.profile ?? "") !== source)}
+              {#if item.entry.listed_by}
+                {@const listedBy = item.entry.listed_by}
+                <div class="listed-heading" data-cleanyourtv-rows={listedBy.profile}>
+                  <span>CleanYourTV list for <b>{listedBy.tv}</b></span>
+                  <span class="listed-sub">
+                    Community list, not reviewed by ATV Optimizer · Disable only ·
+                    <button class="list-line" onclick={() => void api.openUrl(listedBy.url)}>View list</button>
                   </span>
                 </div>
-                {#if naturalAction(item) === "uninstall" && selected.has(item.entry.package)}
-                  <!-- Whether an uninstall can be taken back depends on the app,
-                       so a row set to Uninstall says which case it is. -->
-                  <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry).short}</span>
-                {/if}
-              </button>
-              {#if mode === "optimize" && activeTab === "optional"}
-                <div class="choice-group" role="group" aria-label="Choice for {item.entry.name}">
-                  <button
-                    class="choice-btn"
-                    class:active={!selected.has(item.entry.package)}
-                    disabled={applying}
-                    aria-pressed={!selected.has(item.entry.package)}
-                    onclick={() => keepOptional(item)}
-                  >Keep</button>
-                  <button
-                    class="choice-btn action"
-                    class:active={selected.has(item.entry.package) && isSelectable(item)}
-                    disabled={applying || !isSelectable(item)}
-                    aria-pressed={selected.has(item.entry.package) && isSelectable(item)}
-                    aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
-                    onclick={() => chooseOptionalAction(item)}
-                  >{actionLabel(item)}</button>
-                </div>
               {:else}
-                <button
-                  class="toggle-switch"
-                  class:checked={selected.has(item.entry.package) && isSelectable(item)}
-                  disabled={applying || !isSelectable(item)}
-                  onclick={() => toggle(item)}
-                  aria-label="Toggle {item.entry.name}"
-                  aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
-                >
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="listed-heading catalog-heading"><b>ATV Optimizer catalog</b></div>
               {/if}
-            </div>
-            {#if shownReason || purpose || unavailable}
-              <Unfurl
-                label={explainLabel(item, tier)}
-                context={item.entry.name}
-                open={explained.has(item.entry.package)}
-                onToggle={() => toggleExplained(item.entry.package)}
-                tone={explainTone(item, tier)}
-              >
-                {#if shownReason}<p class="row-reason" id={consequenceId(item, tier)}>{shownReason}</p>{/if}
-                {#if unavailable}<p class="row-reason">Couldn't load safety details. Retry before selecting this action.</p>{/if}
-                {#if purpose}<p class="row-purpose">{purpose}</p>{/if}
-              </Unfurl>
             {/if}
-          </div>
-        {/each}
-      </div>
+            {@render optimizeRow(item)}
+          {/each}
+        </div>
+      {/if}
     {/if}
     <div class="spacer"></div>
 
@@ -1780,8 +1958,8 @@
     white-space: nowrap;
   }
   .tier-chip.review {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 10%, transparent);
+    color: var(--text-soft);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
     text-transform: none;
     letter-spacing: 0;
   }
@@ -1797,6 +1975,10 @@
   .tier-chip.caution {
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  .tier-chip.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
   }
   .tier-chip.blocked {
     color: var(--danger);
@@ -1933,5 +2115,89 @@
     font: inherit;
     font-size: inherit;
     text-decoration: underline;
+  }
+  .optional-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .opt-filter-chip {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-soft);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .opt-filter-chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .opt-filter-chip:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .category-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .category-heading {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 4px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-family: var(--sans);
+    cursor: pointer;
+  }
+  .category-title-wrap {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .category-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .category-sub {
+    font-size: 0.78rem;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+  }
+  .category-chevron {
+    flex: none;
+    color: var(--muted);
+    font-size: 20px;
+    transition: transform 0.15s ease;
+  }
+  .category-chevron.open {
+    transform: rotate(180deg);
+  }
+  .category-items {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .category-chevron {
+      transition: none;
+    }
   }
 </style>

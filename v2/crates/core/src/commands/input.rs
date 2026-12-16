@@ -21,6 +21,7 @@ use crate::engine::launch::{
     launch_command, launch_query, launch_query_for, launch_succeeded, launchable_apps,
     pick_component, LaunchableApp, LAUNCHER, LEANBACK_LAUNCHER,
 };
+use crate::engine::remote_keys::keycode_for;
 
 #[derive(Serialize)]
 pub struct SendTextResult {
@@ -316,36 +317,6 @@ async fn send_compatible_text(
             transport: "shell",
         })
     }
-}
-
-/// Allowlisted remote keys → Android keycodes. Anything outside this map is
-/// refused — the frontend never gets to send arbitrary keycodes.
-fn keycode_for(key: &str) -> Option<u32> {
-    Some(match key {
-        "up" => 19,
-        "down" => 20,
-        "left" => 21,
-        "right" => 22,
-        "select" => 23,
-        "back" => 4,
-        "home" => 3,
-        "recents" => 187,
-        "play_pause" => 85,
-        "rewind" => 89,
-        "fast_forward" => 90,
-        "volume_up" => 24,
-        "volume_down" => 25,
-        "mute" => 164,
-        "power" => 26,
-        // WAKEUP (224) reliably turns the screen on; a plain D-pad press does
-        // not wake a sleeping Android TV, and POWER (26) toggles (so it can
-        // put an awake device back to sleep). Dedicated wake avoids that.
-        "wakeup" => 224,
-        "delete" => 67,
-        "tab" => 61,
-        "enter" => 66,
-        _ => return None,
-    })
 }
 
 /// `send_key` — one remote button press. Channel first (instant, real

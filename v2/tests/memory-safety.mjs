@@ -69,7 +69,7 @@ async function exercise({ browser, base }) {
   );
   assert.ok(rows.length > 0, "the demo device has memory rows");
 
-  const KINDS = new Set(["never_disable", "caution", "safe", "unknown"]);
+  const KINDS = new Set(["never_disable", "high_risk", "caution", "safe", "unknown"]);
   const resolved = rows.filter((r) => KINDS.has(r.verdict));
   // Positive: "unavailable" everywhere would satisfy "nothing is checking"
   // while meaning every lookup broke.

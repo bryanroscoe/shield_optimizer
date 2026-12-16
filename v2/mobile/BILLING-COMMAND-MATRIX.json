@@ -245,6 +245,24 @@
       ]
     },
     {
+      "command": "device_mac_address",
+      "api": "deviceMacAddress",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/mac_address.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "wake_device",
+      "api": "wakeDevice",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/wake.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
       "command": "health_report",
       "api": "healthReport",
       "gate": "Free",
@@ -497,7 +515,8 @@
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
-        "src/screens/Apps.svelte"
+        "src/screens/Apps.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {
@@ -1109,6 +1128,141 @@
       "backend": "src-tauri/src/wireless_commands.rs",
       "callers": [
         "src/lib/remote-volume.ts"
+      ]
+    },
+    {
+      "command": "remote2_discover",
+      "api": "remote2Discover",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_list_saved",
+      "api": "remote2ListSaved",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_pair_start",
+      "api": "remote2PairStart",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_pair_finish",
+      "api": "remote2PairFinish",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_pair_cancel",
+      "api": "remote2PairCancel",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_connect",
+      "api": "remote2Connect",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_disconnect",
+      "api": "remote2Disconnect",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_status",
+      "api": "remote2Status",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_send_key",
+      "api": "remote2SendKey",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_send_text",
+      "api": "remote2SendText",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_launch_app",
+      "api": "remote2LaunchApp",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_rename",
+      "api": "remote2Rename",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_forget",
+      "api": "remote2Forget",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_verify_adb_link",
+      "api": "remote2VerifyAdbLink",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_take_launch_target",
+      "api": "remote2TakeLaunchTarget",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/App.svelte"
       ]
     }
   ]

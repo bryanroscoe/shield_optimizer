@@ -23,7 +23,7 @@ const compiled = ts.transpileModule(
   source.replaceAll('"./identity"', `"${identityUrl}"`),
   { compilerOptions },
 ).outputText;
-const { buildDiscoveryRows } = await import(
+const { buildDiscoveryRows, findDiscoveredEndpointForSaved } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
 );
 
@@ -761,4 +761,71 @@ test("matching displayed names add no duplicate label or new targets", () => {
   assert.equal(rows[0].advertisedName, undefined);
   assert.deepEqual(rows[0].connectPorts, [5555]);
   assert.deepEqual(rows[0].pairingPorts, []);
+});
+
+test("findDiscoveredEndpointForSaved locates rotated ports and moved IPs by verified serial only", () => {
+  // TLS-suffixed advert on rotated port (common after Android TV reboot).
+  assert.deepEqual(
+    findDiscoveredEndpointForSaved(
+      [
+        advert("192.168.1.10", 37099, TLS_PAIRING, "adb-shield-a-jBeCEe"),
+        advert("192.168.1.10", 41823, TLS_CONNECT, "adb-shield-a-jBeCEe"),
+      ],
+      "shield-a",
+      "192.168.1.10",
+      39001,
+    ),
+    { host: "192.168.1.10", port: 41823 },
+  );
+  // Exact match on a new DHCP IP.
+  assert.deepEqual(
+    findDiscoveredEndpointForSaved(
+      [advert("192.168.1.99", 5555, LEGACY, "adb-shield-a")],
+      "shield-a",
+      "192.168.1.10",
+      5555,
+    ),
+    { host: "192.168.1.99", port: 5555 },
+  );
+  // Never matches id-less / placeholder, pairing-only, or unchanged failed endpoint.
+  assert.equal(
+    findDiscoveredEndpointForSaved(
+      [advert("192.168.1.10", 41823, TLS_CONNECT, "adb-unknown-AbC123")],
+      "unknown",
+      "192.168.1.10",
+      39001,
+    ),
+    null,
+  );
+  assert.equal(
+    findDiscoveredEndpointForSaved(
+      [advert("192.168.1.10", 37099, TLS_PAIRING, "adb-shield-a-jBeCEe")],
+      "shield-a",
+      "192.168.1.10",
+      39001,
+    ),
+    null,
+  );
+  assert.equal(
+    findDiscoveredEndpointForSaved(
+      [advert("192.168.1.10", 39001, TLS_CONNECT, "adb-shield-a-jBeCEe")],
+      "shield-a",
+      "192.168.1.10",
+      39001,
+    ),
+    null,
+  );
+  // Conflicting hosts claiming the same serial are refused.
+  assert.equal(
+    findDiscoveredEndpointForSaved(
+      [
+        advert("192.168.1.10", 41823, TLS_CONNECT, "adb-shield-a-jBeCEe"),
+        advert("192.168.1.11", 41824, TLS_CONNECT, "adb-shield-a-kLmN0p"),
+      ],
+      "shield-a",
+      "192.168.1.10",
+      39001,
+    ),
+    null,
+  );
 });

@@ -432,6 +432,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "flate2",
+ "if-addrs",
  "pretty_assertions",
  "quick-xml",
  "regex",
@@ -455,6 +456,7 @@ dependencies = [
  "async-trait",
  "atv-direct-adb",
  "atv-optimizer-core",
+ "atv-remote2",
  "base64 0.22.1",
  "chrono",
  "dirs 5.0.1",
@@ -474,6 +476,26 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "atv-remote2"
+version = "0.1.0"
+dependencies = [
+ "atv-remote2",
+ "hex",
+ "quick-protobuf",
+ "rcgen",
+ "rsa",
+ "rustls",
+ "rustls-pki-types",
+ "sha2",
+ "socket2",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "x509-parser",
 ]
 
 [[package]]
