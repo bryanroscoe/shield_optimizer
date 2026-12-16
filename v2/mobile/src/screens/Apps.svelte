@@ -6,6 +6,7 @@
   import { recordableAndroidRelease, recordUnknownDiagnostics } from "../lib/unknownDiagnostics";
   import { isBlocked, safetyLabel, tierOf, verdictOf, type SafetyStatus } from "../lib/safety";
   import { canOfferUninstall, installSource, recommendation, uninstallOutcome, type PackageState, type Recommendation } from "../lib/recommendation";
+  import { isFireOsProps } from "../../../shared/fire-os";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
   import {
     idleMeasurements,
@@ -593,10 +594,12 @@
     }
   }
 
+  const onFireOs = $derived(isFireOsProps(session.connectedDevice?.properties));
+
   function removalAllowed(app: AppItem, action: RemovalAction): boolean {
     if (action === "disable") return app.state === "enabled";
     if (app.state !== "enabled" && app.state !== "disabled") return false;
-    return !app.entry || canOfferUninstall(app.entry);
+    return !app.entry || canOfferUninstall(app.entry, { fireOs: onFireOs });
   }
 
   async function requestRemoval(input: AppItem, action: RemovalAction) {
@@ -710,6 +713,24 @@
       const r = await api.openPlayStore(serial, app.package);
       if (request !== actionRequest || !sessionCurrent(serial, generation)) return;
       showToast(r.ok ? `Opened the Play Store for ${label(app)} on the TV.` : r.message, r.ok ? "success" : "error");
+    } catch (e) {
+      if (request !== actionRequest || !sessionCurrent(serial, generation)) return;
+      showToast(String(e), "error");
+    } finally {
+      if (request === actionRequest) busyAction = "";
+    }
+  }
+
+  async function handleOpenAppInfo(app: AppItem) {
+    if (busyAction || !session.serial || session.generation == null) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const request = ++actionRequest;
+    busyAction = app.package;
+    try {
+      const r = await api.openAppDetails(serial, app.package);
+      if (request !== actionRequest || !sessionCurrent(serial, generation)) return;
+      showToast(r.ok ? r.message : r.message || `Couldn't open App Info for ${label(app)}.`, r.ok ? "success" : "error");
     } catch (e) {
       if (request !== actionRequest || !sessionCurrent(serial, generation)) return;
       showToast(String(e), "error");
@@ -1020,7 +1041,7 @@
   const removalOutcome = $derived.by(() => {
     const intent = removalIntent;
     if (!intent || intent.action !== "uninstall") return null;
-    return uninstallOutcome(intent.app.package, intent.app.entry);
+    return uninstallOutcome(intent.app.package, intent.app.entry, { fireOs: onFireOs });
   });
 </script>
 
@@ -1289,12 +1310,14 @@
     busy={busyAction !== "" || lookupBusy !== ""}
     uninstalled={sheetUninstalled}
     canReport={canReport(sheetApp)}
+    {onFireOs}
     onClose={closeDetail}
     onResearch={(packageId) => { closeDetail(); router.navigate("catalog", packageId); }}
     onToggle={handleToggle}
     onForceStop={handleForceStop}
     onUninstall={requestUninstall}
     onPlayStore={handlePlayStore}
+    onOpenAppInfo={handleOpenAppInfo}
     onReinstall={handleReinstall}
     onRestrict={handleRestrict}
     startsAtBoot={sheetApp ? (bootPackages?.has(sheetApp.package) ?? null) : null}

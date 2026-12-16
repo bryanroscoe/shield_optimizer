@@ -26,6 +26,7 @@
   import LauncherDiagnostics from "../components/LauncherDiagnostics.svelte";
   import HomeAppPicker from "../components/HomeAppPicker.svelte";
   import StockTakeoverDialog from "../components/StockTakeoverDialog.svelte";
+  import FireOsToolsSection from "../components/FireOsToolsSection.svelte";
   import { destructiveWarning } from "../../../shared/support";
 
   let {
@@ -1170,6 +1171,10 @@
           </p>
         {/if}
       </HelpSheet>
+
+      {#if isFireOs && session.serial}
+        <FireOsToolsSection serial={session.serial} onToast={showToast} />
+      {/if}
 
       {#if isNotFireOs}
       <button

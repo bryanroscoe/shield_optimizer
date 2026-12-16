@@ -429,6 +429,35 @@
       ]
     },
     {
+      "command": "open_app_details",
+      "api": "openAppDetails",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/AppSheetHost.svelte",
+        "src/components/FireOsToolsSection.svelte",
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "open_fire_os_setting",
+      "api": "openFireOsSetting",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/FireOsToolsSection.svelte"
+      ]
+    },
+    {
+      "command": "list_fire_os_uninstallable_apps",
+      "api": "listFireOsUninstallableApps",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/FireOsToolsSection.svelte"
+      ]
+    },
+    {
       "command": "force_stop",
       "api": "forceStop",
       "gate": "Free",

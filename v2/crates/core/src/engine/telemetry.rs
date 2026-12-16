@@ -727,6 +727,7 @@ mod tests {
             serial_number: "1324619053514".into(),
             leanback: Some(true),
             product: "mdarcy".into(),
+            build_version_name: String::new(),
         }
     }
 

@@ -42,31 +42,42 @@ export function sideloadSource(pkg: string): SideloadSource | null {
   return SIDELOAD_SOURCES[pkg] ?? null;
 }
 
+export interface RecommendationContext {
+  /// Confirmed Fire OS TV (ships without Google Play), so `play_store: true`
+  /// does not establish reinstallability.
+  fireOs?: boolean;
+}
+
 /// Can the user get this back from the store after uninstalling it? Mirrors
-/// the engine's `AppEntry::reinstallable` (crates/core/src/engine/types.rs).
-export function isReinstallable(a: Pick<AppEntry, "play_store" | "defunct">): boolean {
+/// the engine's `AppEntry::reinstallable_for` (crates/core/src/engine/types.rs).
+export function isReinstallable(
+  a: Pick<AppEntry, "play_store" | "defunct">,
+  ctx?: RecommendationContext,
+): boolean {
+  if (ctx?.fireOs) return !!a.defunct;
   return a.play_store || !!a.defunct;
 }
 
-/// The method it is safe to *recommend* — mirrors the engine's `safe_method`:
+/// The method it is safe to *recommend* — mirrors the engine's `safe_method_for`:
 /// an uninstall you cannot undo from the store is downgraded to the
 /// reversible disable.
-export function effectiveMethod(a: AppEntry): RemovalMethod {
-  return a.method === "uninstall" && !isReinstallable(a) ? "disable" : a.method;
+export function effectiveMethod(a: AppEntry, ctx?: RecommendationContext): RemovalMethod {
+  return a.method === "uninstall" && !isReinstallable(a, ctx) ? "disable" : a.method;
 }
 
 /// Whether Uninstall may be *offered* at all. Store apps, defunct services,
 /// and sideloads whose source we can name — the confirm prompt names it. A
 /// preinstalled app with no store listing gets Disable only.
-export function canOfferUninstall(a: AppEntry): boolean {
-  return isReinstallable(a) || sideloadSource(a.package) !== null;
+export function canOfferUninstall(a: AppEntry, ctx?: RecommendationContext): boolean {
+  return isReinstallable(a, ctx) || sideloadSource(a.package) !== null;
 }
 
 /// Whether App List offers Uninstall beside Disable for a catalog store app
 /// (#325). Only an ordinary store app: a high-risk or advanced system piece
 /// (Google TV Home, Setup Wraith, the voice service) or one the TV ships with
 /// and Reinstall restores keeps Disable as its only removal on that row.
-export function canOfferStoreUninstall(a: AppEntry): boolean {
+export function canOfferStoreUninstall(a: AppEntry, ctx?: RecommendationContext): boolean {
+  if (ctx?.fireOs) return false;
   return a.play_store && !a.defunct && !a.default_restore && (a.risk === "safe" || a.risk === "medium");
 }
 
@@ -98,6 +109,7 @@ export function recommendation(
   state: PackageState | null,
   safety: SafetyStatus | undefined,
   source: InstallSource = "unknown",
+  ctx?: RecommendationContext,
 ): Recommendation {
   if (state === null) return { kind: "unavailable", label: "State unavailable" };
   if (state === "missing") {
@@ -107,7 +119,7 @@ export function recommendation(
     }
     return { kind: "keep", label: NO_CHANGE_LABEL };
   }
-  const method = effectiveMethod(a);
+  const method = effectiveMethod(a, ctx);
   if (safety?.status !== "ready") return { kind: "unavailable", label: "Safety unavailable" };
   if (isBlocked(safety.verdict)) return { kind: "done", label: "Protected" };
   const review = suggestedMethod(a, source);
@@ -141,11 +153,15 @@ export interface UninstallOutcome {
 /// `pm uninstall --user 0`: it removes the app for this TV's user. A copy that
 /// came with the TV keeps its APK, but the App List offers Reinstall only for
 /// apps the catalog recommends restoring, so only those say so.
-export function uninstallOutcome(pkg: string, entry: AppEntry | null): UninstallOutcome {
+export function uninstallOutcome(
+  pkg: string,
+  entry: AppEntry | null,
+  ctx?: RecommendationContext,
+): UninstallOutcome {
   const reinstall = entry?.default_restore
     ? " If it came with the TV, Reinstall in the App List can bring it back while its APK is still on the TV."
     : "";
-  if (entry?.play_store) {
+  if (entry?.play_store && !ctx?.fireOs) {
     return {
       short: "Get it back from the Play Store",
       detail: `Uninstall removes it for this TV's user. Get it back from the Play Store.${reinstall}`,
@@ -164,6 +180,12 @@ export function uninstallOutcome(pkg: string, entry: AppEntry | null): Uninstall
       detail: `This service is discontinued and has no store listing, so once it is uninstalled there is nowhere to download it again.${reinstall}`,
     };
   }
+  if (ctx?.fireOs) {
+    return {
+      short: "Fire TV has no Play Store: back up its APK first",
+      detail: `Fire TV doesn't have the Google Play Store. Getting this app back requires the Amazon Appstore (if listed there) or a backed-up APK — prefer Disable unless you are sure.${reinstall}`,
+    };
+  }
   return {
     short: "May not be on the Play Store: back up its APK first",
     detail: `We can't confirm this is on the Play Store. If it isn't, getting it back needs its APK, so back it up first.${reinstall}`,
@@ -172,6 +194,10 @@ export function uninstallOutcome(pkg: string, entry: AppEntry | null): Uninstall
 
 /// The paragraph an uninstall confirm carries: how, or whether, the app can
 /// come back.
-export function uninstallNote(pkg: string, entry: AppEntry | null): string {
-  return uninstallOutcome(pkg, entry).detail;
+export function uninstallNote(
+  pkg: string,
+  entry: AppEntry | null,
+  ctx?: RecommendationContext,
+): string {
+  return uninstallOutcome(pkg, entry, ctx).detail;
 }

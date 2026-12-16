@@ -40,11 +40,13 @@
     uninstalled = false,
     installSource = "unknown",
     canReport = false,
+    onFireOs = false,
     onClose,
     onToggle,
     onForceStop,
     onUninstall,
     onPlayStore,
+    onOpenAppInfo,
     onReinstall,
     onReport,
     onVerdict,
@@ -68,11 +70,15 @@
     /// Whether this TV's user installed it; picks a review row's suggestion.
     installSource?: InstallSource;
     canReport?: boolean;
+    /// Confirmed Fire OS TV (no Google Play Store): hide Play Store links,
+    /// downgrade Play-only uninstalls to Disable, and offer native App Info.
+    onFireOs?: boolean;
     onClose: () => void;
     onToggle: (app: AppItem) => void;
     onForceStop: (app: AppItem) => void;
     onUninstall: (app: AppItem) => void;
     onPlayStore: (app: AppItem) => void;
+    onOpenAppInfo?: (app: AppItem) => void;
     onReinstall?: (app: AppItem) => void;
     onReport?: (app: AppItem, apk?: ApkReportMeasurement) => void;
     onResearch?: (packageId: string) => void;
@@ -318,9 +324,10 @@
   const disableBlocked = $derived(isEnabled && !uninstalled && (safetyUnavailable || blocked));
   const uninstallBlocked = $derived(safetyUnavailable || blocked || !stateKnown);
   const missing = $derived(app?.state === "missing");
-  const offerUninstall = $derived(!!app && (!app.entry || canOfferUninstall(app.entry)));
-  const offerPlayStore = $derived(!!app && (!app.entry || app.entry.play_store));
-  const outcome = $derived(app ? uninstallOutcome(app.package, app.entry) : null);
+  const recCtx = $derived({ fireOs: onFireOs });
+  const offerUninstall = $derived(!!app && (!app.entry || canOfferUninstall(app.entry, recCtx)));
+  const offerPlayStore = $derived(!!app && !onFireOs && (!app.entry || app.entry.play_store));
+  const outcome = $derived(app ? uninstallOutcome(app.package, app.entry, recCtx) : null);
 
   const safetyStatus = $derived<SafetyStatus>(
     safety
@@ -585,6 +592,10 @@
             <button class="act-btn" disabled={busy} onclick={() => onPlayStore(app)}>
               <span class="msr">shop</span>Play Store
             </button>
+          {:else if onFireOs && onOpenAppInfo}
+            <button class="act-btn" disabled={busy} onclick={() => onOpenAppInfo(app)}>
+              <span class="msr">info</span>App info
+            </button>
           {/if}
         </div>
         <div class="sheet-actions">
@@ -614,7 +625,11 @@
           <button class="retry-safety" onclick={() => ++safetyRetry}>Retry safety check</button>
         </p>
       {:else if app.entry && !offerUninstall && !missing && !uninstalled}
-        <p class="fine-note">Can't be uninstalled here: the Play Store can't reinstall it. Use Disable instead.</p>
+        <p class="fine-note">
+          {onFireOs
+            ? "Can't be uninstalled here: Fire TV has no Google Play Store. Use Disable instead."
+            : "Can't be uninstalled here: the Play Store can't reinstall it. Use Disable instead."}
+        </p>
       {/if}
       {#if onResearch}
         <button class="tier-toggle" disabled={busy} onclick={() => app && onResearch?.(app.package)}>Research sources</button>

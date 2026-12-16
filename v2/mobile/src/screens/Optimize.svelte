@@ -38,6 +38,7 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import PaywallSheet from "../components/PaywallSheet.svelte";
   import { billing } from "../lib/billing.svelte";
+  import { isFireOsProps } from "../../../shared/fire-os";
   import Toast from "../components/Toast.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import { sendTelemetry } from "../lib/api";
@@ -861,7 +862,14 @@
       verdict: item.action.kind === "enable" ? null : safetyMap[item.entry.package] ?? null,
     }));
     if (items.some(({ item, verdict }) => item.action.kind !== "enable" && !verdict)) return;
-    applyIntent = { ...identity, selectionVersion, items, ...applyConfirmation(items, identity.mode) };
+    applyIntent = {
+      ...identity,
+      selectionVersion,
+      items,
+      ...applyConfirmation(items, identity.mode, {
+        fireOs: isFireOsProps(session.connectedDevice?.properties),
+      }),
+    };
   }
 
   /// A change can land even when its reply is lost or arrives after a
@@ -1008,24 +1016,39 @@
       if (request === applyRequest) applyDone = items.length;
 
       canceled ||= cancelRequested || !sessionCurrent(serial, generation);
+      let skippedFireOsAnimations = false;
       if (!entitlementLost && !canceled && !safetyStopped && runCurrent()) {
-        applyCurrent = "animation settings";
-        try {
-          const performance = await settleChange(
-            api.applyPerformanceSettings(serial, runMode === "optimize" ? "optimized" : "default"),
-          );
-          if (!runCurrent() || cancelRequested) {
-            canceled = true;
+        let skipForFireOs = false;
+        if (runMode === "optimize") {
+          skipForFireOs = isFireOsProps(session.connectedDevice?.properties);
+          if (!skipForFireOs) {
+            const fireStatus = await api.fireOsLauncherStatus(serial).catch(() => null);
+            skipForFireOs = fireStatus?.fire_os === "fire_os";
           }
-          if (!performance.ok) {
-            failures.push("animation settings");
-            firstFailure ??= performance.message || "Animation settings failed";
+        }
+        if (skipForFireOs) {
+          // Hardware finding on Fire OS 8 sticks: 0.5x animation scale can break
+          // the Fire TV side menu, so Optimize leaves animations at 1x on Fire OS.
+          skippedFireOsAnimations = true;
+        } else {
+          applyCurrent = "animation settings";
+          try {
+            const performance = await settleChange(
+              api.applyPerformanceSettings(serial, runMode === "optimize" ? "optimized" : "default"),
+            );
+            if (!runCurrent() || cancelRequested) {
+              canceled = true;
+            }
+            if (!performance.ok) {
+              failures.push("animation settings");
+              firstFailure ??= performance.message || "Animation settings failed";
+            }
+          } catch (e) {
+            if (runCurrent()) {
+              failures.push("animation settings");
+              firstFailure ??= e;
+            } else canceled = true;
           }
-        } catch (e) {
-          if (runCurrent()) {
-            failures.push("animation settings");
-            firstFailure ??= e;
-          } else canceled = true;
         }
       }
 
@@ -1051,7 +1074,12 @@
           "info",
         );
       } else if (failures.length === 0) {
-        showToast(`${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`, "success");
+        showToast(
+          skippedFireOsAnimations
+            ? `${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated (kept animations at 1× on Fire OS).`
+            : `${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`,
+          "success",
+        );
       } else {
         showToast(
           `${completed} updated; ${failures.length} failed (${failures.slice(0, 3).join(", ")}${failures.length > 3 ? ", …" : ""}).`,
@@ -1356,7 +1384,7 @@
                 {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
                   <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
                 {/if}
-                {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry) && !isHardBlocked(item)}
+                {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry, { fireOs: isFireOsProps(session.connectedDevice?.properties) }) && !isHardBlocked(item)}
                   <!-- Disable stays the default; Uninstall is in the app's sheet. -->
                   <span class="tier-chip review">Uninstall recommended</span>
                 {/if}
@@ -1371,7 +1399,7 @@
               {#if naturalAction(item) === "uninstall" && selected.has(item.entry.package)}
                 <!-- Whether an uninstall can be taken back depends on the app,
                      so a row set to Uninstall says which case it is. -->
-                <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry).short}</span>
+                <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry, { fireOs: isFireOsProps(session.connectedDevice?.properties) }).short}</span>
               {/if}
             </button>
             {#if mode === "optimize" && activeTab === "optional"}

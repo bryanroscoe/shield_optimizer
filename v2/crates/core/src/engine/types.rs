@@ -75,6 +75,10 @@ pub struct DeviceProperties {
     /// `getprop ro.product.name`. Empty when unreadable.
     #[serde(default)]
     pub product: String,
+    /// `getprop ro.build.version.name` (e.g. `"Fire OS 8.1.8.5 (RS8185.3891N)"`
+    /// on Fire TV; empty on standard Android TV builds).
+    #[serde(default)]
+    pub build_version_name: String,
 }
 
 /// A connected device — what the device list shows and what every action targets.
@@ -216,12 +220,28 @@ impl AppEntry {
         self.play_store || self.defunct
     }
 
+    /// Store-aware reinstallability. Fire OS ships without the Google Play
+    /// Store, so `play_store: true` does not make an app safely uninstallable
+    /// there; only defunct apps remain uninstallable by default on Fire OS.
+    pub fn reinstallable_for(&self, is_fire_os: bool) -> bool {
+        if is_fire_os {
+            self.defunct
+        } else {
+            self.reinstallable()
+        }
+    }
+
     /// The method actually safe to recommend. Uninstall is downgraded to disable
     /// for apps that aren't reinstallable — removing one you can't get back from
     /// the Play Store (and isn't defunct) is a trap, so prefer the reversible
     /// disable. The curated `method` stays as authored; this is the gate.
     pub fn safe_method(&self) -> ActionMethod {
-        if self.method == ActionMethod::Uninstall && !self.reinstallable() {
+        self.safe_method_for(false)
+    }
+
+    /// Same as [`Self::safe_method`], accounting for Fire OS lacking Google Play.
+    pub fn safe_method_for(&self, is_fire_os: bool) -> ActionMethod {
+        if self.method == ActionMethod::Uninstall && !self.reinstallable_for(is_fire_os) {
             ActionMethod::Disable
         } else {
             self.method

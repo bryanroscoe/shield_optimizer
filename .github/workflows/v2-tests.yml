@@ -672,6 +672,10 @@ jobs:
         working-directory: v2
         run: npm run test:support-tiers-ui
 
+      - name: Fire OS tools, safety, and Play Store suppression
+        working-directory: v2
+        run: npm run test:fire-os-support
+
       - name: Settings screen
         working-directory: v2
         run: npm run test:settings-screen

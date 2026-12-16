@@ -1703,6 +1703,25 @@ impl DeviceShell<'_> {
             "dumpsys" => return dev.dumpsys(args, *self.clock),
             "wm" => return dev.wm(args),
             "am" => return dev.am(args),
+            "content" => {
+                if args.iter().any(|a| a.contains("SystemAppUninstall")) {
+                    if let Some(reply) = dev.texts.get("SystemAppUninstall") {
+                        Out::ok(reply.clone())
+                    } else {
+                        Out {
+                            stdout: String::new(),
+                            stderr: "Error while accessing provider:com.amazon.provider.SystemAppUninstall\nCould not find provider\n".into(),
+                            code: 1,
+                        }
+                    }
+                } else {
+                    Out::ok("")
+                }
+            }
+            "du" => {
+                let target = args.last().map(String::as_str).unwrap_or("");
+                Out::ok(format!("4096\t{target}\n"))
+            }
             "monkey" => Out::ok("Events injected: 1\n"),
             "input" => {
                 dev.input_log.push(args.join(" "));

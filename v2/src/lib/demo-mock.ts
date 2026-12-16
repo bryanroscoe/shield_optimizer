@@ -197,6 +197,7 @@ const fireTvDevice: Device = {
     serial_number: "G4N1AB12345678CD",
     leanback: true,
     product: "kara",
+    build_version_name: "Fire OS 8.1.8.5 (RS8185.3891N)",
   },
   support: {
     tier: "not_supported",
@@ -1683,6 +1684,38 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         accessibility_enabled: false,
         enabled_services: [],
         diagnostics: [],
+      };
+    }
+    case "open_app_details": {
+      const pkg = String(args.package ?? "");
+      return {
+        ok: true,
+        message: `Opened App Info on the TV for ${pkg}.`,
+      };
+    }
+    case "open_fire_os_setting": {
+      const setting = String(args.setting ?? "");
+      return {
+        ok: true,
+        message: `Opened ${setting.replaceAll("_", " ")} on the TV.`,
+      };
+    }
+    case "list_fire_os_uninstallable_apps": {
+      if (String(args.serial ?? "") !== fireTvDevice.serial) {
+        return {
+          supported: false,
+          apps: [],
+          note: "This TV doesn't expose Amazon's uninstallable system-apps list (available on Fire OS 8).",
+        };
+      }
+      return {
+        supported: true,
+        apps: [
+          { package: "com.amazon.cloud9", name: "Amazon Silk", state: "full", size_kb: 179_200 },
+          { package: "com.amazon.bueller.music", name: "Amazon Music", state: "full", size_kb: 42_000 },
+          { package: "com.amazon.minitv.android.app", name: "Amazon miniTV", state: "stub", size_kb: null },
+        ],
+        note: null,
       };
     }
     case "install_verified_launcher_apk": {

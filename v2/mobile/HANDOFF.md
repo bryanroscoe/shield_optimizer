@@ -71,6 +71,11 @@ accessibility settings can't be read, it says so with Retry, marks no launcher a
 only the free Turn off. Tracking persists strictly by verified hardware ID (never IP/address).
 Fire TV stays `not_supported` and remains untested on real Fire TV hardware; snapshots do not
 capture accessibility settings and skip Android Home switching on confirmed Fire OS targets.
+Fire OS tools (`open_app_details`, `open_fire_os_setting`, `list_fire_os_uninstallable_apps`,
+all Free) are mounted in `Launcher.svelte` via `FireOsToolsSection.svelte`; `Optimize.svelte`
+skips `0.5×` animation scaling on Fire OS (avoids the Fire OS 8 side-menu bug), and Apps /
+`AppDetailSheet` suppress Play Store links and Play-only uninstalls in favor of reversible
+Disable and native App Info on TV.
 
 2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
 
