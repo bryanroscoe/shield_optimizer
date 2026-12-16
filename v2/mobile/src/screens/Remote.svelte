@@ -481,15 +481,23 @@
   }
 
   type TvRef =
-    | { via: "adb"; serial: string; epoch: number }
+    | { via: "adb"; serial: string; epoch: number; r2Epoch: number }
     | { via: "remote2"; tvId: Remote2Id; gen: number; r2Epoch: number };
   let keyboardTarget: TvRef | null = null;
   function isSameTv(target: TvRef | null): target is TvRef {
     if (!target || destroyed) return false;
     if (target.via === "remote2") {
-      return remote2.activeId === target.tvId && remote2.epoch === target.r2Epoch;
+      return (
+        effectiveTarget.kind === "remote2" &&
+        effectiveTarget.id === target.tvId &&
+        remote2.epoch === target.r2Epoch
+      );
     }
-    return sameTv({ serial: target.serial, epoch: target.epoch });
+    return (
+      hasAdbFeatures &&
+      remote2.epoch === target.r2Epoch &&
+      sameTv({ serial: target.serial, epoch: target.epoch })
+    );
   }
 
   async function handleSendText() {
@@ -520,7 +528,6 @@
           showKeyboardModal = false;
         } else {
           modalError = r.message;
-          if (isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
         }
       } else {
         const start = performance.now();
@@ -532,7 +539,6 @@
           showKeyboardModal = false;
         } else {
           modalError = r.message;
-          if (isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
         }
       }
     } catch (e) {
@@ -558,11 +564,17 @@
       showKeyboardModal = true;
       return;
     }
-    if (!session.isConnected) {
-      remoteMessage = "Not connected to a TV.";
+    if (route.via !== "adb") {
+      remoteMessage =
+        route.reason === "connecting" ? "Connecting to the TV…" : "Not connected to a TV.";
       return;
     }
-    keyboardTarget = { via: "adb", serial: session.serial, epoch: session.deviceEpoch };
+    keyboardTarget = {
+      via: "adb",
+      serial: route.serial,
+      epoch: session.deviceEpoch,
+      r2Epoch: remote2.epoch,
+    };
     modalError = "";
     showKeyboardModal = true;
   }
@@ -599,11 +611,15 @@
   }
 
   async function wakeTv() {
-    if (route.via === "remote2" || session.isConnected) {
+    if (route.via === "remote2" || route.via === "adb") {
       sendKey("wakeup");
       return;
     }
-    if (!session.connectedDevice || destroyed) {
+    if (
+      (!hasAdbFeatures && effectiveTarget.kind !== "adb") ||
+      !session.connectedDevice ||
+      destroyed
+    ) {
       remoteMessage = "Not connected to a TV.";
       return;
     }
@@ -631,12 +647,16 @@
       sendKey("settings");
       return;
     }
-    if (!session.isConnected || destroyed || queuedWork >= 8) return;
-    const target = { serial: session.serial, generation: session.generation };
+    if (route.via !== "adb" || destroyed || queuedWork >= 8) return;
+    const target = {
+      serial: route.serial,
+      generation: route.generation,
+      r2Epoch: remote2.epoch,
+    };
     enqueue(async () => {
-      if (!onConnection(target)) return;
+      if (!onConnection(target) || !hasAdbFeatures || remote2.epoch !== target.r2Epoch) return;
       const r = await api.openSettings(target.serial);
-      if (!onConnection(target)) return;
+      if (!onConnection(target) || !hasAdbFeatures || remote2.epoch !== target.r2Epoch) return;
       remoteMessage = r.ok ? "" : r.message;
     });
   }
@@ -729,12 +749,16 @@
       });
       return;
     }
-    if (!session.isConnected) return;
-    const target = { serial: session.serial, generation: session.generation };
+    if (route.via !== "adb") return;
+    const target = {
+      serial: route.serial,
+      generation: route.generation,
+      r2Epoch: remote2.epoch,
+    };
     const label = labelFor(pkg);
     appsMessage = "";
     enqueue(async () => {
-      if (!onConnection(target)) return;
+      if (!onConnection(target) || !hasAdbFeatures || remote2.epoch !== target.r2Epoch) return;
       let message: string;
       let ok = false;
       try {
@@ -745,7 +769,7 @@
       } catch (e) {
         message = `Couldn't open ${label}. ${String(e)}`;
       }
-      if (!onConnection(target)) return;
+      if (!onConnection(target) || !hasAdbFeatures || remote2.epoch !== target.r2Epoch) return;
       appsMessage = message;
       remoteMessage = ok ? "" : message;
     });
