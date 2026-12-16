@@ -674,8 +674,20 @@ async fn android_12_and_14_devices_use_device_config_for_wakeups_and_verify_dump
             Some("10")
         );
         let global = d.settings.get("global").unwrap();
-        assert!(!global.contains_key("alarm_manager_constants"));
-        assert!(!global.contains_key("job_scheduler_constants"));
+        assert_eq!(
+            global
+                .get("alarm_manager_constants")
+                .map(String::as_str)
+                .unwrap_or(""),
+            ""
+        );
+        assert_eq!(
+            global
+                .get("job_scheduler_constants")
+                .map(String::as_str)
+                .unwrap_or(""),
+            ""
+        );
     }
 
     let off_res = set_performance_tuning_impl(

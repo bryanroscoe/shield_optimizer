@@ -894,15 +894,16 @@ mod tests {
 
     #[test]
     fn alarm_and_jobscheduler_dumpsys_parsers_extract_expected_keys() {
-        let alarm_dump = "\
-Current Alarm Manager state:\n\
-  Settings:\n\
-    min_futurity=+5s0ms\n\
-    min_interval=+15m0s0ms\n\
-    allow_while_idle_long_time=+30m0s0ms\n\
-    app_standby_window=+1h0m0s0ms\n\
-  Next wake lock:\n\
-    min_interval=999\n";
+        let alarm_dump = concat!(
+            "Current Alarm Manager state:\n",
+            "  Settings:\n",
+            "    min_futurity=+5s0ms\n",
+            "    min_interval=+15m0s0ms\n",
+            "    allow_while_idle_long_time=+30m0s0ms\n",
+            "    app_standby_window=+1h0m0s0ms\n",
+            "  Next wake lock:\n",
+            "    min_interval=999\n",
+        );
         let parsed_alarm = parse_alarm_settings(alarm_dump);
         assert_eq!(parsed_alarm.get("min_interval").copied(), Some(900_000));
         assert_eq!(
@@ -910,11 +911,12 @@ Current Alarm Manager state:\n\
             Some(1_800_000)
         );
 
-        let js_api30_dump = "\
-  Settings:\n\
-    min_ready_non_active_jobs_count=10\n\
-    max_job_max_bg_on_normal=2\n\
-    max_job_max_bg_off_normal=2\n";
+        let js_api30_dump = concat!(
+            "  Settings:\n",
+            "    min_ready_non_active_jobs_count=10\n",
+            "    max_job_max_bg_on_normal=2\n",
+            "    max_job_max_bg_off_normal=2\n",
+        );
         let parsed_30 = parse_jobscheduler_settings(js_api30_dump);
         assert_eq!(
             parsed_30
@@ -935,12 +937,13 @@ Current Alarm Manager state:\n\
             Some("2")
         );
 
-        let js_api31_dump = "\
-  Settings:\n\
-    min_ready_non_active_jobs_count=10 \n\
-  Concurrency:\n\
-    concurrency_max_bg_screen_on_normal=2 \n\
-    concurrency_max_bg_screen_off_normal=2 \n";
+        let js_api31_dump = concat!(
+            "  Settings:\n",
+            "    min_ready_non_active_jobs_count=10 \n",
+            "  Concurrency:\n",
+            "    concurrency_max_bg_screen_on_normal=2 \n",
+            "    concurrency_max_bg_screen_off_normal=2 \n",
+        );
         let parsed_31 = parse_jobscheduler_settings(js_api31_dump);
         assert_eq!(
             parsed_31
