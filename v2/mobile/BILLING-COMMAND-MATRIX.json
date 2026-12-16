@@ -629,6 +629,43 @@
       "callers": []
     },
     {
+      "command": "app_background_state",
+      "api": "appBackgroundState",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/AppDetailSheet.svelte"
+      ]
+    },
+    {
+      "command": "set_app_background_restriction",
+      "api": "setAppBackgroundRestriction",
+      "gate": "AppPermissionWrite",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/AppSheetHost.svelte",
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "boot_packages",
+      "api": "bootPackages",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "recent_background_packages",
+      "api": "recentBackgroundPackages",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
       "command": "open_play_store",
       "api": "openPlayStore",
       "gate": "Free",

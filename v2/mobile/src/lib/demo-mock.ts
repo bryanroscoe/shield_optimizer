@@ -187,6 +187,18 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "prepare_optimize":
       if (demoBilling !== "owned") throw "LOCKED:optimize_wizard";
       return sharedHandle(cmd, args);
+    case "set_app_background_restriction": {
+      const pkg = String(args.package ?? "");
+      const mode = String(args.mode ?? "");
+      if (mode !== "reset") {
+        const safety = sharedHandle("safety_info", { package: pkg }) as { kind?: string } | null;
+        if (safety?.kind === "never_disable" || pkg === "system") {
+          return sharedHandle(cmd, args);
+        }
+      }
+      if (demoBilling !== "owned") throw "LOCKED:app_permission_write";
+      return sharedHandle(cmd, args);
+    }
     // A Play build has no offline license behind its Pro.
     case "license_info":
       return null;

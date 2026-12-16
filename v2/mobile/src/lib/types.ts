@@ -785,3 +785,51 @@ export interface StorageVolume {
   /// The filesystem from the TV's /proc/mounts (`vfat` is FAT32), or null when unknown.
   fs_type: string | null;
 }
+
+export type BackgroundRestrictionMode = "keep_asleep" | "strict" | "reset";
+
+export type AppOpMode =
+  | "allow"
+  | "ignore"
+  | "deny"
+  | "default"
+  | "foreground"
+  | "unsupported"
+  | "unknown";
+
+export type BackgroundRestrictionLevel =
+  | "default"
+  | "keep_asleep"
+  | "strict"
+  | "custom"
+  | "unsupported"
+  | "unknown";
+
+export interface BackgroundOpStatus {
+  op: string;
+  mode: AppOpMode;
+}
+
+export interface BackgroundRestrictionState {
+  package: string;
+  supported: boolean;
+  level: BackgroundRestrictionLevel;
+  ops: BackgroundOpStatus[];
+  note: string | null;
+}
+
+export interface BackgroundRestrictionResult {
+  ok: boolean;
+  partial?: boolean;
+  message: string;
+  state: BackgroundRestrictionState | null;
+  unsupported_ops: string[];
+}
+
+export interface RecentBackgroundApp {
+  package: string;
+  process_count: number;
+  background_percent: number | null;
+  cached_percent: number | null;
+  summary: string;
+}

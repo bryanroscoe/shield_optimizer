@@ -544,6 +544,10 @@ jobs:
         working-directory: v2
         run: npm run test:app-state-filter
 
+      - name: Background restriction and boot discovery
+        working-directory: v2
+        run: npm run test:background-restriction
+
       - name: Snapshot deletion
         working-directory: v2
         run: npm run test:snapshot-delete

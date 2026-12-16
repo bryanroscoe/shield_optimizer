@@ -21,12 +21,16 @@ import type {
   AdbEngineStatus,
   AppEntry,
   ApplyResult,
+  BackgroundRestrictionLevel,
+  BackgroundRestrictionMode,
+  BackgroundRestrictionState,
   Device,
   HealthReport,
   LauncherStatus,
   MediaCapabilities,
   OptimizePlan,
   OptimizePlanItem,
+  RecentBackgroundApp,
   SnapshotApplyPlan,
   SnapshotFile,
   StopAdbOnQuit,
@@ -940,6 +944,72 @@ function ruleVerdict(pkg: string) {
   return null;
 }
 
+const DEMO_STRICT_BACKGROUND_OPS = [
+  "RUN_ANY_IN_BACKGROUND",
+  "RUN_IN_BACKGROUND",
+  "WAKE_LOCK",
+  "START_FOREGROUND",
+] as const;
+
+const demoMemoryMap: Record<string, number> = {
+  "com.teamsmart.videomanager.tv": 184.2,
+  "com.netflix.ninja": 243.7,
+  "com.amazon.amazonvideo.livingroom.nvidia": 126.5,
+  "com.spocky.projengmenu": 92.1,
+  "com.google.android.feedback": 12.4,
+  "com.google.android.videos": 58.9,
+  "com.google.android.music": 31.2,
+  "com.Funimation.FunimationNow.androidtv": 142.6,
+};
+
+const demoBgLevels = new Map<string, BackgroundRestrictionLevel>([
+  ["com.google.android.videos", "keep_asleep"],
+]);
+
+function demoBackgroundState(pkg: string): BackgroundRestrictionState {
+  if (demoFlag("bgUnsupported")) {
+    return {
+      package: pkg,
+      supported: false,
+      level: "unsupported",
+      ops: DEMO_STRICT_BACKGROUND_OPS.map((op) => ({ op, mode: "unsupported" })),
+      note: "Requires Android 9 or newer (RUN_ANY_IN_BACKGROUND is not supported on this TV).",
+    };
+  }
+  const level = demoBgLevels.get(pkg) ?? "default";
+  return {
+    package: pkg,
+    supported: true,
+    level,
+    ops: DEMO_STRICT_BACKGROUND_OPS.map((op) => {
+      if (level === "strict") return { op, mode: "ignore" as const };
+      if (level === "keep_asleep") {
+        return { op, mode: op === "RUN_ANY_IN_BACKGROUND" ? ("ignore" as const) : ("default" as const) };
+      }
+      return { op, mode: "default" as const };
+    }),
+    note: null,
+  };
+}
+
+const DEMO_BOOT_PACKAGES = [
+  "com.android.vending",
+  "com.google.android.feedback",
+  "com.google.android.videos",
+  "com.nvidia.shield.remote.server",
+  "com.plexapp.android",
+  "com.spocky.projengmenu",
+  "com.teamsmart.videomanager.tv",
+];
+
+const DEMO_RECENT_BACKGROUND: RecentBackgroundApp[] = [
+  { package: "com.plexapp.android", process_count: 2, background_percent: 18.0, cached_percent: 10.0, summary: "Bg 18.0% · Cached 10.0%" },
+  { package: "com.netflix.ninja", process_count: 1, background_percent: 4.2, cached_percent: 18.0, summary: "Bg 4.2% · Cached 18.0%" },
+  { package: "com.google.android.feedback", process_count: 1, background_percent: 2.1, cached_percent: 14.5, summary: "Bg 2.1% · Cached 14.5%" },
+  { package: "com.teamsmart.videomanager.tv", process_count: 1, background_percent: 1.5, cached_percent: 24.0, summary: "Bg 1.5% · Cached 24.0%" },
+  { package: "com.google.android.videos", process_count: 1, background_percent: 0.8, cached_percent: null, summary: "Bg 0.8%" },
+];
+
 // Map of command name → handler. Unlisted commands fall through to a benign
 // success so a stray click during capture never throws. Exported so the mobile
 // app's demo layer answers the commands both apps share from the same fixtures.
@@ -1150,16 +1220,50 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     // Last used columns read as columns in the gallery rather than as a
     // stack of em dashes.
     case "app_memory_map":
-      return {
-        "com.teamsmart.videomanager.tv": 184.2,
-        "com.netflix.ninja": 243.7,
-        "com.amazon.amazonvideo.livingroom.nvidia": 126.5,
-        "com.spocky.projengmenu": 92.1,
-        "com.google.android.feedback": 12.4,
-        "com.google.android.videos": 58.9,
-        "com.google.android.music": 31.2,
-        "com.Funimation.FunimationNow.androidtv": 142.6,
-      };
+      return { ...demoMemoryMap };
+    case "boot_packages":
+      return [...DEMO_BOOT_PACKAGES];
+    case "recent_background_packages":
+      return DEMO_RECENT_BACKGROUND;
+    case "app_background_state":
+      return demoBackgroundState(String(args.package ?? ""));
+    case "set_app_background_restriction": {
+      const pkg = String(args.package ?? "");
+      const mode = args.mode as BackgroundRestrictionMode;
+      const verdict = ruleVerdict(pkg);
+      if (mode !== "reset" && (verdict?.kind === "never_disable" || pkg === "system")) {
+        const reason = verdict?.reason ?? "Android system process. Restricting its background activity can destabilize the TV.";
+        return {
+          ok: false,
+          message: `Refusing to restrict ${pkg}: ${reason}`,
+          state: null,
+          unsupported_ops: [],
+        };
+      }
+      if (demoFlag("bgUnsupported")) {
+        const state = demoBackgroundState(pkg);
+        return {
+          ok: false,
+          message: "This TV doesn't support RUN_ANY_IN_BACKGROUND (requires Android 9+).",
+          state,
+          unsupported_ops: ["RUN_ANY_IN_BACKGROUND"],
+        };
+      }
+      if (mode === "keep_asleep") {
+        demoBgLevels.set(pkg, "keep_asleep");
+        const state = demoBackgroundState(pkg);
+        return { ok: true, message: `Kept ${pkg} asleep in background (verified).`, state, unsupported_ops: [] };
+      }
+      if (mode === "strict") {
+        demoBgLevels.set(pkg, "strict");
+        delete demoMemoryMap[pkg];
+        const state = demoBackgroundState(pkg);
+        return { ok: true, message: `Applied strict background block for ${pkg} and stopped background processes.`, state, unsupported_ops: [] };
+      }
+      demoBgLevels.set(pkg, "default");
+      const state = demoBackgroundState(pkg);
+      return { ok: true, message: `Restored default background behavior for ${pkg}.`, state, unsupported_ops: [] };
+    }
     // Installed storage (disk, not RAM). Shaped like a real `dumpsys
     // diskstats` read: data includes cache. F-Droid is left out on purpose so
     // its panel shows the APK-size fallback instead.
