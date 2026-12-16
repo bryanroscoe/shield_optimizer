@@ -995,7 +995,9 @@ mod tests {
 
         let pending2 = manager.take_pairing(&id2).await.unwrap();
         manager.remove_pairing(&id2).await;
-        manager.put_back_pairing_if_empty(id2.clone(), pending2).await;
+        manager
+            .put_back_pairing_if_empty(id2.clone(), pending2)
+            .await;
         assert!(manager.take_pairing(&id2).await.is_err());
 
         let (seq3, id3) = manager.begin_pairing().await;
