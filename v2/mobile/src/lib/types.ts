@@ -769,3 +769,21 @@ export interface StorageVolume {
   /// The filesystem from the TV's /proc/mounts (`vfat` is FAT32), or null when unknown.
   fs_type: string | null;
 }
+
+export type {
+  AppCrashSummary,
+  ConnectionKind,
+  CrashDigest,
+  DisabledSystemUpdate,
+  DnsProbe,
+  NetworkCheckReport,
+  NetworkCulprit,
+  NetworkVerdict,
+  PingStats,
+  ReclaimPackageOutcome,
+  ReclaimUpdatesResult,
+  TrimCachesResult,
+  TrimMemoryResult,
+  VerdictSeverity,
+  WifiInfo,
+} from "../../../shared/diagnostics";

@@ -4,15 +4,18 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    kb_to_mb, package_for_process, parse_active_audio_device, parse_display_mode,
-    parse_display_modes, parse_hardware_properties_reading, parse_meminfo_summary, parse_net_dev,
-    parse_proc_stat, parse_pss_by_process, parse_storage_info, parse_thermal_reading,
-    parse_thermal_status, shell_batch, split_batch, AdbError, DisplayMode, RamInfo, StorageInfo,
+    kb_to_mb, package_for_process, parse_active_audio_device, parse_checked_batch_sections,
+    parse_display_mode, parse_display_modes, parse_hardware_properties_reading,
+    parse_installed_packages_output, parse_meminfo_summary, parse_net_dev, parse_proc_stat,
+    parse_pss_by_process, parse_storage_info, parse_thermal_reading, parse_thermal_status,
+    shell_batch, shell_checked_batch, split_batch, AdbError, DisplayMode, RamInfo, StorageInfo,
     TemperatureReading,
 };
+use crate::engine::crashes::{build_crash_digest, CrashDigest};
 use crate::engine::media::{
     build_capabilities, parse_media_codecs, surround_mode, MediaCapabilities,
 };
+use crate::engine::net_check::{analyze_network_check, NetworkCheckInput, NetworkCheckReport};
 
 use super::AppState;
 
@@ -224,6 +227,140 @@ async fn resource_sample_for(state: &AppState, serial: &str) -> Result<ResourceS
         interfaces,
         interval_ms: elapsed.map(|seconds| (seconds * 1000.0).round() as u64),
     })
+}
+
+const NET_CHECK_READS: [&str; 7] = [
+    "dumpsys wifi | grep -E 'RSSI: -?[0-9]+, Link speed' | head -n 10",
+    "ip route get 1.1.1.1 2>&1",
+    "gw=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* via \\([0-9][0-9.]*\\).*/\\1/p' | head -n 1); [ x$gw != x ] && ping -c 5 -i 0.2 -W 2 $gw 2>&1",
+    "ping -c 5 -i 0.2 -W 2 1.1.1.1 2>&1",
+    "ping -c 1 -W 2 www.google.com 2>&1",
+    "settings get global private_dns_mode",
+    "settings get global private_dns_specifier",
+];
+
+/// `network_check` — one-click "Why is it buffering?" diagnostic over pure
+/// stateless ADB: Wi-Fi status, default gateway, router ping, internet ping,
+/// DNS resolution, and Private DNS config.
+#[tauri::command]
+pub async fn network_check(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<NetworkCheckReport, String> {
+    network_check_for(state.inner(), &serial).await
+}
+
+pub async fn network_check_for(
+    state: &AppState,
+    serial: &str,
+) -> Result<NetworkCheckReport, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let batched = timeout(
+        Duration::from_secs(40),
+        shell_checked_batch(&*adb, serial, &NET_CHECK_READS),
+    )
+    .await
+    .map_err(|_| "Network check timed out after 40 seconds.".to_string())?
+    .map_err(|e| format!("network check: {e}"))?;
+
+    let sections = parse_checked_batch_sections(&batched.stdout, NET_CHECK_READS.len())?;
+    let setting = |idx: usize| -> Option<&str> {
+        let (status, body) = &sections[idx];
+        if *status != 0 {
+            return None;
+        }
+        let v = body.trim();
+        (!v.is_empty() && v != "null").then_some(v)
+    };
+
+    Ok(analyze_network_check(&NetworkCheckInput {
+        wifi_output: &sections[0].1,
+        route_output: &sections[1].1,
+        gateway_ping_output: &sections[2].1,
+        internet_ping_output: &sections[3].1,
+        dns_ping_output: &sections[4].1,
+        private_dns_mode: setting(5),
+        private_dns_specifier: setting(6),
+    }))
+}
+
+const CRASH_DIGEST_READS: [&str; 7] = [
+    "cat /proc/uptime",
+    "dumpsys dropbox 2>&1 | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} |Permission Denial|SecurityException|Can.t find service' | head -n 1",
+    "dumpsys dropbox --print data_app_crash 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print data_app_anr 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print system_app_crash 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print system_app_anr 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    super::LIST_THIRD_PARTY_PACKAGES,
+];
+
+fn dropbox_section_unavailable(body: &str) -> bool {
+    body.contains("Permission Denial")
+        || body.contains("Can't find service")
+        || body.contains("SecurityException")
+}
+
+/// `crash_digest` — summarize recent crashes/ANRs from `dumpsys dropbox --print`
+/// alongside device uptime and oldest dropbox date.
+#[tauri::command]
+pub async fn crash_digest(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<CrashDigest, String> {
+    crash_digest_for(state.inner(), &serial).await
+}
+
+pub async fn crash_digest_for(state: &AppState, serial: &str) -> Result<CrashDigest, String> {
+    use std::collections::HashSet;
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let batched = timeout(
+        Duration::from_secs(30),
+        shell_checked_batch(&*adb, serial, &CRASH_DIGEST_READS),
+    )
+    .await
+    .map_err(|_| "Crash digest timed out after 30 seconds.".to_string())?
+    .map_err(|e| format!("crash digest: {e}"))?;
+
+    let sections = parse_checked_batch_sections(&batched.stdout, CRASH_DIGEST_READS.len())?;
+    let uptime_raw = if sections[0].0 == 0 {
+        sections[0].1.as_str()
+    } else {
+        ""
+    };
+    let dropbox_available = !sections[1..=5]
+        .iter()
+        .any(|(_, body)| dropbox_section_unavailable(body));
+
+    let third_party: Option<HashSet<String>> = {
+        let (status, body) = &sections[6];
+        if *status == 0
+            && !body.lines().any(|line| {
+                let l = line.trim();
+                l.starts_with("Error") || l.starts_with("Failure") || l.contains("Exception")
+            })
+        {
+            Some(parse_installed_packages_output(body).into_iter().collect())
+        } else {
+            None
+        }
+    };
+
+    Ok(build_crash_digest(
+        uptime_raw,
+        &sections[1].1,
+        &sections[2].1,
+        &sections[3].1,
+        &sections[4].1,
+        &sections[5].1,
+        third_party.as_ref(),
+        dropbox_available,
+    ))
 }
 
 /// `app_list_for_device` — return the merged app list for a given device type.
@@ -1025,5 +1162,108 @@ fps=59.94006}], HdrCapabilities{mSupportedHdrTypes=[1, 2, 3]}}";
             .err()
             .expect("must fail");
         assert!(error.contains("device offline"));
+    }
+
+    #[test]
+    fn net_check_batch_fits_one_round_trip_without_double_quotes() {
+        let calls = crate::adb::checked_batch_commands(&NET_CHECK_READS);
+        assert_eq!(calls.len(), 1, "network check should be one round-trip");
+        for cmd in NET_CHECK_READS.iter().chain(CRASH_DIGEST_READS.iter()) {
+            assert!(!cmd.contains('"'), "must avoid double quotes: {cmd}");
+        }
+    }
+
+    #[tokio::test]
+    async fn network_check_runs_one_batch_and_identifies_private_dns_culprit() {
+        let wifi = "mWifiInfo SSID: \"TV\", Supplicant state: COMPLETED, RSSI: -54, Link speed: 866Mbps, Frequency: 5180MHz";
+        let route = "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.42 uid 2000";
+        let gw_ping = "PING 192.168.1.1 (192.168.1.1) 56(84) bytes of data.\n5 packets transmitted, 5 received, 0% packet loss\nrtt min/avg/max/mdev = 1.0/1.5/2.1/0.3 ms";
+        let inet_ping = "PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.\n5 packets transmitted, 5 received, 0% packet loss\nrtt min/avg/max/mdev = 10.0/12.0/15.0/1.2 ms";
+        let mock = MockAdb::default().on_checked_reads(
+            &NET_CHECK_READS,
+            &[
+                (wifi, 0),
+                (route, 0),
+                (gw_ping, 0),
+                (inet_ping, 0),
+                ("ping: unknown host www.google.com", 2),
+                ("hostname", 0),
+                ("bad.dot.example", 0),
+            ],
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+
+        let report = network_check_for(&state, "serial").await.unwrap();
+        assert_eq!(
+            report.verdict.culprit,
+            crate::engine::net_check::NetworkCulprit::PrivateDns
+        );
+        assert!(!report.dns.resolved);
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn network_check_rejects_truncated_batch() {
+        let state = state_with(MockAdb::default().on_shell(BATCH_SEPARATOR, "partial"));
+        assert!(network_check_for(&state, "serial").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn crash_digest_aggregates_repeat_crashers_and_guards_clear_data() {
+        let mock = MockAdb::default().on_checked_reads(
+            &CRASH_DIGEST_READS,
+            &[
+                ("1468800.00 0.00", 0),
+                ("2026-12-01 10:00:00 event_log (text, 100 bytes)", 0),
+                (
+                    "2026-12-10 12:00:00 data_app_crash\nPackage: com.example.badapp v10\n2026-12-11 08:00:00 data_app_crash\nProcess: com.example.badapp:bg",
+                    0,
+                ),
+                (
+                    "2026-12-11 09:00:00 data_app_anr\nPackage: com.example.badapp v10",
+                    0,
+                ),
+                (
+                    "2026-12-09 04:00:00 system_app_crash\nPackage: com.android.systemui v30",
+                    0,
+                ),
+                ("", 1),
+                ("package:com.example.badapp", 0),
+            ],
+        );
+        let state = state_with(mock);
+        let digest = crash_digest_for(&state, "serial").await.unwrap();
+        assert!(digest.dropbox_available);
+        assert!(digest.uptime_long);
+        assert_eq!(digest.uptime_days, Some(17));
+        assert_eq!(digest.oldest_dropbox_date.as_deref(), Some("2026-12-01"));
+        assert_eq!(digest.total_crashes, 3);
+        assert_eq!(digest.total_anrs, 1);
+        assert_eq!(digest.apps[0].package, "com.example.badapp");
+        assert!(digest.apps[0].can_clear_data);
+        assert!(!digest.apps[1].can_clear_data);
+        assert!(digest.apps[1].protected);
+    }
+
+    #[tokio::test]
+    async fn crash_digest_handles_permission_denial_honestly() {
+        let mock = MockAdb::default().on_checked_reads(
+            &CRASH_DIGEST_READS,
+            &[
+                ("86400.0 0.0", 0),
+                ("Permission Denial: can't dump DropBoxManagerService", 0),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+            ],
+        );
+        let state = state_with(mock);
+        let digest = crash_digest_for(&state, "serial").await.unwrap();
+        assert!(!digest.dropbox_available);
+        assert!(!digest.uptime_long);
+        assert!(digest.apps.is_empty());
     }
 }

@@ -20,7 +20,9 @@ import type {
   BackupApkResult,
   CloneAppResult,
   ConnectResult,
+  CrashDigest,
   DeviceMacAddress,
+  DisabledSystemUpdate,
   WakeResult,
   ForgetResult,
   RepromptResult,
@@ -49,6 +51,7 @@ import type {
   LocalNetworkAccess,
   LauncherStatus,
   MediaCapabilities,
+  NetworkCheckReport,
   OptimizeMode,
   OptimizePlan,
   OtherPackage,
@@ -58,9 +61,12 @@ import type {
   PrivateDnsState,
   RebootMode,
   RebootResult,
+  ReclaimUpdatesResult,
   RecoveryResult,
   ResourceSample,
   RestartResult,
+  TrimCachesResult,
+  TrimMemoryResult,
   StopAdbOnQuit,
   Safety,
   ScanNetworks,
@@ -299,7 +305,16 @@ export const api = {
   /// see the Rust doc on `process_safety_info`.
   processSafetyInfo: async (process: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("process_safety_info", { process })),
-  trimCaches: (serial: string) => invoke<ActionResult>("trim_caches", { serial }),
+  trimCaches: (serial: string) => invoke<TrimCachesResult>("trim_caches", { serial }),
+  trimMemory: (serial: string) => invoke<TrimMemoryResult>("trim_memory", { serial }),
+  networkCheck: (serial: string) => invoke<NetworkCheckReport>("network_check", { serial }),
+  crashDigest: (serial: string) => invoke<CrashDigest>("crash_digest", { serial }),
+  clearAppData: (serial: string, pkg: string) =>
+    invoke<ActionResult>("clear_app_data", { serial, package: pkg }),
+  listDisabledSystemUpdates: (serial: string) =>
+    invoke<DisabledSystemUpdate[]>("list_disabled_system_updates", { serial }),
+  reclaimDisabledSystemUpdates: (serial: string, packages: string[] | null = null) =>
+    invoke<ReclaimUpdatesResult>("reclaim_disabled_system_updates", { serial, packages }),
   remoteOpen: (serial: string) => invoke<{ generation: string }>("remote_open", { serial }),
   remoteClose: (serial: string, generation: string) => invoke<void>("remote_close", { serial, generation }),
   sendText: (serial: string, text: string, forceShell = false, generation?: string) =>

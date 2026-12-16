@@ -60,6 +60,8 @@ const QUIET_COMMANDS = new Set([
   "local_address_for",
   "probe_paired_connect",
   "resource_sample",
+  "network_check",
+  "crash_digest",
   "read_device_logs",
   "read_debug_log",
   "wireless_status",

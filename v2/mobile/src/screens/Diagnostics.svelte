@@ -14,8 +14,16 @@
     type InstalledState,
   } from "../lib/memorySuggestion";
   import { catalogItem, otherItem, type AppItem } from "../lib/appsList";
-  import type { MemoryEntry, OtherPackage, ResourceSample } from "../lib/types";
+  import type {
+    DisabledSystemUpdate,
+    MemoryEntry,
+    OtherPackage,
+    ReclaimUpdatesResult,
+    ResourceSample,
+  } from "../lib/types";
+  import { formatBytesMb } from "../../../shared/diagnostics";
   import AppSheetHost from "../components/AppSheetHost.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Toast from "../components/Toast.svelte";
   import DiagnosticReports from "../components/DiagnosticReports.svelte";
   import { type MediaCapabilities } from "../../../shared/media";
@@ -76,18 +84,47 @@
   let resourceBusy = $state(false);
   let resourceRequest = 0;
 
+  let ramTrimBusy = $state(false);
+  let ramTrimMessage = $state("");
+  let cacheTrimBusy = $state(false);
+  let cacheTrimMessage = $state("");
+  let disabledUpdates = $state<DisabledSystemUpdate[]>([]);
+  let updatesLoaded = $state(false);
+  let updatesBusy = $state(false);
+  let updatesError = $state("");
+  let updatesRequest = 0;
+  let reclaimBusy = $state(false);
+  let reclaimConfirmOpen = $state(false);
+  let reclaimTarget = $state<{ serial: string; generation: number } | null>(null);
+  let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
+  let reclaimError = $state("");
+
   $effect(() => {
     void session.serial;
     void session.generation;
     void session.liveness;
     ++playbackRequest;
     ++resourceRequest;
+    ++updatesRequest;
     playback = null;
     resources = null;
     playbackError = "";
     resourceError = "";
     playbackBusy = false;
     resourceBusy = false;
+    ramTrimBusy = false;
+    ramTrimMessage = "";
+    cacheTrimBusy = false;
+    cacheTrimMessage = "";
+    disabledUpdates = [];
+    updatesLoaded = false;
+    updatesBusy = false;
+    updatesError = "";
+    reclaimBusy = false;
+    reclaimConfirmOpen = false;
+    reclaimTarget = null;
+    reclaimResult = null;
+    reclaimError = "";
   });
 
   async function readPlayback() {
@@ -125,6 +162,129 @@
       if (current()) resourceError = String(error);
     } finally {
       if (current()) resourceBusy = false;
+    }
+  }
+
+  async function trimRam() {
+    if (ramTrimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
+    ramTrimBusy = true;
+    ramTrimMessage = "";
+    try {
+      const res = await api.trimMemory(serial);
+      if (!current()) return;
+      ramTrimMessage = res.message;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.ok) {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }
+    } catch (error) {
+      if (current()) {
+        ramTrimMessage = String(error);
+        showToast(ramTrimMessage, "error");
+      }
+    } finally {
+      if (!destroyed && serial === session.serial && generation === session.generation) ramTrimBusy = false;
+    }
+  }
+
+  async function trimStorageCaches() {
+    if (cacheTrimBusy || reclaimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
+    cacheTrimBusy = true;
+    cacheTrimMessage = "";
+    try {
+      const res = await api.trimCaches(serial);
+      if (!current()) return;
+      cacheTrimMessage = res.message;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.ok) {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }
+    } catch (error) {
+      if (current()) {
+        cacheTrimMessage = String(error);
+        showToast(cacheTrimMessage, "error");
+      }
+    } finally {
+      if (!destroyed && serial === session.serial && generation === session.generation) cacheTrimBusy = false;
+    }
+  }
+
+  async function scanDisabledUpdates(preserveReclaim = false) {
+    if (updatesBusy || reclaimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const request = ++updatesRequest;
+    const current = () =>
+      !destroyed &&
+      request === updatesRequest &&
+      serial === session.serial &&
+      generation === session.generation &&
+      session.isConnected;
+    updatesBusy = true;
+    updatesError = "";
+    if (!preserveReclaim) {
+      reclaimResult = null;
+      reclaimError = "";
+    }
+    try {
+      const list = await api.listDisabledSystemUpdates(serial);
+      if (!current()) return;
+      disabledUpdates = list;
+      updatesLoaded = true;
+    } catch (error) {
+      if (current()) updatesError = String(error);
+    } finally {
+      if (current()) updatesBusy = false;
+    }
+  }
+
+  function askReclaimUpdates() {
+    if (reclaimBusy || updatesBusy || disabledUpdates.length === 0 || !session.isConnected) return;
+    reclaimTarget = { serial: session.serial, generation: session.generation };
+    reclaimConfirmOpen = true;
+  }
+
+  async function confirmReclaimUpdates() {
+    const target = reclaimTarget;
+    reclaimConfirmOpen = false;
+    reclaimTarget = null;
+    if (!target || reclaimBusy || target.serial !== session.serial || target.generation !== session.generation || !session.isConnected) {
+      return;
+    }
+    const current = () =>
+      !destroyed &&
+      target.serial === session.serial &&
+      target.generation === session.generation &&
+      session.isConnected;
+    reclaimBusy = true;
+    reclaimError = "";
+    reclaimResult = null;
+    try {
+      const res = await api.reclaimDisabledSystemUpdates(target.serial, null);
+      if (!current()) return;
+      reclaimResult = res;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.ok) {
+        disabledUpdates = [];
+        session.invalidateHealth();
+        void session.loadHealth(true);
+        await scanDisabledUpdates(true);
+      }
+    } catch (error) {
+      if (current()) {
+        reclaimError = String(error);
+        showToast(reclaimError, "error");
+      }
+    } finally {
+      if (!destroyed && target.serial === session.serial && target.generation === session.generation) reclaimBusy = false;
     }
   }
 
@@ -280,6 +440,7 @@
     ++catalogRequest;
     ++playbackRequest;
     ++resourceRequest;
+    ++updatesRequest;
     stopLive();
     clearTimeout(toastTimer);
   });
@@ -404,8 +565,17 @@
           <p class="metric-detail mono">{metricNumber(memory.used)} / {metricNumber(memory.total)} MB used</p>
           <p class="metric-detail">{memory.free == null ? "Free/available RAM not reported" : `${metricNumber(memory.free)} MB reported free/available`}</p>
         {/if}
+        <div class="card-actions">
+          <button class="inline-action" disabled={ramTrimBusy || !session.isConnected} onclick={trimRam}>
+            <span class="msr" aria-hidden="true">sync_alt</span>
+            <span>{ramTrimBusy ? "Trimming RAM…" : "Trim background RAM"}</span>
+          </button>
+        </div>
+        {#if ramTrimMessage}
+          <p class="metric-detail mono" role="status">{ramTrimMessage}</p>
+        {/if}
         <HelpSheet title="About RAM use">
-          <p>Android can reclaim cached memory, so high RAM use alone doesn't mean the TV is low on memory.</p>
+          <p>Android can reclaim cached memory, so high RAM use alone doesn't mean the TV is low on memory. Trim background RAM asks background third-party apps to trim memory without closing the active app.</p>
         </HelpSheet>
       </section>
 
@@ -421,6 +591,60 @@
         {/if}
         <p class="metric-detail mono">{health.storage?.used != null && health.storage?.total != null ? `${health.storage.used} / ${health.storage.total} used` : "Used size not reported"}</p>
         <p class="metric-detail">{health.storage?.available != null ? `${health.storage.available} available on /data` : "Available storage not reported"}</p>
+        <div class="card-actions">
+          <button class="inline-action" disabled={cacheTrimBusy || reclaimBusy || !session.isConnected} onclick={trimStorageCaches}>
+            <span class="msr" aria-hidden="true">cleaning_services</span>
+            <span>{cacheTrimBusy ? "Clearing…" : "Clear caches"}</span>
+          </button>
+          <button class="inline-action" disabled={updatesBusy || reclaimBusy || !session.isConnected} onclick={() => scanDisabledUpdates()}>
+            <span class="msr" aria-hidden="true">refresh</span>
+            <span>{updatesBusy ? "Scanning…" : updatesLoaded ? "Rescan updates" : "Scan disabled app updates"}</span>
+          </button>
+          {#if disabledUpdates.length > 0}
+            <button class="inline-action danger-action" disabled={reclaimBusy || updatesBusy || !session.isConnected} onclick={askReclaimUpdates}>
+              <span class="msr" aria-hidden="true">delete</span>
+              <span>{reclaimBusy ? "Reclaiming…" : `Reclaim (${disabledUpdates.length})`}</span>
+            </button>
+          {/if}
+        </div>
+        {#if cacheTrimMessage}
+          <p class="metric-detail mono" role="status">{cacheTrimMessage}</p>
+        {/if}
+        {#if updatesError}
+          <p class="error-note" role="alert">{updatesError}</p>
+        {:else if reclaimError}
+          <p class="error-note" role="alert">{reclaimError}</p>
+        {/if}
+        {#if reclaimResult}
+          <p class="metric-detail mono" role="status">{reclaimResult.message}</p>
+          {#if reclaimResult.packages.length > 0}
+            <ul class="update-list">
+              {#each reclaimResult.packages as outcome (outcome.package)}
+                <li class:error-note={!outcome.ok}>
+                  <span class="mono">{outcome.package}</span> — {outcome.message}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+        {#if updatesLoaded && disabledUpdates.length === 0 && !updatesError}
+          <p class="metric-detail">No disabled preinstalled apps are carrying updates on /data.</p>
+        {:else if disabledUpdates.length > 0}
+          <ul class="update-list">
+            {#each disabledUpdates as item (item.package)}
+              <li class="update-item">
+                <div>
+                  <strong>{item.name ?? item.package}</strong>
+                  {#if item.name}<div class="mono muted-line">{item.package}</div>{/if}
+                </div>
+                <span class="mono update-size">{formatBytesMb(item.app_bytes)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <HelpSheet title="About storage cleanup">
+          <p>Clear caches trims app cache across the TV and runs fstrim when supported. Scanning finds disabled preinstalled apps still carrying downloaded updates under /data/app/; reclaiming removes those updates and immediately re-disables each app for user 0 (Protected apps are excluded).</p>
+        </HelpSheet>
       </section>
 
       <section class="diagnostic-card" aria-label="Temperature context">
@@ -557,8 +781,39 @@
   {/if}
 
   {#if session.connectedDevice}
-    <DiagnosticReports {playback} {resources} {playbackBusy} {resourceBusy} {playbackError} {resourceError} connected={session.isConnected} onReadPlayback={readPlayback} onSampleResources={sampleResources} />
+    <DiagnosticReports
+      {playback}
+      {resources}
+      {playbackBusy}
+      {resourceBusy}
+      {playbackError}
+      {resourceError}
+      serial={session.serial}
+      generation={session.generation}
+      connected={session.isConnected}
+      onReadPlayback={readPlayback}
+      onSampleResources={sampleResources}
+      onDeviceChanged={() => {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }}
+      onToast={showToast}
+    />
   {/if}
+
+  <ConfirmDialog
+    open={reclaimConfirmOpen}
+    icon="delete"
+    danger
+    title="Reclaim disabled app updates?"
+    message={`Removes downloaded /data/app/ updates for ${disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
+    confirmLabel="Reclaim updates"
+    onConfirm={confirmReclaimUpdates}
+    onCancel={() => {
+      reclaimConfirmOpen = false;
+      reclaimTarget = null;
+    }}
+  />
 
   <AppSheetHost
     app={sheetApp}
@@ -873,5 +1128,75 @@
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+  }
+  .card-actions {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .inline-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .inline-action .msr {
+    font-size: 17px;
+  }
+  .inline-action.danger-action {
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  }
+  .inline-action:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .error-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--danger);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .update-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .update-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+    overflow-wrap: anywhere;
+  }
+  .muted-line {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .update-size {
+    flex: none;
+    color: var(--text-soft);
   }
 </style>

@@ -664,3 +664,118 @@ async fn the_simulated_shield_reports_the_mac_of_its_lan_interface() {
     assert!(mac.starts_with("00:1a:11:"), "{mac}");
     assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
 }
+
+#[tokio::test]
+async fn diagnostics_and_maintenance_commands_run_cleanly_on_simulator() {
+    use crate::commands::apps::{
+        clear_app_data_impl, list_disabled_system_updates_impl,
+        reclaim_disabled_system_updates_impl, trim_caches_impl, trim_memory_impl,
+    };
+    use crate::commands::health::{crash_digest_for, network_check_for};
+    use crate::engine::net_check::NetworkCulprit;
+
+    let sim = shield_world();
+    {
+        let mut w = sim.world();
+        let d = w.devices.get_mut(SHIELD_SERIAL).unwrap();
+        d.uptime_base = 16.0 * 86_400.0;
+        d.packages.push((
+            "com.example.userplayer".into(),
+            Package {
+                system: false,
+                enabled: true,
+                installed: true,
+                updated_on_data: false,
+            },
+        ));
+        let (_, tegra) = d
+            .packages
+            .iter_mut()
+            .find(|(name, _)| name == "com.nvidia.tegrazone3")
+            .unwrap();
+        assert!(tegra.system);
+        tegra.enabled = false;
+        tegra.updated_on_data = true;
+        d.texts.insert(
+            "dumpsys dropbox".into(),
+            "2026-12-01 08:00:00 event_log (text, 100 bytes)\n".into(),
+        );
+        d.texts.insert(
+            "dumpsys dropbox --print data_app_crash".into(),
+            "2026-12-10 10:00:00 data_app_crash (text, 500 bytes)\nPackage: com.example.userplayer v10\n2026-12-11 09:00:00 data_app_crash (text, 500 bytes)\nProcess: com.example.userplayer:bg\n".into(),
+        );
+        d.texts.insert(
+            "dumpsys dropbox --print system_app_anr".into(),
+            "2026-12-11 11:00:00 system_app_anr (text, 500 bytes)\nPackage: com.android.systemui v30\n".into(),
+        );
+    }
+
+    let st = state(&sim);
+    let serial = "192.0.2.1:5555";
+
+    let net = network_check_for(&st, serial).await.unwrap();
+    assert_eq!(net.verdict.culprit, NetworkCulprit::Healthy);
+    assert_eq!(net.gateway_ip.as_deref(), Some("192.0.2.254"));
+    assert!(net.dns.resolved);
+
+    let crashes = crash_digest_for(&st, serial).await.unwrap();
+    assert!(crashes.uptime_long);
+    assert_eq!(crashes.uptime_days, Some(16));
+    assert_eq!(crashes.oldest_dropbox_date.as_deref(), Some("2026-12-01"));
+    assert_eq!(crashes.total_crashes, 2);
+    assert_eq!(crashes.total_anrs, 1);
+    assert!(
+        crashes
+            .apps
+            .iter()
+            .find(|a| a.package == "com.example.userplayer")
+            .unwrap()
+            .can_clear_data
+    );
+    assert!(
+        !crashes
+            .apps
+            .iter()
+            .find(|a| a.package == "com.android.systemui")
+            .unwrap()
+            .can_clear_data
+    );
+
+    let cleared_user = clear_app_data_impl(&st, serial, "com.example.userplayer")
+        .await
+        .unwrap();
+    assert!(cleared_user.ok, "{}", cleared_user.message);
+    let cleared_sys = clear_app_data_impl(&st, serial, "com.android.systemui")
+        .await
+        .unwrap();
+    assert!(!cleared_sys.ok);
+
+    let trim_ram = trim_memory_impl(&st, serial).await.unwrap();
+    assert!(trim_ram.ok, "{}", trim_ram.message);
+    assert!(trim_ram.trimmed_count >= 1);
+    assert!(trim_ram.delta_mb.unwrap_or(0.0) > 0.0);
+
+    let trim_cache = trim_caches_impl(&st, serial).await.unwrap();
+    assert!(trim_cache.ok, "{}", trim_cache.message);
+    assert!(trim_cache.fstrim_ok);
+    assert!(trim_cache.freed_mb.unwrap_or(0.0) > 0.0);
+
+    let updates = list_disabled_system_updates_impl(&st, serial)
+        .await
+        .unwrap();
+    assert!(updates
+        .iter()
+        .any(|u| u.package == "com.nvidia.tegrazone3" && u.apk_path.starts_with("/data/app/")));
+
+    let reclaimed = reclaim_disabled_system_updates_impl(&st, serial, None)
+        .await
+        .unwrap();
+    assert!(reclaimed.ok, "{}", reclaimed.message);
+    assert_eq!(reclaimed.reclaimed_count, 1);
+    assert!(reclaimed.reclaimed_mb.unwrap_or(0.0) > 0.0);
+    assert!(reclaimed.packages[0].data_app_removed);
+    assert!(reclaimed.packages[0].remained_disabled);
+    assert!(!enabled(&sim, "com.nvidia.tegrazone3"));
+
+    assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+}

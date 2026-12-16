@@ -21,15 +21,21 @@ import type {
   AdbEngineStatus,
   AppEntry,
   ApplyResult,
+  CrashDigest,
   Device,
+  DisabledSystemUpdate,
   HealthReport,
   LauncherStatus,
   MediaCapabilities,
+  NetworkCheckReport,
   OptimizePlan,
   OptimizePlanItem,
+  ReclaimUpdatesResult,
   SnapshotApplyPlan,
   SnapshotFile,
   StopAdbOnQuit,
+  TrimCachesResult,
+  TrimMemoryResult,
   TweaksState,
 } from "./types";
 
@@ -536,6 +542,121 @@ function demoDiagnostics(serial: string | null): string {
 }
 
 const apps = demoApps as AppEntry[];
+
+let disabledSystemUpdates: DisabledSystemUpdate[] = [
+  {
+    package: "com.google.android.youtube.tv",
+    name: "YouTube",
+    apk_path: "/data/app/~~aBcD1234==/com.google.android.youtube.tv-xyZ==/base.apk",
+    app_bytes: 124_518_400,
+  },
+  {
+    package: "com.nvidia.tegrazone3",
+    name: "NVIDIA Games",
+    apk_path: "/data/app/~~eFgH5678==/com.nvidia.tegrazone3-uvW==/base.apk",
+    app_bytes: 68_157_440,
+  },
+];
+
+function demoNetworkCheck(): NetworkCheckReport {
+  if (demoFlag("netPrivateDns")) {
+    return {
+      connection: "wifi",
+      interface: "wlan0",
+      gateway_ip: "192.168.1.1",
+      wifi: { rssi_dbm: -54, link_speed_mbps: 866, frequency_mhz: 5180, band: "5 GHz" },
+      gateway_ping: { target: "192.168.1.1", transmitted: 5, received: 5, loss_percent: 0, min_ms: 1.1, avg_ms: 1.4, max_ms: 1.9, mdev_ms: 0.2 },
+      internet_ping: { target: "1.1.1.1", transmitted: 5, received: 5, loss_percent: 0, min_ms: 11.2, avg_ms: 13.0, max_ms: 15.4, mdev_ms: 1.1 },
+      dns: { host: "www.google.com", resolved: false, resolved_ip: null, error: "ping: unknown host www.google.com" },
+      private_dns_mode: "hostname",
+      private_dns_specifier: "broken.dns.example",
+      verdict: {
+        culprit: "private_dns",
+        severity: "problem",
+        headline: "Custom Private DNS (broken.dns.example) is blocking lookups",
+        detail: "Direct internet traffic to 1.1.1.1 succeeded, but resolving www.google.com failed while Private DNS is set to broken.dns.example. Switch Private DNS back to Automatic in Tweaks or TV Settings.",
+      },
+    };
+  }
+  if (demoFlag("netWeakWifi")) {
+    return {
+      connection: "wifi",
+      interface: "wlan0",
+      gateway_ip: "192.168.1.1",
+      wifi: { rssi_dbm: -79, link_speed_mbps: 39, frequency_mhz: 2437, band: "2.4 GHz" },
+      gateway_ping: { target: "192.168.1.1", transmitted: 5, received: 3, loss_percent: 40, min_ms: 14.2, avg_ms: 48.0, max_ms: 92.5, mdev_ms: 26.4 },
+      internet_ping: { target: "1.1.1.1", transmitted: 5, received: 3, loss_percent: 40, min_ms: 28.0, avg_ms: 61.0, max_ms: 110.0, mdev_ms: 28.0 },
+      dns: { host: "www.google.com", resolved: true, resolved_ip: "142.250.80.4", error: null },
+      private_dns_mode: "opportunistic",
+      private_dns_specifier: null,
+      verdict: {
+        culprit: "weak_wifi",
+        severity: "problem",
+        headline: "Weak Wi-Fi signal (-79 dBm, 39 Mbps, 2.4 GHz) is dropping traffic",
+        detail: "The TV saw 40% packet loss to the router over Wi-Fi (-79 dBm, 39 Mbps, 2.4 GHz). Move the router closer, switch to 5 GHz, or connect Ethernet.",
+      },
+    };
+  }
+  return {
+    connection: "wifi",
+    interface: "wlan0",
+    gateway_ip: "192.168.1.1",
+    wifi: { rssi_dbm: -53, link_speed_mbps: 866, frequency_mhz: 5180, band: "5 GHz" },
+    gateway_ping: { target: "192.168.1.1", transmitted: 5, received: 5, loss_percent: 0, min_ms: 1.0, avg_ms: 1.3, max_ms: 1.8, mdev_ms: 0.2 },
+    internet_ping: { target: "1.1.1.1", transmitted: 5, received: 5, loss_percent: 0, min_ms: 10.4, avg_ms: 12.1, max_ms: 14.5, mdev_ms: 1.0 },
+    dns: { host: "www.google.com", resolved: true, resolved_ip: "142.250.80.4", error: null },
+    private_dns_mode: "opportunistic",
+    private_dns_specifier: null,
+    verdict: {
+      culprit: "healthy",
+      severity: "ok",
+      headline: "TV network path looks healthy",
+      detail: "0% packet loss and working DNS over Wi-Fi (-53 dBm, 866 Mbps, 5 GHz) (12 ms avg to 1.1.1.1). If one app still buffers, check that streaming service or restart the app.",
+    },
+  };
+}
+
+const demoCrashDigest: CrashDigest = {
+  uptime_seconds: 1_382_400,
+  uptime_days: 16,
+  uptime_long: true,
+  oldest_dropbox_date: "2026-11-22",
+  dropbox_available: true,
+  total_crashes: 4,
+  total_anrs: 2,
+  apps: [
+    {
+      package: "com.plexapp.android",
+      system: false,
+      protected: false,
+      can_clear_data: true,
+      crashes: 2,
+      anrs: 1,
+      total: 3,
+      last_seen: "2026-12-10 21:14:00",
+    },
+    {
+      package: "com.google.android.katniss",
+      system: true,
+      protected: false,
+      can_clear_data: false,
+      crashes: 1,
+      anrs: 1,
+      total: 2,
+      last_seen: "2026-12-09 18:02:11",
+    },
+    {
+      package: "com.android.systemui",
+      system: true,
+      protected: true,
+      can_clear_data: false,
+      crashes: 1,
+      anrs: 0,
+      total: 1,
+      last_seen: "2026-12-08 07:45:00",
+    },
+  ],
+};
 
 const health: HealthReport = {
   display: {
@@ -1402,6 +1523,104 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         interfaces: [{ name: "eth0", rx_bytes_per_s: 11_534_336, tx_bytes_per_s: 204_800 }],
         interval_ms: 1000,
       };
+    case "network_check":
+      return demoNetworkCheck();
+    case "crash_digest":
+      return demoCrashDigest;
+    case "force_stop": {
+      const pkg = String(args.package ?? "");
+      return { ok: true, message: `Force-stopped ${pkg}.`, partial: false };
+    }
+    case "clear_app_data": {
+      const pkg = String(args.package ?? "");
+      if (PROTECTED[pkg]) {
+        return {
+          ok: false,
+          message: `Refusing to clear data for ${pkg}: ${PROTECTED[pkg]}`,
+          partial: false,
+        };
+      }
+      if (!USER_INSTALLED.has(pkg)) {
+        return {
+          ok: false,
+          message: `Refusing to clear data for ${pkg}: Clear Data is only allowed for non-system apps.`,
+          partial: false,
+        };
+      }
+      return { ok: true, message: `Cleared app data for ${pkg}.`, partial: false };
+    }
+    case "trim_memory": {
+      const res: TrimMemoryResult = {
+        ok: true,
+        trimmed_count: 3,
+        trimmed_processes: [
+          "com.plexapp.android",
+          "com.teamsmart.videomanager.tv",
+          "com.spotify.tv.android",
+        ],
+        before_available_mb: 1062.0,
+        after_available_mb: 1104.5,
+        delta_mb: 42.5,
+        message: "Trimmed 3 background process(es) (42.5 MB more MemAvailable).",
+      };
+      return res;
+    }
+    case "trim_caches": {
+      const res: TrimCachesResult = {
+        ok: true,
+        fstrim_ok: true,
+        before_available_mb: 5222.4,
+        after_available_mb: 5340.8,
+        freed_mb: 118.4,
+        message: "App caches cleared (118.4 MB freed on /data); fstrim completed.",
+      };
+      return res;
+    }
+    case "list_disabled_system_updates":
+      return disabledSystemUpdates.map((item) => ({ ...item }));
+    case "reclaim_disabled_system_updates": {
+      const requested = Array.isArray(args.packages) ? (args.packages as string[]) : null;
+      const targets = requested
+        ? disabledSystemUpdates.filter((u) => requested.includes(u.package))
+        : [...disabledSystemUpdates];
+      if (targets.length === 0) {
+        const empty: ReclaimUpdatesResult = {
+          ok: true,
+          reclaimed_count: 0,
+          failed_count: 0,
+          before_available_mb: 5222.4,
+          after_available_mb: 5222.4,
+          reclaimed_mb: 0.0,
+          packages: [],
+          message: "No disabled system app updates found on /data.",
+        };
+        return empty;
+      }
+      const targetSet = new Set(targets.map((t) => t.package));
+      const freedMb =
+        Math.round(
+          targets.reduce((sum, t) => sum + (t.app_bytes ?? 64 * 1024 * 1024) / (1024 * 1024), 0) *
+            10,
+        ) / 10;
+      disabledSystemUpdates = disabledSystemUpdates.filter((u) => !targetSet.has(u.package));
+      const res: ReclaimUpdatesResult = {
+        ok: true,
+        reclaimed_count: targets.length,
+        failed_count: 0,
+        before_available_mb: 5222.4,
+        after_available_mb: Math.round((5222.4 + freedMb) * 10) / 10,
+        reclaimed_mb: freedMb,
+        packages: targets.map((t) => ({
+          package: t.package,
+          ok: true,
+          data_app_removed: true,
+          remained_disabled: true,
+          message: "Update removed; app remains disabled.",
+        })),
+        message: `Reclaimed updates for ${targets.length} disabled app(s) (${freedMb.toFixed(1)} MB freed on /data).`,
+      };
+      return res;
+    }
     case "read_device_logs": {
       const options = args.options as { package?: string; tag?: string };
       return {

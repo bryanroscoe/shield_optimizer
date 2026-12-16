@@ -29,16 +29,19 @@ import type {
   StorageVolume,
   PulledFile,
   ConnectResult,
+  CrashDigest,
   CurrentDisplayScaling,
   CurrentLauncher,
   Device,
   DeviceReport,
   DeviceType,
+  DisabledSystemUpdate,
   DiscoveryResult,
   DisplayScalePreset,
   DisplayScaleResult,
   Entitlement,
   HealthReport,
+  NetworkCheckReport,
   ResourceSample,
   LauncherStatus,
   LicenseInfo,
@@ -54,8 +57,11 @@ import type {
   TipOutcome,
   RebootMode,
   RebootResult,
+  ReclaimUpdatesResult,
   RecoveryResult,
   RemoteWarmResult,
+  TrimCachesResult,
+  TrimMemoryResult,
   Safety,
   ScreenFrame,
   ScreenshotResult,
@@ -158,6 +164,10 @@ export const api = {
     call<HealthReport>("health_report", { serial }),
   mediaReport: (serial: string) => call<MediaCapabilities>("media_report", { serial }),
   resourceSample: (serial: string) => call<ResourceSample>("resource_sample", { serial }),
+  networkCheck: (serial: string) =>
+    call<NetworkCheckReport>("network_check", { serial }),
+  crashDigest: (serial: string) =>
+    call<CrashDigest>("crash_digest", { serial }),
   appListForDevice: (deviceType: DeviceType) =>
     call<AppEntry[]>("app_list_for_device", { deviceType }),
   packageStates: (serial: string, packages: string[]) =>
@@ -180,6 +190,8 @@ export const api = {
     call<ActionResult>("uninstall_package", { serial, package: pkg }),
   forceStop: (serial: string, pkg: string) =>
     call<ActionResult>("force_stop", { serial, package: pkg }),
+  clearAppData: (serial: string, pkg: string) =>
+    call<ActionResult>("clear_app_data", { serial, package: pkg }),
   /// Backend-audited protected / caution / unknown verdict for one package.
   safetyInfo: async (pkg: string): Promise<Safety> =>
     parseSafety(await call<unknown>("safety_info", { package: pkg })),
@@ -202,7 +214,13 @@ export const api = {
 
   // ---- Maintenance ----
   trimCaches: (serial: string) =>
-    call<ActionResult>("trim_caches", { serial }),
+    call<TrimCachesResult>("trim_caches", { serial }),
+  trimMemory: (serial: string) =>
+    call<TrimMemoryResult>("trim_memory", { serial }),
+  listDisabledSystemUpdates: (serial: string) =>
+    call<DisabledSystemUpdate[]>("list_disabled_system_updates", { serial }),
+  reclaimDisabledSystemUpdates: (serial: string, packages: string[] | null = null) =>
+    call<ReclaimUpdatesResult>("reclaim_disabled_system_updates", { serial, packages }),
   takeScreenshot: (serial: string) =>
     call<ScreenshotResult>("take_screenshot", { serial }),
   /// Remote's screen view: one PNG frame, nothing saved. Free, like a screenshot.

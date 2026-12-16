@@ -272,6 +272,24 @@
       ]
     },
     {
+      "command": "network_check",
+      "api": "networkCheck",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/health.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
+      ]
+    },
+    {
+      "command": "crash_digest",
+      "api": "crashDigest",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/health.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
+      ]
+    },
+    {
       "command": "app_list_for_device",
       "api": "appListForDevice",
       "gate": "Free",
@@ -399,7 +417,17 @@
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
+        "src/components/DiagnosticReports.svelte",
         "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "clear_app_data",
+      "api": "clearAppData",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
       ]
     },
     {
@@ -528,7 +556,36 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
-        "src/screens/Dashboard.svelte"
+        "src/screens/Dashboard.svelte",
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "trim_memory",
+      "api": "trimMemory",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Dashboard.svelte",
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "list_disabled_system_updates",
+      "api": "listDisabledSystemUpdates",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "reclaim_disabled_system_updates",
+      "api": "reclaimDisabledSystemUpdates",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Diagnostics.svelte"
       ]
     },
     {

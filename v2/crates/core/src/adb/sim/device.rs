@@ -25,6 +25,9 @@ pub struct Package {
     /// `false` after `pm uninstall --user 0` on a system app: still on the
     /// image (`pm list packages -u` shows it), gone for the user.
     pub installed: bool,
+    /// `true` when a system app has a downloaded update installed on `/data/app/`.
+    #[serde(default)]
+    pub updated_on_data: bool,
 }
 
 /// A component that declares `MAIN`/`HOME`.
@@ -158,6 +161,18 @@ pub struct Device {
     #[serde(default)]
     pub launch: Vec<LaunchActivity>,
     pub uptime_base: f64,
+    #[serde(default = "default_data_avail_kb")]
+    pub data_avail_kb: u64,
+    #[serde(default = "default_mem_avail_kb")]
+    pub mem_available_kb: u64,
+}
+
+fn default_data_avail_kb() -> u64 {
+    2_516_582
+}
+
+fn default_mem_avail_kb() -> u64 {
+    1_500_000
 }
 
 pub(crate) const NS: [&str; 3] = ["global", "secure", "system"];
@@ -189,6 +204,8 @@ impl Device {
             started: Vec::new(),
             launch: Vec::new(),
             uptime_base: 86_400.0,
+            data_avail_kb: default_data_avail_kb(),
+            mem_available_kb: default_mem_avail_kb(),
         }
     }
 
@@ -214,6 +231,7 @@ impl Device {
                 system: false,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         self.home.components.retain(|c| c.package != package);
@@ -474,7 +492,31 @@ impl Device {
                 },
                 None => Out::err("Error: no package specified\n", 1),
             },
-            "trim-caches" => Out::ok(""),
+            "clear" => match target(rest) {
+                Some(p) => match self.package(&p) {
+                    Some(pkg) if pkg.installed => Out::ok("Success\n"),
+                    _ => Out::with_code("Failed\n".to_string(), 1),
+                },
+                None => Out::err("Error: no package specified\n", 1),
+            },
+            "uninstall-system-updates" => match target(rest) {
+                Some(p) => match self.package_mut(&p) {
+                    Some(pkg) if pkg.installed && pkg.system && pkg.updated_on_data => {
+                        pkg.updated_on_data = false;
+                        // Model Android's real behavior: removing the /data/app update
+                        // silently resets the base system package back to enabled.
+                        pkg.enabled = true;
+                        self.data_avail_kb = self.data_avail_kb.saturating_add(65_536);
+                        Out::ok("Success\n")
+                    }
+                    _ => Out::with_code("Failure [NO_UPDATE]\n".to_string(), 1),
+                },
+                None => Out::err("Error: no package specified\n", 1),
+            },
+            "trim-caches" => {
+                self.data_avail_kb = self.data_avail_kb.saturating_add(49_152);
+                Out::ok("")
+            }
             "path" => match target(rest) {
                 Some(p) => match self.package(&p) {
                     Some(pkg) if pkg.installed => {
@@ -737,6 +779,57 @@ impl Device {
             "activity" if args.len() == 2 && args[1] == "settings" => {
                 "ACTIVITY MANAGER SETTINGS (dumpsys activity settings) activity_manager_constants:\n  max_cached_processes=32\n\n  CUR_MAX_CACHED_PROCESSES=32\n  CUR_MAX_EMPTY_PROCESSES=16\n".into()
             }
+            "activity" if args.len() == 2 && args[1] == "activities" => {
+                let resumed = self
+                    .home
+                    .role_holder
+                    .as_deref()
+                    .or_else(|| {
+                        self.home
+                            .preferred
+                            .as_deref()
+                            .and_then(|p| p.split('/').next())
+                    })
+                    .unwrap_or("com.google.android.tvlauncher");
+                format!(
+                    "ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\n  mResumedActivity: ActivityRecord{{sim u0 {resumed}/.MainActivity t1}}\n"
+                )
+            }
+            "wifi" if args.len() == 1 => {
+                if self.network.is_some() {
+                    "Wi-Fi is enabled\nmWifiInfo SSID: \"SimulatedWiFi\", BSSID: 02:00:00:00:00:00, Supplicant state: COMPLETED, RSSI: -52, Link speed: 866Mbps, Frequency: 5180MHz, Net ID: 0\n".into()
+                } else {
+                    "Wi-Fi is disabled\nmWifiInfo SSID: <unknown ssid>, Supplicant state: DISCONNECTED, RSSI: -127, Link speed: -1Mbps, Frequency: -1MHz\n".into()
+                }
+            }
+            "dropbox" => {
+                if args.get(1).map(String::as_str) == Some("--print") {
+                    String::new()
+                } else {
+                    "Drop box contents: 0 entries\n".into()
+                }
+            }
+            "diskstats" => {
+                let updated: Vec<&str> = self
+                    .packages
+                    .iter()
+                    .filter(|(_, p)| p.installed && (!p.system || p.updated_on_data))
+                    .map(|(n, _)| n.as_str())
+                    .collect();
+                let names_json = serde_json::to_string(&updated).unwrap_or_else(|_| "[]".into());
+                let sizes: Vec<u64> = updated
+                    .iter()
+                    .map(|n| {
+                        if self.package(n).is_some_and(|p| p.updated_on_data) {
+                            67_108_864
+                        } else {
+                            16_777_216
+                        }
+                    })
+                    .collect();
+                let sizes_json = serde_json::to_string(&sizes).unwrap_or_else(|_| "[]".into());
+                format!("Data-Free: {}K / 11534336K\nPackage Names: {names_json}\nApp Sizes: {sizes_json}\n", self.data_avail_kb)
+            }
             // Synthetic: see `webview_update`.
             "webviewupdate" if args.len() == 1 => self.webview_update(),
             _ => return None,
@@ -840,6 +933,10 @@ impl Device {
         let ticks = (uptime * 100.0) as u64;
         Some(match path {
             "/proc/uptime" => format!("{uptime:.2} {:.2}\n", uptime * 3.1),
+            "/proc/meminfo" if !self.files.contains_key("/proc/meminfo") => format!(
+                "MemTotal:        3000000 kB\nMemFree:          400000 kB\nMemAvailable:    {} kB\n",
+                self.mem_available_kb
+            ),
             "/proc/stat" => {
                 let busy = ticks / 4;
                 format!(
@@ -892,7 +989,7 @@ impl Device {
         out
     }
 
-    /// `ip -o -4 addr show` and `ip -o link show`, in iproute2's one-line form.
+    /// `ip -o -4 addr show`, `ip -o link show`, and `ip route get <target>`.
     fn ip(&self, args: &[String]) -> Option<Out> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let ip = self.network.as_ref().map(|n| n.ip.clone());
@@ -915,6 +1012,13 @@ impl Device {
                     ));
                 }
                 out
+            }
+            ["route", "get", target] => {
+                if let Some(ip) = ip {
+                    format!("{target} via 192.0.2.254 dev wlan0 src {ip} uid 2000 \n    cache \n")
+                } else {
+                    return Some(Out::err("RTNETLINK answers: Network is unreachable\n", 2));
+                }
             }
             _ => return None,
         };
@@ -1051,9 +1155,79 @@ impl Device {
                 }
                 Out::ok(out)
             }
+            "send-trim-memory" => {
+                self.mem_available_kb = self.mem_available_kb.saturating_add(12_288);
+                Out::ok("")
+            }
             "force-stop" | "kill" | "kill-all" => Out::ok(""),
             _ => return None,
         })
+    }
+
+    fn ping(&self, args: &[String]) -> Out {
+        let mut count: u32 = 1;
+        let mut target: Option<&str> = None;
+        let mut i = 0;
+        while i < args.len() {
+            match args[i].as_str() {
+                "-c" => {
+                    if let Some(val) = args.get(i + 1) {
+                        if let Ok(n) = val.parse::<u32>() {
+                            count = n.max(1);
+                        }
+                        i += 2;
+                        continue;
+                    }
+                }
+                "-i" | "-W" | "-w" | "-t" | "-s" => {
+                    i += 2;
+                    continue;
+                }
+                a if a.starts_with('-') => {}
+                a => target = Some(a),
+            }
+            i += 1;
+        }
+        let Some(host) = target else {
+            return Out::err("ping: usage error: Destination address required\n", 2);
+        };
+        if let Some(text) = self.texts.get(&format!("ping {host}")) {
+            let code = if text.contains("unknown host")
+                || text.contains("Temporary failure")
+                || text.contains("Network is unreachable")
+            {
+                2
+            } else if text.contains("100% packet loss") {
+                1
+            } else {
+                0
+            };
+            return Out::with_code(text.clone(), code);
+        }
+        if self.network.is_none() {
+            if host.parse::<std::net::Ipv4Addr>().is_ok() {
+                return Out::with_code("connect: Network is unreachable\n", 2);
+            }
+            return Out::with_code(format!("ping: unknown host {host}\n"), 2);
+        }
+        let resolved_ip = if host.parse::<std::net::Ipv4Addr>().is_ok() {
+            host
+        } else {
+            "142.250.80.4"
+        };
+        let ms = if host == "192.0.2.254" || host.starts_with("192.168.") || host.starts_with("10.")
+        {
+            "1.4"
+        } else {
+            "12.3"
+        };
+        Out::ok(format!(
+            "PING {host} ({resolved_ip}) 56(84) bytes of data.\n\
+             64 bytes from {resolved_ip}: icmp_seq=1 ttl=64 time={ms} ms\n\
+             --- {host} ping statistics ---\n\
+             {count} packets transmitted, {count} received, 0% packet loss, time 100ms\n\
+             rtt min/avg/max/mdev = {ms}/{ms}/{ms}/0.1 ms\n"
+        ))
     }
 }
 
@@ -1066,10 +1240,10 @@ fn launch_package(args: &[String]) -> Option<&str> {
 }
 
 fn apk_path(name: &str, p: &Package) -> String {
-    if p.system {
-        format!("/system/priv-app/{name}/{name}.apk")
-    } else {
+    if !p.system || p.updated_on_data {
         format!("/data/app/~~sim/{name}-1/base.apk")
+    } else {
+        format!("/system/priv-app/{name}/{name}.apk")
     }
 }
 
@@ -1153,9 +1327,15 @@ impl DeviceShell<'_> {
             "true" | ":" => Out::ok(""),
             "false" => Out::with_code("", 1),
             "echo" => Out::ok(format!("{}\n", args.join(" "))),
-            "printf" => Out::ok(printf(args.first().map(String::as_str).unwrap_or(""), &args[1.min(args.len())..])),
+            "printf" => Out::ok(printf(
+                args.first().map(String::as_str).unwrap_or(""),
+                &args[1.min(args.len())..],
+            )),
             "sleep" => {
-                *self.clock += args.first().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+                *self.clock += args
+                    .first()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
                 Out::ok("")
             }
             "getprop" => dev.getprop(args),
@@ -1177,12 +1357,26 @@ impl DeviceShell<'_> {
                 Out::ok("")
             }
             "top" => Out::ok(dev.texts.get("top -b -n 1")?.clone()),
-            "df" => Out::ok(
-                dev.texts
-                    .get("df -h /data")
-                    .cloned()
-                    .unwrap_or_else(|| "Filesystem       Size Used Avail Use% Mounted on\n/dev/block/dm-5   11G 8.4G  2.4G  78% /data\n".into()),
-            ),
+            "df" => {
+                let exact = format!("df {}", args.join(" "));
+                if let Some(text) = dev.texts.get(&exact) {
+                    Out::ok(text.clone())
+                } else if args.iter().any(|a| a == "-k") {
+                    let total_kb: u64 = 11_534_336;
+                    let used_kb = total_kb.saturating_sub(dev.data_avail_kb);
+                    Out::ok(format!(
+                        "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/block/dm-5 {total_kb} {used_kb} {} 78% /data\n",
+                        dev.data_avail_kb
+                    ))
+                } else {
+                    Out::ok(
+                        dev.texts
+                            .get("df -h /data")
+                            .cloned()
+                            .unwrap_or_else(|| "Filesystem       Size Used Avail Use% Mounted on\n/dev/block/dm-5   11G 8.4G  2.4G  78% /data\n".into()),
+                    )
+                }
+            }
             "cat" if !args.is_empty() => dev.cat(args, globbed, *self.clock),
             "cat" => Out::ok(stdin.unwrap_or("").to_string()),
             "ls" => dev.ls(args),
@@ -1213,7 +1407,12 @@ impl DeviceShell<'_> {
             "head" | "tail" => {
                 let n: usize = args
                     .iter()
-                    .find_map(|a| a.trim_start_matches('-').trim_start_matches('n').parse().ok())
+                    .find_map(|a| {
+                        a.trim_start_matches('-')
+                            .trim_start_matches('n')
+                            .parse()
+                            .ok()
+                    })
                     .unwrap_or(10);
                 let lines: Vec<&str> = stdin.unwrap_or("").lines().collect();
                 let pick: Vec<&str> = if argv[0] == "head" {
@@ -1225,20 +1424,35 @@ impl DeviceShell<'_> {
                 Out::ok(pick.iter().map(|l| format!("{l}\n")).collect::<String>())
             }
             "ip" => return dev.ip(args),
+            "ping" => dev.ping(args),
             "grep" if args.iter().filter(|a| !a.starts_with('-')).count() >= 2 => {
                 dev.grep_files(args, globbed)
             }
             "grep" => {
-                let needle = args.iter().rfind(|a| !a.starts_with('-'))?.clone();
+                let extended = args.iter().any(|a| a == "-E");
+                let pattern = args.iter().rfind(|a| !a.starts_with('-'))?.clone();
+                let re = if extended {
+                    regex::Regex::new(&pattern).ok()
+                } else {
+                    None
+                };
+                if extended && re.is_none() {
+                    return Some(Out::err(format!("grep: invalid regex: {pattern}\n"), 2));
+                }
                 let hits: String = stdin
                     .unwrap_or("")
                     .lines()
-                    .filter(|l| l.contains(&needle))
+                    .filter(|l| match &re {
+                        Some(r) => r.is_match(l),
+                        None => l.contains(&pattern),
+                    })
                     .map(|l| format!("{l}\n"))
                     .collect();
                 let code = i32::from(hits.is_empty());
                 Out::with_code(hits, code)
             }
+            "sed" => return run_sed(args, stdin.unwrap_or("")),
+            "[" | "test" => return run_test(argv[0] == "[", args),
             "wc" => Out::ok(format!("{}\n", stdin.unwrap_or("").lines().count())),
             "stat" if args.first().map(String::as_str) == Some("-c") => Out::ok(
                 args.iter()
@@ -1257,10 +1471,155 @@ impl DeviceShell<'_> {
             ),
             "id" => Out::ok("uid=2000(shell) gid=2000(shell)\n"),
             // No USB drive is plugged into a simulated TV.
-            "sm" if args.first().map(String::as_str) == Some("list-volumes") => Out::ok(""),
+            "sm" if matches!(
+                args.first().map(String::as_str),
+                Some("list-volumes") | Some("fstrim")
+            ) =>
+            {
+                Out::ok("")
+            }
             "reboot" => Out::ok(""),
             "screencap" => Out::ok(""),
             _ => return None,
         })
     }
+}
+
+fn bre_to_regex(pat: &str) -> String {
+    let mut out = String::with_capacity(pat.len());
+    let chars: Vec<char> = pat.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            match chars[i + 1] {
+                '(' => out.push('('),
+                ')' => out.push(')'),
+                '{' => out.push('{'),
+                '}' => out.push('}'),
+                '+' => out.push('+'),
+                '?' => out.push('?'),
+                '|' => out.push('|'),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+            i += 2;
+        } else {
+            if "(){}+?|".contains(chars[i]) {
+                out.push('\\');
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn sed_repl_to_regex(repl: &str) -> String {
+    let mut out = String::with_capacity(repl.len());
+    let chars: Vec<char> = repl.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit() {
+            out.push_str(&format!("${{{}}}", chars[i + 1]));
+            i += 2;
+        } else if chars[i] == '$' {
+            out.push_str("$$");
+            i += 1;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn run_sed(args: &[String], stdin: &str) -> Option<Out> {
+    let quiet = args.iter().any(|a| a == "-n");
+    let mut script: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "-n" {
+            i += 1;
+        } else if args[i] == "-e" {
+            script = args.get(i + 1).map(String::as_str);
+            break;
+        } else if !args[i].starts_with('-') {
+            script = Some(args[i].as_str());
+            break;
+        } else {
+            i += 1;
+        }
+    }
+    let script = script?.trim();
+    let rest = script.strip_prefix('s')?;
+    let mut chars = rest.chars();
+    let delim = chars.next()?;
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut escaped = false;
+    for ch in chars {
+        if escaped {
+            cur.push('\\');
+            cur.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == delim {
+            parts.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(ch);
+        }
+    }
+    parts.push(cur);
+    if parts.len() < 2 {
+        return None;
+    }
+    let pat = bre_to_regex(&parts[0]);
+    let repl = sed_repl_to_regex(&parts[1]);
+    let flags = parts.get(2).map(String::as_str).unwrap_or("");
+    let re = regex::Regex::new(&pat).ok()?;
+    let print_on_match = flags.contains('p');
+    let global = flags.contains('g');
+
+    let mut out = String::new();
+    for line in stdin.lines() {
+        if re.is_match(line) {
+            let replaced = if global {
+                re.replace_all(line, repl.as_str())
+            } else {
+                re.replace(line, repl.as_str())
+            };
+            if !quiet || print_on_match {
+                out.push_str(&replaced);
+                out.push('\n');
+            }
+        } else if !quiet {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Some(Out::ok(out))
+}
+
+fn run_test(bracket: bool, args: &[String]) -> Option<Out> {
+    let expr = if bracket {
+        if args.last().map(String::as_str) != Some("]") {
+            return Some(Out::err("[: missing ]\n", 2));
+        }
+        &args[..args.len() - 1]
+    } else {
+        args
+    };
+    let ok = match expr {
+        [] => false,
+        [s] => !s.is_empty(),
+        [op, s] if op == "-n" => !s.is_empty(),
+        [op, s] if op == "-z" => s.is_empty(),
+        [a, op, b] if op == "=" => a == b,
+        [a, op, b] if op == "!=" => a != b,
+        _ => return None,
+    };
+    Some(Out::with_code("", i32::from(!ok)))
 }
