@@ -249,6 +249,7 @@
     key: string,
     action: Remote2KeyAction,
     repeat = false,
+    holdToken?: { sent: boolean },
   ): boolean {
     if (destroyed) return false;
     // Reserve 1 slot for a matching release (`up`) so an accepted `down` can
@@ -257,6 +258,10 @@
       const limit = action === "down" ? 7 : 8;
       if (queuedWork >= limit || (repeat && queuedWork > 0)) return false;
     }
+    const origTarget: RemoteTarget = { kind: "remote2", id: tvId };
+    const origR2Epoch = remote2.epoch;
+    const origAdbSerial = session.isConnected ? session.serial : "";
+    const origAdbGen = session.generation;
     enqueue(async () => {
       if (
         destroyed ||
@@ -266,24 +271,41 @@
       ) {
         return;
       }
+      if (holdToken) holdToken.sent = true;
       const r = await api.remote2SendKey(tvId, gen, key, action);
-      if (destroyed) return;
+      const sameOriginTarget = () =>
+        !destroyed &&
+        effectiveTarget.kind === "remote2" &&
+        effectiveTarget.id === tvId &&
+        remote2.epoch === origR2Epoch;
+      if (!sameOriginTarget()) return;
       if (r.ok) {
         remoteMessage = "";
         return;
       }
       if (
         action !== "up" &&
+        origAdbSerial !== "" &&
+        session.isConnected &&
+        session.serial === origAdbSerial &&
+        session.generation === origAdbGen &&
         canFallbackAfterRemote2Error(
           r.delivered,
-          effectiveTarget,
+          origTarget,
           sessionView,
           remote2.saved,
           preferences.remoteTransportPref,
         )
       ) {
         const start = performance.now();
-        const fallback = await api.sendKey(session.serial, key, forceShell);
+        const fallback = await api.sendKey(origAdbSerial, key, forceShell);
+        if (
+          !sameOriginTarget() ||
+          session.generation !== origAdbGen ||
+          session.serial !== origAdbSerial
+        ) {
+          return;
+        }
         noteResult(fallback.transport, Math.round(performance.now() - start));
         remoteMessage = fallback.ok ? "" : fallback.message;
         if (fallback.transport !== "channel") stopRepeat();
@@ -328,7 +350,12 @@
   // D-pad hold: real down/up on Remote v2, repeat loop on fast ADB scrcpy channel.
   let repeatTimer: ReturnType<typeof setTimeout> | null = null;
   let repeatInterval: ReturnType<typeof setInterval> | null = null;
-  let heldR2Key = $state<{ key: string; tvId: Remote2Id; gen: number } | null>(null);
+  let heldR2Key = $state<{
+    key: string;
+    tvId: Remote2Id;
+    gen: number;
+    sent: boolean;
+  } | null>(null);
   function stopRepeat() {
     if (repeatTimer) {
       clearTimeout(repeatTimer);
@@ -339,13 +366,26 @@
       repeatInterval = null;
     }
   }
-  function releaseHold() {
+  function clearHeldKey(teardown: boolean) {
     stopRepeat();
     if (heldR2Key) {
       const held = heldR2Key;
       heldR2Key = null;
-      dispatchRemote2Key(held.tvId, held.gen, held.key, "up");
+      if (teardown) {
+        enqueue(async () => {
+          if (!held.sent) return;
+          if (remote2.activeId !== held.tvId || remote2.status.generation !== held.gen) {
+            return;
+          }
+          await api.remote2SendKey(held.tvId, held.gen, held.key, "up").catch(() => {});
+        });
+      } else {
+        dispatchRemote2Key(held.tvId, held.gen, held.key, "up");
+      }
     }
+  }
+  function releaseHold() {
+    clearHeldKey(false);
   }
 
   let lastPointerPress = -Infinity;
@@ -353,8 +393,9 @@
     lastPointerPress = performance.now();
     if (route.via === "remote2") {
       releaseHold();
-      if (dispatchRemote2Key(route.tvId, route.generation, key, "down")) {
-        heldR2Key = { key, tvId: route.tvId, gen: route.generation };
+      const token = { key, tvId: route.tvId, gen: route.generation, sent: false };
+      if (dispatchRemote2Key(route.tvId, route.generation, key, "down", false, token)) {
+        heldR2Key = token;
       }
       return;
     }
@@ -665,6 +706,7 @@
     if (route.via === "remote2") {
       const tvId = route.tvId;
       const gen = route.generation;
+      const origR2Epoch = remote2.epoch;
       const label = labelFor(pkg);
       appsMessage = "";
       enqueue(async () => {
@@ -672,6 +714,14 @@
           return;
         }
         const r = await api.remote2LaunchApp(tvId, gen, pkg);
+        if (
+          destroyed ||
+          effectiveTarget.kind !== "remote2" ||
+          effectiveTarget.id !== tvId ||
+          remote2.epoch !== origR2Epoch
+        ) {
+          return;
+        }
         const msg = r.ok ? `Opened ${label}.` : r.message;
         appsMessage = msg;
         remoteMessage = r.ok ? "" : msg;
@@ -820,9 +870,9 @@
   );
 
   onDestroy(() => {
+    clearHeldKey(true);
     destroyed = true;
     clearConnectQueue();
-    releaseHold();
   });
 </script>
 
