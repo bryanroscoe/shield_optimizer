@@ -325,11 +325,22 @@
     repeat = false,
   ) {
     if (!session.isConnected || destroyed || queuedWork >= 8 || (repeat && queuedWork > 0)) return;
+    const origR2Epoch = remote2.epoch;
     enqueue(async () => {
-      if (destroyed || gen !== session.generation || !session.isConnected) return;
+      if (
+        destroyed ||
+        gen !== session.generation ||
+        !session.isConnected ||
+        !hasAdbFeatures ||
+        remote2.epoch !== origR2Epoch
+      ) {
+        return;
+      }
       const start = performance.now();
       const r = await api.sendKey(serial, key, shell);
-      if (destroyed || gen !== session.generation) return;
+      if (destroyed || gen !== session.generation || !hasAdbFeatures || remote2.epoch !== origR2Epoch) {
+        return;
+      }
       noteResult(r.transport, Math.round(performance.now() - start));
       remoteMessage = r.ok ? "" : r.message;
       if (r.transport !== "channel") stopRepeat();
@@ -521,7 +532,8 @@
     modalError = "";
     try {
       if (target.via === "remote2") {
-        const r = await api.remote2SendText(target.tvId, target.gen, textToSend);
+        const liveGen = remote2.status.generation;
+        const r = await api.remote2SendText(target.tvId, liveGen, textToSend);
         if (!isSameTv(target)) return;
         if (r.ok) {
           textToSend = "";
