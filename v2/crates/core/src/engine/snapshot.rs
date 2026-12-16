@@ -203,6 +203,11 @@ pub struct SnapshotApplyPlan {
     /// `launcher_not_installed`.
     #[serde(default)]
     pub launcher_disabled: Option<String>,
+    /// The snapshot's launcher when the target TV runs Fire OS, where Amazon's
+    /// launcher stays HOME and third-party launchers use an accessibility
+    /// service configured in Launcher instead of a snapshot restore.
+    #[serde(default)]
+    pub launcher_skipped_fire_os: Option<String>,
     /// Packages the snapshot lists as disabled that stay on so the TV keeps a
     /// Home screen. Not in `packages_to_disable`.
     #[serde(default)]
@@ -262,6 +267,8 @@ pub struct ApplyPlanInputs<'a> {
     /// The target's app catalog. Catalog membership cannot establish that
     /// an absent app was removed on this TV.
     pub catalog: &'a [AppEntry],
+    /// True when the target TV is positively detected as Fire OS.
+    pub target_is_fire_os: bool,
 }
 
 /// Compute the plan for applying `snap` to a device in `inputs`' state,
@@ -370,8 +377,13 @@ pub fn compute_apply_plan_with_roles(
     let mut launcher_to_set = None;
     let mut launcher_not_installed = None;
     let mut launcher_disabled = None;
+    let mut launcher_skipped_fire_os = None;
     if let Some(wanted) = snap.current_launcher.as_deref() {
-        if !installed_set.contains(wanted) {
+        if inputs.target_is_fire_os {
+            if inputs.current_launcher != Some(wanted) {
+                launcher_skipped_fire_os = Some(wanted.to_string());
+            }
+        } else if !installed_set.contains(wanted) {
             launcher_not_installed = Some(wanted.to_string());
         } else if disabled_set.contains(wanted) {
             launcher_disabled = Some(wanted.to_string());
@@ -420,6 +432,7 @@ pub fn compute_apply_plan_with_roles(
         current_launcher: inputs.current_launcher.map(str::to_string),
         launcher_not_installed,
         launcher_disabled,
+        launcher_skipped_fire_os,
         packages_kept,
         packages_protected,
         settings_to_write,
@@ -578,6 +591,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &catalog,
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -633,6 +647,7 @@ mod tests {
                             home_handlers: Some(&installed),
                             launchers: &LauncherCatalog::default(),
                             catalog: &catalog,
+                            target_is_fire_os: false,
                         },
                     );
                     assert!(plan.packages_to_disable.is_empty());
@@ -712,6 +727,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_delete, [absent_key]);
@@ -729,6 +745,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(unchanged.settings_to_delete.is_empty());
@@ -759,6 +776,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(plan.settings_to_delete.is_empty());
@@ -788,6 +806,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(!plan.settings_to_write.contains_key("global.adb_enabled"));
@@ -829,6 +848,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(!plan.settings_to_write.contains_key(key));
@@ -859,6 +879,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -951,6 +972,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert_eq!(plan.packages_to_disable, vec!["com.foo"]);
@@ -985,6 +1007,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(plan.settings_to_write.is_empty());
@@ -1006,6 +1029,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_write.len(), 1);
@@ -1027,6 +1051,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert!(plan.cross_device_warning.is_some());
@@ -1054,6 +1079,7 @@ mod tests {
             home_handlers: None,
             launchers: &NO_LAUNCHERS,
             catalog: &[],
+            target_is_fire_os: false,
         }
     }
 
@@ -1133,6 +1159,28 @@ mod tests {
         assert_eq!(plan.launcher_not_installed, None);
         assert_eq!(
             plan.launcher_disabled.as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+    }
+
+    #[test]
+    fn fire_os_target_skips_launcher_switch_in_plan() {
+        let snap = sample_snapshot();
+        let installed = vec![
+            "com.amazon.tv.launcher".to_string(),
+            "com.spocky.projengmenu".to_string(),
+        ];
+        let settings = BTreeMap::new();
+        let plan = compute_apply_plan(
+            &snap,
+            &ApplyPlanInputs {
+                target_is_fire_os: true,
+                ..launcher_inputs(&installed, &settings, Some("com.amazon.tv.launcher"))
+            },
+        );
+        assert_eq!(plan.launcher_to_set, None);
+        assert_eq!(
+            plan.launcher_skipped_fire_os.as_deref(),
             Some("com.spocky.projengmenu")
         );
     }

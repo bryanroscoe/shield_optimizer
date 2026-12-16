@@ -693,7 +693,15 @@ fn parse_scheme_signers(value: &[u8], is_v3: bool) -> Result<Vec<ParsedSigner>, 
         let _additional_attrs = read_len_prefixed(signed_data, &mut sdp).ok_or_else(|| {
             ApkVerifyError::InvalidSignature("missing additional_attributes".into())
         })?;
-        if sdp != signed_data.len() {
+        // Android's V2SchemeSigner appends a 4th empty length-prefixed field
+        // (`new byte[0]`, encoded as 4 zero bytes) after additional_attributes
+        // in v2 signedData. Accept that exact encoding for v2 while still
+        // rejecting any non-empty 4th element or trailing bytes (and all
+        // trailing bytes for v3/v3.1).
+        let trailing = &signed_data[sdp..];
+        let trailing_ok =
+            trailing.is_empty() || (outer_sdk_range.is_none() && trailing == [0, 0, 0, 0]);
+        if !trailing_ok {
             return Err(ApkVerifyError::InvalidSignature(
                 "trailing bytes inside signed_data".into(),
             ));
@@ -1512,11 +1520,12 @@ pub(crate) mod tests {
 
     /// Build a custom signing-block pair `(scheme_id, keys, is_v3)` over
     /// `content_digests`, returning `(pair_bytes, cert_sha256_list)`.
-    fn build_scheme_pair(
+    fn build_scheme_pair_with_trailing(
         scheme_id: u32,
         is_v3: bool,
         keys: &[&RsaPrivateKey],
         content_digests: &ApkContentDigests,
+        trailing_signed_data: &[u8],
     ) -> (Vec<u8>, Vec<String>) {
         let mut signers_inner = Vec::new();
         let mut cert_hashes = Vec::new();
@@ -1539,6 +1548,7 @@ pub(crate) mod tests {
                 signed_data.extend_from_slice(&u32::MAX.to_le_bytes()); // maxSDK
             }
             signed_data.extend_from_slice(&attrs_field);
+            signed_data.extend_from_slice(trailing_signed_data);
 
             let sd_digest = Sha256::digest(&signed_data);
             let sig = key.sign(Pkcs1v15Sign::new::<Sha256>(), &sd_digest).unwrap();
@@ -1563,6 +1573,17 @@ pub(crate) mod tests {
         pair.extend_from_slice(&scheme_id.to_le_bytes());
         pair.extend_from_slice(&scheme_val);
         (pair, cert_hashes)
+    }
+
+    fn build_scheme_pair(
+        scheme_id: u32,
+        is_v3: bool,
+        keys: &[&RsaPrivateKey],
+        content_digests: &ApkContentDigests,
+    ) -> (Vec<u8>, Vec<String>) {
+        // Mirror Android's V2SchemeSigner (4th empty length-prefixed field on v2).
+        let trailing: &[u8] = if is_v3 { &[] } else { &[0, 0, 0, 0] };
+        build_scheme_pair_with_trailing(scheme_id, is_v3, keys, content_digests, trailing)
     }
 
     fn build_apk_with_pairs(
@@ -1806,5 +1827,99 @@ pub(crate) mod tests {
         ambiguous.extend_from_slice(&eocd2);
         ambiguous.extend_from_slice(&eof_fake);
         assert_eq!(find_eocd_offset(&ambiguous, ambiguous.len() as u64), None);
+    }
+
+    #[test]
+    fn v2_apksig_four_field_signed_data_is_accepted_and_nonempty_or_v3_trailing_is_rejected() {
+        let mut rng = rsa::rand_core::OsRng;
+        let key = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+        let build_with = |scheme_id: u32, is_v3: bool, trailing: &[u8]| {
+            let manifest = minimal_axml("com.spocky.projengmenu");
+            let name = b"AndroidManifest.xml";
+            let mut zip_contents = Vec::new();
+            zip_contents.extend_from_slice(&LOCAL_FILE_HEADER_SIG);
+            zip_contents.extend_from_slice(&[0; 14]);
+            zip_contents.extend_from_slice(&(manifest.len() as u32).to_le_bytes());
+            zip_contents.extend_from_slice(&(manifest.len() as u32).to_le_bytes());
+            zip_contents.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            zip_contents.extend_from_slice(&0u16.to_le_bytes());
+            zip_contents.extend_from_slice(name);
+            zip_contents.extend_from_slice(&manifest);
+
+            let mut cd = Vec::new();
+            cd.extend_from_slice(&CENTRAL_ENTRY_SIG);
+            cd.extend_from_slice(&[0; 16]);
+            cd.extend_from_slice(&(manifest.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(manifest.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&[0; 8]);
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(name);
+
+            let make_eocd = |cd_off: u32| {
+                let mut eocd = Vec::new();
+                eocd.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+                eocd.extend_from_slice(&[0; 4]);
+                eocd.extend_from_slice(&1u16.to_le_bytes());
+                eocd.extend_from_slice(&1u16.to_le_bytes());
+                eocd.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+                eocd.extend_from_slice(&cd_off.to_le_bytes());
+                eocd.extend_from_slice(&0u16.to_le_bytes());
+                eocd
+            };
+
+            let signing_block_offset = zip_contents.len() as u32;
+            let patched_eocd = make_eocd(signing_block_offset);
+            let mut hasher = ChunkedDigestBuilder::new();
+            hasher.feed_section(&zip_contents);
+            hasher.feed_section(&cd);
+            hasher.feed_section(&patched_eocd);
+            let content_digests = hasher.finalize();
+
+            let (pair, hashes) = build_scheme_pair_with_trailing(
+                scheme_id,
+                is_v3,
+                &[&key],
+                &content_digests,
+                trailing,
+            );
+            let size_of_block = (pair.len() + 8 + 16) as u64;
+            let mut sig_block = Vec::new();
+            sig_block.extend_from_slice(&size_of_block.to_le_bytes());
+            sig_block.extend_from_slice(&pair);
+            sig_block.extend_from_slice(&size_of_block.to_le_bytes());
+            sig_block.extend_from_slice(APK_SIG_BLOCK_MAGIC);
+
+            let mut apk = zip_contents;
+            apk.extend_from_slice(&sig_block);
+            let final_cd_offset = apk.len() as u32;
+            apk.extend_from_slice(&cd);
+            apk.extend_from_slice(&make_eocd(final_cd_offset));
+            (apk, hashes)
+        };
+
+        // Android V2SchemeSigner emits 4 length-prefixed elements with an empty 4th field.
+        let (v2_4field, hashes) = build_with(APK_SIG_SCHEME_V2_ID, false, &[0, 0, 0, 0]);
+        assert!(verify_apk_bytes(&v2_4field, "com.spocky.projengmenu", &hashes).is_ok());
+
+        // 3-field v2 signedData also remains accepted.
+        let (v2_3field, hashes) = build_with(APK_SIG_SCHEME_V2_ID, false, &[]);
+        assert!(verify_apk_bytes(&v2_3field, "com.spocky.projengmenu", &hashes).is_ok());
+
+        // Non-empty 4th element or extra trailing bytes on v2 are rejected.
+        let (v2_bad, hashes) = build_with(APK_SIG_SCHEME_V2_ID, false, &[1, 0, 0, 0, 0xaa]);
+        assert!(matches!(
+            verify_apk_bytes(&v2_bad, "com.spocky.projengmenu", &hashes),
+            Err(ApkVerifyError::InvalidSignature(_))
+        ));
+
+        // v3 must not accept trailing bytes after additional_attributes.
+        let (v3_bad, hashes) = build_with(APK_SIG_SCHEME_V3_ID, true, &[0, 0, 0, 0]);
+        assert!(matches!(
+            verify_apk_bytes(&v3_bad, "com.spocky.projengmenu", &hashes),
+            Err(ApkVerifyError::InvalidSignature(_))
+        ));
     }
 }

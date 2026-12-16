@@ -134,7 +134,8 @@ async function fireOsEdgeStates({ browser, base }) {
     await page.close();
   }
 
-  // 3. Unknown Fire OS status: Retry banner shown and Play Store / stock-disable / Advanced hidden.
+  // 3. Unknown Fire OS status: Retry banner shown and Play Store / stock-disable / Advanced hidden,
+  //    including while a Retry request is still in flight.
   {
     const page = await newPage(browser, ["fireTv", "fireOsUnknown"]);
     await page.goto(`${base}/devices/${encodeURIComponent("192.168.1.91:5555")}`, { waitUntil: "networkidle" });
@@ -145,6 +146,24 @@ async function fireOsEdgeStates({ browser, base }) {
     assert.equal(await panel.getByRole("button", { name: /Open Play Store/ }).count(), 0);
     assert.equal(await panel.getByRole("button", { name: /^Disable$/ }).count(), 0);
     assert.equal(await panel.locator(".home-picker").count(), 0);
+
+    // Hold the retry in flight and confirm ordinary Android actions never flash back.
+    await page.evaluate(() => {
+      const internals = window.__TAURI_INTERNALS__;
+      const prev = internals.invoke;
+      internals.invoke = (command, args = {}) =>
+        command === "fire_os_launcher_status"
+          ? new Promise((resolve) => {
+              window.__releaseFireOsRetry = () => resolve(prev(command, args));
+            })
+          : prev(command, args);
+    });
+    await unknown.getByRole("button", { name: "Retry" }).click();
+    await unknown.getByRole("button", { name: "Checking…" }).waitFor();
+    assert.equal(await panel.getByRole("button", { name: /Open Play Store/ }).count(), 0);
+    assert.equal(await panel.getByRole("button", { name: /^Disable$/ }).count(), 0);
+    assert.equal(await panel.locator(".home-picker").count(), 0);
+    await page.evaluate(() => window.__releaseFireOsRetry?.());
     await page.close();
   }
 }

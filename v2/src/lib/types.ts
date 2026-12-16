@@ -618,6 +618,7 @@ export interface SnapshotApplyPlan {
   /// The snapshot's launcher when it is installed but disabled here. A restore
   /// never re-enables anything, so it's skipped.
   launcher_disabled: string | null;
+  launcher_skipped_fire_os?: string | null;
   /// Listed as disabled in the snapshot but kept on so the TV keeps a Home
   /// screen; `reason` is display-ready ("only Home app").
   packages_kept: KeptPackage[];

@@ -534,6 +534,28 @@ impl World {
         Reply::Out(out)
     }
 
+    /// Look up raw bytes for a simulated file on a ready device transport.
+    pub fn pull_bytes(&self, transport_key: &str, remote: &str) -> Result<Vec<u8>, String> {
+        let Some(t) = self.transport(transport_key) else {
+            return Err(format!("device '{transport_key}' not found"));
+        };
+        if t.state != TransportState::Device {
+            return Err(format!("device '{transport_key}' is not ready"));
+        }
+        let serial = t.serial.as_str();
+        self.devices
+            .get(serial)
+            .and_then(|d| {
+                d.binary_files
+                    .get(remote)
+                    .cloned()
+                    .or_else(|| d.files.get(remote).map(|s| s.as_bytes().to_vec()))
+            })
+            .ok_or_else(|| {
+                format!("failed to stat remote object '{remote}': No such file or directory")
+            })
+    }
+
     /// Run a setup command on a device directly: no faults, not logged.
     pub fn setup_shell(&mut self, serial: &str, command: &str) -> Result<String, String> {
         let saved = std::mem::take(&mut self.faults);

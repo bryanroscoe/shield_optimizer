@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-15",
+  "updated": "2026-12-16",
   "rules": [
     {
       "match": { "manufacturer": "NVIDIA", "model_prefix": "SHIELD" },

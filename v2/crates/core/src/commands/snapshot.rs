@@ -186,6 +186,7 @@ async fn plan_for(
         home_handlers: reads.home_handlers.as_deref(),
         launchers: launchers(),
         catalog: &catalog,
+        target_is_fire_os: is_fire_os,
     };
     let no_roles = crate::engine::ActiveRoles::default();
     let plan = compute_apply_plan_with_roles(snap, &inputs, &no_roles);
@@ -686,17 +687,11 @@ async fn apply_snapshot_impl(
     // skips ordinary HOME switching on confirmed Fire OS targets.
     let mut launcher_set = false;
     let mut launcher_message = None;
-    if reads.is_fire_os {
-        if plan.launcher_to_set.is_some()
-            || plan.launcher_disabled.is_some()
-            || plan.launcher_not_installed.is_some()
-        {
-            launcher_message = Some(
-                "Skipped Home switch on Fire OS — accessibility launcher settings aren't stored in \
-                 snapshots; turn your launcher on in Launcher."
-                    .to_string(),
-            );
-        }
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        launcher_message = Some(format!(
+            "Skipped Home switch to {launcher} on Fire OS — accessibility launcher settings aren't \
+             stored in snapshots; turn your launcher on in Launcher."
+        ));
     } else if let Some(launcher) = &plan.launcher_to_set {
         (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
     } else if let Some(launcher) = &plan.launcher_disabled {
@@ -909,6 +904,9 @@ fn real_failures(packages_failed: &[String], kept: &[String]) -> usize {
 fn launcher_outcome(plan: &SnapshotApplyPlan, launcher_set: bool) -> String {
     if launcher_set {
         return "set".to_string();
+    }
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        return format!("skipped ({launcher} not set — configure Fire OS launchers in Launcher)");
     }
     if let Some(launcher) = &plan.launcher_to_set {
         return format!("failed ({launcher} wasn't set as Home)");
@@ -1295,6 +1293,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,
@@ -1351,6 +1350,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,
@@ -1805,6 +1805,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: not_installed.map(str::to_string),
             launcher_disabled: disabled.map(str::to_string),
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,

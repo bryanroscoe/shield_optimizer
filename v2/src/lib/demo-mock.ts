@@ -1527,6 +1527,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         current_launcher: homeNow,
         launcher_not_installed: null,
         launcher_disabled: null,
+        launcher_skipped_fire_os: null,
         packages_kept: [],
         packages_protected: [],
         settings_to_write: {
