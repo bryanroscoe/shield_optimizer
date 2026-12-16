@@ -21,7 +21,14 @@
   } from "../lib/app-details";
   import type { AppItem } from "../lib/appsList";
   import { router, type Screen } from "../lib/router.svelte";
-  import type { AppStorage, AppUsage, InstallSource, Safety } from "../lib/types";
+  import type {
+    AppStorage,
+    AppUsage,
+    BackgroundRestrictionMode,
+    BackgroundRestrictionResult,
+    InstallSource,
+    Safety,
+  } from "../lib/types";
   import { destructiveWarning } from "../../../shared/support";
   import packageMetadata from "../../package.json";
   import AppDetailSheet from "./AppDetailSheet.svelte";
@@ -288,6 +295,35 @@
     });
   }
 
+  async function handleRestrict(a: AppItem, mode: BackgroundRestrictionMode): Promise<BackgroundRestrictionResult | null> {
+    const t = target;
+    if (busy || !current(t)) return null;
+    const mine = ++request;
+    busy = true;
+    try {
+      const r = await settleChange(api.setAppBackgroundRestriction(t.serial, a.package, mode));
+      if (mine !== request || !current(t)) return null;
+      onToast(
+        r.ok ? r.message || `Updated ${label(a)}.` : r.message || "Couldn't update background restriction.",
+        r.ok ? "success" : "error",
+      );
+      if (mode === "strict" && (r.ok || r.partial)) {
+        changed(t);
+      } else if (r.ok || r.partial) {
+        session.invalidateHealth();
+      }
+      return r;
+    } catch (e) {
+      if (mine === request && current(t)) {
+        if (String(e).includes("LOCKED:")) showPaywall = true;
+        else onToast(String(e), "error");
+      }
+      return null;
+    } finally {
+      if (mine === request) busy = false;
+    }
+  }
+
   function handlePlayStore(a: AppItem) {
     void run(async (t) => {
       const r = await api.openPlayStore(t.serial, a.package);
@@ -387,6 +423,7 @@
   onUninstall={(a) => void requestRemoval(a, "uninstall")}
   onPlayStore={handlePlayStore}
   onReinstall={handleReinstall}
+  onRestrict={handleRestrict}
   onReport={openReport}
   onResearch={research}
   onVerdict={(pkg, verdict) => (sheetVerdict = { pkg, verdict })}

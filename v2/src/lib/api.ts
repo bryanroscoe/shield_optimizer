@@ -299,6 +299,24 @@ export const api = {
   /// no row for. Data and cache come back null.
   appApkSize: (serial: string, pkg: string) =>
     invoke<import("$lib/types").AppStorage>("app_apk_size", { serial, package: pkg }),
+  appBackgroundState: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").BackgroundRestrictionState>("app_background_state", {
+      serial,
+      package: pkg,
+    }),
+  setAppBackgroundRestriction: (
+    serial: string,
+    pkg: string,
+    mode: import("$lib/types").BackgroundRestrictionMode,
+  ) =>
+    invoke<import("$lib/types").BackgroundRestrictionResult>("set_app_background_restriction", {
+      serial,
+      package: pkg,
+      mode,
+    }),
+  bootPackages: (serial: string) => invoke<string[]>("boot_packages", { serial }),
+  recentBackgroundPackages: (serial: string) =>
+    invoke<import("$lib/types").RecentBackgroundApp[]>("recent_background_packages", { serial }),
   safetyInfo: async (pkg: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("safety_info", { package: pkg })),
   /// Classify a *process* name from a memory report. Catalog-free on purpose —

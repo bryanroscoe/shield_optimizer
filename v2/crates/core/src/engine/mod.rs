@@ -9,6 +9,7 @@ pub mod apk_abis;
 pub mod apk_verify;
 pub mod app_lists;
 pub mod app_review;
+pub mod background;
 pub mod bug_report;
 pub mod cast_name;
 pub mod crashes;
@@ -31,6 +32,14 @@ pub mod telemetry_diag;
 pub mod types;
 
 pub use app_lists::{AppList, AppListBundle};
+pub use background::{
+    check_boot_receivers_error, check_procstats_error, classify_restriction_state,
+    is_appop_unsupported_output, is_valid_appop_package, parse_appop_mode, parse_boot_receivers,
+    parse_procstats_recent, restriction_refusal_reason, target_ops_for_mode,
+    verify_restriction_readback, AppOpMode, BackgroundOpStatus, BackgroundRestrictionLevel,
+    BackgroundRestrictionMode, BackgroundRestrictionResult, BackgroundRestrictionState,
+    RecentBackgroundApp, KEEP_ASLEEP_OPS, STRICT_BACKGROUND_OPS,
+};
 pub use detection::{
     detect_device_type, fire_os_evidence, is_fire_tv, tv_evidence, DeviceType, FireOsEvidence,
     TvEvidence, AMAZON_LAUNCHER_PACKAGE,

@@ -812,3 +812,123 @@ async fn diagnostics_and_maintenance_commands_run_cleanly_on_simulator() {
 
     assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
 }
+
+#[tokio::test]
+async fn simulator_supports_boot_procstats_and_background_restriction() {
+    use crate::commands::apps;
+    use crate::engine::{BackgroundRestrictionLevel, BackgroundRestrictionMode};
+
+    let sim = shield_world();
+    let st = state(&sim);
+    let serial = "192.0.2.1:5555";
+
+    let boot = apps::boot_packages_impl(&st, serial).await.unwrap();
+    assert!(
+        boot.contains(&"com.plexapp.android".to_string()),
+        "{boot:?}"
+    );
+
+    let recent = apps::recent_background_packages_impl(&st, serial)
+        .await
+        .unwrap();
+    assert!(
+        recent.iter().any(|r| r.package == "com.plexapp.android"),
+        "{recent:?}"
+    );
+    assert!(
+        !recent
+            .iter()
+            .any(|r| r.package == "com.google.android.youtube.tv"),
+        "foreground-only Top + Cached must not be marked recent background"
+    );
+
+    let initial = apps::app_background_state_impl(&st, serial, "com.plexapp.android")
+        .await
+        .unwrap();
+    assert!(initial.supported);
+    assert_eq!(initial.level, BackgroundRestrictionLevel::Default);
+
+    let asleep = apps::set_app_background_restriction_impl(
+        &st,
+        serial,
+        "com.plexapp.android",
+        BackgroundRestrictionMode::KeepAsleep,
+    )
+    .await
+    .unwrap();
+    assert!(asleep.ok, "{}", asleep.message);
+    assert_eq!(
+        asleep.state.unwrap().level,
+        BackgroundRestrictionLevel::KeepAsleep
+    );
+
+    let strict = apps::set_app_background_restriction_impl(
+        &st,
+        serial,
+        "com.plexapp.android",
+        BackgroundRestrictionMode::Strict,
+    )
+    .await
+    .unwrap();
+    assert!(strict.ok, "{}", strict.message);
+    assert_eq!(
+        strict.state.unwrap().level,
+        BackgroundRestrictionLevel::Strict
+    );
+
+    let reset = apps::set_app_background_restriction_impl(
+        &st,
+        serial,
+        "com.plexapp.android",
+        BackgroundRestrictionMode::Reset,
+    )
+    .await
+    .unwrap();
+    assert!(reset.ok, "{}", reset.message);
+    assert_eq!(
+        reset.state.unwrap().level,
+        BackgroundRestrictionLevel::Default
+    );
+    assert!(sim.world().gaps.is_empty(), "{:?}", sim.world().gaps);
+}
+
+#[tokio::test]
+async fn simulator_android_8_reports_unsupported_background_restriction() {
+    use crate::commands::apps;
+    use crate::engine::{BackgroundRestrictionLevel, BackgroundRestrictionMode};
+
+    let sim = SimulatedAdb::empty();
+    {
+        let mut w = sim.world();
+        let mut d = Device::new("OREOTV01");
+        d.props.insert("ro.build.version.sdk".into(), "26".into());
+        d.add_package(
+            "com.example.app",
+            Package {
+                system: false,
+                enabled: true,
+                installed: true,
+                updated_on_data: false,
+            },
+        );
+        w.add_device(d);
+        w.attach("192.0.2.9:5555", "OREOTV01", TransportState::Device);
+    }
+    let st = state(&sim);
+    let read = apps::app_background_state_impl(&st, "192.0.2.9:5555", "com.example.app")
+        .await
+        .unwrap();
+    assert!(!read.supported);
+    assert_eq!(read.level, BackgroundRestrictionLevel::Unsupported);
+
+    let res = apps::set_app_background_restriction_impl(
+        &st,
+        "192.0.2.9:5555",
+        "com.example.app",
+        BackgroundRestrictionMode::KeepAsleep,
+    )
+    .await
+    .unwrap();
+    assert!(!res.ok);
+    assert!(res.message.contains("RUN_ANY_IN_BACKGROUND"));
+}

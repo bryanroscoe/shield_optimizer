@@ -82,6 +82,10 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `app_permission_state` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Tweaks.svelte` |
 | `set_app_op` | AppPermissionWrite | `../crates/core/src/commands/apps.rs` | No direct API caller |
 | `get_app_op` | Free | `../crates/core/src/commands/apps.rs` | No direct API caller |
+| `app_background_state` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppDetailSheet.svelte` |
+| `set_app_background_restriction` | AppPermissionWrite | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
+| `boot_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |
+| `recent_background_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |
 | `open_play_store` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte` |
 | `remote_open` | Free | `../crates/core/src/commands/input.rs` | No mobile API wrapper or direct caller |
 | `remote_close` | Free | `../crates/core/src/commands/input.rs` | No mobile API wrapper or direct caller |
