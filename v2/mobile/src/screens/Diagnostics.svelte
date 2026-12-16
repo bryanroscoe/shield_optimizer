@@ -95,7 +95,7 @@
   let updatesRequest = 0;
   let reclaimBusy = $state(false);
   let reclaimConfirmOpen = $state(false);
-  let reclaimTarget = $state<{ serial: string; generation: number } | null>(null);
+  let reclaimTarget = $state<{ serial: string; generation: number; packages: string[] } | null>(null);
   let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
   let reclaimError = $state("");
 
@@ -248,7 +248,11 @@
 
   function askReclaimUpdates() {
     if (reclaimBusy || updatesBusy || disabledUpdates.length === 0 || !session.isConnected) return;
-    reclaimTarget = { serial: session.serial, generation: session.generation };
+    reclaimTarget = {
+      serial: session.serial,
+      generation: session.generation,
+      packages: disabledUpdates.map((u) => u.package),
+    };
     reclaimConfirmOpen = true;
   }
 
@@ -256,7 +260,7 @@
     const target = reclaimTarget;
     reclaimConfirmOpen = false;
     reclaimTarget = null;
-    if (!target || reclaimBusy || target.serial !== session.serial || target.generation !== session.generation || !session.isConnected) {
+    if (!target || reclaimBusy || target.packages.length === 0 || target.serial !== session.serial || target.generation !== session.generation || !session.isConnected) {
       return;
     }
     const current = () =>
@@ -268,12 +272,13 @@
     reclaimError = "";
     reclaimResult = null;
     try {
-      const res = await api.reclaimDisabledSystemUpdates(target.serial, null);
+      const res = await api.reclaimDisabledSystemUpdates(target.serial, target.packages);
       if (!current()) return;
       reclaimResult = res;
       showToast(res.message, res.ok ? "success" : "error");
-      if (res.ok) {
-        disabledUpdates = [];
+      if (res.reclaimed_count > 0 || res.ok) {
+        const reclaimedSet = new Set(res.packages.filter((p) => p.ok).map((p) => p.package));
+        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
         session.invalidateHealth();
         void session.loadHealth(true);
         await scanDisabledUpdates(true);
@@ -807,7 +812,7 @@
     danger
     title="Reclaim disabled app updates?"
     warning="Downgrading updated system apps back to factory versions permanently deletes their saved data (logins, settings, and downloads) and cannot be undone by re-enabling them."
-    message={`Requires Android 10+. Removes downloaded /data/app/ updates for ${disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
+    message={`Requires Android 10+. Removes downloaded /data/app/ updates for ${reclaimTarget?.packages.length ?? disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
     confirmLabel="Reclaim updates"
     onConfirm={confirmReclaimUpdates}
     onCancel={() => {

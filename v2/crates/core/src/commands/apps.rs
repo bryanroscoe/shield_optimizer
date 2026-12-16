@@ -17,12 +17,6 @@ use crate::adb::{
     parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats, shell_checked_batch,
     AppStorage, AppUsage,
 };
-use crate::engine::maintenance::{
-    check_scoped_system_update_uninstall_support, find_reclaimable_system_updates,
-    has_data_app_path, kb_to_mb_1dp, mb_delta, parse_df_data_available_kb,
-    parse_foreground_packages, parse_mem_available_kb, parse_system_packages_with_paths,
-    select_trimmable_processes,
-};
 use crate::engine::background::{
     check_boot_receivers_error, check_procstats_error, classify_restriction_state,
     is_appop_unsupported_output, is_valid_appop_package, parse_appop_mode, parse_boot_receivers,
@@ -30,6 +24,12 @@ use crate::engine::background::{
     verify_restriction_readback, AppOpMode, BackgroundOpStatus, BackgroundRestrictionMode,
     BackgroundRestrictionResult, BackgroundRestrictionState, RecentBackgroundApp,
     STRICT_BACKGROUND_OPS,
+};
+use crate::engine::maintenance::{
+    check_scoped_system_update_uninstall_support, find_reclaimable_system_updates,
+    has_data_app_path, kb_to_mb_1dp, mb_delta, parse_df_data_available_kb,
+    parse_foreground_packages, parse_mem_available_kb, parse_system_packages_with_paths,
+    select_trimmable_processes,
 };
 use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
 use crate::engine::{

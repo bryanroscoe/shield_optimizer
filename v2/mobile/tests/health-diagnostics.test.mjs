@@ -235,6 +235,10 @@ test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and updat
   await reclaimDialog.getByRole("button", { name: "Reclaim updates", exact: true }).click();
   await page.getByText("Reclaimed updates for 1 disabled app(s) (100.0 MB freed on /data).").first().waitFor();
   await page.getByText("Update removed; app remains disabled.").waitFor();
+  const reclaimArgs = await page.evaluate(
+    () => window.__DIAG_CALLS__.find((c) => c.command === "reclaim_disabled_system_updates")?.args,
+  );
+  assert.deepEqual(reclaimArgs?.packages, ["com.google.android.youtube.tv"]);
 
   // Buffering check verdict
   await page.getByRole("button", { name: "Run buffering check" }).click();

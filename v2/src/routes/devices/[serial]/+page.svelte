@@ -716,7 +716,8 @@
   async function reclaimUpdates() {
     if (disabledUpdates.length === 0) return;
     const context = capturePageContext();
-    const count = disabledUpdates.length;
+    const packages = disabledUpdates.map((u) => u.package);
+    const count = packages.length;
     const ok = await confirmAction(
       `Reclaim downloaded updates for ${count} disabled preinstalled app(s)?\n\n` +
         `Warning: downgrading an updated system app back to its factory version permanently deletes its saved app data (logins, settings, and downloads) and cannot be undone by re-enabling it.\n\n` +
@@ -727,11 +728,12 @@
     reclaimErr = null;
     reclaimResult = null;
     try {
-      const r = await api.reclaimDisabledSystemUpdates(context.serial, null);
+      const r = await api.reclaimDisabledSystemUpdates(context.serial, packages);
       if (!pageContextIsCurrent(context)) return;
       reclaimResult = r;
-      if (r.ok) {
-        disabledUpdates = [];
+      if (r.reclaimed_count > 0 || r.ok) {
+        const reclaimedSet = new Set(r.packages.filter((p) => p.ok).map((p) => p.package));
+        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
         await scanDisabledUpdates(true);
         refreshMeasurements();
         await loadHealth();

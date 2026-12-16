@@ -144,6 +144,14 @@ async function exercise(browser, base) {
     await reclaimCard.getByRole("button", { name: "Reclaim (2)" }).click();
     await reclaimCard.getByText("Reclaimed updates for 2 disabled app(s)", { exact: false }).waitFor();
     await reclaimCard.getByText("Update removed; app remains disabled.").first().waitFor();
+    const reclaimArgs = await page.evaluate(
+      () =>
+        window.__DIAG_CALLS__.find((c) => c.command === "reclaim_disabled_system_updates")?.args,
+    );
+    assert.deepEqual(reclaimArgs?.packages, [
+      "com.google.android.youtube.tv",
+      "com.nvidia.tegrazone3",
+    ]);
 
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
