@@ -114,14 +114,9 @@ impl AdbDriver for SimulatedAdb {
         let body = {
             let world = self.world.lock().expect("sim world lock");
             world
-                .pull_bytes(serial, remote)
+                .pull_bytes_limited(serial, remote, max_bytes)
                 .map_err(AdbError::Transport)?
         };
-        if body.len() as u64 > max_bytes {
-            return Err(AdbError::Transport(format!(
-                "remote file exceeds {max_bytes} byte limit"
-            )));
-        }
         std::fs::write(local, &body).map_err(AdbError::Io)
     }
 

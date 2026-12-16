@@ -1074,7 +1074,7 @@
         </div>
       {/if}
 
-      {#if wraith}
+      {#if isNotFireOs && wraith}
         <SetupWraithCard
           state={wraith.state}
           pkg={wraith.row.entry.package}

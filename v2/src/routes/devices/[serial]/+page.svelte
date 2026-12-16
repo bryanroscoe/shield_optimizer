@@ -3381,7 +3381,7 @@
               </li>
             {/each}
           </ul>
-          {#if setupHelper && setupHelperState}
+          {#if isNotFireOs && setupHelper && setupHelperState}
             <div
               class="callout setup-helper-callout"
               class:callout-warn={setupHelperState === "risk"}

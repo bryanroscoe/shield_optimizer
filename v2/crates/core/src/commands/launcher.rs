@@ -3243,6 +3243,27 @@ async fn enable_fire_os_launcher_with_catalog(
     };
 
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[0]);
+    let locked_props = DeviceProperties {
+        manufacturer: sections[5].trim().to_string(),
+        model: sections[6].trim().to_string(),
+        ..Default::default()
+    };
+    let locked_props_opt = (!locked_props.manufacturer.is_empty()
+        || !locked_props.model.is_empty())
+    .then_some(&locked_props);
+    let locked_installed_opt = (!installed_pkgs.is_empty()).then_some(installed_pkgs.as_slice());
+    let locked_evidence = fire_os_evidence(locked_props_opt, locked_installed_opt);
+    if locked_evidence != FireOsEvidence::FireOs {
+        diagnostics.push(format!("locked fire_os evidence -> {locked_evidence:?}"));
+        return fail(
+            "This TV no longer reported Fire OS before the change could run, so nothing was changed."
+                .to_string(),
+            None,
+            None,
+            Vec::new(),
+            diagnostics,
+        );
+    }
     if !installed_pkgs.iter().any(|p| p == package) {
         return fail(
             format!(
@@ -3256,7 +3277,21 @@ async fn enable_fire_os_launcher_with_catalog(
         );
     }
     let disabled_pkgs = crate::adb::parse_disabled_packages_output(&sections[1]);
-    let hardware_id = non_empty_trimmed(&sections[2]).or(probed_hw_id);
+    let hardware_id = non_empty_trimmed(&sections[2]);
+    let locked_lock_key = fire_os_lock_key(serial, hardware_id.as_deref());
+    if locked_lock_key != lock_key {
+        diagnostics.push(format!(
+            "hardware identity changed between verification ({lock_key}) and locked preflight ({locked_lock_key})"
+        ));
+        return fail(
+            "This TV's hardware identity changed before the change could run, so nothing was changed. Try again."
+                .to_string(),
+            None,
+            None,
+            Vec::new(),
+            diagnostics,
+        );
+    }
     let device = home_tracking::TrackedDevice {
         serial,
         hardware_id: hardware_id.as_deref(),
@@ -3888,6 +3923,20 @@ async fn disable_fire_os_launcher_with_catalog(
     let installed_pkgs = crate::adb::parse_installed_packages_output(&sections[0]);
     let disabled_pkgs = crate::adb::parse_disabled_packages_output(&sections[1]);
     let hardware_id = non_empty_trimmed(&sections[2]);
+    let locked_lock_key = fire_os_lock_key(serial, hardware_id.as_deref());
+    if locked_lock_key != lock_key {
+        diagnostics.push(format!(
+            "hardware identity changed between lock probe ({lock_key}) and undo preflight ({locked_lock_key})"
+        ));
+        return fail(
+            "This TV's hardware identity changed before undo could run, so nothing was changed. Try again."
+                .to_string(),
+            None,
+            None,
+            Vec::new(),
+            diagnostics,
+        );
+    }
     let device = home_tracking::TrackedDevice {
         serial,
         hardware_id: hardware_id.as_deref(),
@@ -7368,6 +7417,74 @@ mod tests {
         )
         .await
         .unwrap());
+    }
+
+    #[tokio::test]
+    async fn fire_os_enable_and_disable_reject_hardware_identity_change_before_mutation() {
+        // 1. Enable: hardware ID probe succeeds before APK verify, then changes/drops
+        //    on the locked preflight -> refused without touching accessibility settings.
+        let (state, _dir) = state_with_sim_faults(
+            sim_fire_tv("fire-swap:5555", true),
+            vec![shell_fault(HARDWARE_ID_READ, 1, 1)],
+        );
+        let res = enable_fire_os_launcher_with_catalog(
+            &state,
+            "fire-swap:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok, "{}", res.message);
+        assert!(
+            res.message.contains("hardware identity changed"),
+            "{}",
+            res.message
+        );
+        assert_eq!(
+            read_setting(&state, "fire-swap:5555", "enabled_accessibility_services").await,
+            "null"
+        );
+        assert_eq!(
+            read_setting(&state, "fire-swap:5555", "accessibility_enabled").await,
+            "null"
+        );
+
+        // 2. Disable: hardware ID changes/drops between lock probe and locked preflight.
+        let mut dev2 = sim_fire_tv("fire-swap-undo:5555", true);
+        dev2.settings.get_mut("secure").unwrap().insert(
+            "enabled_accessibility_services".into(),
+            PROJECTIVY_SVC.into(),
+        );
+        dev2.settings
+            .get_mut("secure")
+            .unwrap()
+            .insert("accessibility_enabled".into(), "1".into());
+        let (state2, _dir2) =
+            state_with_sim_faults(dev2, vec![shell_fault(HARDWARE_ID_READ, 1, 1)]);
+        let undo = disable_fire_os_launcher_with_catalog(
+            &state2,
+            "fire-swap-undo:5555",
+            PROJECTIVY_PKG,
+            test_catalog(),
+        )
+        .await
+        .unwrap();
+        assert!(!undo.ok, "{}", undo.message);
+        assert!(
+            undo.message.contains("hardware identity changed"),
+            "{}",
+            undo.message
+        );
+        assert_eq!(
+            read_setting(
+                &state2,
+                "fire-swap-undo:5555",
+                "enabled_accessibility_services"
+            )
+            .await,
+            PROJECTIVY_SVC
+        );
     }
 
     #[tokio::test]
