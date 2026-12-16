@@ -654,8 +654,10 @@ Starting state: Free (the account doesn't own `atvopt_pro`).
 1. Play Console → Internal testing → create release → upload the AAB.
 2. Check the pre-launch report; `minSdk` is 24 and `targetSdk` 36.
 3. Complete Data safety from the verified final artifact, actual data inventory and owner-approved
-   disclosures; see `DATA-INVENTORY.md`. Do not reuse preset LAN-only/no-backend/no-analytics
-   answers. Include user-initiated external navigation and review the resolved SDK graph.
+   disclosures; see `DATA-INVENTORY.md` and [Change the Data safety
+   declaration](#change-the-data-safety-declaration). Do not reuse preset
+   LAN-only/no-backend/no-analytics answers. Include user-initiated external navigation and review
+   the resolved SDK graph.
 4. Promote a build to production only after a real device has exercised it end to end; see
    [Production releases](#production-releases).
 
@@ -693,6 +695,40 @@ screenshots, add or re-check each one's alt text from `listing.json` in Play Con
 listing change goes through Google's review before the public page shows it. Like every commit,
 `listing publish` refuses while something else is in review
 ([While Google is reviewing a change](#while-google-is-reviewing-a-change)).
+
+## Change the Data safety declaration
+
+`v2/mobile/store-listing/data-safety.csv` is the whole Data safety declaration, in Play Console's
+own CSV format (one row per answer: question id, response id, value, answer requirement, label).
+`play-data-safety.py` checks it and sends it over the Play Developer API (`POST
+applications/com.atvoptimizer.mobile/dataSafety`), so no Play Console step is needed. Play
+replaces the whole declaration with the file, so it must hold every answer, not just the change.
+[`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §2.2a explains each answer and
+[`DATA-INVENTORY.md`](DATA-INVENTORY.md) is the source of truth for what the app sends.
+
+To change it, edit the value column of the rows that change (`true`, `false` or empty; take
+ids only from a Play Console export or the existing rows, never invent them), update §2.2a and
+`DATA-INVENTORY.md` in the same PR, then:
+
+```bash
+# Check only: validates the file and prints every answer; sends nothing.
+python3 v2/mobile/scripts/play-data-safety.py
+
+# Send it to Play.
+python3 v2/mobile/scripts/play-data-safety.py --apply \
+  --service-account ~/.config/atv-optimizer/play-service-account.json
+```
+
+The check refuses a file whose answers contradict each other: a usage answer for an undeclared
+data type, a declared type that is neither collected nor shared or has no required/optional
+answer, purposes that don't match collected or shared, more than one answer to a single-choice
+question, or "collects data" disagreeing with the declared types. CI runs the check
+(`mobile-release-preflight.yml`). After `--apply`, read the public page
+(<https://play.google.com/store/apps/datasafety?id=com.atvoptimizer.mobile>); it can lag. On
+2026-12-16 Play accepted the file with an empty response, the existing service account was
+enough, and nothing entered Google's review (a commit with `ERROR_IF_IN_REVIEW` right after
+succeeded), so `mobile-internal` pushes were not blocked. If a later change does go into review,
+see [While Google is reviewing a change](#while-google-is-reviewing-a-change).
 
 ## Testing-candidate gates
 

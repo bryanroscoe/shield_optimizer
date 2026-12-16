@@ -39,9 +39,11 @@ to ATV Optimizer (identifier `com.atvoptimizer.app`, Homebrew cask `atv-optimize
 completed on Internal testing and on the Closed track `alpha`, with its What's new, and it reaches
 testers once Google approves it. It adds the experimental screen view on Remote, the cellular-only
 setup warning, Pro before pairing, the one-sheet bug report and the opt-in upload of unreviewed
-preinstalled apps. Play's Data safety form must cover that upload (`v2/mobile/DATA-INVENTORY.md`);
-that is the owner's call in Play Console. #469 (direct-adb/mobile polish) missed it. #442 (repeated
-"Allow debugging?" prompts on a Shield) stays open: the root cause is unconfirmed.
+preinstalled apps. Play's Data safety declares that upload (Installed apps) and the bug report
+since 2026-12-16; the declaration is `v2/mobile/store-listing/data-safety.csv`, sent over the Play
+API with `v2/mobile/scripts/play-data-safety.py` (RELEASE.md "Change the Data safety declaration").
+#469 (direct-adb/mobile polish) missed it. #442 (repeated "Allow debugging?" prompts on a Shield)
+stays open: the root cause is unconfirmed.
 
 Shipped in 2.5.0 or live on the server side:
 
