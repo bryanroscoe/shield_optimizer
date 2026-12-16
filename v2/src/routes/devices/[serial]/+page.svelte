@@ -234,9 +234,14 @@
   // state. Guarding the lazy-load effect on `length === 0` instead re-fetches
   // forever when a list is legitimately empty (e.g. zero snapshots).
   let launchersLoaded = $state(false);
+  let launcherLoading = $state(false);
   let currentLauncher = $state<CurrentLauncher | null>(null);
   let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
   let isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  let isNotFireOs = $derived(fireOsStatus?.fire_os === "not_fire_os");
+  let isFireOsUnknown = $derived(
+    launchersLoaded && (fireOsStatus === null || fireOsStatus.fire_os === "unknown"),
+  );
   // Unread accessibility settings claim nothing: no launcher is current, and
   // only the free Turn off is offered.
   let fireOsReadable = $derived(fireOsStatus?.settings_readable === true);
@@ -245,7 +250,6 @@
   let stockDisableBlocked = $derived(!currentLauncher?.package);
   const STOCK_DISABLE_BLOCKED = "Disable is off until the TV reports its current Home app. Refresh to try again.";
   let channelDisabled = $state<boolean | null>(null);
-  let launcherLoading = $state(false);
   let launcherErr = $state<string | null>(null);
   let launcherActionBusy = $state<string | null>(null); // package id currently being acted on
   let launcherActionMessage = $state("");
@@ -1737,7 +1741,7 @@
     const tierWarning = destructiveWarning(device?.support);
     const question =
       `Turn on ${entry.name}'s accessibility service on this Fire TV?\n\n` +
-      `An accessibility service can see what's on the TV screen. ${entry.name} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.\n\n` +
+      `An accessibility service can see what's on the TV screen and respond to your remote's buttons. ${entry.name} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.\n\n` +
       `You can turn this off here at any time.`;
     if (
       !(await confirmAction(tierWarning ? `${question}\n\n${tierWarning}` : question)) ||
@@ -3095,6 +3099,14 @@
               <button class="callout-link" onclick={() => loadLauncher()}>Retry</button>
             </div>
           {/if}
+        {:else if isFireOsUnknown}
+          <div class="callout callout-warn launcher-fire-os-unknown" role="alert">
+            <Icon name="warning" size={16} />
+            <span>Couldn't check whether this TV runs Fire OS, so launcher switching is paused.</span>
+            <button class="callout-link" disabled={launcherLoading} onclick={() => loadLauncher()}>
+              {launcherLoading ? "Checking…" : "Retry"}
+            </button>
+          </div>
         {/if}
         {#if launchers.length === 0 && !launcherLoading}
           <p class="muted">No launchers loaded.</p>
@@ -3105,17 +3117,24 @@
           <ul class="launcher-list">
             {#each launchers as l}
               {@const isFireOsActive = isFireOs && fireOsReadable && fireOsStatus?.active_launcher === l.entry.package}
+              {@const isFireOsRegistered = isFireOs && (fireOsStatus?.registered_launchers ?? []).includes(l.entry.package)}
+              {@const isFireOsRestorePending = isFireOs && (fireOsStatus?.restore_pending_launchers ?? []).includes(l.entry.package)}
               {@const isCurrent = isFireOs
                 ? fireOsReadable && (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
-                : currentLauncher?.package === l.entry.package}
+                : isNotFireOs && currentLauncher?.package === l.entry.package}
               {@const busy = launcherActionBusy === l.entry.package}
-              {@const stockBlocked = !isFireOs && l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
+              {@const stockBlocked = isNotFireOs && l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
               <li class:is-current={isCurrent}>
                 <div class="launcher-ident">
                   <span class="launcher-icon" aria-hidden="true"><Icon name="home" size={18} /></span>
                   <div class="launcher-text">
                     <div class="launcher-name">{l.entry.name}</div>
                     <div class="muted small mono launcher-pkg">{l.entry.package}</div>
+                    {#if isFireOs && fireOsReadable && isFireOsRegistered && !isFireOsActive}
+                      <p class="small muted">Service registered · not active</p>
+                    {:else if isFireOs && fireOsReadable && isFireOsRestorePending}
+                      <p class="small muted">Accessibility is still on from an earlier enable</p>
+                    {/if}
                     {#if stockBlocked && !busy}
                       <p class="small launcher-blocked" id={`stock-blocked-${l.entry.package}`}>{STOCK_DISABLE_BLOCKED}</p>
                     {/if}
@@ -3155,7 +3174,100 @@
                         title="Fire OS keeps Amazon's launcher enabled; ATV Optimizer never disables or replaces it."
                       >Kept enabled</span>
                     {:else if l.entry.fire_os}
-                      {#if !l.installed}
+                      {#if !fireOsReadable}
+                        {#if isFireOsRegistered || l.installed}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => turnOffFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Remove only this launcher's accessibility service and leave other services as they are"
+                          >{busy ? "Turning off…" : "Turn off"}</button>
+                        {:else if isFireOsRestorePending}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => turnOffFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Finish restoring accessibility_enabled to off if nothing else needs it"
+                          >{busy ? "Finishing undo…" : "Finish undo"}</button>
+                        {/if}
+                        {#if !l.installed}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if isFireOsActive}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Remove only this launcher's accessibility service and leave other services as they are"
+                        >{busy ? "Turning off…" : "Turn off"}</button>
+                      {:else if isFireOsRegistered}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Remove this registered accessibility service"
+                        >{busy ? "Turning off…" : "Turn off"}</button>
+                        {#if l.installed}
+                          <button
+                            class="small-action"
+                            onclick={() => enableFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                          >{busy ? "Turning on…" : "Turn on"}</button>
+                        {:else}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if isFireOsRestorePending}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Finish restoring accessibility_enabled to off if nothing else needs it"
+                        >{busy ? "Finishing undo…" : "Finish undo"}</button>
+                        {#if l.installed}
+                          <button
+                            class="small-action"
+                            onclick={() => enableFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                          >{busy ? "Turning on…" : "Turn on"}</button>
+                        {:else}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if !l.installed}
                         <button
                           class="small-action subtle"
                           onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
@@ -3168,13 +3280,6 @@
                           disabled={launcherActionBusy !== null}
                           title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
                         >{busy ? "Installing…" : "Install APK…"}</button>
-                      {:else if isFireOsActive || !fireOsReadable}
-                        <button
-                          class="small-action subtle"
-                          onclick={() => turnOffFireOsLauncher(l.entry)}
-                          disabled={launcherActionBusy !== null}
-                          title="Remove only this launcher's accessibility service and leave other services as they are"
-                        >{busy ? "Turning off…" : "Turn off"}</button>
                       {:else}
                         {#if !l.enabled}
                           <button
@@ -3194,6 +3299,8 @@
                     {:else}
                       <span class="muted small">No Fire OS profile</span>
                     {/if}
+                  {:else if !isNotFireOs}
+                    <span class="muted small">{launcherLoading ? "Checking…" : "Retry check above"}</span>
                   {:else if !l.installed}
                     <button
                       class="small-action"
@@ -3247,7 +3354,7 @@
                       >Current default</span>
                     {/if}
                   {/if}
-                  {#if !isFireOs && l.entry.source_url}
+                  {#if isNotFireOs && l.entry.source_url}
                     <button
                       class="small-action subtle launcher-get"
                       onclick={() => openInBrowser(l.entry.source_url ?? "")}
@@ -3256,7 +3363,7 @@
                       aria-label="Open the developer's page for {l.entry.name} in your browser"
                     ><Icon name="open_in_new" size={14} /> <span>Source site</span></button>
                   {/if}
-                  {#if !isFireOs}
+                  {#if isNotFireOs}
                     {#each l.entry.other_sources ?? [] as url (url)}
                       {@const host = sourcePageHost(url)}
                       {#if host}
@@ -3274,7 +3381,7 @@
               </li>
             {/each}
           </ul>
-          {#if setupHelper && setupHelperState}
+          {#if isNotFireOs && setupHelper && setupHelperState}
             <div
               class="callout setup-helper-callout"
               class:callout-warn={setupHelperState === "risk"}
@@ -3323,7 +3430,7 @@
               {/if}
             </div>
           {/if}
-          {#if !isFireOs}
+          {#if isNotFireOs}
             <!-- The board also promises an automatic snapshot here. This app does
                  not take one, so the callout says what is true and points at the
                  tab that does it. -->
@@ -3344,7 +3451,9 @@
                 <span class="foot-label">Active launcher (accessibility)</span>
                 <span class="mono foot-value">
                   {fireOsReadable
-                    ? (fireOsStatus?.active_launcher ?? "Amazon TV Launcher (stock)")
+                    ? (fireOsStatus?.active_launcher
+                        ? (launchers.find((l) => l.entry.package === fireOsStatus?.active_launcher)?.entry.name ?? fireOsStatus.active_launcher)
+                        : "Amazon TV Launcher (stock)")
                     : "Couldn't read"}
                 </span>
               </div>
@@ -3376,7 +3485,7 @@
               </button>
             </div>
           {/if}
-          {#if !isFireOs}
+          {#if isNotFireOs}
           {@const pickedStock = launchers.some((l) => l.stock && l.entry.package === homePickerChoice)}
           {@const enabledStock = launchers.some((l) => l.stock && l.enabled)}
           {@const pickedIsHome = homePickerChoice !== "" && currentLauncher?.package === homePickerChoice}
@@ -3898,7 +4007,7 @@
       </div>
       <HelpDetails label="Snapshot contents">
         <p class="muted small snap-explainer">
-          A snapshot records which apps are disabled, which catalog apps weren't installed, your Home app and a set of display, audio, HDMI-CEC and screensaver settings. Restore disables any of those apps it finds enabled and restores settings. It never uninstalls, re-enables or reinstalls apps. Delete removes only the saved file from this computer.
+          A snapshot records which apps are disabled, which catalog apps weren't installed, your Home app and a set of display, audio, HDMI-CEC and screensaver settings. Restore disables any of those apps it finds enabled and restores settings. It never uninstalls, re-enables or reinstalls apps. Fire OS launcher accessibility settings aren't saved; turn them on again from Launcher after restoring. Delete removes only the saved file from this computer.
         </p>
       </HelpDetails>
       {#if saveResult}<p class="muted small">{saveResult}</p>{/if}
@@ -4210,6 +4319,7 @@
         tv={device.properties}
         onOpenLauncher={() => (activeTab = "launcher")}
         homeNow={currentLauncher?.package ?? null}
+        fireOsActiveLauncher={fireOsStatus?.active_launcher ?? null}
         launcherRows={launchers}
       />
     </div>

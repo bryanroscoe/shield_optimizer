@@ -87,12 +87,36 @@ pub async fn install_verified_launcher_apk(
     install_verified_launcher_apk_impl(state.inner(), &serial, &package, &apk_path).await
 }
 
+/// Remove stale `launcher-*.apk` / `installed-verify-*.apk` files left behind
+/// in `data_dir/sideload-staging` after an abnormal exit. Symlinks are never
+/// followed. Called once at desktop startup.
+pub fn clean_sideload_staging_at_startup(data_dir: &std::path::Path) -> usize {
+    let staging = data_dir.join("sideload-staging");
+    let Ok(entries) = std::fs::read_dir(&staging) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_name().to_str().is_some_and(|name| {
+                (name.starts_with("launcher-") || name.starts_with("installed-verify-"))
+                    && name.ends_with(".apk")
+            })
+        })
+        .filter(|entry| std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file()))
+        .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
+        .count()
+}
+
 pub async fn install_verified_launcher_apk_impl(
     state: &AppState,
     serial: &str,
     package: &str,
     apk_path: &str,
 ) -> Result<InstallApkResult, String> {
+    use atv_optimizer_core::commands::launcher::MAX_LAUNCHER_APK_BYTES;
+    use std::io::Read;
+
     let refused = |message: String| {
         Ok(InstallApkResult {
             ok: false,
@@ -109,6 +133,18 @@ pub async fn install_verified_launcher_apk_impl(
     let staging_dir = state.data_dir.join("sideload-staging");
     let verify_pkg = package.to_string();
     let staged = tokio::task::spawn_blocking(move || {
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the APK: {e}. Nothing was installed."))?;
+        let source_len = picked
+            .metadata()
+            .map_err(|e| format!("Couldn't read the APK metadata: {e}. Nothing was installed."))?
+            .len();
+        if source_len > MAX_LAUNCHER_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB launcher APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
         std::fs::create_dir_all(&staging_dir)
             .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
         let mut staged = tempfile::Builder::new()
@@ -116,10 +152,18 @@ pub async fn install_verified_launcher_apk_impl(
             .suffix(".apk")
             .tempfile_in(&staging_dir)
             .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
-        let mut picked = std::fs::File::open(&source)
-            .map_err(|e| format!("Couldn't read the APK: {e}. Nothing was installed."))?;
-        std::io::copy(&mut picked, staged.as_file_mut())
-            .and_then(|_| staged.as_file_mut().sync_all())
+        let mut limited = (&mut picked).take(MAX_LAUNCHER_APK_BYTES + 1);
+        let copied = std::io::copy(&mut limited, staged.as_file_mut())
+            .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
+        if copied > MAX_LAUNCHER_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB launcher APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        staged
+            .as_file_mut()
+            .sync_all()
             .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
         let verified = atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
             staged.path(),
@@ -729,5 +773,21 @@ mod tests {
         let staging = state.data_dir.join("sideload-staging");
         let left = std::fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0);
         assert_eq!(left, 0, "staged APK copy must be deleted");
+    }
+
+    #[test]
+    fn startup_cleanup_sweeps_stale_staging_apks_and_leaves_other_files_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let staging = temp.path().join("sideload-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("launcher-abc.apk"), b"stale").unwrap();
+        std::fs::write(staging.join("installed-verify-xyz.apk"), b"stale").unwrap();
+        std::fs::write(staging.join("keep-me.txt"), b"other").unwrap();
+
+        let removed = super::clean_sideload_staging_at_startup(temp.path());
+        assert_eq!(removed, 2);
+        assert!(!staging.join("launcher-abc.apk").exists());
+        assert!(!staging.join("installed-verify-xyz.apk").exists());
+        assert!(staging.join("keep-me.txt").exists());
     }
 }

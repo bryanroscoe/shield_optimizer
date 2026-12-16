@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-15",
+  "updated": "2026-12-16",
   "rules": [
     {
       "match": { "manufacturer": "NVIDIA", "model_prefix": "SHIELD" },
@@ -10,7 +10,7 @@
     {
       "match": { "manufacturer": "Amazon", "model_prefix": "AFT" },
       "tier": "not_supported",
-      "note": "Fire OS blocks some changes; launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware."
+      "note": "Fire OS blocks some changes, including disabling Amazon's launcher."
     },
     {
       "match": { "manufacturer": "Google", "model_prefix": "Google TV Streamer", "device": "kirkwood" },

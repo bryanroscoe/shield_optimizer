@@ -134,6 +134,10 @@ pub struct Device {
     pub texts: BTreeMap<String, String>,
     /// Device files `cat` can read (globs are matched against these).
     pub files: BTreeMap<String, String>,
+    /// Binary device files (for example, signed APKs under `/data/app/...`)
+    /// served by `adb pull` and `stat -c %s` in simulator tests.
+    #[serde(default, skip)]
+    pub binary_files: BTreeMap<String, Vec<u8>>,
     pub wm_size: (String, Option<String>),
     pub wm_density: (String, Option<String>),
     pub appops: BTreeMap<String, String>,
@@ -172,6 +176,7 @@ impl Device {
             home: HomeState::default(),
             texts: BTreeMap::new(),
             files: BTreeMap::new(),
+            binary_files: BTreeMap::new(),
             wm_size: ("1920x1080".into(), None),
             wm_density: ("320".into(), None),
             appops: BTreeMap::new(),
@@ -1238,7 +1243,16 @@ impl DeviceShell<'_> {
             "stat" if args.first().map(String::as_str) == Some("-c") => Out::ok(
                 args.iter()
                     .skip(2)
-                    .map(|p| format!("{}\n", 4_000_000 + p.len() as u64 * 131_072))
+                    .map(|p| {
+                        let size = self
+                            .dev
+                            .binary_files
+                            .get(p)
+                            .map(|b| b.len() as u64)
+                            .or_else(|| self.dev.files.get(p).map(|s| s.len() as u64))
+                            .unwrap_or_else(|| 4_000_000 + p.len() as u64 * 131_072);
+                        format!("{size}\n")
+                    })
                     .collect::<String>(),
             ),
             "id" => Out::ok("uid=2000(shell) gid=2000(shell)\n"),

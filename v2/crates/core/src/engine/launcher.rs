@@ -679,17 +679,48 @@ pub enum SystemAccessibilityUse {
     Unreadable(Vec<&'static str>),
 }
 
+/// Secure setting naming the accessibility shortcut's target service.
+/// When `accessibility_shortcut_enabled` is unset (`null`), AOSP's
+/// `AccessibilityShortcutController` treats the shortcut as enabled whenever
+/// a target service is configured here.
+pub const ACCESSIBILITY_SHORTCUT_TARGET_KEY: &str = "accessibility_shortcut_target_service";
+
 /// Pure: classify `readings`, aligned with [`SYSTEM_ACCESSIBILITY_FEATURES`]
-/// (`None` = the read failed). `1` is on, `0` or `null` is off, and anything
-/// else is unreadable. A feature that is on wins over one that is unreadable.
-pub fn system_accessibility_use(readings: &[Option<&str>]) -> SystemAccessibilityUse {
+/// (`None` = the read failed), together with `shortcut_target` (the reading of
+/// [`ACCESSIBILITY_SHORTCUT_TARGET_KEY`]).
+///
+/// For the five off-by-default features, `"1"` is on, `"0"` or `"null"` is
+/// off, and anything else (including empty output) is unreadable. For
+/// `accessibility_shortcut_enabled`, `"0"` is off, `"1"` is on, and `"null"`
+/// (unset, which AOSP defaults to on) is off only when `shortcut_target` reads
+/// `"null"` (no target service configured); a configured target counts as on
+/// and a failed/empty target read counts as unreadable. A feature that is on
+/// wins over one that is unreadable.
+pub fn system_accessibility_use(
+    readings: &[Option<&str>],
+    shortcut_target: Option<&str>,
+) -> SystemAccessibilityUse {
     let mut on = Vec::new();
     let mut unreadable = Vec::new();
-    for (i, (_, name)) in SYSTEM_ACCESSIBILITY_FEATURES.iter().enumerate() {
-        match readings.get(i).copied().flatten().map(str::trim) {
-            Some("1") => on.push(*name),
-            Some("0") | Some("null") => {}
-            _ => unreadable.push(*name),
+    for (i, (key, name)) in SYSTEM_ACCESSIBILITY_FEATURES.iter().enumerate() {
+        let reading = readings.get(i).copied().flatten().map(str::trim);
+        if *key == "accessibility_shortcut_enabled" {
+            match reading {
+                Some("1") => on.push(*name),
+                Some("0") => {}
+                Some("null") => match shortcut_target.map(str::trim) {
+                    Some("null") => {}
+                    Some(t) if !t.is_empty() => on.push(*name),
+                    _ => unreadable.push(*name),
+                },
+                _ => unreadable.push(*name),
+            }
+        } else {
+            match reading {
+                Some("1") => on.push(*name),
+                Some("0") | Some("null") => {}
+                _ => unreadable.push(*name),
+            }
         }
     }
     if !on.is_empty() {
@@ -701,13 +732,38 @@ pub fn system_accessibility_use(readings: &[Option<&str>]) -> SystemAccessibilit
     }
 }
 
+/// Catalog custom launchers whose pinned Fire OS accessibility component is
+/// currently registered in `enabled_services`, regardless of
+/// `accessibility_enabled` or whether the package is still installed/enabled.
+///
+/// Used so the UI always keeps free Turn off reachable for registered-but-
+/// inactive or residual (post-uninstall / disabled) registrations.
+pub fn registered_fire_os_launchers(
+    catalog: &LauncherCatalog,
+    enabled_services: &[String],
+) -> Vec<String> {
+    catalog
+        .custom
+        .iter()
+        .filter(|entry| {
+            entry.fire_os.as_ref().is_some_and(|fire_os| {
+                enabled_services
+                    .iter()
+                    .any(|s| components_match(s, &fire_os.accessibility_service))
+            })
+        })
+        .map(|entry| entry.package.clone())
+        .collect()
+}
+
 /// The catalog custom launcher currently active via Fire OS accessibility
 /// service, if any. Requires `accessibility_enabled == Some(true)`, the
-/// launcher package to be installed, and its exact configured component to be
-/// present in `enabled_services`.
+/// launcher package to be installed and enabled (not in `disabled_pkgs`), and
+/// its exact configured component to be present in `enabled_services`.
 pub fn active_fire_os_launcher(
     catalog: &LauncherCatalog,
     installed_pkgs: &[String],
+    disabled_pkgs: &[String],
     enabled_services: &[String],
     accessibility_enabled: Option<bool>,
 ) -> Option<String> {
@@ -722,6 +778,7 @@ pub fn active_fire_os_launcher(
                 return false;
             };
             installed_pkgs.iter().any(|p| p == &entry.package)
+                && !disabled_pkgs.iter().any(|p| p == &entry.package)
                 && enabled_services
                     .iter()
                     .any(|s| components_match(s, &fire_os.accessibility_service))
@@ -1444,14 +1501,32 @@ mod tests {
             Some("0"),
         ];
         assert_eq!(
-            system_accessibility_use(&off),
+            system_accessibility_use(&off, Some("null")),
             SystemAccessibilityUse::NoneOn
+        );
+
+        // Unset accessibility_shortcut_enabled ("null") defaults to on in AOSP:
+        // safe only when shortcut_target is also "null"; a configured target
+        // counts as On, and an unreadable target counts as Unreadable.
+        let mut unset_shortcut = off.clone();
+        unset_shortcut[5] = Some("null");
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, Some("null")),
+            SystemAccessibilityUse::NoneOn
+        );
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, Some(TALKBACK_SVC)),
+            SystemAccessibilityUse::On(vec!["the accessibility shortcut"])
+        );
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, None),
+            SystemAccessibilityUse::Unreadable(vec!["the accessibility shortcut"])
         );
 
         let mut magnified = off.clone();
         magnified[0] = Some("1\n");
         assert_eq!(
-            system_accessibility_use(&magnified),
+            system_accessibility_use(&magnified, Some("null")),
             SystemAccessibilityUse::On(vec!["magnification"])
         );
 
@@ -1459,7 +1534,7 @@ mod tests {
         unread[5] = None;
         unread[3] = Some("");
         assert_eq!(
-            system_accessibility_use(&unread),
+            system_accessibility_use(&unread, Some("null")),
             SystemAccessibilityUse::Unreadable(vec![
                 "high-contrast text",
                 "the accessibility shortcut"
@@ -1470,11 +1545,11 @@ mod tests {
         let mut mixed = unread.clone();
         mixed[4] = Some("1");
         assert_eq!(
-            system_accessibility_use(&mixed),
+            system_accessibility_use(&mixed, Some("null")),
             SystemAccessibilityUse::On(vec!["captions"])
         );
         assert_eq!(
-            system_accessibility_use(&[]),
+            system_accessibility_use(&[], None),
             SystemAccessibilityUse::Unreadable(
                 SYSTEM_ACCESSIBILITY_FEATURES
                     .iter()
@@ -1485,7 +1560,7 @@ mod tests {
     }
 
     #[test]
-    fn active_fire_os_launcher_requires_enabled_installed_and_component() {
+    fn active_and_registered_fire_os_launcher_distinguish_enabled_disabled_and_inactive() {
         let mut cat = catalog();
         cat.custom[0].fire_os = Some(FireOsLauncherConfig {
             accessibility_service: PROJECTIVY_SVC.to_string(),
@@ -1496,22 +1571,35 @@ mod tests {
         let services = vec![PROJECTIVY_SVC_SHORT.to_string()];
 
         assert_eq!(
-            active_fire_os_launcher(&cat, &installed, &services, Some(true)).as_deref(),
+            active_fire_os_launcher(&cat, &installed, &[], &services, Some(true)).as_deref(),
             Some("com.spocky.projengmenu")
         );
-        // accessibility_enabled=0 or unknown -> not active.
         assert_eq!(
-            active_fire_os_launcher(&cat, &installed, &services, Some(false)),
+            registered_fire_os_launchers(&cat, &services),
+            vec!["com.spocky.projengmenu".to_string()]
+        );
+        // Disabled package -> not active, but still reported as registered so undo works.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &installed, &services, Some(true)),
+            None
+        );
+        // accessibility_enabled=0 or unknown -> not active, still registered.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &[], &services, Some(false)),
             None
         );
         assert_eq!(
-            active_fire_os_launcher(&cat, &installed, &services, None),
+            active_fire_os_launcher(&cat, &installed, &[], &services, None),
             None
         );
-        // Not installed -> not active even if stale service string remains.
+        // Not installed -> not active, but registered_fire_os_launchers still exposes cleanup.
         assert_eq!(
-            active_fire_os_launcher(&cat, &[], &services, Some(true)),
+            active_fire_os_launcher(&cat, &[], &[], &services, Some(true)),
             None
+        );
+        assert_eq!(
+            registered_fire_os_launchers(&cat, &services),
+            vec!["com.spocky.projengmenu".to_string()]
         );
     }
 }

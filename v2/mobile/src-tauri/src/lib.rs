@@ -253,6 +253,17 @@ pub fn run() {
                     tracing::info!(?reclaimed, "removed interrupted transfers");
                 }
             }
+            // Sweep any abandoned installed-APK verification temp copies from a
+            // previous crashed run so they cannot linger in app-private storage.
+            let verify_staging = data_dir.join("sideload-staging");
+            if let Ok(entries) = std::fs::read_dir(&verify_staging) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
             // Share copies a file into the cache; drop copies left from an earlier run.
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 export_commands::prune_at_startup(&cache_dir);

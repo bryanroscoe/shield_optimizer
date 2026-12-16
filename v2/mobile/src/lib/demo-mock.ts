@@ -203,15 +203,23 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
         : { status: "saved", name: "tv-screenshot-2026-11-08_12-00-00.png" };
     // The file picker is Android's own UI; the demo answers as if these were picked.
     case "import_pick":
-      return args.purpose === "apk"
+      return args.purpose === "launcher_apk"
         ? {
             status: "picked",
-            batch: "import-demo-apk",
+            batch: "import-demo-launcher-apk",
             files: [
-              { name: "SmartTube_stable_arm64-v8a.apk", size_bytes: 29_884_416 },
+              { name: "ProjectivyLauncher-4.74-c101-xda-release.apk", size_bytes: 11_534_336 },
             ],
           }
-        : { status: "picked", batch: "import-demo-upload", files: [{ name: "holiday-video.mp4", size_bytes: 148_242_432 }] };
+        : args.purpose === "apk"
+          ? {
+              status: "picked",
+              batch: "import-demo-apk",
+              files: [
+                { name: "SmartTube_stable_arm64-v8a.apk", size_bytes: 29_884_416 },
+              ],
+            }
+          : { status: "picked", batch: "import-demo-upload", files: [{ name: "holiday-video.mp4", size_bytes: 148_242_432 }] };
     case "discard_import":
       return null;
     case "upload_conflicts":

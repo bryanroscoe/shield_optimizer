@@ -392,6 +392,7 @@ pub fn run() {
     let migration = rename::migrate_host();
     let data_dir = migration.data_dir.clone();
     rename::set_session_data_dir(data_dir.clone());
+    let _ = sideload::clean_sideload_staging_at_startup(&data_dir);
 
     // stdout *and* a rolling daily file under the data dir. A packaged app has
     // nowhere for stdout to go, so the file is the only copy that survives on

@@ -1,4 +1,4 @@
-// The Remote's Apps key on the phone: a sheet of the TV's launchable apps by
+// The Remote's Open app sheet on the phone: a sheet of the TV's launchable apps by
 // name, Open through the Remote's queue, and up to three pinned shortcuts on
 // the remote, filed under the TV's hardware id (never its address).
 // SIMULATED: demo fixtures, no phone or TV. The phone app has one (dark) theme.

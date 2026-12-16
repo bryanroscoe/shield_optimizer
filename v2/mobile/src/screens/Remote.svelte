@@ -308,7 +308,7 @@
     });
   }
 
-  // The Apps key: the TV's launchable apps by name, and up to three pinned
+  // The Open app sheet: the TV's launchable apps by name, and up to three pinned
   // shortcuts filed under the TV's hardware id (never its address).
   const hardwareId = $derived(session.connectedDevice?.properties?.serial_number ?? null);
   let appsOpen = $state(false);

@@ -151,6 +151,10 @@ struct PlanReads {
     home_handlers: Option<Vec<String>>,
     /// Read only when the plan still disables something; unknown otherwise.
     roles: crate::engine::ActiveRoles,
+    /// True when the target TV positively reported Fire OS (either `AFT*` model
+    /// or `com.amazon.tv.launcher` installed). Snapshots never run Android's
+    /// HOME switch ladder on Fire OS or touch accessibility settings.
+    is_fire_os: bool,
 }
 
 async fn plan_for(
@@ -162,7 +166,11 @@ async fn plan_for(
     let reads = restore_reads(adb.as_ref(), serial).await?;
     // This TV's type alone: another connected TV's failed read must not
     // block or change this plan.
-    let device_type = crate::commands::devices::device_type_for(adb.as_ref(), serial).await?;
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let is_fire_os =
+        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
+            == crate::engine::FireOsEvidence::FireOs;
     let current_settings = current_settings_map(adb.as_ref(), serial).await?;
     let current_launcher = read_current_home(adb.as_ref(), serial)
         .await
@@ -178,6 +186,7 @@ async fn plan_for(
         home_handlers: reads.home_handlers.as_deref(),
         launchers: launchers(),
         catalog: &catalog,
+        target_is_fire_os: is_fire_os,
     };
     let no_roles = crate::engine::ActiveRoles::default();
     let plan = compute_apply_plan_with_roles(snap, &inputs, &no_roles);
@@ -197,6 +206,7 @@ async fn plan_for(
         PlanReads {
             home_handlers: reads.home_handlers,
             roles,
+            is_fire_os,
         },
     ))
 }
@@ -672,10 +682,17 @@ async fn apply_snapshot_impl(
     let catalog = launchers();
 
     // 1. Home first, while nothing is disabled yet. `None` skips the whole
-    // switch ladder.
+    // switch ladder. Fire OS keeps Amazon's launcher as HOME and uses an
+    // explicitly consented accessibility service instead, so snapshot restore
+    // skips ordinary HOME switching on confirmed Fire OS targets.
     let mut launcher_set = false;
     let mut launcher_message = None;
-    if let Some(launcher) = &plan.launcher_to_set {
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        launcher_message = Some(format!(
+            "Skipped Home switch to {launcher} on Fire OS — accessibility launcher settings aren't \
+             stored in snapshots; turn your launcher on in Launcher."
+        ));
+    } else if let Some(launcher) = &plan.launcher_to_set {
         (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
     } else if let Some(launcher) = &plan.launcher_disabled {
         launcher_message = Some(format!(
@@ -726,13 +743,15 @@ async fn apply_snapshot_impl(
 
     // An enabled stock launcher overrides the polite setters (Shield, Google
     // TV), so with it now off they can finish the switch.
-    if let Some(launcher) = &plan.launcher_to_set {
-        let stock_may_be_off = packages_disabled
-            .iter()
-            .chain(&outcome.unconfirmed)
-            .any(|p| catalog.is_stock(p));
-        if !launcher_set && stock_may_be_off {
-            (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
+    if !reads.is_fire_os {
+        if let Some(launcher) = &plan.launcher_to_set {
+            let stock_may_be_off = packages_disabled
+                .iter()
+                .chain(&outcome.unconfirmed)
+                .any(|p| catalog.is_stock(p));
+            if !launcher_set && stock_may_be_off {
+                (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
+            }
         }
     }
 
@@ -885,6 +904,9 @@ fn real_failures(packages_failed: &[String], kept: &[String]) -> usize {
 fn launcher_outcome(plan: &SnapshotApplyPlan, launcher_set: bool) -> String {
     if launcher_set {
         return "set".to_string();
+    }
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        return format!("skipped ({launcher} not set — configure Fire OS launchers in Launcher)");
     }
     if let Some(launcher) = &plan.launcher_to_set {
         return format!("failed ({launcher} wasn't set as Home)");
@@ -1271,6 +1293,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,
@@ -1327,6 +1350,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,
@@ -1781,6 +1805,7 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: not_installed.map(str::to_string),
             launcher_disabled: disabled.map(str::to_string),
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
             packages_protected: vec![],
             cross_device_warning: None,

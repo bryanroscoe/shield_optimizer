@@ -39,6 +39,9 @@ function homeSafety(plan: SnapshotApplyPlan): Required<HomeSafety> {
 /// only inside the collapsed list. Null when Home will be set or already matches.
 export function launcherSkipNote(plan: SnapshotApplyPlan): string | null {
   if (plan.launcher_to_set) return null;
+  if (plan.launcher_skipped_fire_os) {
+    return `Fire OS keeps Amazon's launcher as Home, so ${plan.launcher_skipped_fire_os} won't be set here. Turn it on in Launcher after restoring.`;
+  }
   if (plan.launcher_not_installed) return `${plan.launcher_not_installed} isn't installed on this TV.`;
   const disabled = homeSafety(plan).launcher_disabled;
   if (disabled) {
@@ -90,7 +93,14 @@ export function previewRows(plan: SnapshotApplyPlan, snapshotLauncher: string | 
     });
   }
 
-  if (plan.launcher_not_installed) {
+  if (plan.launcher_skipped_fire_os) {
+    unchanged.push({
+      item: "Home app",
+      now: currentLauncher,
+      result: `${plan.launcher_skipped_fire_os} skipped on Fire OS; set up in Launcher`,
+      kind: "launcher",
+    });
+  } else if (plan.launcher_not_installed) {
     unchanged.push({
       item: "Home app",
       now: currentLauncher,

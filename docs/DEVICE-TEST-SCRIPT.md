@@ -210,6 +210,19 @@ Built-in unless a step says otherwise.
 The mobile app's own open physical gates (saved-TV reconnect #93, the restart report #105, code
 pairing, fast-remote Phase 4) are tracked in GitHub issue [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460).
 
+## Fire OS acceptance checks (F1–F6, required before moving Fire TV off Not supported)
+
+Run on a real Fire TV Stick/Cube/Edition (Fire OS 7/8) on both desktop and Android before updating `device-support.json` or claiming hardware support.
+
+| Step | Action | Expected |
+|------|--------|----------|
+| F1 | Connect to a Fire TV and open the Launcher tab | Fire OS mode activates automatically: Amazon's launcher stays enabled and untouched; Play Store install, Set as default, Disable stock and Advanced takeover are hidden; Projectivy shows Get official APK + Install APK (or Turn on if already installed) |
+| F2 | Download an official Projectivy release APK and pick it with **Install APK**; also test picking a mismatched/repackaged APK | The official APK passes signature + package verification and installs over ADB; the mismatched APK is refused before ADB transfer and leaves the TV untouched |
+| F3 | Click **Turn on** on Projectivy, read the consent dialog, and confirm; then press Home on the TV remote | On Android mobile Free builds, the Pro paywall opens before the consent dialog. Confirming verifies the installed APK on the TV, enables only Projectivy's accessibility service (preserving any existing services), reads back active, and pressing Home opens Projectivy |
+| F4 | Open Optimize after F3 and run a no-op / preview; also save and preview-restore a Snapshot | Optimize does not claim "Still on Amazon's home screen" while Projectivy is active; Snapshot preview/apply never writes accessibility settings and skips Android Home switching on the Fire TV |
+| F5 | Simulate or observe a registered-but-inactive service (`accessibility_enabled 0` while Projectivy stays in `enabled_accessibility_services`), then click **Turn off** | Both apps show "Service registered · not active" and keep a free **Turn off** button; clicking **Turn off** removes only Projectivy's component cleanly |
+| F6 | Turn Projectivy on again (F3) with no other accessibility services/features enabled, then click **Turn off**; repeat with another accessibility service (or magnification/captions) enabled | With nothing else using accessibility and a verified hardware ID, Turn off removes Projectivy and restores `accessibility_enabled 0`; with another service or system accessibility feature enabled, Turn off removes only Projectivy and leaves `accessibility_enabled 1` untouched |
+
 ## Teardown
 
 When finished testing, turn **Network debugging** or **Wireless debugging** back off on any TV that

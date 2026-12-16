@@ -1,4 +1,4 @@
-// The Remote's Apps key: the TV's launchable apps by name, opened through the
+// The Remote's Open app picker: the TV's launchable apps by name, opened through the
 // Remote's session order, and up to three pinned shortcuts filed under the
 // TV's hardware id (never its address).
 //

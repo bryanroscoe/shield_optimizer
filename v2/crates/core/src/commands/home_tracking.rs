@@ -162,10 +162,12 @@ pub async fn record(data_dir: &Path, device: TrackedDevice<'_>, package: &str) {
 /// undo restores `accessibility_enabled` to `0` only if we turned it on (and
 /// nothing else needs it).
 ///
-/// Follows the repo-wide identity rule: persisted to disk only under a
-/// verified hardware id (`hw:<id>`). When a TV's hardware id cannot be read,
-/// the flag is kept in memory for this session only (scoped by data_dir +
-/// transport serial) and never persisted under an IP address.
+/// Strictly follows the repo-wide identity rule: persisted and queried ONLY
+/// under a verified hardware id (`hw:<id>`). When a TV's hardware id cannot be
+/// verified, nothing is recorded or recalled by transport address/IP (so
+/// another TV later answering at the same address can never inherit an undo
+/// record); undo still removes the launcher component and preserves the global
+/// `accessibility_enabled` switch.
 fn fire_os_a11y_path(data_dir: &Path) -> PathBuf {
     data_dir.join("fire-os-accessibility.json")
 }
@@ -175,139 +177,149 @@ fn fire_os_a11y_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-type SessionA11yMap = BTreeMap<(PathBuf, String), Vec<String>>;
-
-fn fire_os_a11y_session_map() -> &'static std::sync::Mutex<SessionA11yMap> {
-    static MAP: std::sync::OnceLock<std::sync::Mutex<SessionA11yMap>> = std::sync::OnceLock::new();
-    MAP.get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
-}
-
-async fn load_fire_os_a11y_map(data_dir: &Path) -> TrackingMap {
+async fn load_fire_os_a11y_map(data_dir: &Path) -> Result<TrackingMap, String> {
     let path = fire_os_a11y_path(data_dir);
     match tokio::fs::read_to_string(&path).await {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-            warn!(path = %path.display(), error = %e, "fire-os accessibility file unreadable; starting fresh");
-            TrackingMap::new()
+        Ok(text) => serde_json::from_str(&text).map_err(|e| {
+            format!(
+                "fire-os accessibility tracking file ({}) is unreadable: {e}",
+                path.display()
+            )
         }),
-        Err(_) => TrackingMap::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(TrackingMap::new()),
+        Err(e) => Err(format!(
+            "couldn't read fire-os accessibility tracking file ({}): {e}",
+            path.display()
+        )),
     }
 }
 
-async fn save_fire_os_a11y_map(data_dir: &Path, map: &TrackingMap) {
+async fn save_fire_os_a11y_map(data_dir: &Path, map: &TrackingMap) -> Result<(), String> {
     let path = fire_os_a11y_path(data_dir);
-    let _ = tokio::fs::create_dir_all(data_dir).await;
-    let text = match serde_json::to_string_pretty(map) {
-        Ok(t) => t,
-        Err(e) => {
-            warn!(error = %e, "could not serialize fire-os accessibility map");
-            return;
-        }
-    };
+    tokio::fs::create_dir_all(data_dir)
+        .await
+        .map_err(|e| format!("couldn't prepare tracking directory: {e}"))?;
+    let text = serde_json::to_string_pretty(map)
+        .map_err(|e| format!("couldn't serialize fire-os accessibility map: {e}"))?;
     let dir = data_dir.to_path_buf();
-    let written = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         use std::io::Write;
         let mut temporary = tempfile::NamedTempFile::new_in(&dir)?;
         temporary.write_all(text.as_bytes())?;
+        temporary.as_file().sync_all()?;
         temporary.persist(&path).map(drop).map_err(|e| e.error)
     })
-    .await;
-    match written {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => warn!(error = %e, "could not write fire-os accessibility file"),
-        Err(e) => warn!(error = %e, "could not write fire-os accessibility file"),
-    }
+    .await
+    .map_err(|e| format!("couldn't write fire-os accessibility file: {e}"))?
+    .map_err(|e| format!("couldn't write fire-os accessibility file: {e}"))
 }
 
 /// Record that we turned `accessibility_enabled` from off to `1` for
 /// `component` on `device`.
+///
+/// Returns `Ok(true)` when recorded under a verified hardware id, `Ok(false)`
+/// when the TV has no verified hardware id (so nothing is stored), or `Err`
+/// when reading/writing the tracking file failed (callers should refuse before
+/// mutating `accessibility_enabled` rather than silently losing undo state or
+/// clobbering other TVs' entries).
 pub async fn record_fire_os_accessibility_turned_on(
     data_dir: &Path,
     device: TrackedDevice<'_>,
     component: &str,
-) {
-    if let Some(id) = device.verified_id() {
-        let key = format!("hw:{id}");
-        let _guard = fire_os_a11y_lock().lock().await;
-        let mut map = load_fire_os_a11y_map(data_dir).await;
-        let list = map.entry(key).or_default();
-        if !list
-            .iter()
-            .any(|c| crate::engine::components_match(c, component))
-        {
-            list.push(component.to_string());
-            save_fire_os_a11y_map(data_dir, &map).await;
-        }
-    } else if let Ok(mut session) = fire_os_a11y_session_map().lock() {
-        let list = session
-            .entry((data_dir.to_path_buf(), device.serial.to_string()))
-            .or_default();
-        if !list
-            .iter()
-            .any(|c| crate::engine::components_match(c, component))
-        {
-            list.push(component.to_string());
-        }
+) -> Result<bool, String> {
+    let Some(id) = device.verified_id() else {
+        return Ok(false);
+    };
+    let key = format!("hw:{id}");
+    let _guard = fire_os_a11y_lock().lock().await;
+    let mut map = load_fire_os_a11y_map(data_dir).await?;
+    let list = map.entry(key).or_default();
+    if !list
+        .iter()
+        .any(|c| crate::engine::components_match(c, component))
+    {
+        list.push(component.to_string());
+        save_fire_os_a11y_map(data_dir, &map).await?;
     }
+    Ok(true)
 }
 
 /// True if we recorded turning `accessibility_enabled` on for `component` on
-/// `device`.
+/// this verified `device`. Returns `Ok(false)` when `device` has no verified
+/// hardware id.
 pub async fn did_we_turn_on_fire_os_accessibility(
     data_dir: &Path,
     device: TrackedDevice<'_>,
     component: &str,
-) -> bool {
-    if let Some(id) = device.verified_id() {
-        let key = format!("hw:{id}");
-        let _guard = fire_os_a11y_lock().lock().await;
-        let map = load_fire_os_a11y_map(data_dir).await;
-        map.get(&key).is_some_and(|list| {
-            list.iter()
-                .any(|c| crate::engine::components_match(c, component))
-        })
-    } else if let Ok(session) = fire_os_a11y_session_map().lock() {
-        session
-            .get(&(data_dir.to_path_buf(), device.serial.to_string()))
-            .is_some_and(|list| {
+) -> Result<bool, String> {
+    let Some(id) = device.verified_id() else {
+        return Ok(false);
+    };
+    let key = format!("hw:{id}");
+    let _guard = fire_os_a11y_lock().lock().await;
+    let map = load_fire_os_a11y_map(data_dir).await?;
+    Ok(map.get(&key).is_some_and(|list| {
+        list.iter()
+            .any(|c| crate::engine::components_match(c, component))
+    }))
+}
+
+/// Catalog launcher packages on this verified `device` for which we recorded
+/// turning `accessibility_enabled` on. Used so the UI can keep a free
+/// "Finish undo" button visible when the component was removed (for example,
+/// during a partial rollback) but `accessibility_enabled` is still `1`.
+pub async fn recorded_fire_os_accessibility_launchers(
+    data_dir: &Path,
+    device: TrackedDevice<'_>,
+    catalog: &crate::engine::LauncherCatalog,
+) -> Result<Vec<String>, String> {
+    let Some(id) = device.verified_id() else {
+        return Ok(Vec::new());
+    };
+    let key = format!("hw:{id}");
+    let _guard = fire_os_a11y_lock().lock().await;
+    let map = load_fire_os_a11y_map(data_dir).await?;
+    let Some(list) = map.get(&key) else {
+        return Ok(Vec::new());
+    };
+    Ok(catalog
+        .custom
+        .iter()
+        .filter(|entry| {
+            entry.fire_os.as_ref().is_some_and(|fire_os| {
                 list.iter()
-                    .any(|c| crate::engine::components_match(c, component))
+                    .any(|c| crate::engine::components_match(c, &fire_os.accessibility_service))
             })
-    } else {
-        false
-    }
+        })
+        .map(|entry| entry.package.clone())
+        .collect())
 }
 
 /// Clear the record that we turned `accessibility_enabled` on for `component`
-/// on `device`.
+/// on this verified `device`.
 pub async fn clear_fire_os_accessibility_turned_on(
     data_dir: &Path,
     device: TrackedDevice<'_>,
     component: &str,
-) {
-    if let Some(id) = device.verified_id() {
-        let key = format!("hw:{id}");
-        let _guard = fire_os_a11y_lock().lock().await;
-        let mut map = load_fire_os_a11y_map(data_dir).await;
-        if let Some(list) = map.get_mut(&key) {
-            let before = list.len();
-            list.retain(|c| !crate::engine::components_match(c, component));
-            let changed = list.len() != before;
-            if list.is_empty() {
-                map.remove(&key);
-            }
-            if changed {
-                save_fire_os_a11y_map(data_dir, &map).await;
-            }
+) -> Result<(), String> {
+    let Some(id) = device.verified_id() else {
+        return Ok(());
+    };
+    let key = format!("hw:{id}");
+    let _guard = fire_os_a11y_lock().lock().await;
+    let mut map = load_fire_os_a11y_map(data_dir).await?;
+    if let Some(list) = map.get_mut(&key) {
+        let before = list.len();
+        list.retain(|c| !crate::engine::components_match(c, component));
+        let changed = list.len() != before;
+        if list.is_empty() {
+            map.remove(&key);
         }
-    } else if let Ok(mut session) = fire_os_a11y_session_map().lock() {
-        let key = (data_dir.to_path_buf(), device.serial.to_string());
-        if let Some(list) = session.get_mut(&key) {
-            list.retain(|c| !crate::engine::components_match(c, component));
-            if list.is_empty() {
-                session.remove(&key);
-            }
+        if changed {
+            save_fire_os_a11y_map(data_dir, &map).await?;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -430,35 +442,85 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fire_os_accessibility_tracking_keys_on_hardware_id_and_never_persists_ip() {
+    async fn fire_os_accessibility_tracking_requires_verified_hardware_id_and_surfaces_corrupt_files(
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let comp =
             "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService";
 
         // Verified hardware id persists across IP changes and doesn't leak to another TV.
-        record_fire_os_accessibility_turned_on(dir.path(), tv("10.0.0.5:5555", "FIRE-A"), comp)
-            .await;
-        assert!(
-            did_we_turn_on_fire_os_accessibility(dir.path(), tv("10.0.0.9:5555", "FIRE-A"), comp)
+        assert_eq!(
+            record_fire_os_accessibility_turned_on(dir.path(), tv("10.0.0.5:5555", "FIRE-A"), comp)
                 .await
+                .unwrap(),
+            true
         );
-        assert!(
-            !did_we_turn_on_fire_os_accessibility(dir.path(), tv("10.0.0.5:5555", "FIRE-B"), comp)
-                .await
-        );
+        assert!(did_we_turn_on_fire_os_accessibility(
+            dir.path(),
+            tv("10.0.0.9:5555", "FIRE-A"),
+            comp
+        )
+        .await
+        .unwrap());
+        assert!(!did_we_turn_on_fire_os_accessibility(
+            dir.path(),
+            tv("10.0.0.5:5555", "FIRE-B"),
+            comp
+        )
+        .await
+        .unwrap());
         clear_fire_os_accessibility_turned_on(dir.path(), tv("10.0.0.9:5555", "FIRE-A"), comp)
-            .await;
-        assert!(
-            !did_we_turn_on_fire_os_accessibility(dir.path(), tv("10.0.0.9:5555", "FIRE-A"), comp)
-                .await
-        );
+            .await
+            .unwrap();
+        assert!(!did_we_turn_on_fire_os_accessibility(
+            dir.path(),
+            tv("10.0.0.9:5555", "FIRE-A"),
+            comp
+        )
+        .await
+        .unwrap());
 
-        // Unreadable hardware id stays in-memory only; never written to disk under an IP.
-        record_fire_os_accessibility_turned_on(dir.path(), at("10.0.0.7:5555"), comp).await;
-        assert!(did_we_turn_on_fire_os_accessibility(dir.path(), at("10.0.0.7:5555"), comp).await);
-        let disk_map = load_fire_os_a11y_map(dir.path()).await;
+        // Unreadable hardware id is NEVER recorded or recalled by IP/transport serial
+        // (another TV taking the same IP must never inherit an undo record).
+        assert_eq!(
+            record_fire_os_accessibility_turned_on(dir.path(), at("10.0.0.7:5555"), comp)
+                .await
+                .unwrap(),
+            false
+        );
+        assert!(
+            !did_we_turn_on_fire_os_accessibility(dir.path(), at("10.0.0.7:5555"), comp)
+                .await
+                .unwrap()
+        );
+        let disk_map = load_fire_os_a11y_map(dir.path()).await.unwrap();
         assert!(!disk_map.contains_key("10.0.0.7:5555"));
-        clear_fire_os_accessibility_turned_on(dir.path(), at("10.0.0.7:5555"), comp).await;
-        assert!(!did_we_turn_on_fire_os_accessibility(dir.path(), at("10.0.0.7:5555"), comp).await);
+
+        // Corrupt tracking file returns Err instead of silently clobbering other TVs' records.
+        let corrupt = "{not valid json";
+        tokio::fs::write(fire_os_a11y_path(dir.path()), corrupt)
+            .await
+            .unwrap();
+        assert!(record_fire_os_accessibility_turned_on(
+            dir.path(),
+            tv("10.0.0.5:5555", "FIRE-A"),
+            comp
+        )
+        .await
+        .is_err());
+        assert!(did_we_turn_on_fire_os_accessibility(
+            dir.path(),
+            tv("10.0.0.5:5555", "FIRE-A"),
+            comp
+        )
+        .await
+        .is_err());
+        // Original corrupt file wasn't overwritten.
+        assert_eq!(
+            tokio::fs::read_to_string(fire_os_a11y_path(dir.path()))
+                .await
+                .unwrap(),
+            corrupt
+        );
     }
 }

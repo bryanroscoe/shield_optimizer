@@ -10,7 +10,7 @@
   import { runConfirmation, type RunConfirmSection } from "$lib/run-confirmation";
   import { destructiveWarning, type SupportInfo } from "../../../shared/support";
   import { recordAction } from "../../../shared/telemetry";
-  import { dismissHomeOffer, homeOfferDismissed, onStockHome, type HomeRow } from "../../../shared/home-screen-offer";
+  import { dismissHomeOffer, homeOfferDismissed, onStockHome, resolveHomeOffer, type HomeRow } from "../../../shared/home-screen-offer";
   import type {
     DeviceType,
     OptimizeMode,
@@ -67,6 +67,7 @@
     tv = null,
     onOpenLauncher = null,
     homeNow = null,
+    fireOsActiveLauncher = null,
     launcherRows = null,
   }: {
     serial: string;
@@ -102,6 +103,7 @@
     /// The page's latest read of the Home app and the launcher list, from the
     /// Launcher tab. A newer read that isn't stock takes the offer back.
     homeNow?: string | null;
+    fireOsActiveLauncher?: string | null;
     launcherRows?: HomeRow[] | null;
   } = $props();
 
@@ -136,6 +138,7 @@
   /// quiet link to the Launcher tab. Dismissing it is remembered by hardware
   /// id; a TV without one keeps it hidden until the page closes.
   let homeOffer = $state(false);
+  let homeOfferFireOs = $state(false);
   let homeOfferHidden = $state(false);
   let homeOfferRequest = 0;
   /// What each package was last changed to under the loaded plan. The plan is
@@ -789,6 +792,7 @@
     snapshotResult = null;
     homeOfferRequest++;
     homeOffer = false;
+    homeOfferFireOs = false;
   }
 
   function homeOfferWasDismissed(id: string | null): boolean {
@@ -802,6 +806,7 @@
   async function checkHomeOffer(context: Context) {
     const request = ++homeOfferRequest;
     homeOffer = false;
+    homeOfferFireOs = false;
     if (!onOpenLauncher || homeOfferHidden || homeOfferWasDismissed(context.hardwareId)) return;
     try {
       const [rows, current] = await Promise.all([
@@ -809,22 +814,29 @@
         api.currentLauncher(context.serial),
       ]);
       if (!contextIsCurrent(context) || request !== homeOfferRequest) return;
-      homeOffer = onStockHome(rows, current?.package) === true;
+      if (onStockHome(rows, current?.package) !== true) return;
+      const fireOs = await api.fireOsLauncherStatus(context.serial).catch(() => null);
+      if (!contextIsCurrent(context) || request !== homeOfferRequest) return;
+      const verdict = resolveHomeOffer(rows, current?.package, fireOs);
+      homeOffer = verdict.show;
+      homeOfferFireOs = verdict.fireOs;
     } catch {
       // An unreadable Home app claims nothing, so there is no link.
     }
   }
 
   // Home changed in the Launcher tab (the link leads there) while this tab
-  // stayed mounted: once the page reads a Home app that isn't stock, the
-  // offer and any lookup still in flight are stale.
+  // stayed mounted: once the page reads a Home app that isn't stock (or an
+  // active Fire OS launcher), the offer and any lookup still in flight are stale.
   $effect(() => {
     const pkg = homeNow;
+    const fireActive = fireOsActiveLauncher;
     const rows = launcherRows;
     untrack(() => {
-      if (pkg && onStockHome(rows, pkg) !== true) {
+      if (fireActive || (pkg && onStockHome(rows, pkg) !== true)) {
         homeOfferRequest++;
         homeOffer = false;
+        homeOfferFireOs = false;
       }
     });
   });
@@ -1306,8 +1318,8 @@
     {#if homeOffer && onOpenLauncher && optimizeMode === "optimize" && !optimizeRunning}
       <div class="home-offer" role="status">
         <Icon name="home" size={16} />
-        <span>Still on the stock home screen.</span>
-        <button class="inline-link" onclick={onOpenLauncher}>Get a better home screen</button>
+        <span>{homeOfferFireOs ? "Still on Amazon's home screen." : "Still on the stock home screen."}</span>
+        <button class="inline-link" onclick={onOpenLauncher}>Switch home screen</button>
         <button class="row-action home-offer-dismiss" onclick={dismissHome}>Dismiss</button>
       </div>
     {/if}

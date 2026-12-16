@@ -1,4 +1,4 @@
-// The Remote's Apps key: installed apps by name, and up to three pinned
+// The Remote's Open app picker: installed apps by name, and up to three pinned
 // shortcuts per TV. Both apps use this module so a TV's pins mean the same
 // thing on either.
 

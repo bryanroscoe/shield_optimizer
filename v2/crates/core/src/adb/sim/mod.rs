@@ -104,6 +104,22 @@ impl AdbDriver for SimulatedAdb {
         }
     }
 
+    async fn pull_limited(
+        &self,
+        serial: &str,
+        remote: &str,
+        local: &std::path::Path,
+        max_bytes: u64,
+    ) -> AdbResult<()> {
+        let body = {
+            let world = self.world.lock().expect("sim world lock");
+            world
+                .pull_bytes_limited(serial, remote, max_bytes)
+                .map_err(AdbError::Transport)?
+        };
+        std::fs::write(local, &body).map_err(AdbError::Io)
+    }
+
     async fn shell(&self, serial: &str, command: &str) -> AdbResult<AdbOutput> {
         self.raw(&["-s", serial, "shell", command]).await
     }
