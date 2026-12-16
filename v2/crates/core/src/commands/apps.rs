@@ -1044,8 +1044,13 @@ async fn read_background_state(
 ) -> Result<BackgroundRestrictionState, String> {
     let mut ops = Vec::with_capacity(STRICT_BACKGROUND_OPS.len());
     for (idx, op) in STRICT_BACKGROUND_OPS.iter().enumerate() {
-        let out =
-            run_device_shell(adb, serial, &format!("cmd appops get {package} {op}"), 10).await?;
+        let out = run_device_shell(
+            adb,
+            serial,
+            &format!("cmd appops get --user 0 {package} {op}"),
+            10,
+        )
+        .await?;
         let mode = parse_appop_mode(op, &out.stdout, &out.stderr, out.exit_code);
         let global_abort = idx == 0 && is_global_appop_abort(&out.stdout, &out.stderr);
         ops.push(BackgroundOpStatus {
@@ -1122,7 +1127,7 @@ async fn apply_single_appop_set(
     let out = run_device_shell(
         adb,
         serial,
-        &format!("cmd appops set {package} {op} {op_value}"),
+        &format!("cmd appops set --user 0 {package} {op} {op_value}"),
         10,
     )
     .await?;
@@ -1274,7 +1279,8 @@ pub(crate) async fn set_app_background_restriction_impl(
         verify_restriction_readback(mode, &after_state, &write_unsupported, &write_errors);
 
     if mode == BackgroundRestrictionMode::Strict && (ok || partial) {
-        let kill_out = run_device_shell(&*adb, serial, &format!("am kill {package}"), 10).await?;
+        let kill_out =
+            run_device_shell(&*adb, serial, &format!("am kill --user 0 {package}"), 10).await?;
         if kill_out.exit_code.is_some_and(|c| c != 0) || kill_out.shell_reported_failure() {
             ok = false;
             partial = true;
@@ -1299,7 +1305,7 @@ pub(crate) async fn set_app_background_restriction_impl(
 }
 
 /// `boot_packages` — read packages declaring `BOOT_COMPLETED` receivers via
-/// `cmd package query-receivers --components -a android.intent.action.BOOT_COMPLETED`.
+/// `cmd package query-receivers --user 0 --components -a android.intent.action.BOOT_COMPLETED`.
 #[tauri::command]
 pub async fn boot_packages(
     state: State<'_, AppState>,
@@ -1316,7 +1322,7 @@ pub(crate) async fn boot_packages_impl(
     let out = run_device_shell(
         &*adb,
         serial,
-        "cmd package query-receivers --components -a android.intent.action.BOOT_COMPLETED",
+        "cmd package query-receivers --user 0 --components -a android.intent.action.BOOT_COMPLETED",
         15,
     )
     .await?;
@@ -3235,19 +3241,19 @@ mod tests {
         // KeepAsleep: sets RUN_ANY_IN_BACKGROUND, no am kill, verifies readback.
         let mock = MockAdb::default()
             .on_shell(
-                "cmd appops get com.example.app RUN_ANY_IN_BACKGROUND",
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
                 "RUN_ANY_IN_BACKGROUND: ignore\n",
             )
             .on_shell(
-                "cmd appops get com.example.app RUN_IN_BACKGROUND",
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
                 "No operations.\n",
             )
             .on_shell(
-                "cmd appops get com.example.app WAKE_LOCK",
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
                 "No operations.\n",
             )
             .on_shell(
-                "cmd appops get com.example.app START_FOREGROUND",
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
                 "No operations.\n",
             );
         let log = mock.shell_log();
@@ -3266,32 +3272,36 @@ mod tests {
             BackgroundRestrictionLevel::KeepAsleep
         );
         let ran = log.lock().unwrap().clone();
-        assert!(ran
-            .contains(&"cmd appops set com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()));
+        assert!(ran.contains(
+            &"cmd appops set --user 0 com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()
+        ));
+        assert!(ran.contains(
+            &"cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND".to_string()
+        ));
         assert!(ran.contains(&"cmd appops write-settings".to_string()));
         assert!(!ran.iter().any(|c| c.starts_with("am kill")));
         assert!(!ran.iter().any(|c| c.contains("RUN_IN_BACKGROUND default")));
 
-        // Strict: sets all 4 ops, calls am kill, handles one unsupported secondary op cleanly.
+        // Strict: sets all 4 ops, calls am kill --user 0, handles one unsupported secondary op cleanly.
         let mock = MockAdb::default()
             .on_shell_err(
-                "cmd appops set com.example.app START_FOREGROUND ignore",
+                "cmd appops set --user 0 com.example.app START_FOREGROUND ignore",
                 "Error: Unknown operation string: START_FOREGROUND\n",
             )
             .on_shell(
-                "cmd appops get com.example.app RUN_ANY_IN_BACKGROUND",
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
                 "RUN_ANY_IN_BACKGROUND: ignore\n",
             )
             .on_shell(
-                "cmd appops get com.example.app RUN_IN_BACKGROUND",
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
                 "RUN_IN_BACKGROUND: ignore\n",
             )
             .on_shell(
-                "cmd appops get com.example.app WAKE_LOCK",
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
                 "WAKE_LOCK: ignore\n",
             )
             .on_shell_err(
-                "cmd appops get com.example.app START_FOREGROUND",
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
                 "Error: Unknown operation string: START_FOREGROUND\n",
             );
         let log = mock.shell_log();
@@ -3308,7 +3318,10 @@ mod tests {
         assert_eq!(res.unsupported_ops, vec!["START_FOREGROUND"]);
         assert_eq!(res.state.unwrap().level, BackgroundRestrictionLevel::Strict);
         let ran = log.lock().unwrap().clone();
-        assert!(ran.contains(&"am kill com.example.app".to_string()));
+        assert!(ran.contains(
+            &"cmd appops set --user 0 com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()
+        ));
+        assert!(ran.contains(&"am kill --user 0 com.example.app".to_string()));
     }
 
     #[tokio::test]
@@ -3457,5 +3470,44 @@ mod tests {
                 assert_eq!(op.mode, AppOpMode::Default, "{} should reset", op.op);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn reset_reports_failure_when_uid_mode_keeps_restriction() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        let mock = MockAdb::default()
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: ignore\nRUN_ANY_IN_BACKGROUND: allow\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
+                "No operations.\n",
+            );
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Reset,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok, "Reset must fail when Uid mode remains ignore");
+        assert!(res.partial);
+        assert_eq!(
+            res.state.unwrap().level,
+            BackgroundRestrictionLevel::KeepAsleep
+        );
     }
 }

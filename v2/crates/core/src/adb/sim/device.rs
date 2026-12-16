@@ -728,8 +728,27 @@ impl Device {
         if sub == "write-settings" {
             return Some(Out::ok(""));
         }
-        let pkg = args.get(1)?;
-        let op = args.get(2)?;
+        let mut pos = args[1..].iter().map(String::as_str);
+        let mut positional: [&str; 3] = [""; 3];
+        let mut count = 0;
+        while let Some(arg) = pos.next() {
+            if arg == "--user" {
+                let _ = pos.next();
+                continue;
+            }
+            if arg == "--uid" || arg.starts_with("--") {
+                continue;
+            }
+            if count < positional.len() {
+                positional[count] = arg;
+                count += 1;
+            }
+        }
+        if count < 2 {
+            return None;
+        }
+        let pkg = positional[0];
+        let op = positional[1];
         if self.sdk() < 28 && op == "RUN_ANY_IN_BACKGROUND" && matches!(sub, "get" | "set") {
             return Some(Out::err(
                 format!("Error: Unknown operation string: {op}\n"),
@@ -747,8 +766,12 @@ impl Device {
                 Out::ok(format!("{op}: {mode}\n"))
             }
             "set" => {
-                self.appops
-                    .insert(key, args.get(3).cloned().unwrap_or_else(|| "allow".into()));
+                let mode = if count >= 3 {
+                    positional[2].to_string()
+                } else {
+                    "allow".into()
+                };
+                self.appops.insert(key, mode);
                 Out::ok("")
             }
             _ => return None,

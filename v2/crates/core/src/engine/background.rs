@@ -207,24 +207,32 @@ pub fn parse_appop_mode(op: &str, stdout: &str, stderr: &str, exit_code: Option<
             continue;
         }
         if let Some(rest) = line.strip_prefix("uid mode:") {
-            if let Some(parsed) = parse_mode_token(rest) {
+            let rest = rest.trim();
+            let mode_str = if let Some(after_op) = rest.strip_prefix(&op_prefix) {
+                after_op
+            } else if !rest.contains(':') {
+                rest
+            } else {
+                continue;
+            };
+            if let Some(parsed) = parse_mode_token(mode_str) {
                 uid_mode = Some(parsed);
             }
         }
     }
 
-    if let Some(mode) = op_mode {
-        if mode != AppOpMode::Default {
-            return mode;
-        }
-    }
     if let Some(mode) = uid_mode {
         if mode != AppOpMode::Default {
             return mode;
         }
     }
-    if op_mode == Some(AppOpMode::Default)
-        || uid_mode == Some(AppOpMode::Default)
+    if let Some(mode) = op_mode {
+        if mode != AppOpMode::Default {
+            return mode;
+        }
+    }
+    if uid_mode == Some(AppOpMode::Default)
+        || op_mode == Some(AppOpMode::Default)
         || saw_no_operations
     {
         return AppOpMode::Default;
@@ -941,6 +949,51 @@ mod tests {
                 Some(0)
             ),
             AppOpMode::Ignore
+        );
+        assert_eq!(
+            parse_appop_mode(
+                "RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: ignore\nRUN_ANY_IN_BACKGROUND: allow\n",
+                "",
+                Some(0)
+            ),
+            AppOpMode::Ignore
+        );
+        assert_eq!(
+            parse_appop_mode(
+                "RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: ignore\nNo operations.\n",
+                "",
+                Some(0)
+            ),
+            AppOpMode::Ignore
+        );
+        assert_eq!(
+            parse_appop_mode(
+                "RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: default\nRUN_ANY_IN_BACKGROUND: ignore\n",
+                "",
+                Some(0)
+            ),
+            AppOpMode::Ignore
+        );
+        assert_eq!(
+            parse_appop_mode(
+                "RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: allow\nRUN_ANY_IN_BACKGROUND: ignore\n",
+                "",
+                Some(0)
+            ),
+            AppOpMode::Allow
+        );
+        assert_eq!(
+            parse_appop_mode(
+                "RUN_ANY_IN_BACKGROUND",
+                "Uid mode: WAKE_LOCK: ignore\nNo operations.\n",
+                "",
+                Some(0)
+            ),
+            AppOpMode::Default
         );
         assert_eq!(
             parse_appop_mode(
