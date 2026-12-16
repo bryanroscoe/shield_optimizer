@@ -92,6 +92,7 @@ fn is_read(args: &[String]) -> bool {
         "settings get",
         "settings list",
         "cmd package query-activities",
+        "cmd package query-receivers",
         "cmd package resolve-activity",
         "cmd role get-role-holders",
         "cmd appops get",

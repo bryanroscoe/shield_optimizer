@@ -10,6 +10,7 @@
 {#if column === "app"}
   <HelpTip label="App" inline>
     <p><strong>REVIEW</strong> marks an app to check before removing it: keep it if anyone uses it.</p>
+    <p><strong>BOOT</strong> starts at boot, <strong>BG</strong> ran in the background recently, and <strong>ASLEEP</strong> / <strong>STRICT</strong> show background restrictions you applied.</p>
   </HelpTip>
 {:else if column === "ram"}
   <HelpTip label="RAM" inline>

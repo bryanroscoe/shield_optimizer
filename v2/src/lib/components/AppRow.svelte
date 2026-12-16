@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { AppUsage, Safety } from "$lib/types";
+  import type {
+    AppUsage,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionState,
+    RecentBackgroundApp,
+    Safety,
+  } from "$lib/types";
   import { safetySourceLabel } from "../../../shared/safety";
   import {
     safetyLabel as sharedSafetyLabel,
@@ -42,6 +48,10 @@
     columns = 6,
     rowClass,
     details,
+    startsAtBoot = false,
+    recentBackground = null,
+    backgroundLevel = null,
+    onBackgroundChanged,
     actions,
   }: {
     name: string;
@@ -85,6 +95,10 @@
     /// set of measurements, each with when it was read. Every table passes the
     /// same object so the panel reads the same everywhere.
     details?: AppDetailInputs;
+    startsAtBoot?: boolean;
+    recentBackground?: RecentBackgroundApp | null;
+    backgroundLevel?: BackgroundRestrictionLevel | null;
+    onBackgroundChanged?: (pkg: string, state: BackgroundRestrictionState | null) => void;
     actions: Snippet;
   } = $props();
 
@@ -196,6 +210,17 @@
       {#if extraTag}
         <span class={`tag tag-${extraTagKind}`}>{extraTag}</span>
       {/if}
+      {#if startsAtBoot}
+        <span class="tag tag-neutral" use:tip={{ text: "Declares a BOOT_COMPLETED receiver (can start at boot)", row: true }}>BOOT</span>
+      {/if}
+      {#if recentBackground}
+        <span class="tag tag-neutral" use:tip={{ text: `Recent background activity (3h): ${recentBackground.summary}`, row: true }}>BG</span>
+      {/if}
+      {#if backgroundLevel === "keep_asleep"}
+        <span class="tag tag-asleep" use:tip={{ text: "Kept asleep in background (RUN_ANY_IN_BACKGROUND = ignore)", row: true }}>ASLEEP</span>
+      {:else if backgroundLevel === "strict"}
+        <span class="tag tag-strict" use:tip={{ text: "Strict background block (background, wake lock, and foreground start ops ignored)", row: true }}>STRICT</span>
+      {/if}
     </div>
     {#if description}
       <!-- A full sentence, clipped to one line here: `title` rather than
@@ -278,6 +303,9 @@
         appState={details?.liveState !== undefined ? details.liveState : pkgState}
         verdict={lookup.status === "ready" ? lookup.verdict : null}
         reportDevice={details?.report}
+        {startsAtBoot}
+        {recentBackground}
+        {onBackgroundChanged}
       />
     </td>
   </tr>
@@ -568,6 +596,14 @@
   .tag-ok {
     background: var(--ok-surface);
     color: var(--ok);
+  }
+  .tag-asleep {
+    background: var(--accent-surface);
+    color: var(--accent);
+  }
+  .tag-strict {
+    background: var(--warn-surface-2);
+    color: var(--warn);
   }
   .mono {
     font-family: var(--mono);
