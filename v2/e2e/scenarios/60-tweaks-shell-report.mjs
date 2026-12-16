@@ -53,26 +53,119 @@ export const scenarios = [
     },
   },
   {
-    // #99: on a real Shield the global key changes nothing, so the tab reports
-    // Android's own limit and only offers to remove a leftover key.
+    // #99: the legacy global.background_process_limit key is ignored, while real
+    // device_config + activity_manager_constants + alarm_manager_constants +
+    // jobscheduler tuning updates live state and verifies readback.
     name: "tweaks-background-limit",
     async run(ctx) {
       await ctx.reset(shieldScenario());
       await ctx.openDevice(SHIELD.key, "tweaks");
       const page = ctx.page;
-      const row = page.locator(".tweak-row").filter({ hasText: "CUR_MAX_CACHED_PROCESSES" }).first();
-      await row.getByText("Up to 32 cached apps").waitFor();
-      await row.getByText("global.background_process_limit = 2 (old setting, ignored on the tested Shield TV)").waitFor();
-      ctx.assert.equal(await row.getByRole("button", { name: /≤/ }).count(), 0, "no limit presets are offered");
+      // Default state (experimental flag off): read-only Cached background processes + legacy cleanup.
+      await page.getByRole("heading", { name: "Cached background processes", exact: true }).waitFor();
+      ctx.assert.equal(await page.locator('[data-tweak="cached-process-cap"]').count(), 0, "performance controls hidden until enabled in Settings");
+      await page.getByText("Up to 32 cached apps").waitFor();
+      await page.getByText("global.background_process_limit = 2 (old setting, ignored on the tested Shield TV)").waitFor();
       await ctx.step("Android's limit and the leftover key");
 
-      await row.getByRole("button", { name: "Remove old setting" }).click();
+      await page.getByRole("button", { name: "Remove old setting" }).click();
       await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).settings.global.background_process_limit === undefined, {
         message: "leftover key deleted",
       });
-      await row.getByRole("button", { name: "Remove old setting" }).waitFor({ state: "detached" });
-      await row.getByText("Up to 32 cached apps").waitFor();
+      await page.getByRole("button", { name: "Remove old setting" }).waitFor({ state: "detached" });
+      await page.getByText("Up to 32 cached apps").waitFor();
       await ctx.step("leftover key removed, limit unchanged");
+
+      // Turn on Beta performance & memory tuning in Settings › Experimental.
+      await page.getByRole("link", { name: "Settings" }).click();
+      await page.locator("#performance-tuning").check();
+      await ctx.openDevice(SHIELD.key, "tweaks");
+
+      // Real background process cap (8 -> 4 -> reset).
+      const capRow = page.locator('[data-tweak="cached-process-cap"]');
+      await capRow.getByRole("button", { name: "8 apps", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).device_config.activity_manager?.max_cached_processes === "8", {
+        message: "max_cached_processes set to 8",
+      });
+      await capRow.getByText("Up to 8 cached apps").waitFor();
+
+      await capRow.getByRole("button", { name: "4 apps", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).device_config.activity_manager?.max_cached_processes === "4", {
+        message: "max_cached_processes set to 4",
+      });
+      await capRow.getByText("Up to 4 cached apps").waitFor();
+
+      await capRow.getByRole("button", { name: "Reset", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).device_config.activity_manager?.max_cached_processes === undefined, {
+        message: "max_cached_processes deleted",
+      });
+      await capRow.getByText("Up to 32 cached apps").waitFor();
+
+      // App compaction (on -> reset).
+      const compactionRow = page.locator('[data-tweak="app-compaction"]');
+      await compactionRow.getByText("Disabled", { exact: true }).waitFor();
+      await compactionRow.getByRole("button", { name: "On", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).device_config.activity_manager?.use_compaction === "true", {
+        message: "use_compaction set to true",
+      });
+      await compactionRow.getByText("Enabled", { exact: true }).waitFor();
+
+      await compactionRow.getByRole("button", { name: "Reset", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).device_config.activity_manager?.use_compaction === undefined, {
+        message: "use_compaction deleted",
+      });
+      await compactionRow.getByText("Disabled", { exact: true }).waitFor();
+
+      // Slow service restarts & BG CPU limit share activity_manager_constants cleanly.
+      const restartsRow = page.locator('[data-tweak="slow-service-restarts"]');
+      const cpuRow = page.locator('[data-tweak="bg-cpu-limit"]');
+      await restartsRow.getByRole("button", { name: "On", exact: true }).click();
+      await ctx.waitFor(async () => {
+        const val = (await ctx.device(SHIELD.serial)).settings.global.activity_manager_constants ?? "";
+        return val.includes("service_restart_duration=30000") && val.includes("service_min_restart_time_between=60000");
+      }, { message: "slow service restarts written" });
+
+      await cpuRow.getByRole("button", { name: "On", exact: true }).click();
+      await ctx.waitFor(async () => {
+        const val = (await ctx.device(SHIELD.serial)).settings.global.activity_manager_constants ?? "";
+        return val.includes("service_restart_duration=30000") && val.includes("power_check_interval=60000") && val.includes("power_check_max_cpu_4=2");
+      }, { message: "bg cpu limit composed alongside slow restarts" });
+
+      await restartsRow.getByRole("button", { name: "Reset", exact: true }).click();
+      await ctx.waitFor(async () => {
+        const val = (await ctx.device(SHIELD.serial)).settings.global.activity_manager_constants ?? "";
+        return !val.includes("service_restart_duration") && val.includes("power_check_interval=60000");
+      }, { message: "slow restarts removed while keeping bg cpu limit" });
+
+      await cpuRow.getByRole("button", { name: "Reset", exact: true }).click();
+      await ctx.waitFor(async () => (await ctx.device(SHIELD.serial)).settings.global.activity_manager_constants === undefined, {
+        message: "activity_manager_constants deleted when empty",
+      });
+
+      // Fewer background wake-ups on SHIELD (SDK 30 / Android 11): writes
+      // global.alarm_manager_constants + global.job_scheduler_constants (never device_config.jobscheduler).
+      const wakeupsRow = page.locator('[data-tweak="fewer-wakeups"]');
+      await wakeupsRow.getByRole("button", { name: "On", exact: true }).click();
+      await ctx.waitFor(async () => {
+        const dev = await ctx.device(SHIELD.serial);
+        const alarm = dev.settings.global.alarm_manager_constants ?? "";
+        const js = dev.settings.global.job_scheduler_constants ?? "";
+        const dcJs = dev.device_config.jobscheduler ?? {};
+        return alarm.includes("min_interval=900000")
+          && alarm.includes("allow_while_idle_long_time=1800000")
+          && js.includes("max_job_max_bg_on_normal=2")
+          && js.includes("max_job_max_bg_off_normal=2")
+          && js.includes("min_ready_non_active_jobs_count=10")
+          && Object.keys(dcJs).length === 0;
+      }, { message: "fewer wake-ups applied via Android 11 global constants and verified" });
+
+      await wakeupsRow.getByRole("button", { name: "Reset", exact: true }).click();
+      await ctx.waitFor(async () => {
+        const dev = await ctx.device(SHIELD.serial);
+        return dev.settings.global.alarm_manager_constants === undefined
+          && dev.settings.global.job_scheduler_constants === undefined;
+      }, { message: "fewer wake-ups deleted" });
+      await ctx.step("real performance and memory tuning applied and reset");
     },
   },
   {

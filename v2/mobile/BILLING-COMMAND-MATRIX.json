@@ -836,6 +836,15 @@
       ]
     },
     {
+      "command": "set_performance_tuning",
+      "api": "setPerformanceTuning",
+      "gate": "TweaksWrite",
+      "backend": "../crates/core/src/commands/tuning.rs",
+      "callers": [
+        "src/screens/Tweaks.svelte"
+      ]
+    },
+    {
       "command": "delete_snapshot",
       "api": "deleteSnapshot",
       "gate": "Snapshot",
