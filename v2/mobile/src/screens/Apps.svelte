@@ -4,7 +4,7 @@
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { recordableAndroidRelease, recordUnknownDiagnostics } from "../lib/unknownDiagnostics";
-  import { isBlocked, safetyLabel, tierOf, verdictOf, type SafetyStatus } from "../lib/safety";
+  import { canUseFreeDisable, isBlocked, safetyLabel, tierOf, verdictOf, type SafetyStatus } from "../lib/safety";
   import { canOfferUninstall, installSource, recommendation, uninstallOutcome, type PackageState, type Recommendation } from "../lib/recommendation";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
   import {
@@ -634,11 +634,14 @@
         patch(intent.app.package, "disabled", intent);
         selectedPkg = null;
       }
+      const usedFreeDisable = intent.action === "disable" && !session.isPro;
       const r = await settleChange(
         intent.action === "disable"
           ? api.disablePackage(intent.serial, intent.app.package)
           : api.uninstallPackage(intent.serial, intent.app.package),
-      );
+      ).finally(() => {
+        if (usedFreeDisable) void session.loadFreeDisable();
+      });
       if (!actionCurrent(request, intent)) return;
       if (r.ok) {
         if (intent.action === "uninstall") {
@@ -653,7 +656,12 @@
             sheetUninstalled = true;
           }
         }
-        showToast(`${intent.action === "disable" ? "Disabled" : "Uninstalled"} ${label(intent.app)}.`, "success");
+        showToast(
+          usedFreeDisable
+            ? `Disabled ${label(intent.app)} using your free disable.`
+            : `${intent.action === "disable" ? "Disabled" : "Uninstalled"} ${label(intent.app)}.`,
+          "success",
+        );
       } else if (r.partial) {
         actionWarning = {
           title: `${intent.action === "disable" ? "Disabled" : "Uninstalled"} ${label(intent.app)}, with a warning`,
@@ -864,12 +872,14 @@
       { id: "details", label: "Details", icon: "info", disabled: !live, run: () => openDetail(app) },
     ];
     if (app.state === "enabled") {
+      const freeTrial = !session.isPro && session.hasFreeDisable && canUseFreeDisable(verdict);
       items.push({
         id: "disable",
         label: "Disable",
         icon: "block",
         danger: true,
-        pro: !session.isPro,
+        pro: !session.isPro && !freeTrial,
+        free: freeTrial,
         disabled: !live || busy || isBlocked(verdict),
         run: () => void requestRemoval(app, "disable"),
       });
@@ -1183,7 +1193,12 @@
     }}
   >
     {#if removalIntent}
-      <RemovalConfirmDetail verdict={removalIntent.verdict} action={removalIntent.action} outcome={removalOutcome} />
+      <RemovalConfirmDetail
+        verdict={removalIntent.verdict}
+        action={removalIntent.action}
+        outcome={removalOutcome}
+        freeDisable={removalIntent.action === "disable" && !session.isPro && session.hasFreeDisable && canUseFreeDisable(removalIntent.verdict)}
+      />
     {/if}
   </ConfirmDialog>
 

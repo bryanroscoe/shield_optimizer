@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
     apps, devices, diagnostics, health, input, launcher, license, loader, logcat, optimize, reboot,
-    recovery, screenshot, shell, snapshot, telemetry, tuning, AppState,
+    recovery, screenshot, shell, snapshot, telemetry, tuning, AppState, FreeDisableStatus,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -138,6 +138,12 @@ async fn activate_license(
 #[tauri::command]
 async fn get_entitlement(state: State<'_, AppState>) -> Result<Entitlement, String> {
     Ok(state.entitlement())
+}
+
+/// `free_disable_status` — remaining and configured Free-tier trial disables.
+#[tauri::command]
+async fn free_disable_status(state: State<'_, AppState>) -> Result<FreeDisableStatus, String> {
+    Ok(state.free_disable_status())
 }
 
 /// The last `lines` lines of the on-disk debug log. An absent log is not an
@@ -333,6 +339,7 @@ pub fn run() {
             let state = AppState::new(wireless.clone(), app_lists, data_dir)
                 .with_known_names(loader::load_known_names())
                 .with_entitlement(entitlement)
+                .with_free_disable_limit(1)
                 .with_telemetry(telemetry);
             state.set_license_info(
                 license_info.filter(|_| billing.distribution().allows_license_keys()),
@@ -365,6 +372,7 @@ pub fn run() {
             wireless_commands::find_remote,
             activate_license,
             get_entitlement,
+            free_disable_status,
             billing_commands::billing_status,
             billing_commands::billing_refresh,
             billing_commands::billing_purchase,

@@ -11,11 +11,14 @@
     verdict,
     action,
     outcome = null,
+    freeDisable = false,
   }: {
     verdict: Safety | null;
     action: "disable" | "uninstall";
     /// Required for Uninstall: what it removes and how the app comes back.
     outcome?: UninstallOutcome | null;
+    /// True when this confirmation uses the Free tier's one-time Safe disable.
+    freeDisable?: boolean;
   } = $props();
 
   const tier = $derived(tierOf(verdict));
@@ -31,6 +34,9 @@
   <ul class="removal-points" aria-label="What happens">
     {#if action === "disable"}
       <li>Disable is reversible with Enable</li>
+      {#if freeDisable}
+        <li>Uses your 1 free disable — re-enabling stays free</li>
+      {/if}
     {:else if outcome}
       <li>{outcome.removes}</li>
       <li>{outcome.recover}</li>

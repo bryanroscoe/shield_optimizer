@@ -40,13 +40,17 @@ pub async fn prepare_optimize(
 }
 
 /// Device-free core of `prepare_optimize` so it can run against a mock driver.
+///
+/// Read-only and Free: Free users can inspect their TV's Optimize plan before
+/// unlocking Pro and can prepare Restore plans to re-enable disabled apps.
+/// Destructive writes stay gated on `disable_package`, `uninstall_package`,
+/// and `apply_performance_settings`.
 pub async fn prepare_optimize_impl(
     state: &AppState,
     serial: &str,
     device_type: crate::engine::DeviceType,
     mode: OptimizeMode,
 ) -> Result<OptimizePlan, String> {
-    state.require_pro(Feature::OptimizeWizard)?;
     let apps = state.app_lists.for_device(device_type);
 
     let adb = state.adb_snapshot().await;
@@ -398,5 +402,44 @@ mod tests {
                 .await
                 .expect_err("empty package list must be an error, not an empty plan");
         assert!(err.contains("pm list packages"), "unhelpful error: {err}");
+    }
+
+    #[tokio::test]
+    async fn free_user_can_prepare_optimize_and_restore_plans() {
+        let bundle = AppListBundle {
+            common: vec![bloat("com.example.enabled"), bloat("com.example.disabled")],
+            shield: vec![],
+            googletv: vec![],
+        };
+        let mock = MockAdb::default().on_shell(
+            BATCH_SEPARATOR,
+            &batched(&[
+                "package:com.example.enabled\npackage:com.example.disabled",
+                "package:com.example.disabled",
+                "",
+                "",
+            ]),
+        );
+        // Default AppState starts Free — never needs Pro to preview or prepare Restore.
+        let state = AppState::new(Arc::new(mock), bundle, std::env::temp_dir());
+        assert_eq!(state.entitlement(), crate::license::Entitlement::Free);
+
+        let opt =
+            prepare_optimize_impl(&state, "serial", DeviceType::Shield, OptimizeMode::Optimize)
+                .await
+                .expect("free optimize preview");
+        assert!(matches!(
+            row(&opt, "com.example.enabled").action,
+            OptimizeAction::Disable
+        ));
+
+        let restore =
+            prepare_optimize_impl(&state, "serial", DeviceType::Shield, OptimizeMode::Restore)
+                .await
+                .expect("free restore plan");
+        assert!(matches!(
+            row(&restore, "com.example.disabled").action,
+            OptimizeAction::Enable
+        ));
     }
 }

@@ -188,6 +188,16 @@ pub fn is_never_disable(package: &str) -> bool {
     never_disable_reason(package).is_some()
 }
 
+/// Whether a package qualifies for the Free tier's one-time trial disable.
+///
+/// Tightly scoped on purpose: only packages the reviewed catalog rates
+/// [`Safety::Safe`] (never `NeverDisable`, `Caution`, `Unknown`, or any stock
+/// or custom launcher / paired setup helper). Reversible `disable` only —
+/// uninstall always stays Pro.
+pub fn eligible_for_free_disable(verdict: &Safety, is_launcher: bool) -> bool {
+    !is_launcher && matches!(verdict, Safety::Safe { .. })
+}
+
 /// Which packages hold the keyboard and WebView roles right now, read from the
 /// device just before a disable or uninstall. The read happens in the command
 /// layer; this module only decides.
@@ -1322,5 +1332,30 @@ mod tests {
                 "shell gate must block {pkg}"
             );
         }
+    }
+
+    #[test]
+    fn free_disable_only_allows_safe_non_launcher_verdicts() {
+        let safe = Safety::Safe {
+            reason: "reviewed".into(),
+            source: SafetySource::ReviewedCatalog,
+        };
+        let caution = Safety::Caution {
+            reason: "review".into(),
+            source: SafetySource::CautionList,
+        };
+        let protected = Safety::NeverDisable {
+            reason: "protected".into(),
+            source: SafetySource::ProtectedList,
+        };
+        let unknown = Safety::Unknown {
+            reason: UNKNOWN_REASON.into(),
+            source: SafetySource::NoRecord,
+        };
+        assert!(eligible_for_free_disable(&safe, false));
+        assert!(!eligible_for_free_disable(&safe, true));
+        assert!(!eligible_for_free_disable(&caution, false));
+        assert!(!eligible_for_free_disable(&protected, false));
+        assert!(!eligible_for_free_disable(&unknown, false));
     }
 }

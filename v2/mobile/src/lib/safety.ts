@@ -120,6 +120,14 @@ export function isBlocked(safety: Safety | null | undefined): boolean {
   return safety?.kind === "never_disable";
 }
 
+/// Whether a package's resolved safety verdict qualifies for a Free user's
+/// one-time trial disable. Mirrors core's `eligible_for_free_disable`: only
+/// reviewed `safe` verdicts qualify (never protected, caution, unknown, or
+/// launchers). The backend enforces the authoritative check.
+export function canUseFreeDisable(safety: Safety | null | undefined): boolean {
+  return safety?.kind === "safe";
+}
+
 /// Needs a loud confirm carrying `reasonOf(safety)` before any removal action.
 export function needsConfirm(safety: Safety | null | undefined): boolean {
   return safety?.kind === "caution" || safety?.kind === "unknown";

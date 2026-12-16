@@ -61,6 +61,7 @@ async function open(t, initial, screen = "more", { clock = false, events = false
         if (window.handlers[command]) return window.handlers[command](args);
         switch (command) {
           case "get_entitlement": return window.billingStatus.entitlement;
+          case "free_disable_status": return { remaining: 0, limit: 1 };
           case "billing_status":
           case "billing_refresh": return window.billingStatus;
           case "license_info": return null;
@@ -71,8 +72,7 @@ async function open(t, initial, screen = "more", { clock = false, events = false
           case "wireless_status": return { connected: true };
           case "wireless_connect": return { ok: true, message: "connected" };
           case "prepare_optimize":
-            if (window.billingStatus.entitlement !== "pro") throw "LOCKED:optimize_wizard";
-            return { mode: "optimize", device_type: "shield", items: [] };
+            return { mode: args?.mode ?? "optimize", device_type: "shield", items: [] };
           case "panic_recovery": return { restored: ["com.example.one"], failed: [], message: "Re-enabled 1 app." };
           default: return { ok: true, message: "done" };
         }
@@ -493,9 +493,9 @@ test("a sideload build keeps offline license-key entry", async (t) => {
   await licensing(page).getByPlaceholder("ATVOPT-…").waitFor();
 });
 
-test("a locked Optimize opens a Play paywall with the price and no key hint in Play builds", async (t) => {
+test("Optimize preview opens a Play paywall with the price and no key hint in Play builds", async (t) => {
   const page = await open(t, status(), "optimize");
-  await page.getByRole("heading", { name: "Optimize is a Pro feature" }).waitFor();
+  await page.getByRole("region", { name: "Free preview" }).waitFor();
   assert.equal(await page.getByRole("button", { name: /Already have a key/ }).count(), 0);
   await page.getByRole("button", { name: "Unlock Pro" }).click();
   const paywall = page.getByRole("dialog", { name: "ATV Optimizer Pro" });
@@ -526,9 +526,8 @@ test("buying from the paywall closes it once the backend grants Pro", async (t) 
   await paywall.getByRole("button", { name: "Buy Pro · €3,49" }).click();
   await paywall.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(async () => (await import("/src/lib/session.svelte.ts")).session.isPro), true);
-  // The screen it was bought from reloads instead of staying locked.
-  await page.getByRole("heading", { name: "Optimize is a Pro feature" }).waitFor({ state: "detached" });
-  assert.ok((await count(page, "prepare_optimize")) >= 2);
+  // The Free preview banner leaves once Pro unlocks.
+  await page.getByRole("region", { name: "Free preview" }).waitFor({ state: "detached" });
   // The anonymous report carries the outcome only: no order, token, price or product.
   const report = await page.evaluate(() => window.calls.find(purchaseReport)?.args);
   assert.deepEqual(report, { action: "other", serial: null, ok: true, errorCode: null, message: null });

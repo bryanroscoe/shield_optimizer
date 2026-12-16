@@ -139,7 +139,10 @@ export interface ConfirmSection {
 export function applyConfirmation(
   items: ConfirmItem[],
   mode: OptimizeMode,
+  options: { adjustAnimations?: boolean; freeDisable?: boolean } = {},
 ): { sections: ConfirmSection[]; message: string } {
+  const adjustAnimations = options.adjustAnimations ?? true;
+  const freeDisable = options.freeDisable ?? false;
   const tiers = new Map<SafetyKind, ConfirmChange[]>();
   const enables: string[] = [];
   // How an uninstalled app comes back depends on the app. When every
@@ -182,9 +185,12 @@ export function applyConfirmation(
           perApp ? "" : ` ${[...outcomes][0]}.`
         }`
       : "",
-    mode === "optimize"
-      ? "Afterward, animation scales are set to 0.5×."
-      : "Afterward, animation scales are reset to 1×.",
+    freeDisable ? "Uses your 1 free disable. Re-enabling is always free." : "",
+    adjustAnimations
+      ? mode === "optimize"
+        ? "Afterward, animation scales are set to 0.5×."
+        : "Afterward, animation scales are reset to 1×."
+      : "Animation scales aren't changed without Pro.",
   ]
     .filter(Boolean)
     .join(" ");

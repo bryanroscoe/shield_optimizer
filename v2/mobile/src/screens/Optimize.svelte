@@ -5,7 +5,7 @@
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { router, type Screen } from "../lib/router.svelte";
-  import { isBlocked, reasonOf, tierOf, type SafetyStatus, type SafetyTier } from "../lib/safety";
+  import { canUseFreeDisable, isBlocked, reasonOf, tierOf, type SafetyStatus, type SafetyTier } from "../lib/safety";
   import { canOfferUninstall, reviewLabel, suggestedMethod, uninstallOutcome } from "../lib/recommendation";
   import {
     applyConfirmation,
@@ -122,6 +122,8 @@
     items: FrozenItem[];
     message: string;
     sections: ConfirmSection[];
+    proRun: boolean;
+    freeDisable: boolean;
   };
   let planIdentity = $state<PlanIdentity | null>(null);
   let applyIntent = $state<ApplyIntent | null>(null);
@@ -567,6 +569,27 @@
   const safetyReady = $derived(
     selectedItems.every(isSelectable),
   );
+  const freeTrialCandidates = $derived(
+    mode === "optimize" && !session.isPro && session.hasFreeDisable
+      ? actionable.filter(
+          (it) => naturalAction(it) === "disable" && canUseFreeDisable(safetyMap[it.entry.package]),
+        )
+      : [],
+  );
+  const freeTrialCandidate = $derived(
+    freeTrialCandidates.find((it) => selected.has(it.entry.package)) ??
+      freeTrialCandidates[0] ??
+      null,
+  );
+  const canFreeApply = $derived(
+    mode === "restore" ||
+      (mode === "optimize" &&
+        !session.isPro &&
+        session.hasFreeDisable &&
+        selectedItems.length === 1 &&
+        naturalAction(selectedItems[0]) === "disable" &&
+        canUseFreeDisable(safetyMap[selectedItems[0].entry.package])),
+  );
 
   function selectionChanged(pkg?: string) {
     if (pkg) selectionTouched.add(pkg);
@@ -765,7 +788,9 @@
   }
 
   function handleApply() {
-    if (!session.isPro) {
+    const proRun = session.isPro;
+    const freeDisable = mode === "optimize" && !proRun && canFreeApply;
+    if (!proRun && mode === "optimize" && !freeDisable) {
       showPaywall = true;
       return;
     }
@@ -778,7 +803,14 @@
       verdict: item.action.kind === "enable" ? null : safetyMap[item.entry.package] ?? null,
     }));
     if (items.some(({ item, verdict }) => item.action.kind !== "enable" && !verdict)) return;
-    applyIntent = { ...identity, selectionVersion, items, ...applyConfirmation(items, identity.mode) };
+    applyIntent = {
+      ...identity,
+      selectionVersion,
+      items,
+      proRun,
+      freeDisable,
+      ...applyConfirmation(items, identity.mode, { adjustAnimations: proRun, freeDisable }),
+    };
   }
 
   /// A change can land even when its reply is lost or arrives after a
@@ -804,13 +836,24 @@
       !intent ||
       !planCurrent(intent) ||
       intent.selectionVersion !== selectionVersion ||
-      intent.items.length === 0 ||
-      !session.isPro
+      intent.items.length === 0
     ) return;
+    const canRunFreeOptimize =
+      intent.freeDisable &&
+      intent.mode === "optimize" &&
+      session.hasFreeDisable &&
+      intent.items.length === 1 &&
+      naturalAction(intent.items[0].item) === "disable" &&
+      canUseFreeDisable(intent.items[0].verdict);
+    if (intent.mode === "optimize" && !session.isPro && !canRunFreeOptimize) {
+      showPaywall = true;
+      return;
+    }
     const serial = intent.serial;
     const generation = intent.generation;
     const items = intent.items;
     const runMode = intent.mode;
+    const requireProDuringRun = intent.proRun && runMode === "optimize";
     const request = ++applyRequest;
 
     applying = true;
@@ -838,7 +881,7 @@
       sessionCurrent(serial, generation) &&
       planCurrent(intent) &&
       intent.selectionVersion === selectionVersion &&
-      session.isPro;
+      (!requireProDuringRun || session.isPro);
     try {
       for (const [index, frozen] of items.entries()) {
         const item = frozen.item;
@@ -892,7 +935,9 @@
                 : action === "enable"
                   ? api.enablePackage(serial, item.entry.package)
                   : Promise.resolve(null),
-          );
+          ).finally(() => {
+            if (action === "disable" && !session.isPro) void session.loadFreeDisable();
+          });
           // The TV answered for this change, so it counts even if the run
           // stops right after.
           if (!result?.ok) {
@@ -907,6 +952,7 @@
           // Shared gates refuse before any side effect, so nothing changed.
           if (String(e).includes("LOCKED:")) {
             entitlementLost = true;
+            if (!session.isPro) void session.loadFreeDisable();
             break;
           }
           // An error that ended the connection can't say whether it landed.
@@ -920,12 +966,14 @@
           }
         }
       }
-      if (!session.isPro) entitlementLost = true;
+      if (requireProDuringRun && !session.isPro) entitlementLost = true;
       if (!runCurrent() && !entitlementLost) canceled = true;
       if (request === applyRequest) applyDone = items.length;
 
       canceled ||= cancelRequested || !sessionCurrent(serial, generation);
-      if (!entitlementLost && !canceled && !safetyStopped && runCurrent()) {
+      // Animation scale changes are a Pro tweak; Free restore and the 1-free
+      // Safe disable leave settings untouched.
+      if (session.isPro && intent.proRun && !entitlementLost && !canceled && !safetyStopped && runCurrent()) {
         applyCurrent = "animation settings";
         try {
           const performance = await settleChange(
@@ -951,8 +999,8 @@
       // screen silences it.
       if (request !== applyRequest) return;
       const live = sessionCurrent(serial, generation);
-      // Offered whenever the TV changed, even if the run stopped early.
-      if (runMode === "optimize" && live) lastOptimizeChanged = completed;
+      // Offered whenever the TV changed on Pro, even if the run stopped early.
+      if (runMode === "optimize" && live && session.isPro) lastOptimizeChanged = completed;
       const verb = runMode === "optimize" ? "Optimization" : "Restore";
       if (safetyStopped) {
         // The specific safety message was already shown above.
@@ -968,7 +1016,12 @@
           "info",
         );
       } else if (failures.length === 0) {
-        showToast(`${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`, "success");
+        showToast(
+          intent.freeDisable && completed > 0
+            ? `Disabled ${items[0].item.entry.name} using your free disable. Re-enable anytime in Restore or Apps.`
+            : `${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`,
+          "success",
+        );
       } else {
         showToast(
           `${completed} updated; ${failures.length} failed (${failures.slice(0, 3).join(", ")}${failures.length > 3 ? ", …" : ""}).`,
@@ -1146,6 +1199,37 @@
     </CleanYourTvListCard>
     {#if cytvError}
       <p class="row-reason" role="alert">{cytvError}</p>
+    {/if}
+
+    {#if !session.isPro && mode === "optimize"}
+      <div class="free-preview-card" role="region" aria-label="Free preview">
+        <div class="free-preview-copy">
+          <span class="free-preview-title">
+            {session.hasFreeDisable ? "Plan preview · 1 free disable" : "Plan preview"}
+          </span>
+          <p class="free-preview-desc">
+            {#if session.hasFreeDisable}
+              Review what this TV can remove before unlocking Pro. You have 1 free disable to try on any Safe to remove app — re-enabling is always free.
+            {:else}
+              Review what this TV can remove. Unlock Pro to apply the full plan and animation tweaks.
+            {/if}
+          </p>
+        </div>
+        <div class="free-preview-actions">
+          {#if session.hasFreeDisable && freeTrialCandidate && !canFreeApply}
+            <button
+              class="ghost small free-try-btn"
+              disabled={applying}
+              onclick={() => openSheet(freeTrialCandidate)}
+            >
+              Try free: {freeTrialCandidate.entry.name}
+            </button>
+          {/if}
+          <button class="ghost small free-pro-btn" disabled={applying} onclick={() => (showPaywall = true)}>
+            <span class="msr" aria-hidden="true">star</span>Unlock Pro
+          </button>
+        </div>
+      </div>
     {/if}
 
     <div class="optimize-summary-card">
@@ -1337,7 +1421,15 @@
         onclick={handleApply}
       >
         <span class="msr">{mode === "optimize" ? "auto_fix_high" : "restore"}</span>
-        {mode === "optimize" ? "Apply optimization" : "Apply restore"}{session.isPro ? "" : " (Pro)"}
+        {#if mode === "restore"}
+          Apply restore
+        {:else if session.isPro}
+          Apply optimization
+        {:else if canFreeApply}
+          Disable 1 app (1 free)
+        {:else}
+          Apply optimization (Pro)
+        {/if}
       </button>
       {#if mode === "optimize" && homeOffer}
         <div class="home-offer" role="status">
@@ -1387,7 +1479,11 @@
       : `Re-enable ${applyIntent?.items.length ?? 0} app${applyIntent?.items.length === 1 ? "" : "s"}?`}
     supportWarning={applyIntent?.mode === "optimize" ? destructiveWarning(session.support) : null}
     message={applyIntent?.message ?? ""}
-    confirmLabel={applyIntent?.mode === "optimize" ? "Apply" : "Restore"}
+    confirmLabel={applyIntent?.freeDisable
+      ? "Disable (1 free)"
+      : applyIntent?.mode === "optimize"
+        ? "Apply"
+        : "Restore"}
     onConfirm={runApply}
     onCancel={cancelApplyIntent}
   >
@@ -1546,6 +1642,53 @@
   }
   .search-clear .msr {
     font-size: 18px;
+  }
+
+  /* Free preview banner */
+  .free-preview-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 15px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-bottom: 10px;
+  }
+  .free-preview-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .free-preview-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--teal);
+  }
+  .free-preview-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-soft);
+    line-height: 1.45;
+  }
+  .free-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .free-try-btn,
+  .free-pro-btn {
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  .free-try-btn {
+    border-color: color-mix(in srgb, var(--teal) 45%, transparent);
+    color: var(--teal);
+  }
+  .free-pro-btn .msr {
+    font-size: 16px;
+    color: var(--accent);
   }
 
   /* Summary */

@@ -119,19 +119,37 @@ async function handleAsync(cmd: string, args: Record<string, unknown>): Promise<
 }
 
 let telemetryEnabled = true;
+let demoFreeDisablesRemaining = 1;
 
 function handle(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     case "get_entitlement":
       return demoBilling === "owned" ? "pro" : "free";
+    case "free_disable_status":
+      return { remaining: demoFreeDisablesRemaining, limit: 1 };
     case "activate_license":
       throw "License keys aren't used in the Google Play version. Use Buy Pro or Restore purchases.";
     case "billing_status":
     case "billing_refresh":
       return billingStatus();
-    // Mirror the real backend gate so the Free preview reaches the paywall.
+    // Read-only Optimize / Restore preview is Free.
     case "prepare_optimize":
-      if (demoBilling !== "owned") throw "LOCKED:optimize_wizard";
+      return sharedHandle(cmd, args);
+    case "disable_package": {
+      if (demoBilling !== "owned") {
+        const verdict = sharedHandle("safety_info", { package: args.package }) as { kind?: string } | null;
+        if (verdict?.kind !== "safe" || demoFreeDisablesRemaining <= 0) throw "LOCKED:curated_debloat";
+        const result = sharedHandle(cmd, args) as { ok?: boolean };
+        if (result?.ok) demoFreeDisablesRemaining = Math.max(0, demoFreeDisablesRemaining - 1);
+        return result;
+      }
+      return sharedHandle(cmd, args);
+    }
+    case "uninstall_package":
+      if (demoBilling !== "owned") throw "LOCKED:curated_debloat";
+      return sharedHandle(cmd, args);
+    case "apply_performance_settings":
+      if (demoBilling !== "owned") throw "LOCKED:tweaks_write";
       return sharedHandle(cmd, args);
     // A Play build has no offline license behind its Pro.
     case "license_info":

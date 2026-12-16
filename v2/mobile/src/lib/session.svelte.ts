@@ -62,6 +62,11 @@ class Session {
   host = $state("");
   connectPort = $state(5555);
   entitlement = $state<Entitlement>("free");
+  /// Remaining Free-tier trial disables reported by the backend. Defaults to 0
+  /// (fail closed) until `free_disable_status` answers.
+  freeDisablesRemaining = $state(0);
+  freeDisablesLimit = $state(0);
+  freeDisableLoaded = false;
   liveness = $state<Liveness>("idle");
   /// True while Optimize is applying a plan; tabs lock so the loop can't be
   /// orphaned by navigating away.
@@ -102,6 +107,10 @@ class Session {
 
   get isPro(): boolean {
     return this.entitlement === "pro";
+  }
+
+  get hasFreeDisable(): boolean {
+    return !this.isPro && this.freeDisablesRemaining > 0;
   }
 
   get deviceLabel(): string {
@@ -482,6 +491,27 @@ class Session {
       this.entitlement = await api.getEntitlement();
     } catch {
       // Leave as-is (defaults to free) if the command fails.
+    }
+    if (!this.isPro) await this.loadFreeDisable();
+  }
+
+  async loadFreeDisable(): Promise<void> {
+    try {
+      const status = await api.freeDisableStatus();
+      if (
+        status &&
+        typeof status === "object" &&
+        typeof status.remaining === "number" &&
+        Number.isFinite(status.remaining) &&
+        typeof status.limit === "number" &&
+        Number.isFinite(status.limit)
+      ) {
+        this.freeDisablesRemaining = Math.max(0, Math.floor(status.remaining));
+        this.freeDisablesLimit = Math.max(0, Math.floor(status.limit));
+        this.freeDisableLoaded = true;
+      }
+    } catch {
+      // Fail closed: leave remaining at its last known safe value (0 on startup).
     }
   }
 

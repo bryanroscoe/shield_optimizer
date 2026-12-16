@@ -752,6 +752,12 @@ export interface LicenseInfo {
   key_id: number;
 }
 
+/// Remaining and configured Free-tier trial disables (`free_disable_status`).
+export interface FreeDisableStatus {
+  remaining: number;
+  limit: number;
+}
+
 /// Result of `find_files` (crates/core commands::files::FindResult).
 /// `unsearched` lists directories the search could not run against at all —
 /// never to be shown as "no matches" (GitHub #86).

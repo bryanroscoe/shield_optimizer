@@ -38,6 +38,7 @@ import type {
   DisplayScalePreset,
   DisplayScaleResult,
   Entitlement,
+  FreeDisableStatus,
   HealthReport,
   ResourceSample,
   LauncherStatus,
@@ -352,6 +353,7 @@ export const api = {
 
   // ---- Licensing ----
   getEntitlement: () => call<Entitlement>("get_entitlement"),
+  freeDisableStatus: () => call<FreeDisableStatus>("free_disable_status"),
   activateLicense: (key: string) =>
     call<Entitlement>("activate_license", { key }),
   licenseInfo: () => call<LicenseInfo | null>("license_info"),

@@ -7,6 +7,7 @@
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { canUseFreeDisable } from "../lib/safety";
   import { uninstallOutcome } from "../lib/recommendation";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
   import {
@@ -263,15 +264,25 @@
         onToast("Safety guidance changed. Review the updated warning before confirming.", "info");
         return;
       }
+      const usedFreeDisable = pending.action === "disable" && !session.isPro;
       const r = await settleChange(
         pending.action === "disable"
           ? api.disablePackage(t.serial, pending.app.package)
           : api.uninstallPackage(t.serial, pending.app.package),
-      );
+      ).finally(() => {
+        if (usedFreeDisable) void session.loadFreeDisable();
+      });
       if (!current(t)) return;
       const done = pending.action === "disable" ? "Disabled" : "Uninstalled";
       const verb = pending.action === "disable" ? "Disable" : "Uninstall";
-      onToast(r.ok ? `${done} ${label(pending.app)}.` : r.message || `${verb} failed.`, r.ok ? "success" : "error");
+      onToast(
+        r.ok
+          ? usedFreeDisable
+            ? `Disabled ${label(pending.app)} using your free disable.`
+            : `${done} ${label(pending.app)}.`
+          : r.message || `${verb} failed.`,
+        r.ok ? "success" : "error",
+      );
       // A not-ok result can still have landed, so the caller reloads either way.
       changed(t);
       if (r.ok && pending.action === "uninstall") uninstalled = true;
@@ -417,7 +428,12 @@
   onCancel={() => (intent = null)}
 >
   {#if intent}
-    <RemovalConfirmDetail verdict={intent.verdict} action={intent.action} {outcome} />
+    <RemovalConfirmDetail
+      verdict={intent.verdict}
+      action={intent.action}
+      {outcome}
+      freeDisable={intent.action === "disable" && !session.isPro && session.hasFreeDisable && canUseFreeDisable(intent.verdict)}
+    />
   {/if}
 </ConfirmDialog>
 

@@ -18,10 +18,11 @@ use crate::adb::{
 };
 use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
 use crate::engine::{
-    active_role_reason, classify_safety, classify_with_sources, is_last_enabled_home_handler,
-    is_valid_package_name, ActiveRoles, CatalogVerdict, DeviceType, Safety,
+    active_role_reason, classify_safety, classify_with_sources, eligible_for_free_disable,
+    is_last_enabled_home_handler, is_valid_package_name, ActiveRoles, CatalogVerdict, DeviceType,
+    Safety,
 };
-use crate::license::Feature;
+use crate::license::{Entitlement, Feature};
 
 use super::AppState;
 
@@ -533,7 +534,32 @@ pub(crate) async fn disable_package_impl(
     // and this is the path the app list and the optimize wizard use, so the
     // same guard applies here. A third-party launcher is only Caution to the
     // safety rules, so nothing else stops it.
-    state.require_pro(Feature::CuratedDebloat)?;
+    //
+    // Free users get a tightly scoped trial allowance (when configured by the
+    // host app): disabling a reviewed `Safe` non-launcher package, serialized
+    // across concurrent calls and counted only after the TV confirms success.
+    let mut using_free_disable = false;
+    let _free_guard = if state.entitlement() == Entitlement::Free {
+        let launchers = super::loader::launchers();
+        let is_launcher =
+            launchers.contains(package) || launchers.is_transient_home_holder(package);
+        let verdict = safety_for(state, package);
+        if !eligible_for_free_disable(&verdict, is_launcher) {
+            return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+        }
+        let guard = state.lock_free_disable().await;
+        if state.entitlement() == Entitlement::Free {
+            if state.free_disable_status().remaining == 0 {
+                return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+            }
+            using_free_disable = true;
+            Some(guard)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let roles = match guard_active_roles(state, serial, package, "disable").await {
         Ok(roles) => roles,
         Err(refusal) => return Ok(refusal),
@@ -542,6 +568,14 @@ pub(crate) async fn disable_package_impl(
         Ok(handlers) => handlers,
         Err(refusal) => return Ok(refusal),
     };
+    // Even an unlisted Home handler on the TV cannot use the Free trial disable.
+    if using_free_disable
+        && handlers
+            .as_deref()
+            .is_some_and(|list| list.iter().any(|h| h == package))
+    {
+        return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+    }
     // A stock launcher with a paired setup helper (Google TV's Setup Wraith):
     // the Home apps read before disabling it let the helper follow (#157).
     let pairs_helper = !super::loader::launchers()
@@ -556,6 +590,9 @@ pub(crate) async fn disable_package_impl(
     .await
     .map(with_refusal_hint);
     if !pairs_helper {
+        if using_free_disable && matches!(&outcome, Ok(r) if r.ok) {
+            state.record_free_disable_used();
+        }
         return outcome;
     }
     // An errored or failure-marked disable may still have landed (the
@@ -2770,5 +2807,238 @@ mod tests {
                 .unwrap();
             assert!(!result.ok);
         }
+    }
+
+    fn trial_catalog() -> crate::engine::AppListBundle {
+        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        let entry = |pkg: &str, risk: RiskTier| AppEntry {
+            package: pkg.into(),
+            name: pkg.into(),
+            method: ActionMethod::Disable,
+            risk,
+            optimize_description: "Reviewed test app.".into(),
+            restore_description: "Restore test app.".into(),
+            default_optimize: risk == RiskTier::Safe,
+            default_restore: false,
+            uninstall_recommended: false,
+            play_store: false,
+            defunct: false,
+            review: false,
+            reviewed_at: None,
+            sources: Vec::new(),
+            device_scope: Vec::new(),
+        };
+        AppListBundle {
+            common: vec![
+                entry("com.example.safe1", RiskTier::Safe),
+                entry("com.example.safe2", RiskTier::Safe),
+                entry("com.example.caution", RiskTier::Medium),
+            ],
+            shield: vec![],
+            googletv: vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn free_disable_defaults_to_disabled_and_fails_closed() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default();
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf());
+        assert_eq!(state.free_disable_status().remaining, 0);
+        assert_eq!(state.free_disable_status().limit, 0);
+
+        let err = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .err()
+            .expect("free disable without opt-in must fail closed");
+        assert_eq!(err, "LOCKED:curated_debloat");
+        assert!(log.lock().unwrap().is_empty(), "ADB must not be touched");
+    }
+
+    #[tokio::test]
+    async fn free_user_gets_one_safe_disable_only_counted_on_success_and_persisted() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default()
+            // Non-launcher apps: two other launchers stay enabled.
+            .on_shell(
+                "query-activities",
+                "  packageName=com.google.android.tvlauncher\n  packageName=com.spocky.projengmenu\n",
+            )
+            // First attempt on safe1 fails on the TV; second succeeds.
+            .on_shell_results(
+                "pm disable-user --user 0 com.example.safe1",
+                &[
+                    Ok("SecurityException: This command is illegal"),
+                    Ok("Package com.example.safe1 new state: disabled-user"),
+                ],
+            );
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_free_disable_limit(1);
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // Caution, Unknown, and Uninstall are never eligible for the free disable.
+        for pkg in ["com.example.caution", "com.example.unknown"] {
+            let err = disable_package_impl(&state, "TV", pkg)
+                .await
+                .err()
+                .expect("non-safe must stay Pro");
+            assert_eq!(err, "LOCKED:curated_debloat");
+        }
+        let uninstall_err = uninstall_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .err()
+            .expect("uninstall must stay Pro even for Safe apps");
+        assert_eq!(uninstall_err, "LOCKED:curated_debloat");
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // A TV refusal on a Safe app must NOT consume the free disable.
+        let refused = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .expect("TV refusal is an ActionResult, not LOCKED");
+        assert!(!refused.ok);
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // Confirmed TV success consumes the 1 free disable and persists it.
+        let ok = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .expect("first safe disable succeeds");
+        assert!(ok.ok);
+        assert_eq!(state.free_disable_status().remaining, 0);
+
+        // A second Safe app now hits LOCKED without sending another pm disable-user.
+        let before = log.lock().unwrap().len();
+        let err = disable_package_impl(&state, "TV", "com.example.safe2")
+            .await
+            .err()
+            .expect("second disable must require Pro");
+        assert_eq!(err, "LOCKED:curated_debloat");
+        assert_eq!(log.lock().unwrap().len(), before);
+
+        // Reloading from disk keeps the allowance spent across restarts.
+        let reloaded = AppState::new(
+            Arc::new(MockAdb::default()),
+            trial_catalog(),
+            dir.path().to_path_buf(),
+        )
+        .with_free_disable_limit(1);
+        assert_eq!(reloaded.free_disable_status().remaining, 0);
+        assert_eq!(
+            disable_package_impl(&reloaded, "TV", "com.example.safe2")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+    }
+
+    #[tokio::test]
+    async fn free_disable_corrupt_marker_fails_closed() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("free_disable.json"), "{not-valid-json").unwrap();
+        let state = AppState::new(
+            Arc::new(MockAdb::default()),
+            trial_catalog(),
+            dir.path().to_path_buf(),
+        )
+        .with_free_disable_limit(1);
+        assert_eq!(state.free_disable_status().remaining, 0);
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+    }
+
+    #[tokio::test]
+    async fn free_disable_refuses_launchers_and_active_home_handlers() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        // Pretend the TV reports com.example.safe1 itself as a HOME handler
+        // alongside another launcher. Even though it is Safe in the catalog,
+        // an active Home handler must never use the Free disable.
+        let mock = MockAdb::default().on_shell(
+            "query-activities",
+            "  packageName=com.example.safe1\n  packageName=com.spocky.projengmenu\n",
+        );
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_free_disable_limit(1);
+
+        // Catalog launchers are rejected before ADB.
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.google.android.tvlauncher")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.spocky.projengmenu")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        // Active unlisted Home handler is rejected before pm disable-user and
+        // does not spend the free disable.
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        // disable_launcher always requires Pro too.
+        assert_eq!(
+            crate::commands::launcher::disable_launcher_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        assert_eq!(state.free_disable_status().remaining, 1);
+        assert!(
+            !log.lock()
+                .unwrap()
+                .iter()
+                .any(|cmd| cmd.contains("pm disable-user")),
+            "no pm disable-user may run for a launcher or Home handler"
+        );
+    }
+
+    #[tokio::test]
+    async fn pro_disable_does_not_spend_free_disable_allowance() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default().on_shell(
+            "query-activities",
+            "  packageName=com.google.android.tvlauncher\n",
+        );
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_entitlement(Entitlement::Pro)
+            .with_free_disable_limit(1);
+
+        let res = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .unwrap();
+        assert!(res.ok);
+        assert_eq!(state.free_disable_status().remaining, 1);
     }
 }

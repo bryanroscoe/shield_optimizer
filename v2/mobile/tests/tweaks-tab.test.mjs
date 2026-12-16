@@ -191,7 +191,7 @@ test("Dashboard has one Optimize call to action and Tune tiles for Tweaks and La
   const cta = page.getByRole("button", { name: /Review app choices/ });
   await cta.waitFor();
   assert.equal(await cta.count(), 1);
-  assert.match(await cta.innerText(), /PRO/);
+  assert.doesNotMatch(await cta.innerText(), /PRO/);
   assert.equal(await page.locator(".actions-grid").getByText("Optimize", { exact: true }).count(), 0);
   assert.match(await page.getByRole("button", { name: /Launcher/ }).innerText(), /PRO/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);

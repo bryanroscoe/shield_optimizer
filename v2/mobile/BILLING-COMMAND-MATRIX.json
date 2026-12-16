@@ -94,6 +94,15 @@
       ]
     },
     {
+      "command": "free_disable_status",
+      "api": "freeDisableStatus",
+      "gate": "Free",
+      "backend": "src-tauri/src/lib.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
       "command": "billing_status",
       "api": "billingStatus",
       "gate": "Free",
@@ -534,7 +543,7 @@
     {
       "command": "disable_package",
       "api": "disablePackage",
-      "gate": "CuratedDebloat",
+      "gate": "conditional: 1 free disable for Safe non-launcher catalog apps when configured; otherwise CuratedDebloat",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
@@ -710,7 +719,7 @@
     {
       "command": "prepare_optimize",
       "api": "prepareOptimize",
-      "gate": "OptimizeWizard",
+      "gate": "Free",
       "backend": "../crates/core/src/commands/optimize.rs",
       "callers": [
         "src/screens/Optimize.svelte"

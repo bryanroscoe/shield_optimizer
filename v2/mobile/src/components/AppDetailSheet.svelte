@@ -9,7 +9,7 @@
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import { reasonOf, tierOf, type SafetyStatus } from "../lib/safety";
+  import { canUseFreeDisable, reasonOf, tierOf, type SafetyStatus } from "../lib/safety";
   import { safetySourceLabel } from "../../../shared/safety";
   import { canOfferUninstall, recommendation, uninstallOutcome } from "../lib/recommendation";
   import { router } from "../lib/router.svelte";
@@ -235,6 +235,9 @@
   const stateKnown = $derived(app?.state === "enabled" || app?.state === "disabled");
   const isEnabled = $derived(app?.state === "enabled");
   const disableBlocked = $derived(isEnabled && !uninstalled && (safetyUnavailable || blocked));
+  const freeDisableEligible = $derived(
+    isEnabled && !uninstalled && !disableBlocked && session.hasFreeDisable && canUseFreeDisable(safety),
+  );
   const uninstallBlocked = $derived(safetyUnavailable || blocked || !stateKnown);
   const missing = $derived(app?.state === "missing");
   const offerUninstall = $derived(!!app && (!app.entry || canOfferUninstall(app.entry)));
@@ -421,7 +424,7 @@
       <div class="reversible">
         <span class="msr">restore</span>
         <span>
-          Disable is reversible with Enable.{#if offerUninstall && outcome && !uninstalled && !missing}{" "}After
+          Disable is reversible with Enable.{#if freeDisableEligible}{" "}Includes 1 free disable on a Safe to remove app.{/if}{#if offerUninstall && outcome && !uninstalled && !missing}{" "}After
             Uninstall: {outcome.short}.{/if}
         </span>
       </div>
@@ -455,7 +458,7 @@
             disabled={busy || !stateKnown || disableBlocked}
             onclick={() => requestToggle(app)}
           >
-            {#if app.state === "disabled"}Enable{:else}Disable{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}{/if}
+            {#if app.state === "disabled"}Enable{:else}Disable{#if !session.isPro}{#if freeDisableEligible}<span class="free-badge">1 FREE</span>{:else}<span class="pro-badge">PRO</span>{/if}{/if}{/if}
           </button>
           {#if offerUninstall}
             <button class="act-btn wide danger" disabled={busy || uninstallBlocked} onclick={() => requestUninstall(app)}>
@@ -930,6 +933,14 @@
     font-weight: 700;
     background: var(--accent);
     color: var(--accent-ink);
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+  .free-badge {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--teal);
+    background: color-mix(in srgb, var(--teal) 14%, transparent);
     padding: 2px 5px;
     border-radius: 5px;
   }
