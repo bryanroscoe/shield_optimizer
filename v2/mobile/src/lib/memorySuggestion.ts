@@ -83,7 +83,7 @@ export function memorySuggestion(
 /// nothing recedes — the same scheme as desktop's Suggestion column.
 export function suggestionDisplay(s: MemorySuggestion): {
   label: string;
-  tone: "act" | "warn" | "muted" | "safe" | "caution" | "blocked" | "unknown";
+  tone: "act" | "warn" | "muted" | "safe" | "caution" | "high-risk" | "blocked" | "unknown";
 } {
   switch (s.kind) {
     case "checking":
@@ -106,7 +106,12 @@ export function suggestionDisplay(s: MemorySuggestion): {
       const kind = s.status.verdict.kind;
       return {
         label,
-        tone: kind === "never_disable" ? "blocked" : kind,
+        tone:
+          kind === "never_disable"
+            ? "blocked"
+            : kind === "high_risk"
+              ? "high-risk"
+              : kind,
       };
     }
   }

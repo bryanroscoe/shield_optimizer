@@ -24,6 +24,8 @@ pub mod maintenance;
 pub mod media;
 pub mod net_check;
 pub mod optimize;
+pub mod remote_keys;
+pub mod remote_links;
 pub mod safety;
 pub mod snapshot;
 pub mod support;
@@ -70,6 +72,6 @@ pub use safety::{
 pub use snapshot::{Snapshot, SnapshotApplyPlan, SnapshotError, SCHEMA_VERSION};
 pub use support::{classify_support, parse_support_rules, SupportInfo, SupportRules, SupportTier};
 pub use types::{
-    ActionMethod, AppEntry, Device, DeviceProperties, DeviceStatus, InstallSource, OptimizeAction,
-    OptimizeMode, OptimizePlanItem, RiskTier, SkipReason,
+    ActionMethod, AppCategory, AppEntry, Device, DeviceProperties, DeviceStatus, InstallSource,
+    OptimizeAction, OptimizeMode, OptimizePlanItem, RiskTier, SkipReason,
 };

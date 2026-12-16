@@ -1458,7 +1458,7 @@ mod tests {
 
     /// A TV whose catalog lists `packages` as Safe review apps.
     fn catalog_state(mock: MockAdb, packages: &[&str]) -> crate::commands::AppState {
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         let common = packages
             .iter()
             .map(|pkg| AppEntry {
@@ -1466,6 +1466,7 @@ mod tests {
                 name: pkg.to_string(),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,

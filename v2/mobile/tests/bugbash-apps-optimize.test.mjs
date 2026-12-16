@@ -128,12 +128,14 @@ test("the Apply confirmation lists each app once under its tier, with its reason
     item("Stadia", "uninstall", "safe", "Service shut down January 2023"),
     item("Nvidia Games", "disable", "caution", "Removable, but you may notice it go"),
     item("Nvidia Store", "disable", "caution", "Removable, but you may notice it go"),
+    item("Google Assistant", "disable", "high_risk", "Breaks voice control"),
     item("Mystery", "disable", "unknown", "No safety rule matched this package."),
   ];
   const { sections, message } = rows.applyConfirmation(items, "optimize");
   // Most serious first, one section per tier.
-  assert.deepEqual(sections.map((s) => s.label), ["Unknown", "Caution", "Safe to remove"]);
-  const [unknown, caution, safe] = sections;
+  assert.deepEqual(sections.map((s) => s.label), ["High risk", "Unknown", "Caution", "Safe to remove"]);
+  const [highRisk, unknown, caution, safe] = sections;
+  assert.deepEqual(highRisk.changes, [{ label: "Disable Google Assistant", reason: "Breaks voice control." }]);
   assert.deepEqual(unknown.changes, [{ label: "Disable Mystery", reason: "No safety rule matched this package." }]);
   // One line per app; each keeps its own reason, as a sentence, to fold.
   assert.deepEqual(caution.changes, [

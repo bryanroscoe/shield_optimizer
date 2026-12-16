@@ -46,10 +46,26 @@ class AdbService(private val context: Context) {
    * A scan requested while another is running joins it rather than starting a second
    * one, which would compete for the single NSD resolve slot older phones allow.
    */
-  suspend fun discover(timeoutMs: Long = 3_000): List<DiscoveredAdbDevice> {
+  suspend fun discover(
+    timeoutMs: Long = 3_000,
+    mode: DiscoveryMode = DiscoveryMode.ADB,
+  ): List<DiscoveredAdbDevice> {
     val scan = synchronized(scanLock) {
       inFlight?.takeIf { it.isActive }
-        ?: scanScope.async { Scan(context.applicationContext, timeoutMs).run() }.also { inFlight = it }
+        ?: scanScope.async { Scan(context.applicationContext, timeoutMs, mode).run() }.also { inFlight = it }
+    }
+    return scan.await()
+  }
+
+  /**
+   * Browse only `_androidtvremote2._tcp.` on the LAN so Remote v2 discovery never
+   * starves or mixes with ADB discovery.
+   */
+  suspend fun discoverRemote(timeoutMs: Long = 2_000): List<DiscoveredRemoteTv> {
+    val scan = synchronized(scanLock) {
+      remoteInFlight?.takeIf { it.isActive }
+        ?: scanScope.async { Scan(context.applicationContext, timeoutMs, DiscoveryMode.REMOTE).runRemote() }
+          .also { remoteInFlight = it }
     }
     return scan.await()
   }
@@ -57,6 +73,7 @@ class AdbService(private val context: Context) {
   private companion object {
     val scanLock = Any()
     var inFlight: Deferred<List<DiscoveredAdbDevice>>? = null
+    var remoteInFlight: Deferred<List<DiscoveredRemoteTv>>? = null
     val scanScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   }
 }
@@ -76,15 +93,38 @@ private interface Resolver {
   fun close()
 }
 
-/** One browse of debugging services and optional Cast names, fully torn down on exit. */
-private class Scan(private val context: Context, private val timeoutMs: Long) {
+/** One browse of debugging or remote-control services, fully torn down on exit. */
+private class Scan(
+  private val context: Context,
+  private val timeoutMs: Long,
+  private val mode: DiscoveryMode = DiscoveryMode.ADB,
+) {
   private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
   private val localKeys = localAddressKeys(context)
   private val results = DiscoveredServices()
   private val startFailures = ConcurrentHashMap<String, Int>()
   private val lastActivity = AtomicLong(SystemClock.elapsedRealtime())
+  private val serviceTypes = discoveryServiceTypes(Build.VERSION.SDK_INT, mode)
+  private val startedAt = SystemClock.elapsedRealtime()
 
-  suspend fun run(): List<DiscoveredAdbDevice> = coroutineScope {
+  suspend fun run(): List<DiscoveredAdbDevice> {
+    browseAndSettle()
+    val devices = results.snapshot()
+    startFailureMessage(devices.size, startFailures.toMap())?.let { throw IllegalStateException(it) }
+    if (startFailures.isNotEmpty()) {
+      Log.w(TAG, "discovery did not start for ${startFailures.keys}; returning the other types' results")
+    }
+    return devices
+  }
+
+  suspend fun runRemote(): List<DiscoveredRemoteTv> {
+    browseAndSettle()
+    val remotes = results.remoteSnapshot()
+    remoteStartFailureMessage(remotes.size, startFailures.toMap())?.let { throw IllegalStateException(it) }
+    return remotes
+  }
+
+  private suspend fun browseAndSettle() = coroutineScope {
     val timers = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))
     val schedule: (Long, () -> Unit) -> Unit = { delayMs, action ->
       timers.launch {
@@ -98,7 +138,7 @@ private class Scan(private val context: Context, private val timeoutMs: Long) {
     val multicast = acquireMulticastLock()
     val listeners = mutableListOf<NsdManager.DiscoveryListener>()
     try {
-      for (type in discoveryServiceTypes(Build.VERSION.SDK_INT)) {
+      for (type in serviceTypes) {
         val listener = discoveryListener(type, resolver)
         try {
           nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
@@ -117,12 +157,6 @@ private class Scan(private val context: Context, private val timeoutMs: Long) {
       timers.cancel()
       multicast?.let { lock -> runCatching { lock.release() } }
     }
-    val devices = results.snapshot()
-    startFailureMessage(devices.size, startFailures.toMap())?.let { throw IllegalStateException(it) }
-    if (startFailures.isNotEmpty()) {
-      Log.w(TAG, "discovery did not start for ${startFailures.keys}; returning the other types' results")
-    }
-    devices
   }
 
   private suspend fun awaitSettled(resolver: Resolver) {
@@ -130,8 +164,12 @@ private class Scan(private val context: Context, private val timeoutMs: Long) {
     while (true) {
       val now = SystemClock.elapsedRealtime()
       val elapsed = now - started
-      if (elapsed >= timeoutMs || allAdbDiscoveryFailed(startFailures.keys)) return
-      if (ScanSettle.shouldStop(elapsed, results.count(), resolver.pending(), now - lastActivity.get())) return
+      val allFailed =
+        if (mode == DiscoveryMode.REMOTE) REMOTE_SERVICE_TYPE in startFailures.keys
+        else allAdbDiscoveryFailed(startFailures.keys)
+      if (elapsed >= timeoutMs || allFailed) return
+      val count = if (mode == DiscoveryMode.REMOTE) results.remoteCount() else results.count()
+      if (ScanSettle.shouldStop(elapsed, count, resolver.pending(), now - lastActivity.get())) return
       delay(POLL_MS)
     }
   }
@@ -166,6 +204,13 @@ private class Scan(private val context: Context, private val timeoutMs: Long) {
 
   private fun recordResolved(key: ServiceKey, info: NsdServiceInfo) {
     val addresses = info.addressList()
+    if (key.serviceType == REMOTE_SERVICE_TYPE) {
+      txtBt(info.attributes["bt"])?.let { Log.d(TAG, "remote bt metadata for ${key.name}: $it") }
+      val remote = discoveredRemoteTv(info.serviceName ?: key.name, key.serviceType, info.port, addresses, localKeys)
+      val device = remote?.let { DiscoveredAdbDevice(name = it.name, host = it.host, port = it.port, service = it.service) }
+      results.upsert(key, device, addresses.map(::formatHost).toSet())
+      return
+    }
     val device = discoveredDevice(info.serviceName ?: key.name, key.serviceType, info.port, addresses, localKeys)
       ?.copy(friendlyName = if (key.serviceType == CAST_SERVICE_TYPE) castFriendlyName(info.attributes["fn"]) else null)
     results.upsert(key, device, addresses.map(::formatHost).toSet())
@@ -177,16 +222,22 @@ private class Scan(private val context: Context, private val timeoutMs: Long) {
     private val resolvedKeys = ConcurrentHashMap.newKeySet<ServiceKey>()
     private val listeners = ConcurrentHashMap<Long, NsdManager.ResolveListener>()
     private var closed = false
+    private val acceptedTypes = serviceTypes.toSet()
     private val queue = SerialResolveQueue<ServiceKey>(
       start = ::startResolve,
       schedule = schedule,
       abandon = { _, token -> abandonResolve(token) },
       resolveTimeoutMs = RESOLVE_TIMEOUT_MS,
+      isHighPriority = { key -> key.serviceType != REMOTE_SERVICE_TYPE },
     )
 
     @Synchronized override fun found(key: ServiceKey, info: NsdServiceInfo) {
       // The same advert seen again (another interface or address family) is resolved once.
-      if (closed || key.serviceType !in ADB_SERVICE_TYPES || key in resolvedKeys) return
+      if (closed || key.serviceType !in acceptedTypes || key in resolvedKeys) return
+      // In ALL mode below API 34, resolve REMOTE only while scan budget remains.
+      if (mode == DiscoveryMode.ALL && key.serviceType == REMOTE_SERVICE_TYPE && SystemClock.elapsedRealtime() - startedAt >= timeoutMs) {
+        return
+      }
       infos.putIfAbsent(key, info)
       queue.enqueue(key)
     }

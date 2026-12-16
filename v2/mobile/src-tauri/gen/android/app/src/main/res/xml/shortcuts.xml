@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="remote"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_remote_short"
+        android:shortcutLongLabel="@string/shortcut_remote_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.atvoptimizer.mobile"
+            android:targetClass="com.atvoptimizer.mobile.MainActivity">
+            <extra android:name="atv.launch" android:value="remote" />
+        </intent>
+    </shortcut>
+</shortcuts>

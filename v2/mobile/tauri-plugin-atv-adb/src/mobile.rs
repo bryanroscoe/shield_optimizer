@@ -114,6 +114,20 @@ impl<R: Runtime> Adb<R> {
         Ok(res.devices)
     }
 
+    pub fn discover_remote(&self, timeout_ms: u64) -> Result<Vec<DiscoveredRemoteTv>> {
+        let res: DiscoverRemoteResponse = self
+            .0
+            .run_mobile_plugin("discoverRemote", DiscoverPayload { timeout_ms })?;
+        Ok(res.devices)
+    }
+
+    pub fn take_launch_target(&self) -> Result<Option<LaunchTarget>> {
+        let res: LaunchTargetResponse = self
+            .0
+            .run_mobile_plugin("takeLaunchTarget", serde_json::json!({}))?;
+        Ok(res.target)
+    }
+
     /// Opens Android's create-document picker and streams `path` into the chosen document.
     /// Blocks until the picker closes and the copy finishes.
     pub fn save_copy(&self, path: &str, name: &str, mime: &str) -> Result<SaveCopyResponse> {

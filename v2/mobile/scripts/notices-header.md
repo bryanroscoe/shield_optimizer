@@ -177,6 +177,14 @@ Copyright (c) 2024 Flyfish-Xu and Kadb contributors. Portions Copyright (c) 2021
 reproduced in the Apache-2.0 section below.
 Source: <https://github.com/flyfishxu/Kadb>
 
+### Android TV Remote Protocol v2 & Polo — Apache License 2.0 (reference definitions)
+
+The clean-room `atv-remote2` crate serializes Google's open Polo pairing protocol and the
+Android TV Remote Protocol v2 wire format (`v2/crates/atv-remote2/proto/polo.proto` and
+`remotemessage.proto`), kept as non-compiled reference documentation following Google's Polo
+specification and open `androidtvremote2` schema definitions under Apache License 2.0.
+Full Apache-2.0 text is reproduced in the Apache-2.0 section below.
+
 ### Bundled npm-origin code and assets
 
 These packages are the sources of bundled code/assets. Geist 1.7.2 is retained as checked-in

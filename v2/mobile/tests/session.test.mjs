@@ -1232,3 +1232,121 @@ test("Diagnostics keeps its safety badges when two top apps swap rank (#118)", a
   );
   assert.equal(await page.evaluate(() => window.session.health.top_memory[0].process), "com.example.small");
 });
+
+test("saved TV connect and silent recovery automatically rediscover a rotated port via mDNS", async (t) => {
+  const savedRot = {
+    host: "192.168.1.40",
+    connectPort: 39001,
+    name: "Living Room",
+    deviceType: "google_tv",
+    hardwareId: "HW-ROT-1",
+    lastUsed: "2026-09-05T12:00:00.000Z",
+  };
+  const page = await createPage(t, { savedDevices: [savedRot], autoConnect: false });
+  const res = await page.evaluate(async (savedRot) => {
+    window.calls = [];
+    window.device = (host) => ({
+      id: 1,
+      serial: `${host}:41823`,
+      name: host,
+      model: "Chromecast",
+      status: "device",
+      connection: "network",
+      device_type: "google_tv",
+      properties: { serial_number: "HW-ROT-1" },
+    });
+    window.handlers.list_devices = () => window.activePort === 41823 ? [window.device("192.168.1.40")] : [];
+    window.handlers.wireless_discover = () => ({
+      devices: [
+        { name: "adb-HW-ROT-1-x7Kq2b", host: "192.168.1.40", port: 41823, service: "_adb-tls-connect._tcp." },
+      ],
+      message: "Found 1",
+    });
+    window.handlers.wireless_connect = (args) => {
+      if (args.port === 39001) return { ok: false, message: "Connection refused" };
+      window.activeHost = args.host;
+      window.activePort = args.port;
+      return { ok: true, message: "Connected.", host: args.host };
+    };
+    const r = await window.session.connectSaved(savedRot, undefined, { allowWake: false });
+    const stored = window.savedDevices.listSavedDevices()[0];
+    return {
+      ok: r.ok,
+      serial: window.session.serial,
+      storedPort: stored.connectPort,
+      wakes: window.calls.filter((c) => c.command === "wake_device").length,
+      discovers: window.calls.filter((c) => c.command === "wireless_discover").length,
+    };
+  }, savedRot);
+  assert.deepEqual(res, { ok: true, serial: "192.168.1.40:41823", storedPort: 41823, wakes: 0, discovers: 1 });
+
+  // Now simulate port rotating again mid-session and silent recovery finding it.
+  const silentRes = await page.evaluate(async () => {
+    window.calls = [];
+    window.handlers.list_devices = () => window.activePort === 42999 ? [
+      { id: 1, serial: "192.168.1.40:42999", name: "Living Room", model: "Chromecast", status: "device", connection: "network", device_type: "google_tv", properties: { serial_number: "HW-ROT-1" } },
+    ] : [];
+    window.handlers.wireless_discover = () => ({
+      devices: [
+        { name: "adb-HW-ROT-1-z9Ab1c", host: "192.168.1.40", port: 42999, service: "_adb-tls-connect._tcp." },
+      ],
+      message: "Found 1",
+    });
+    window.handlers.wireless_connect = (args) => {
+      if (args.port !== 42999) return { ok: false, message: "Connection refused" };
+      window.activePort = args.port;
+      return { ok: true, message: "Connected.", host: args.host };
+    };
+    const ok = await window.session.recoverOrMarkLost();
+    return {
+      ok,
+      serial: window.session.serial,
+      wakes: window.calls.filter((c) => c.command === "wake_device").length,
+      storedPort: window.savedDevices.listSavedDevices()[0].connectPort,
+    };
+  });
+  assert.deepEqual(silentRes, { ok: true, serial: "192.168.1.40:42999", wakes: 0, storedPort: 42999 });
+});
+
+test("Wake-on-LAN fires only on explicit user connect and never on launch auto-dial or identity mismatch", async (t) => {
+  const savedWol = {
+    host: "192.168.1.50",
+    connectPort: 5555,
+    name: "Shield",
+    deviceType: "shield",
+    hardwareId: "HW-WOL-1",
+    mac: "00:04:4b:8c:21:5e",
+    lastUsed: "2026-09-05T12:00:00.000Z",
+  };
+  // Launch auto-dial fails without sending WoL.
+  const page = await createPage(t, {
+    savedDevices: [savedWol],
+    connectMode: "false",
+    initialHardwareId: "HW-WOL-1",
+  });
+  await page.getByRole("heading", { name: "Couldn't reconnect" }).waitFor();
+  assert.equal(await page.evaluate(() => window.calls.filter((c) => c.command === "wake_device").length), 0);
+
+  // Explicit user tap with an identity mismatch also never sends WoL or mDNS fallback.
+  await page.evaluate(async (savedWol) => {
+    window.calls = [];
+    window.handlers.wireless_connect = () => ({ ok: false, identity_mismatch: "changed", message: "A different TV answered." });
+    await window.session.connectSaved(savedWol, undefined, { allowWake: true });
+  }, savedWol);
+  assert.equal(await page.evaluate(() => window.calls.filter((c) => c.command === "wake_device" || c.command === "wireless_discover").length), 0);
+
+  // Explicit user tap when unreachable sends WoL and succeeds on retry.
+  await page.evaluate(() => {
+    window.calls = [];
+    let woken = false;
+    window.handlers.wake_device = () => { woken = true; return { sent: 2 }; };
+    window.handlers.wireless_connect = (args) => {
+      if (!woken) return { ok: false, message: "Connection timed out" };
+      window.activeHost = args.host;
+      return { ok: true, message: "Connected." };
+    };
+  });
+  await page.getByRole("button", { name: /Shield/ }).click();
+  await page.waitForFunction(() => window.router.current === "dashboard");
+  assert.equal(await page.evaluate(() => window.calls.filter((c) => c.command === "wake_device").length), 1);
+});

@@ -30,6 +30,7 @@ async-trait = "0.1"
 # instead of bundling webpki-roots (CDLA licensed, outside mobile/about.toml).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots"] }
 uuid = { version = "1", features = ["v4"] }
+if-addrs = "0.15"
 # APK manifest decompression and APK Signature Scheme v2/v3 verification for
 # Fire OS launcher sideloads. All three crates are already in the workspace
 # lockfile and mobile's third-party notices, adding no new dependencies.

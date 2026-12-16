@@ -1,0 +1,28 @@
+[package]
+name = "atv-remote2"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[features]
+test-support = []
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "rt", "macros"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rsa = { version = "0.9", features = ["std", "pem", "getrandom"] }
+sha2 = "0.10"
+quick-protobuf = "0.8"
+x509-parser = "0.18"
+hex = "0.4"
+socket2 = "0.6"
+thiserror = "2"
+tracing = "0.1"
+
+[dev-dependencies]
+atv-remote2 = { path = ".", features = ["test-support"] }

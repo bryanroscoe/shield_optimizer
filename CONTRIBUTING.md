@@ -2,6 +2,16 @@
 
 Keep PR summaries focused on the problem and resulting behavior. Follow the repository's [agent and implementation guidance](CLAUDE.md) for architecture and relevant validation.
 
+## Contributor license grant
+
+Contributions are welcome — bug fixes, app catalog entries (`v2/crates/core/data/app-lists/`), brand connection guides (`v2/catalogs/connection-setup/`), and desktop or Android improvements.
+
+Because [LICENSE](LICENSE) publishes the source code as source-available with distribution rights reserved, external contributions need an explicit inbound license so official builds (including Google Play and Flathub packages) can ship them:
+
+- By submitting a pull request, patch, or code/data attached to an issue, you confirm that you have the right to contribute it and grant **Bryan Roscoe** (and his successors and assigns) a perpetual, worldwide, non-exclusive, irrevocable, royalty-free license to use, reproduce, modify, sublicense, and distribute your contribution as part of ATV Optimizer across all distributions, free or commercial.
+- You retain copyright to your own original code, and accepted commits credit you as author (or via `Co-Authored-By:`).
+- Do not submit GPL/LGPL/AGPL-licensed code or dependencies in PRs that touch the shipping desktop or mobile bundles; see `v2/mobile/about.toml` for the accepted dependency license list.
+
 ## CI usage
 
 This public repository runs its applicable full test suites automatically on PR

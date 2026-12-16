@@ -1,10 +1,12 @@
 package com.atvoptimizer.mobile
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import app.tauri.atvadb.LaunchTargetStore
 import app.tauri.atvadb.RemoteVolumeKeys
 import android.view.View
 import android.view.WindowInsetsController
@@ -46,6 +48,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    recordLaunchIntent(intent)
     super.onCreate(savedInstanceState)
 
     // Android 15+ enforces edge-to-edge for this target SDK. Older Android
@@ -76,5 +79,19 @@ class MainActivity : TauriActivity() {
         .build()
     }
     ViewCompat.requestApplyInsets(content)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    recordLaunchIntent(intent)
+  }
+
+  private fun recordLaunchIntent(intent: Intent?) {
+    if (intent == null) return
+    LaunchTargetStore.recordFromExtras(
+      intent.getStringExtra("atv.launch"),
+      intent.getStringExtra("atv.remoteId"),
+    )
   }
 }

@@ -1,0 +1,1091 @@
+// Remote v2 errors never trip ADB connection-lost detection or trigger ADB redial (SIMULATED).
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright";
+import { startViteServer } from "./helpers/vite-harness.mjs";
+
+const ts = (await import(process.env.TYPESCRIPT_MODULE || "typescript")).default;
+const compilerOptions = { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 };
+const connEventsSrc = await readFile(new URL("../src/lib/connectionEvents.ts", import.meta.url), "utf8");
+const connEventsJs = ts.transpileModule(connEventsSrc, { compilerOptions }).outputText;
+const { isConnectionLostError } = await import(
+  `data:text/javascript;base64,${Buffer.from(connEventsJs).toString("base64")}`
+);
+
+const REMOTE2_CODES = [
+  "REMOTE2_UNREACHABLE",
+  "REMOTE2_TIMEOUT",
+  "REMOTE2_NOT_PAIRED",
+  "REMOTE2_IDENTITY_CHANGED",
+  "REMOTE2_BAD_CODE",
+  "REMOTE2_CODE_REJECTED",
+  "REMOTE2_PAIRING_CLOSED",
+  "REMOTE2_UNSUPPORTED_TV",
+  "REMOTE2_NO_TEXT_FIELD",
+  "REMOTE2_NOT_READY",
+  "REMOTE2_STALE",
+  "REMOTE2_LOST",
+];
+
+test("isConnectionLostError returns false for every REMOTE2_* error code and true for real ADB loss", () => {
+  for (const code of REMOTE2_CODES) {
+    // Include real LOST_PATTERNS phrases alongside the code to verify REMOTE2_ guard wins.
+    assert.equal(isConnectionLostError(`${code}: Connection to the TV was lost`), false, code);
+    assert.equal(isConnectionLostError(`${code}: Not connected to a device.`), false, code);
+  }
+  assert.equal(isConnectionLostError("Connection to the TV was lost: broken pipe"), true);
+  assert.equal(isConnectionLostError("Not connected to a device."), true);
+});
+
+let server, browser, origin;
+before(async () => {
+  ({ server, origin } = await startViteServer());
+  browser = await chromium.launch({ headless: true });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+function installBackend(options = {}) {
+  localStorage.clear();
+  window.wirelessConnectCount = 0;
+  window.remote2ConnectCount = 0;
+  window.remote2StatusCount = 0;
+  window.remote2KeyLog = [];
+  window.pendingRemote2Keys = [];
+  window.stallRemote2Keys = Boolean(options.stallKeys);
+  window.simulateLive = Boolean(options.simulateLive);
+  window.failSendKey = Boolean(options.failSendKey);
+  window.remote2Saved = [
+    {
+      id: "r2:bedroom",
+      short: "8C3E10",
+      name: "Bedroom Google TV",
+      lastHost: "192.168.1.88",
+      lastPort: 6466,
+      model: "Chromecast",
+      vendor: "Google",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: null,
+    },
+  ];
+  window.remote2Status = {
+    tvId: "r2:bedroom",
+    generation: 1,
+    liveness: options.simulateLive ? "live" : "lost",
+    power: "unknown",
+    volume: null,
+    textField: null,
+    currentApp: null,
+    lastError: "REMOTE2_LOST: TV went to sleep",
+  };
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (command, args = {}) => {
+      switch (command) {
+        case "phone_network":
+          return { state: "local" };
+        case "telemetry_settings":
+          return { enabled: false, available: true, notice_seen: true, support_id: null };
+        case "get_entitlement":
+          return "free";
+        case "billing_status":
+          return {
+            entitlement: "free",
+            sources: [],
+            distribution: "play",
+            license_key_entry: false,
+            available: true,
+            play: { state: "not_owned" },
+            offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+            tips_available: false,
+            tip_offers: [],
+            tip_pending: false,
+            ack_pending: false,
+            product_id: "atvopt_pro",
+          };
+        case "license_info":
+          return null;
+        case "wireless_connect":
+          window.wirelessConnectCount += 1;
+          return { ok: true, message: "Connected." };
+        case "wireless_status":
+          return { connected: false };
+        case "list_devices":
+          return [];
+        case "remote2_take_launch_target":
+          return null;
+        case "remote2_list_saved":
+          return window.remote2Saved;
+        case "remote2_status":
+          window.remote2StatusCount += 1;
+          return { ...window.remote2Status };
+        case "remote2_connect":
+          window.remote2ConnectCount += 1;
+          if (window.simulateLive) {
+            window.remote2Status = {
+              tvId: args.tvId,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: window.remote2Saved[0] };
+          }
+          return {
+            ok: false,
+            code: "REMOTE2_UNREACHABLE",
+            message: "REMOTE2_UNREACHABLE: TV didn't answer",
+            tv: window.remote2Saved[0],
+          };
+        case "remote2_send_key":
+          window.remote2KeyLog.push({ key: args.key, action: args.action });
+          if (window.stallRemote2Keys) {
+            return new Promise((resolve) => {
+              window.pendingRemote2Keys.push(() =>
+                resolve({
+                  ok: true,
+                  message: "Sent.",
+                  transport: "remote2",
+                  delivered: "written",
+                }),
+              );
+            });
+          }
+          if (window.failSendKey || !window.simulateLive) {
+            return {
+              ok: false,
+              message: "REMOTE2_LOST: Connection dropped",
+              transport: "remote2",
+              delivered: "not-sent",
+            };
+          }
+          return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
+        default:
+          return null;
+      }
+    },
+  };
+}
+
+test("Remote v2 failure renders inline remote2 banner without ADB ConnectionBanner or wireless_connect redial", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend);
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+  assert.equal(await page.getByText(/isn't responding\. Reconnecting/).count(), 0);
+  assert.equal(await page.evaluate(() => window.wirelessConnectCount), 0);
+});
+
+test("resume refreshes native status after background suspend and REMOTE2_LOST send surfaces lost banner", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend, { simulateLive: true });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  // Backend quietly suspended while frontend still thinks status is live (no event emitted).
+  const wasLive = await page.evaluate(async () => {
+    window.remote2Status.liveness = "lost";
+    window.remote2StatusCount = 0;
+    window.remote2ConnectCount = 0;
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const before = remote2.live;
+    await remote2.resume();
+    return before;
+  });
+  assert.equal(wasLive, true);
+
+  assert.equal(await page.evaluate(() => window.remote2StatusCount > 0), true);
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 1);
+
+  // If a press fails with REMOTE2_LOST while frontend thinks it is live, banner still appears.
+  await page.evaluate(() => {
+    window.remote2Status.liveness = "lost";
+    window.failSendKey = true;
+  });
+  await page.getByRole("button", { name: "Volume up" }).click();
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+});
+
+test("Remote v2 queue reserves slot for D-pad up release and rejects down cleanly at capacity", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend, { simulateLive: true, stallKeys: true });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  const volUp = page.getByRole("button", { name: "Volume up" });
+  const dpadUp = page.getByRole("button", { name: "Up", exact: true });
+  const dpadDown = page.getByRole("button", { name: "Down", exact: true });
+
+  // 6 queued short commands.
+  for (let i = 0; i < 6; i++) {
+    await volUp.click();
+  }
+  // Accepted `down` reaches 7, another short press reaches 8 (queue full), then `pointerup` MUST still send `up`.
+  await dpadUp.dispatchEvent("pointerdown");
+  await volUp.click();
+  await dpadUp.dispatchEvent("pointerup");
+
+  // Drain queued commands sequentially so each promise in `enqueue()` resolves.
+  await page.evaluate(async () => {
+    while (window.pendingRemote2Keys.length > 0 || window.remote2KeyLog.length < 9) {
+      const resolveNext = window.pendingRemote2Keys.shift();
+      if (resolveNext) resolveNext();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+
+  const firstBatch = await page.evaluate(() => [...window.remote2KeyLog]);
+  assert.ok(
+    firstBatch.some((e) => e.key === "up" && e.action === "down"),
+    "down at 6->7 queued is dispatched",
+  );
+  assert.ok(
+    firstBatch.some((e) => e.key === "up" && e.action === "up"),
+    "matching up release MUST NOT be dropped even when queuedWork === 8",
+  );
+
+  // Reset log; fill queue to 7 short presses -> new `down` must be rejected (no orphaned down or up).
+  await page.evaluate(() => {
+    window.remote2KeyLog = [];
+  });
+  for (let i = 0; i < 7; i++) {
+    await volUp.click();
+  }
+  await dpadDown.dispatchEvent("pointerdown");
+  await dpadDown.dispatchEvent("pointerup");
+
+  await page.evaluate(async () => {
+    while (window.pendingRemote2Keys.length > 0 || window.remote2KeyLog.length < 7) {
+      const resolveNext = window.pendingRemote2Keys.shift();
+      if (resolveNext) resolveNext();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+
+  const secondBatch = await page.evaluate(() => [...window.remote2KeyLog]);
+  assert.equal(
+    secondBatch.some((e) => e.key === "down"),
+    false,
+    "down when queue >= 7 is rejected without stranding up",
+  );
+});
+
+test("delayed not-sent from TV A after switching to linked TV B never falls back to TV B's ADB session", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    window.adbSendKeyCount = 0;
+    window.pendingResolveTvA = null;
+    const tvA = {
+      id: "r2:a",
+      short: "AAA111",
+      name: "Bedroom TV A",
+      lastHost: "192.168.1.10",
+      lastPort: 6466,
+      model: "Chromecast",
+      vendor: "Google",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: null,
+    };
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Living Room TV B",
+      lastHost: "192.168.1.42",
+      lastPort: 6466,
+      model: "SHIELD Android TV",
+      vendor: "NVIDIA",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: { hardwareId: "HW-B", verifiedAt: "2026-12-10T00:00:00Z", method: "adb_loopback" },
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: null,
+      currentApp: null,
+      lastError: null,
+    };
+    window.adbConnected = false;
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            window.adbConnected = true;
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return window.adbConnected
+              ? { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" }
+              : { connected: false };
+          case "list_devices":
+            return window.adbConnected
+              ? [
+                  {
+                    id: 1,
+                    serial: "192.168.1.42:5555",
+                    status: "device",
+                    connection: "network",
+                    model: "SHIELD Android TV",
+                    product: "mdarcy",
+                    device_type: "shield",
+                    android_version: "11",
+                    sdk_version: 30,
+                    is_nvidia_shield: true,
+                    properties: { serial_number: "HW-B", friendly_name: "Living Room TV B" },
+                  },
+                ]
+              : [];
+          case "send_key":
+            window.adbSendKeyCount += 1;
+            return { ok: true, transport: "shell" };
+          case "remote2_list_saved":
+            return [tvA, tvB];
+          case "remote2_status":
+            return window.remote2Status;
+          case "remote2_connect": {
+            const tv = args.tvId === "r2:a" ? tvA : tvB;
+            window.remote2Status = {
+              tvId: tv.id,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv };
+          }
+          case "remote2_send_key":
+            if (args.tvId === "r2:a") {
+              return new Promise((resolve) => {
+                window.pendingResolveTvA = () =>
+                  resolve({
+                    ok: false,
+                    message: "REMOTE2_NOT_READY: TV A offline",
+                    transport: "remote2",
+                    delivered: "not-sent",
+                  });
+              });
+            }
+            return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:a");
+    router.reset("remote");
+  });
+
+  // Trigger Volume up on TV A while its remote2_send_key promise is pending.
+  await page.getByRole("button", { name: "Volume up" }).click();
+  await page.waitForFunction(() => Boolean(window.pendingResolveTvA));
+
+  // Switch active TV to linked TV B (and connect TV B's ADB) BEFORE TV A's call resolves.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.activate("r2:b", { force: true });
+    window.pendingResolveTvA();
+  });
+  await page.waitForTimeout(50);
+
+  assert.equal(await page.evaluate(() => window.adbSendKeyCount), 0);
+});
+
+test("unmounting Remote while holding a D-pad key sends its matching up release", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(installBackend, { simulateLive: true });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:bedroom");
+    router.reset("remote");
+  });
+
+  // Press pointerdown without pointerup, then unmount Remote by navigating away.
+  await page.getByRole("button", { name: "Up", exact: true }).dispatchEvent("pointerdown");
+  await page.evaluate(async () => {
+    const { router } = await import("/src/lib/router.svelte.ts");
+    router.reset("onboarding");
+  });
+  await page.waitForFunction(() =>
+    window.remote2KeyLog.some((e) => e.key === "up" && e.action === "up"),
+  );
+
+  const keys = await page.evaluate(() => [...window.remote2KeyLog]);
+  assert.deepEqual(
+    keys.map((e) => `${e.key}:${e.action}`),
+    ["up:down", "up:up"],
+  );
+});
+
+test("unlinked offline Remote TV B never leaks Keyboard, Settings, Wake, or pinned Launch to connected ADB TV A", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      "atvopt.remotePins",
+      JSON.stringify({ "r2:b": ["com.google.android.youtube.tv"] }),
+    );
+    window.adbCalls = [];
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Unlinked Offline TV B",
+      lastHost: "192.168.1.99",
+      lastPort: 6466,
+      model: "Chromecast",
+      vendor: "Google",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: null,
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" };
+          case "list_devices":
+            return [
+              {
+                id: 1,
+                serial: "192.168.1.42:5555",
+                status: "device",
+                connection: "network",
+                model: "SHIELD Android TV",
+                product: "mdarcy",
+                device_type: "shield",
+                android_version: "11",
+                sdk_version: 30,
+                is_nvidia_shield: true,
+                properties: { serial_number: "HW-A", friendly_name: "ADB TV A" },
+              },
+            ];
+          case "send_text":
+          case "open_settings":
+          case "send_key":
+          case "wake_device":
+          case "launch_app":
+            window.adbCalls.push({ command, args });
+            return { ok: true, transport: "shell", message: "ok" };
+          case "remote2_list_saved":
+            return [tvB];
+          case "remote2_status":
+            return {
+              tvId: "r2:b",
+              generation: 1,
+              liveness: "lost",
+              power: "unknown",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: "REMOTE2_UNREACHABLE: offline",
+            };
+          case "remote2_connect":
+            return {
+              ok: false,
+              code: "REMOTE2_UNREACHABLE",
+              message: "REMOTE2_UNREACHABLE: offline",
+              tv: tvB,
+            };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    await remote2.activate("r2:b", { force: true });
+    router.reset("remote");
+  });
+
+  await page.getByRole("button", { name: "Keyboard input" }).click();
+  assert.equal(await page.getByRole("dialog", { name: "Send text to TV" }).count(), 0);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Wake the TV" }).click();
+  await page.getByRole("button", { name: "Open com.google.android.youtube.tv" }).click();
+  await page.waitForTimeout(50);
+
+  assert.deepEqual(await page.evaluate(() => window.adbCalls), []);
+});
+
+test("queued ADB presses drop on switching Remote target and text dialog uses live generation after resume", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    window.adbSendKeys = [];
+    window.resolveSlowAdbKey = null;
+    window.sentTextGens = [];
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Remote TV B",
+      lastHost: "192.168.1.99",
+      lastPort: 6466,
+      model: "Chromecast",
+      vendor: "Google",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: null,
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: { label: "Search" },
+      currentApp: null,
+      lastError: null,
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" };
+          case "list_devices":
+            return [
+              {
+                id: 1,
+                serial: "192.168.1.42:5555",
+                status: "device",
+                connection: "network",
+                model: "SHIELD Android TV",
+                product: "mdarcy",
+                device_type: "shield",
+                android_version: "11",
+                sdk_version: 30,
+                is_nvidia_shield: true,
+                properties: { serial_number: "HW-A", friendly_name: "ADB TV A" },
+              },
+            ];
+          case "send_key":
+            window.adbSendKeys.push(args.key);
+            if (window.adbSendKeys.length === 1) {
+              return new Promise((resolve) => {
+                window.resolveSlowAdbKey = () => resolve({ ok: true, transport: "shell" });
+              });
+            }
+            return { ok: true, transport: "shell" };
+          case "remote2_list_saved":
+            return [tvB];
+          case "remote2_status":
+            return { ...window.remote2Status };
+          case "remote2_connect":
+            window.remote2Status = {
+              tvId: tvB.id,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: { label: "Search" },
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: tvB };
+          case "remote2_send_text":
+            window.sentTextGens.push(args.generation);
+            if (args.generation !== window.remote2Status.generation) {
+              return { ok: false, message: "REMOTE2_STALE: old gen", transport: "remote2", delivered: "not-sent" };
+            }
+            return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  // 1) Start on ADB TV A, queue two ADB presses while the first stalls, then switch target to Remote TV B.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    remote2.setTarget({ kind: "adb" });
+    router.reset("remote");
+  });
+
+  await page.getByRole("button", { name: "Volume up" }).click();
+  await page.getByRole("button", { name: "Volume down" }).click();
+  await page.waitForFunction(() => Boolean(window.resolveSlowAdbKey));
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    await remote2.activate("r2:b", { force: true });
+    window.resolveSlowAdbKey();
+  });
+  await page.waitForTimeout(50);
+
+  // Only the already-in-flight first ADB press reached `send_key`; the queued second was invalidated.
+  assert.deepEqual(await page.evaluate(() => window.adbSendKeys), ["volume_up"]);
+
+  // 2) Open Send text dialog on Remote TV B, suspend + resume (bumping status.generation), then Send!
+  await page.getByRole("button", { name: "Keyboard input" }).click();
+  await page.getByRole("dialog", { name: "Send text to TV" }).waitFor();
+  await page.getByLabel("Text to send").fill("Andor");
+
+  const newGen = await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const oldGen = remote2.status.generation;
+    window.remote2Status.liveness = "lost";
+    await remote2.resume();
+    if (remote2.status.generation <= oldGen) {
+      throw new Error(`expected generation bump: ${oldGen} -> ${remote2.status.generation}`);
+    }
+    return remote2.status.generation;
+  });
+
+  await page.getByRole("button", { name: "Send text", exact: true }).click();
+  await page.waitForFunction(() => window.sentTextGens.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.sentTextGens), [newGen]);
+  assert.equal(await page.getByRole("dialog", { name: "Send text to TV" }).count(), 0);
+});
+
+test("verified offline Remote v2 + ADB TV reaches Wake-on-LAN and retries both transports", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      "atv.savedDevices.v1",
+      JSON.stringify([
+        {
+          host: "192.168.1.42",
+          connectPort: 5555,
+          name: "Living Room TV B",
+          deviceType: "shield",
+          hardwareId: "HW-B",
+          mac: "AA:BB:CC:DD:EE:FF",
+          lastUsed: "2026-12-10T00:00:00.000Z",
+        },
+      ]),
+    );
+    window.wakeCalls = [];
+    window.adbConnectCalls = 0;
+    window.remote2ConnectCalls = 0;
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Living Room TV B",
+      lastHost: "192.168.1.42",
+      lastPort: 6466,
+      model: "SHIELD Android TV",
+      vendor: "NVIDIA",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: { hardwareId: "HW-B", verifiedAt: "2026-12-10T00:00:00Z", method: "adb_loopback" },
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: null,
+      currentApp: null,
+      lastError: null,
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            window.adbConnectCalls += 1;
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" };
+          case "list_devices":
+            return [
+              {
+                id: 1,
+                serial: "192.168.1.42:5555",
+                status: "device",
+                connection: "network",
+                model: "SHIELD Android TV",
+                product: "mdarcy",
+                device_type: "shield",
+                android_version: "11",
+                sdk_version: 30,
+                is_nvidia_shield: true,
+                properties: { serial_number: "HW-B", friendly_name: "Living Room TV B" },
+              },
+            ];
+          case "wake_device":
+            window.wakeCalls.push({ mac: args.mac, host: args.host ?? null });
+            return { sent: 1 };
+          case "remote_warm":
+            return { transport: "channel", message: "Fast control channel ready." };
+          case "remote2_list_saved":
+            return [tvB];
+          case "remote2_status":
+            return { ...window.remote2Status };
+          case "remote2_connect":
+            window.remote2ConnectCalls += 1;
+            window.remote2Status = {
+              tvId: tvB.id,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: tvB };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    await remote2.activate("r2:b", { force: true });
+    router.reset("remote");
+  });
+
+  // Simulate deep sleep dropping both transports while keeping the verified ADB hardware id.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    window.remote2Status = { ...window.remote2Status, liveness: "lost" };
+    remote2.status = { ...window.remote2Status };
+    session.liveness = "lost";
+    window.adbConnectCalls = 0;
+    window.remote2ConnectCalls = 0;
+    window.wakeCalls = [];
+  });
+
+  await page.getByRole("button", { name: "Wake the TV" }).click();
+  await page.getByText("Sent Wake-on-LAN packet to the TV.").waitFor();
+  await page.waitForFunction(() => window.adbConnectCalls >= 1 && window.remote2ConnectCalls >= 1);
+  assert.deepEqual(await page.evaluate(() => window.wakeCalls), [
+    { mac: "aa:bb:cc:dd:ee:ff", host: "192.168.1.42" },
+  ]);
+});
+
+test("releases a held Remote v2 D-pad key even if preferred transport switches to ADB mid-hold", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem("atv.remoteTransportPref.v1", "adb");
+    window.r2Keys = [];
+    const tvB = {
+      id: "r2:b",
+      short: "BBB222",
+      name: "Living Room TV B",
+      lastHost: "192.168.1.42",
+      lastPort: 6466,
+      model: "SHIELD Android TV",
+      vendor: "NVIDIA",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: { hardwareId: "HW-B", verifiedAt: "2026-12-10T00:00:00Z", method: "adb_loopback" },
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: null,
+      currentApp: null,
+      lastError: null,
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_connect":
+            return { ok: true, host: "192.168.1.42", message: "Connected." };
+          case "wireless_status":
+            return { connected: true, serial: "192.168.1.42:5555", host: "192.168.1.42" };
+          case "list_devices":
+            return [
+              {
+                id: 1,
+                serial: "192.168.1.42:5555",
+                status: "device",
+                connection: "network",
+                model: "SHIELD Android TV",
+                product: "mdarcy",
+                device_type: "shield",
+                android_version: "11",
+                sdk_version: 30,
+                is_nvidia_shield: true,
+                properties: { serial_number: "HW-B", friendly_name: "Living Room TV B" },
+              },
+            ];
+          case "remote_warm":
+            return { transport: "channel", message: "Fast control channel ready." };
+          case "remote2_list_saved":
+            return [tvB];
+          case "remote2_status":
+            return { ...window.remote2Status };
+          case "remote2_connect":
+            window.remote2Status = {
+              tvId: tvB.id,
+              generation: args.generation ?? 1,
+              liveness: "live",
+              power: "on",
+              volume: null,
+              textField: null,
+              currentApp: null,
+              lastError: null,
+            };
+            return { ok: true, code: null, message: "Connected", tv: tvB };
+          case "remote2_send_key":
+            window.r2Keys.push({ tvId: args.tvId, key: args.key, action: args.action });
+            return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
+          default:
+            return null;
+        }
+      },
+    };
+  });
+  await page.goto(origin);
+
+  // Start with Remote v2 live while linked ADB is reconnecting, so Remote v2 is active.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    session.liveness = "connecting";
+    await remote2.load();
+    await remote2.activate("r2:b");
+    router.reset("remote");
+  });
+
+  const dpadDown = page.getByRole("button", { name: "Down", exact: true });
+  await dpadDown.dispatchEvent("pointerdown");
+  await page.waitForFunction(() => window.r2Keys.some((k) => k.key === "down" && k.action === "down"));
+
+  // Linked ADB becomes live mid-hold, flipping routeFor() to ADB while Remote v2 stays live.
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    session.liveness = "live";
+  });
+  await page.getByText("ready").waitFor();
+
+  await dpadDown.dispatchEvent("pointerup");
+  await page.waitForFunction(() => window.r2Keys.some((k) => k.key === "down" && k.action === "up"));
+
+  assert.deepEqual(await page.evaluate(() => window.r2Keys), [
+    { tvId: "r2:b", key: "down", action: "down" },
+    { tvId: "r2:b", key: "down", action: "up" },
+  ]);
+});

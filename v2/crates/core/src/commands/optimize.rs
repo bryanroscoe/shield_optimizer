@@ -236,6 +236,7 @@ mod tests {
             name: pkg.into(),
             method: ActionMethod::Disable,
             risk: RiskTier::Safe,
+            category: crate::engine::AppCategory::default(),
             optimize_description: String::new(),
             restore_description: String::new(),
             default_optimize: true,

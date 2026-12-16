@@ -113,7 +113,7 @@ async function exercise({ browser, base }) {
 
   for (const entry of reviewed) {
     const row = panel.locator("tr").filter({ has: page.getByText(entry.package, { exact: true }) });
-    assert.equal(await row.locator('[data-verdict="caution"]').count(), 1, entry.package);
+    assert.equal(await row.locator(`[data-verdict="${entry.expected_verdict}"]`).count(), 1, entry.package);
     assert.equal((await row.locator(".radio-pill.active .radio-label").innerText()).trim(), "Keep", entry.package);
     assert.equal((await row.locator(".review-pill").innerText()).trim(), "Review: disable if unused");
     if (entry.consequence_fragments) {
@@ -206,7 +206,7 @@ async function main() {
       assert.equal(effectiveMethod(entry), "disable");
       const expectUninstall = isReinstallable(entry) || sideloadSource(entry.package) !== null;
       assert.equal(canOfferUninstall(entry), expectUninstall, record.package);
-      const safety = { status: "ready", verdict: { kind: "caution", source: "reviewed_catalog", reason: entry.optimize_description } };
+      const safety = { status: "ready", verdict: { kind: record.expected_verdict, source: "reviewed_catalog", reason: entry.optimize_description } };
       for (const state of ["enabled", "disabled", "missing"]) {
         const result = recommendation(entry, state, safety);
         assert.equal(result.kind, state === "enabled" ? "review" : "keep", `${record.package} ${state}`);

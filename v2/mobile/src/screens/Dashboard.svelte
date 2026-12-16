@@ -125,7 +125,7 @@
     switchingKey = savedDeviceKey(device);
     switchFailure = null;
     try {
-      const result = await session.connectSaved(device);
+      const result = await session.connectSaved(device, undefined, { allowWake: true });
       if (result.ok) {
         savedTvs = listSavedDevices();
         // The global identity-note toast in App.svelte owns showing a

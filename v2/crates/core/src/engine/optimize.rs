@@ -140,7 +140,7 @@ fn decide(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::types::RiskTier;
+    use crate::engine::types::{AppCategory, RiskTier};
 
     fn app(pkg: &str, method: ActionMethod) -> AppEntry {
         AppEntry {
@@ -148,6 +148,7 @@ mod tests {
             name: pkg.to_string(),
             method,
             risk: RiskTier::Safe,
+            category: AppCategory::default(),
             optimize_description: String::new(),
             restore_description: String::new(),
             default_optimize: true,

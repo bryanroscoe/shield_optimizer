@@ -34,6 +34,14 @@ impl<R: Runtime> Adb<R> {
         Ok(Vec::new())
     }
 
+    pub fn discover_remote(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredRemoteTv>> {
+        Ok(Vec::new())
+    }
+
+    pub fn take_launch_target(&self) -> Result<Option<LaunchTarget>> {
+        Ok(None)
+    }
+
     /// Saving to a document needs Android's picker; host builds have none.
     pub fn save_copy(&self, _path: &str, _name: &str, _mime: &str) -> Result<SaveCopyResponse> {
         Err(Error::ExportUnsupported)

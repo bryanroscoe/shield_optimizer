@@ -505,6 +505,9 @@
   .safety-caution {
     color: var(--warn);
   }
+  .safety-high_risk {
+    color: var(--high-risk);
+  }
   .safety-safe {
     color: var(--ok);
   }
@@ -586,8 +589,9 @@
     letter-spacing: 0.04em;
   }
   .tag.review {
-    background: var(--warn-surface-2);
-    color: var(--warn);
+    background: var(--bg-button);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
   }
   .tag-neutral {
     background: var(--bg-button);

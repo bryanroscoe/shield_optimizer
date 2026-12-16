@@ -86,8 +86,8 @@
     <div class="callout">
       <span class="msr">verified_user</span>
       <span class="callout-text">
-        Protected apps can't be disabled or uninstalled from this app. For Caution and Unknown
-        apps, you review the reason and confirm the exact action.
+        Protected apps can't be disabled or uninstalled from this app. For Caution, High risk and
+        Unknown apps, you review the reason and confirm the exact action.
       </span>
     </div>
 
@@ -176,6 +176,12 @@
   }
   .tier-caution .tier-icon {
     color: var(--amber);
+  }
+  .tier-high-risk {
+    border-color: color-mix(in srgb, var(--high-risk) 30%, transparent);
+  }
+  .tier-high-risk .tier-icon {
+    color: var(--high-risk);
   }
   .tier-blocked {
     border-color: color-mix(in srgb, var(--danger) 30%, transparent);

@@ -17,7 +17,8 @@
       "reviewed_at": "2026-09-19",
       "sources": [
         "git history (115ded0)"
-      ]
+      ],
+      "category": "streaming"
     }
   },
   {
@@ -38,7 +39,8 @@
       "reviewed_at": "2026-09-19",
       "sources": [
         "git history (115ded0)"
-      ]
+      ],
+      "category": "streaming"
     }
   }
 ]

@@ -26,11 +26,18 @@ class DiscoveryLogicTest {
   @Test fun optionalNamesNeverUseTheLegacySingleResolveSlot() {
     for (api in listOf(24, 30, 32, 33)) {
       assertEquals(ADB_SERVICE_TYPES, discoveryServiceTypes(api))
+      assertEquals(listOf(REMOTE_SERVICE_TYPE), discoveryServiceTypes(api, DiscoveryMode.REMOTE))
+      assertEquals(ADB_SERVICE_TYPES + REMOTE_SERVICE_TYPE, discoveryServiceTypes(api, DiscoveryMode.ALL))
       assertFalse(CAST_SERVICE_TYPE in discoveryServiceTypes(api))
+      assertFalse(CAST_SERVICE_TYPE in discoveryServiceTypes(api, DiscoveryMode.ALL))
     }
     for (api in listOf(34, 35, 36, 37)) {
       assertEquals(ADB_SERVICE_TYPES + CAST_SERVICE_TYPE, discoveryServiceTypes(api))
+      assertEquals(listOf(REMOTE_SERVICE_TYPE), discoveryServiceTypes(api, DiscoveryMode.REMOTE))
+      assertEquals(DISCOVERY_SERVICE_TYPES, discoveryServiceTypes(api, DiscoveryMode.ALL))
     }
+    assertEquals(REMOTE_SERVICE_TYPE, canonicalServiceType("_androidtvremote2._tcp"))
+    assertEquals(REMOTE_SERVICE_TYPE, canonicalServiceType(" _ANDROIDTVREMOTE2._tcp.local. "))
   }
 
   @Test fun recordsOfAnotherTypeAreNotAccepted() {
@@ -309,5 +316,54 @@ class SerialResolveQueueTest {
     fire(1_000)
     assertEquals(listOf("a"), started.map { it.first })
     assertEquals(0, queue.pending())
+  }
+
+  @Test fun highPriorityKeysJumpAheadOfLowPriorityKeys() {
+    val prioStarted = mutableListOf<ServiceKey>()
+    val prioQueue = SerialResolveQueue<ServiceKey>(
+      start = { key, token -> prioStarted += key; _latestToken = token },
+      schedule = { _, _ -> },
+      isHighPriority = { it.serviceType != REMOTE_SERVICE_TYPE },
+    )
+    val remoteKey1 = ServiceKey("Living Room", REMOTE_SERVICE_TYPE)
+    val remoteKey2 = ServiceKey("Bedroom", REMOTE_SERVICE_TYPE)
+    val adbKey = ServiceKey("adb-123", "_adb-tls-connect._tcp.")
+    prioQueue.enqueue(remoteKey1) // starts immediately
+    prioQueue.enqueue(remoteKey2)
+    prioQueue.enqueue(adbKey)
+    assertEquals(listOf(remoteKey1), prioStarted)
+    prioQueue.resolved(_latestToken)
+    assertEquals(listOf(remoteKey1, adbKey), prioStarted)
+    prioQueue.resolved(_latestToken)
+    assertEquals(listOf(remoteKey1, adbKey, remoteKey2), prioStarted)
+  }
+
+  private var _latestToken: Long = 0
+
+  @Test fun remoteRowsNeverCountAsAdbOrLeakIntoAdbSnapshot() {
+    val results = DiscoveredServices()
+    val remoteKey = ServiceKey("Living Room", REMOTE_SERVICE_TYPE)
+    val remoteTv = discoveredRemoteTv(" Living Room ", REMOTE_SERVICE_TYPE, 6466, listOf(InetAddress.getByName("192.168.1.50")), emptySet())
+    assertNotNull(remoteTv)
+    results.upsert(remoteKey, DiscoveredAdbDevice(remoteTv!!.name, remoteTv.host, remoteTv.port, remoteTv.service))
+    assertEquals(0, results.count())
+    assertTrue(results.snapshot().isEmpty())
+    assertEquals(1, results.remoteCount())
+    assertEquals(1, results.remoteSnapshot().size)
+    assertFalse(ScanSettle.shouldStop(2_000, results.count(), 0, 1_000))
+    assertTrue(ScanSettle.shouldStop(2_000, results.remoteCount(), 0, 1_000))
+    assertNull(remoteFriendlyName("  "))
+    assertNull(txtBt("bad\u0000bt".toByteArray()))
+    assertEquals("aa:bb", txtBt("aa:bb".toByteArray()))
+  }
+
+  @Test fun launchTargetStoreIsSingleConsumption() {
+    LaunchTargetStore.clearForTests()
+    LaunchTargetStore.recordFromExtras("invalid", null)
+    assertNull(LaunchTargetStore.take())
+    LaunchTargetStore.recordFromExtras("remote", "r2:" + "a".repeat(64))
+    val taken = LaunchTargetStore.take()
+    assertEquals(LaunchTargetIntent("remote", "r2:" + "a".repeat(64)), taken)
+    assertNull(LaunchTargetStore.take())
   }
 }

@@ -1027,6 +1027,7 @@ function optimizePlan(mode: "optimize" | "restore"): OptimizePlan {
         index < 16
         || entry.package === "com.android.providers.tv"
         || entry.package === "com.nvidia.tegrazone3"
+        || entry.package === "com.nvidia.osc"
         || entry.package === "com.philo.philo"
         || entry.package === "com.google.android.tvrecommendations"
         || (demoFlag("reviewedCatalog") && entry.review),
@@ -1121,7 +1122,7 @@ function demoShellOutput(command: string): string {
 }
 
 const PROTECTED = rustSafetyTable(safetySource, "NEVER_DISABLE");
-const CAUTION = rustSafetyTable(safetySource, "CAUTION");
+const HIGH_RISK = rustSafetyTable(safetySource, "HIGH_RISK");
 const MAINLINE_OVERLAY_PREFIX = rustSafetyConst(safetySource, "MAINLINE_OVERLAY_PREFIX");
 const MAINLINE_OVERLAY_REASON = rustSafetyConst(safetySource, "MAINLINE_OVERLAY_REASON");
 const MAINLINE_OVERLAY_BASE = MAINLINE_OVERLAY_PREFIX.replace(/\.$/, "");
@@ -1131,7 +1132,7 @@ function ruleVerdict(pkg: string) {
   if (pkg === MAINLINE_OVERLAY_BASE || pkg.startsWith(MAINLINE_OVERLAY_PREFIX)) {
     return { kind: "never_disable", reason: MAINLINE_OVERLAY_REASON, source: "protected_list" };
   }
-  if (CAUTION[pkg]) return { kind: "caution", reason: CAUTION[pkg], source: "caution_list" };
+  if (HIGH_RISK[pkg]) return { kind: "high_risk", reason: HIGH_RISK[pkg], source: "high_risk_list" };
   return null;
 }
 
@@ -1512,7 +1513,6 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       const entry = (demoApps as AppEntry[]).find((a) => a.package === pkg);
       if (entry) {
         const detail = entry.optimize_description?.trim();
-        const tail = detail ? ` ${detail}` : "";
         if (entry.risk === "safe") {
           return {
             kind: "safe",
@@ -1520,13 +1520,27 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
             source: "reviewed_catalog",
           };
         }
-        const lead =
-          entry.risk === "high"
-            ? "Reviewed and rated high risk — read this before removing it."
-            : entry.risk === "advanced"
-              ? "Reviewed and rated advanced — for people who already know what this does."
-              : "Reviewed and rated medium risk — removable, but you may notice it go.";
-        return { kind: "caution", reason: `${lead}${tail}`, source: "reviewed_catalog" };
+        if (entry.risk === "medium") {
+          return {
+            kind: "caution",
+            reason: detail || "Removable feature trade-off — you may notice it gone.",
+            source: "reviewed_catalog",
+          };
+        }
+        if (entry.risk === "advanced") {
+          return {
+            kind: "high_risk",
+            reason: detail
+              ? `Advanced — ${detail}`
+              : "Advanced — for people who already know what this does.",
+            source: "reviewed_catalog",
+          };
+        }
+        return {
+          kind: "high_risk",
+          reason: detail || "High risk — removing this breaks a core TV capability.",
+          source: "reviewed_catalog",
+        };
       }
       if (launchers.some((l) => !l.stock && l.entry.package === pkg)) {
         return {

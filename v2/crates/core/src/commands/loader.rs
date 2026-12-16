@@ -167,7 +167,7 @@ mod tests {
             }),
         );
         match verdict {
-            Safety::Caution { reason, source } => {
+            Safety::HighRisk { reason, source } => {
                 assert_eq!(source, SafetySource::ReviewedCatalog);
                 for evidence in [
                     "phone app",
@@ -184,7 +184,7 @@ mod tests {
                     );
                 }
             }
-            other => panic!("expected Caution, got {other:?}"),
+            other => panic!("expected HighRisk, got {other:?}"),
         }
         assert!(entry
             .sources
@@ -711,8 +711,8 @@ mod tests {
                 ));
             }
         }
-        assert_eq!(safe_count, 13);
-        assert_eq!(medium_count, 1);
+        assert_eq!(safe_count, 14);
+        assert_eq!(medium_count, 0);
     }
 
     #[test]
@@ -805,22 +805,44 @@ mod tests {
                     let entry = &item.entry;
                     assert_eq!(entry.name, record["name"].as_str().unwrap());
                     assert_eq!(entry.method, ActionMethod::Disable);
-                    assert_eq!(entry.risk, RiskTier::Medium);
+                    let expected_risk = match record["expected_risk"].as_str().unwrap() {
+                        "safe" => RiskTier::Safe,
+                        "medium" => RiskTier::Medium,
+                        other => panic!("unexpected expected_risk {other} for {package}"),
+                    };
+                    assert_eq!(entry.risk, expected_risk, "{package}");
                     assert!(entry.review && !entry.default_optimize && !entry.default_restore);
                     assert!(entry.reviewed_at.is_some() && entry.sources.len() >= 3);
-                    assert!(matches!(
-                        classify_with_catalog(
-                            package,
-                            Some(CatalogVerdict {
-                                risk: entry.risk,
-                                description: &entry.optimize_description
-                            })
+                    let verdict = classify_with_catalog(
+                        package,
+                        Some(CatalogVerdict {
+                            risk: entry.risk,
+                            description: &entry.optimize_description,
+                        }),
+                    );
+                    match expected_risk {
+                        RiskTier::Safe => assert!(
+                            matches!(
+                                verdict,
+                                Safety::Safe {
+                                    source: SafetySource::ReviewedCatalog,
+                                    ..
+                                }
+                            ),
+                            "{package}: {verdict:?}"
                         ),
-                        Safety::Caution {
-                            source: SafetySource::ReviewedCatalog,
-                            ..
-                        }
-                    ));
+                        RiskTier::Medium => assert!(
+                            matches!(
+                                verdict,
+                                Safety::Caution {
+                                    source: SafetySource::ReviewedCatalog,
+                                    ..
+                                }
+                            ),
+                            "{package}: {verdict:?}"
+                        ),
+                        _ => unreachable!(),
+                    }
                 }
             }
         }
@@ -875,7 +897,7 @@ mod tests {
             let package = report["package"].as_str().unwrap();
             let entry = lists.find(package).unwrap();
             assert_eq!(entry.name, report["name"].as_str().unwrap());
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, RiskTier::Safe);
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-05"));
@@ -923,7 +945,7 @@ mod tests {
             let package = report["package"].as_str().unwrap();
             let entry = lists.find(package).unwrap();
             assert_eq!(entry.name, report["name"].as_str().unwrap());
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, RiskTier::Safe);
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-06"));
@@ -966,7 +988,7 @@ mod tests {
             let package = report["package"].as_str().unwrap();
             let entry = lists.find(package).unwrap();
             assert_eq!(entry.name, report["name"].as_str().unwrap());
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, RiskTier::Safe);
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-06"));
@@ -976,7 +998,7 @@ mod tests {
             assert!(entry.restore_description.contains("if still installed"));
         }
         let tidal = lists.find("com.aspiro.tidal").unwrap();
-        assert_eq!(tidal.risk, RiskTier::Medium);
+        assert_eq!(tidal.risk, RiskTier::Safe);
         assert_eq!(tidal.method, ActionMethod::Disable);
         assert!(tidal.review && !tidal.default_optimize && !tidal.default_restore);
         assert_eq!(tidal.reviewed_at.as_deref(), Some("2026-11-05"));
@@ -1017,7 +1039,7 @@ mod tests {
             let package = report["package"].as_str().unwrap();
             let entry = lists.find(package).unwrap();
             assert_eq!(entry.name, report["name"].as_str().unwrap());
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, RiskTier::Safe);
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-06"));
@@ -1027,7 +1049,7 @@ mod tests {
             assert!(entry.restore_description.contains("if still installed"));
         }
         let news = lists.find("com.cbsnews.ott").unwrap();
-        assert_eq!(news.risk, RiskTier::Medium);
+        assert_eq!(news.risk, RiskTier::Safe);
         assert_eq!(news.method, ActionMethod::Disable);
         assert!(news.review && !news.default_optimize && !news.default_restore);
         assert_eq!(
@@ -1045,16 +1067,19 @@ mod tests {
     }
 
     #[test]
-    fn newly_resolved_reports_are_caution_and_preserve_recovery_limits() {
+    fn newly_resolved_reports_preserve_distinct_tiers_and_recovery_limits() {
         use crate::engine::{ActionMethod, InstallSource, RiskTier};
         let lists = load_embedded_app_lists().unwrap();
-        for package in [
-            "com.att.tv",
-            "com.disney.datg.videoplatforms.android.watchdc",
-            "com.google.android.tv",
+        for (package, expected_risk) in [
+            ("com.att.tv", RiskTier::Medium),
+            (
+                "com.disney.datg.videoplatforms.android.watchdc",
+                RiskTier::Safe,
+            ),
+            ("com.google.android.tv", RiskTier::Medium),
         ] {
             let entry = lists.find(package).unwrap();
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, expected_risk, "{package}");
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-09"));
@@ -1066,19 +1091,30 @@ mod tests {
                 entry.suggested_method(InstallSource::Preinstalled),
                 ActionMethod::Disable
             );
-            assert!(matches!(
-                classify_with_catalog(
-                    package,
-                    Some(CatalogVerdict {
-                        risk: entry.risk,
-                        description: &entry.optimize_description,
-                    })
-                ),
-                Safety::Caution {
-                    source: SafetySource::ReviewedCatalog,
-                    ..
-                }
-            ));
+            let verdict = classify_with_catalog(
+                package,
+                Some(CatalogVerdict {
+                    risk: entry.risk,
+                    description: &entry.optimize_description,
+                }),
+            );
+            match expected_risk {
+                RiskTier::Safe => assert!(matches!(
+                    verdict,
+                    Safety::Safe {
+                        source: SafetySource::ReviewedCatalog,
+                        ..
+                    }
+                )),
+                RiskTier::Medium => assert!(matches!(
+                    verdict,
+                    Safety::Caution {
+                        source: SafetySource::ReviewedCatalog,
+                        ..
+                    }
+                )),
+                _ => unreachable!(),
+            }
         }
         let disney = lists
             .find("com.disney.datg.videoplatforms.android.watchdc")
@@ -1128,7 +1164,7 @@ mod tests {
             let package = report["package"].as_str().unwrap();
             let entry = lists.find(package).unwrap();
             assert_eq!(entry.name, report["name"].as_str().unwrap());
-            assert_eq!(entry.risk, RiskTier::Medium);
+            assert_eq!(entry.risk, RiskTier::Safe);
             assert_eq!(entry.method, ActionMethod::Disable);
             assert!(entry.review && !entry.default_optimize && !entry.default_restore);
             assert_eq!(entry.reviewed_at.as_deref(), Some("2026-11-06"));
@@ -1138,6 +1174,41 @@ mod tests {
             assert!(entry.restore_description.contains("if still installed"));
         }
         assert!(lists.find("com.epix.epixnow.google").unwrap().defunct);
+    }
+
+    #[test]
+    fn high_risk_and_advanced_entries_never_default_optimize() {
+        use crate::engine::{AppCategory, RiskTier};
+        let lists = load_embedded_app_lists().unwrap();
+        for entry in lists
+            .common
+            .iter()
+            .chain(&lists.shield)
+            .chain(&lists.googletv)
+        {
+            assert_ne!(
+                entry.category,
+                AppCategory::Other,
+                "catalog entry {} must declare an explicit category",
+                entry.package
+            );
+            let verdict = classify_with_catalog(
+                &entry.package,
+                Some(CatalogVerdict {
+                    risk: entry.risk,
+                    description: &entry.optimize_description,
+                }),
+            );
+            if matches!(entry.risk, RiskTier::High | RiskTier::Advanced)
+                || matches!(verdict, Safety::HighRisk { .. })
+            {
+                assert!(
+                    !entry.default_optimize,
+                    "high-risk/advanced entry {} must never set default_optimize",
+                    entry.package
+                );
+            }
+        }
     }
 
     #[test]
@@ -1249,7 +1320,6 @@ mod tests {
         "com.google.android.backdrop",
         "com.nvidia.osc",
         "com.nvidia.shieldtech.hooks",
-        "com.nvidia.nvgamecast",
         "com.google.android.tungsten.overscan",
         "com.droidlogic.launcher.provider",
     ];

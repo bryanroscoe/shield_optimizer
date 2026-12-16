@@ -1008,6 +1008,10 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .tier-tag.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .tier-tag.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);

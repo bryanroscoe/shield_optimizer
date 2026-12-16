@@ -1,67 +1,99 @@
 [
   {
     "package": "com.aspiro.tidal",
-    "name": "TIDAL"
+    "name": "TIDAL",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.cloudmosa.puffinTV",
-    "name": "Puffin TV Browser"
+    "name": "Puffin TV Browser",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "tv.wuaki.apptv",
-    "name": "Rakuten TV"
+    "name": "Rakuten TV",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "deezer.android.tv",
-    "name": "Deezer for Android TV"
+    "name": "Deezer for Android TV",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "tv.arte.plus7",
-    "name": "ARTE"
+    "name": "ARTE",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.viaplay.android",
-    "name": "Viaplay"
+    "name": "Viaplay",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.antena3.atresplayer.tv",
-    "name": "atresplayer"
+    "name": "atresplayer",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.google.android.apps.tv.dreamx",
-    "name": "Google TV Ambient Mode"
+    "name": "Google TV Ambient Mode",
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.zdf.android.mediathek",
-    "name": "ZDF"
+    "name": "ZDF",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "fr.francetv.pluzz",
-    "name": "france.tv"
+    "name": "france.tv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.mubi",
-    "name": "MUBI"
+    "name": "MUBI",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.yupptv.androidtv",
-    "name": "YuppTV"
+    "name": "YuppTV",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.cbsnews.ott",
-    "name": "CBS News"
+    "name": "CBS News",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.bloomberg.btva",
-    "name": "Bloomberg"
+    "name": "Bloomberg",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.ted.android.tv",
-    "name": "TED TV"
+    "name": "TED TV",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "in.startv.hotstar",
-    "name": "JioHotstar"
+    "name": "JioHotstar",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.tcl.waterfall.overseas",
@@ -69,7 +101,9 @@
     "consequence_fragments": [
       "TCL Channel viewing",
       "updater may re-enable"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.tcl.channelplus",
@@ -79,7 +113,9 @@
       "channel scan",
       "Channel rows can remain blank",
       "shortcut may stop working"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.tcl.browser",
@@ -89,7 +125,9 @@
       "IPTV playlists",
       "Web remote shortcut",
       "links targeting this browser"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.canal.android.canal",
@@ -97,109 +135,145 @@
     "consequence_fragments": [
       "live, replay and offline viewing",
       "does not cancel your subscription"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.abc.abcnews",
     "name": "ABC News",
     "issue": 301,
-    "source_url": "https://play.google.com/store/apps/details?id=com.abc.abcnews"
+    "source_url": "https://play.google.com/store/apps/details?id=com.abc.abcnews",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.amazon.music.tv",
     "name": "Amazon Music",
     "issue": 302,
-    "source_url": "https://play.google.com/store/apps/details?id=com.amazon.music.tv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.amazon.music.tv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.aetnd.svod.historyvault.androidtv",
     "name": "HISTORY Vault",
     "issue": 303,
-    "source_url": "https://play.google.com/store/apps/details?id=com.aetnd.svod.historyvault.androidtv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.aetnd.svod.historyvault.androidtv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.amcplus.amcandroidtv",
     "name": "AMC+",
     "issue": 304,
-    "source_url": "https://play.google.com/store/apps/details?id=com.amcplus.amcandroidtv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.amcplus.amcandroidtv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.aetn.history.watch.androidtv",
     "name": "HISTORY: Shows & Documentaries",
     "issue": 305,
-    "source_url": "https://play.google.com/store/apps/details?id=com.aetn.history.watch.androidtv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.aetn.history.watch.androidtv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.analiti.fastest.android",
     "name": "analiti - Speed & WiFi",
     "issue": 306,
-    "source_url": "https://play.google.com/store/apps/details?id=com.analiti.fastest.android"
+    "source_url": "https://play.google.com/store/apps/details?id=com.analiti.fastest.android",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.britbox.tv",
     "name": "BritBox: Home of British TV",
     "issue": 308,
-    "source_url": "https://play.google.com/store/apps/details?id=com.britbox.tv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.britbox.tv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.bamnetworks.mobile.android.gameday.atbat",
     "name": "MLB",
     "issue": 310,
-    "source_url": "https://play.google.com/store/apps/details?id=com.bamnetworks.mobile.android.gameday.atbat"
+    "source_url": "https://play.google.com/store/apps/details?id=com.bamnetworks.mobile.android.gameday.atbat",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.bydeluxe.d3.android.program.starz",
     "name": "STARZ",
     "issue": 311,
-    "source_url": "https://play.google.com/store/apps/details?id=com.bydeluxe.d3.android.program.starz"
+    "source_url": "https://play.google.com/store/apps/details?id=com.bydeluxe.d3.android.program.starz",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.cbs.tve",
     "name": "CBS",
     "issue": 312,
-    "source_url": "https://play.google.com/store/apps/details?id=com.cbs.tve"
+    "source_url": "https://play.google.com/store/apps/details?id=com.cbs.tve",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.clearchannel.iheartradio.tv",
     "name": "iHeartRadio for Google TV",
     "issue": 314,
-    "source_url": "https://play.google.com/store/apps/details?id=com.clearchannel.iheartradio.tv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.clearchannel.iheartradio.tv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.cw.fullepisodes.android",
     "name": "The CW",
     "issue": 315,
-    "source_url": "https://play.google.com/store/apps/details?id=com.cw.fullepisodes.android"
+    "source_url": "https://play.google.com/store/apps/details?id=com.cw.fullepisodes.android",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.discovery.discoveryplus.mobile",
     "name": "discovery+ | Stream TV Shows",
     "issue": 316,
-    "source_url": "https://play.google.com/store/apps/details?id=com.discovery.discoveryplus.mobile"
+    "source_url": "https://play.google.com/store/apps/details?id=com.discovery.discoveryplus.mobile",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.discovery.dsctve",
     "name": "Discovery GO - Watch with TV",
     "issue": 317,
-    "source_url": "https://play.google.com/store/apps/details?id=com.discovery.dsctve"
+    "source_url": "https://play.google.com/store/apps/details?id=com.discovery.dsctve",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.epix.epix.now",
     "name": "MGM+",
     "issue": 319,
-    "source_url": "https://play.google.com/store/apps/details?id=com.epix.epix.now"
+    "source_url": "https://play.google.com/store/apps/details?id=com.epix.epix.now",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.france24.androidapp.gtv",
     "name": "FRANCE 24 - Android TV",
     "issue": 320,
-    "source_url": "https://play.google.com/store/apps/details?id=com.france24.androidapp.gtv"
+    "source_url": "https://play.google.com/store/apps/details?id=com.france24.androidapp.gtv",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.weathergroup.localnow",
     "name": "Local Now: News, Movies & TV",
     "issue": 322,
-    "source_url": "https://play.google.com/store/apps/details?id=com.weathergroup.localnow"
+    "source_url": "https://play.google.com/store/apps/details?id=com.weathergroup.localnow",
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.att.tv",
@@ -209,7 +283,9 @@
     "consequence_fragments": [
       "Gemini/operator box",
       "does not cancel a subscription"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.disney.datg.videoplatforms.android.watchdc",
@@ -219,7 +295,9 @@
     "consequence_fragments": [
       "Retired DisneyNOW video app",
       "no current Play Store download"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.google.android.tv",
@@ -230,7 +308,9 @@
       "tuner/IP-channel",
       "program guide",
       "TV input/remote shortcut"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.accuweather.android",
@@ -239,7 +319,9 @@
       "forecasts, radar, weather alerts and widgets",
       "Keep it if anyone relies on its weather warnings",
       "does not cancel a premium subscription"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.spotify.music",
@@ -247,7 +329,9 @@
     "consequence_fragments": [
       "offline listening and Spotify Connect control",
       "does not cancel Premium"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.fgl27.twitch",
@@ -255,7 +339,9 @@
     "consequence_fragments": [
       "streams, chat, live notifications and home-channel updates",
       "links targeting it stop working"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.mitv.tvhome.mitvplus",
@@ -265,7 +351,9 @@
       "program guide",
       "viewing history",
       "TV+ launch shortcut"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.nousguide.android.rbtv",
@@ -273,7 +361,9 @@
     "consequence_fragments": [
       "live events, on-demand sports and documentary streaming",
       "saved-library access through this exact app"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.iqiyi.i18n.tv",
@@ -281,7 +371,9 @@
     "consequence_fragments": [
       "iQIYI Android TV streaming",
       "does not cancel a VIP subscription"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.boosteroidtv.streaming",
@@ -289,7 +381,9 @@
     "consequence_fragments": [
       "cloud PC game streaming",
       "does not cancel a Boosteroid subscription"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "au.com.stan.and",
@@ -299,7 +393,9 @@
       "dedicated Stan remote button",
       "does not cancel a Stan subscription",
       "non-Australian TV builds ship it already disabled"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.sonypicturescore",
@@ -309,7 +405,9 @@
       "bundled movie credits or streaming packages",
       "dedicated BRAVIA CORE / SONY PICTURES CORE remote button",
       "Some regional Sony TV builds ship it already disabled"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "tv.airtel.xstream.tvapp",
@@ -318,7 +416,9 @@
       "Airtel Xstream Play movies, series, live TV and partner-OTT streaming",
       "Airtel operator/Xstream box relies on it",
       "does not cancel an Airtel Xstream Play subscription or bundled Airtel plan"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.cbs.ca",
@@ -328,7 +428,9 @@
       "distinct from the US Paramount+ package com.cbs.ott",
       "dedicated Paramount+ remote button",
       "does not cancel a Paramount+ subscription"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.sonyliv",
@@ -337,7 +439,9 @@
       "Sony LIV live sports, series, TV shows, movies and live TV channels",
       "dedicated Sony LIV remote button",
       "does not cancel a Sony LIV subscription or bundled operator plan"
-    ]
+    ],
+    "expected_risk": "safe",
+    "expected_verdict": "safe"
   },
   {
     "package": "com.alphainventor.filemanager",
@@ -345,7 +449,9 @@
     "consequence_fragments": [
       "browsing local storage, USB drives, SD cards, network shares (SMB/FTP/NAS) and cloud storage",
       "Distinct from Android's system Files/DocumentsUI"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.mobisystems.office",
@@ -353,7 +459,9 @@
     "consequence_fragments": [
       "Word, Excel, PowerPoint and PDF files through MobiOffice (formerly OfficeSuite)",
       "does not cancel a MobiOffice subscription"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "au.net.abc.iview",
@@ -361,7 +469,9 @@
     "consequence_fragments": [
       "ABC iview on-demand shows, movies and live ABC channels",
       "dedicated ABC iview shortcut or remote button"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   },
   {
     "package": "com.ionitech.airscreen",
@@ -370,6 +480,8 @@
       "AirPlay, Cast, Miracast and DLNA wireless screen mirroring and media casting received through AirScreen",
       "distinct from built-in Google Cast / Chromecast or OEM Miracast receivers",
       "does not cancel an AirScreen Pro subscription"
-    ]
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
