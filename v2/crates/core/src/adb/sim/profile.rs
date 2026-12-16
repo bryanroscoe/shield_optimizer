@@ -415,6 +415,26 @@ pub fn synthesize(d: &mut Device) {
             .collect();
         d.launch = launch;
     }
+    if d.boot_receivers.is_empty() {
+        let mut receivers: Vec<String> = [
+            "com.plexapp.android",
+            "com.teamsmart.videomanager.tv",
+            "com.spocky.projengmenu",
+            "com.nvidia.shield.remote.server",
+            "com.google.android.feedback",
+            "com.android.vending",
+        ]
+        .into_iter()
+        .filter(|pkg| d.package(pkg).is_some())
+        .map(str::to_string)
+        .collect();
+        for (name, p) in &d.packages {
+            if !p.system && !receivers.contains(name) && receivers.len() < 8 {
+                receivers.push(name.clone());
+            }
+        }
+        d.boot_receivers = receivers;
+    }
     let is_tv = d.leanback == Some(true) || d.prop("ro.build.characteristics").contains("tv");
     let (w, h) = d
         .wm_size

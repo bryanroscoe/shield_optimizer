@@ -16,6 +16,14 @@ use crate::adb::{
     parse_permission_granted, parse_pm_path_apks, parse_stat_sizes_total,
     parse_total_pss_by_process, parse_usage_stats, shell_checked_batch, AppStorage, AppUsage,
 };
+use crate::engine::background::{
+    check_boot_receivers_error, check_procstats_error, classify_restriction_state,
+    is_appop_unsupported_output, is_valid_appop_package, parse_appop_mode, parse_boot_receivers,
+    parse_procstats_recent, restriction_refusal_reason, target_ops_for_mode,
+    verify_restriction_readback, AppOpMode, BackgroundOpStatus, BackgroundRestrictionMode,
+    BackgroundRestrictionResult, BackgroundRestrictionState, RecentBackgroundApp,
+    STRICT_BACKGROUND_OPS,
+};
 use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
 use crate::engine::{
     active_role_reason, classify_safety, classify_with_sources, is_last_enabled_home_handler,
@@ -978,6 +986,362 @@ pub async fn get_app_op_impl(
     } else {
         Ok("missing".to_string())
     }
+}
+
+fn is_adb_transport_nonzero(stderr: &str) -> bool {
+    let trimmed = stderr.trim();
+    trimmed.starts_with("error:")
+        || trimmed.starts_with("adb: error:")
+        || trimmed.contains("protocol fault")
+        || trimmed.contains("device offline")
+        || trimmed.contains("device still authorizing")
+        || trimmed.contains("unauthorized")
+}
+
+async fn run_device_shell(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    cmd: &str,
+    timeout_secs: u64,
+) -> Result<crate::adb::AdbOutput, String> {
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(timeout_secs),
+        adb.shell(serial, cmd),
+    )
+    .await
+    .map_err(|_| format!("{cmd}: adb command timed out after {timeout_secs}s"))?;
+
+    match res {
+        Ok(out) => Ok(out),
+        Err(crate::adb::AdbError::NonZeroExit { code, stderr })
+            if !is_adb_transport_nonzero(&stderr) =>
+        {
+            Ok(crate::adb::AdbOutput {
+                stdout: String::new(),
+                stderr,
+                exit_code: code,
+            })
+        }
+        Err(e) => Err(format!("{cmd}: {e}")),
+    }
+}
+
+fn is_global_appop_abort(stdout: &str, stderr: &str) -> bool {
+    let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+    lower.contains("unknown package")
+        || lower.contains("securityexception")
+        || lower.contains("permission denial")
+        || lower.contains("can't find service: appops")
+        || lower.contains("cmd: can't find service")
+        || lower.contains("unknown command")
+        || lower.contains("no shell command implementation")
+}
+
+async fn read_background_state(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    package: &str,
+) -> Result<BackgroundRestrictionState, String> {
+    let mut ops = Vec::with_capacity(STRICT_BACKGROUND_OPS.len());
+    for (idx, op) in STRICT_BACKGROUND_OPS.iter().enumerate() {
+        let out =
+            run_device_shell(adb, serial, &format!("cmd appops get {package} {op}"), 10).await?;
+        let mode = parse_appop_mode(op, &out.stdout, &out.stderr, out.exit_code);
+        let global_abort = idx == 0 && is_global_appop_abort(&out.stdout, &out.stderr);
+        ops.push(BackgroundOpStatus {
+            op: (*op).to_string(),
+            mode,
+        });
+        if global_abort {
+            for rem in &STRICT_BACKGROUND_OPS[idx + 1..] {
+                ops.push(BackgroundOpStatus {
+                    op: (*rem).to_string(),
+                    mode,
+                });
+            }
+            break;
+        }
+    }
+    Ok(classify_restriction_state(package, ops))
+}
+
+/// `app_background_state` — read the background-restriction appops state
+/// (`RUN_ANY_IN_BACKGROUND`, `RUN_IN_BACKGROUND`, `WAKE_LOCK`, `START_FOREGROUND`)
+/// for `package` via `cmd appops get`.
+#[tauri::command]
+pub async fn app_background_state(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+) -> Result<BackgroundRestrictionState, String> {
+    app_background_state_impl(state.inner(), &serial, &package).await
+}
+
+pub(crate) async fn app_background_state_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+) -> Result<BackgroundRestrictionState, String> {
+    if !is_valid_appop_package(package) {
+        return Err(format!(
+            "Refusing to query invalid package name: {package:?}"
+        ));
+    }
+    let adb = state.adb_snapshot().await;
+    read_background_state(&*adb, serial, package).await
+}
+
+/// `set_app_background_restriction` — apply `keep_asleep`, `strict`, or `reset`
+/// via `cmd appops set` (plus `am kill` on `strict`), gated by `engine::safety`
+/// for restrictions and mandatory `cmd appops get` readback verification.
+#[tauri::command]
+pub async fn set_app_background_restriction(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    mode: BackgroundRestrictionMode,
+) -> Result<BackgroundRestrictionResult, String> {
+    set_app_background_restriction_impl(state.inner(), &serial, &package, mode).await
+}
+
+enum AppopWriteOutcome {
+    Unsupported,
+    Ok,
+    Failed { global_abort: bool },
+}
+
+async fn apply_single_appop_set(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    package: &str,
+    op: &str,
+    op_value: &str,
+    write_unsupported: &mut Vec<String>,
+    write_errors: &mut Vec<(String, String)>,
+) -> Result<AppopWriteOutcome, String> {
+    let out = run_device_shell(
+        adb,
+        serial,
+        &format!("cmd appops set {package} {op} {op_value}"),
+        10,
+    )
+    .await?;
+
+    if is_appop_unsupported_output(&out.stdout, &out.stderr) {
+        write_unsupported.push(op.to_string());
+        return Ok(AppopWriteOutcome::Unsupported);
+    }
+
+    let combined = out.combined();
+    let trimmed = combined.trim();
+    if out.exit_code.is_some_and(|c| c != 0) || out.shell_reported_failure() {
+        let msg = if trimmed.is_empty() {
+            "non-zero exit".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        write_errors.push((op.to_string(), msg));
+        return Ok(AppopWriteOutcome::Failed {
+            global_abort: is_global_appop_abort(&out.stdout, &out.stderr),
+        });
+    }
+
+    Ok(AppopWriteOutcome::Ok)
+}
+
+pub(crate) async fn set_app_background_restriction_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    mode: BackgroundRestrictionMode,
+) -> Result<BackgroundRestrictionResult, String> {
+    if !is_valid_appop_package(package) {
+        return Ok(BackgroundRestrictionResult {
+            ok: false,
+            partial: false,
+            message: format!("Refusing to act on invalid package name: {package:?}"),
+            state: None,
+            unsupported_ops: vec![],
+        });
+    }
+
+    if mode != BackgroundRestrictionMode::Reset {
+        if let Some(reason) = restriction_refusal_reason(package, &ActiveRoles::default()) {
+            return Ok(BackgroundRestrictionResult {
+                ok: false,
+                partial: false,
+                message: format!("Refusing to restrict {package}: {reason}"),
+                state: None,
+                unsupported_ops: vec![],
+            });
+        }
+    }
+
+    state.require_pro(Feature::AppPermissionWrite)?;
+
+    if mode != BackgroundRestrictionMode::Reset {
+        let roles = fresh_active_roles(state, serial).await;
+        if let Some(reason) = restriction_refusal_reason(package, &roles) {
+            return Ok(BackgroundRestrictionResult {
+                ok: false,
+                partial: false,
+                message: format!("Refusing to restrict {package}: {reason}"),
+                state: None,
+                unsupported_ops: vec![],
+            });
+        }
+    }
+
+    let adb = state.adb_snapshot().await;
+    let (target_ops, op_value) = target_ops_for_mode(mode);
+    let mut write_unsupported: Vec<String> = Vec::new();
+    let mut write_errors: Vec<(String, String)> = Vec::new();
+    let mut any_set_attempted = false;
+
+    for (idx, op) in target_ops.iter().enumerate() {
+        match apply_single_appop_set(
+            &*adb,
+            serial,
+            package,
+            op,
+            op_value,
+            &mut write_unsupported,
+            &mut write_errors,
+        )
+        .await?
+        {
+            AppopWriteOutcome::Unsupported => {
+                // Do not mutate secondary ops when Android lacks RUN_ANY_IN_BACKGROUND (API < 28).
+                if mode != BackgroundRestrictionMode::Reset && *op == "RUN_ANY_IN_BACKGROUND" {
+                    break;
+                }
+            }
+            AppopWriteOutcome::Failed { global_abort } => {
+                any_set_attempted = true;
+                if idx == 0 && global_abort {
+                    break;
+                }
+            }
+            AppopWriteOutcome::Ok => {
+                any_set_attempted = true;
+            }
+        }
+    }
+
+    if any_set_attempted {
+        // Persist in-memory appops settings across reboots; unsupported on some older ROMs.
+        let _ = run_device_shell(&*adb, serial, "cmd appops write-settings", 5).await;
+    }
+
+    let mut after_state = read_background_state(&*adb, serial, package).await?;
+    if mode == BackgroundRestrictionMode::KeepAsleep {
+        let run_any_ignored = after_state
+            .ops
+            .iter()
+            .any(|o| o.op == "RUN_ANY_IN_BACKGROUND" && o.mode == AppOpMode::Ignore);
+        let secondary_restricted: Vec<String> = if run_any_ignored {
+            after_state
+                .ops
+                .iter()
+                .filter(|o| {
+                    o.op != "RUN_ANY_IN_BACKGROUND"
+                        && matches!(o.mode, AppOpMode::Ignore | AppOpMode::Deny)
+                })
+                .map(|o| o.op.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !secondary_restricted.is_empty() {
+            for op in &secondary_restricted {
+                let _ = apply_single_appop_set(
+                    &*adb,
+                    serial,
+                    package,
+                    op,
+                    "default",
+                    &mut write_unsupported,
+                    &mut write_errors,
+                )
+                .await?;
+            }
+            let _ = run_device_shell(&*adb, serial, "cmd appops write-settings", 5).await;
+            after_state = read_background_state(&*adb, serial, package).await?;
+        }
+    }
+
+    let (mut ok, mut partial, unsupported_ops, mut message) =
+        verify_restriction_readback(mode, &after_state, &write_unsupported, &write_errors);
+
+    if mode == BackgroundRestrictionMode::Strict && (ok || partial) {
+        let kill_out = run_device_shell(&*adb, serial, &format!("am kill {package}"), 10).await?;
+        if kill_out.exit_code.is_some_and(|c| c != 0) || kill_out.shell_reported_failure() {
+            ok = false;
+            partial = true;
+            let detail = super::verification::failure_text(&kill_out);
+            message.push_str(&format!(
+                " Background restrictions applied, but am kill failed: {detail}."
+            ));
+        } else if ok && unsupported_ops.is_empty() {
+            message = format!(
+                "Applied strict background block for {package} and stopped background processes."
+            );
+        }
+    }
+
+    Ok(BackgroundRestrictionResult {
+        ok,
+        partial,
+        message,
+        state: Some(after_state),
+        unsupported_ops,
+    })
+}
+
+/// `boot_packages` — read packages declaring `BOOT_COMPLETED` receivers via
+/// `cmd package query-receivers --components -a android.intent.action.BOOT_COMPLETED`.
+#[tauri::command]
+pub async fn boot_packages(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<Vec<String>, String> {
+    boot_packages_impl(state.inner(), &serial).await
+}
+
+pub(crate) async fn boot_packages_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<Vec<String>, String> {
+    let adb = state.adb_snapshot().await;
+    let out = run_device_shell(
+        &*adb,
+        serial,
+        "cmd package query-receivers --components -a android.intent.action.BOOT_COMPLETED",
+        15,
+    )
+    .await?;
+    check_boot_receivers_error(&out.stdout, &out.stderr, out.exit_code)?;
+    Ok(parse_boot_receivers(&out.stdout))
+}
+
+/// `recent_background_packages` — summarize packages with recent background
+/// process activity from `dumpsys procstats --hours 3`.
+#[tauri::command]
+pub async fn recent_background_packages(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<Vec<RecentBackgroundApp>, String> {
+    recent_background_packages_impl(state.inner(), &serial).await
+}
+
+pub(crate) async fn recent_background_packages_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<Vec<RecentBackgroundApp>, String> {
+    let adb = state.adb_snapshot().await;
+    let out = run_device_shell(&*adb, serial, "dumpsys procstats --hours 3", 15).await?;
+    check_procstats_error(&out.stdout, &out.stderr, out.exit_code)?;
+    Ok(parse_procstats_recent(&out.stdout))
 }
 
 /// Decode a `pm uninstall` failure into a user-readable hint. Mirrors v1's
@@ -2769,6 +3133,329 @@ mod tests {
                 .await
                 .unwrap();
             assert!(!result.ok);
+        }
+    }
+
+    #[tokio::test]
+    async fn free_entitlement_blocks_background_restriction_before_adb() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::license::Entitlement;
+
+        let mock = MockAdb::default();
+        let log = mock.shell_log();
+        let state = state_with(mock).with_entitlement(Entitlement::Free);
+        let err = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, "LOCKED:app_permission_write");
+        assert!(log.lock().unwrap().is_empty(), "ADB must not be called");
+    }
+
+    #[tokio::test]
+    async fn protected_refusal_blocks_restrict_before_pro_and_allows_reset() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::license::Entitlement;
+
+        for pkg in ["android", "system", "com.android.systemui"] {
+            let mock = MockAdb::default();
+            let log = mock.shell_log();
+            let state = state_with(mock).with_entitlement(Entitlement::Free);
+            let res = set_app_background_restriction_impl(
+                &state,
+                "TV",
+                pkg,
+                BackgroundRestrictionMode::Strict,
+            )
+            .await
+            .unwrap();
+            assert!(!res.ok, "{pkg} must be refused");
+            assert!(res.message.starts_with("Refusing to restrict"));
+            assert!(
+                log.lock().unwrap().is_empty(),
+                "ADB must not be called for {pkg}"
+            );
+
+            let mock_pro = MockAdb::default().on_shell("cmd appops get", "No operations.\n");
+            let state_pro = state_with(mock_pro);
+            let reset = set_app_background_restriction_impl(
+                &state_pro,
+                "TV",
+                pkg,
+                BackgroundRestrictionMode::Reset,
+            )
+            .await
+            .unwrap();
+            assert!(
+                reset.ok,
+                "Reset must be allowed on protected {pkg}: {}",
+                reset.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn active_keyboard_role_refuses_background_restriction() {
+        use crate::adb::batch::{BATCH_SEPARATOR, BATCH_STATUS};
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let mock = MockAdb::default().on_shell(
+            "default_input_method",
+            &format!("com.example.ime/.ImeService\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\nCurrent WebView package (name, version): (com.google.android.webview, 1.0)\n{BATCH_STATUS}0\n"),
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.ime",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res
+            .message
+            .starts_with("Refusing to restrict com.example.ime"));
+        assert!(
+            !log.lock().unwrap().iter().any(|c| c.contains("appops set")),
+            "appops set must not run for active IME"
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_asleep_strict_and_reset_execute_expected_ops_and_verify_readback() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        // KeepAsleep: sets RUN_ANY_IN_BACKGROUND, no am kill, verifies readback.
+        let mock = MockAdb::default()
+            .on_shell(
+                "cmd appops get com.example.app RUN_ANY_IN_BACKGROUND",
+                "RUN_ANY_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app RUN_IN_BACKGROUND",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app WAKE_LOCK",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app START_FOREGROUND",
+                "No operations.\n",
+            );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "KeepAsleep failed: {}", res.message);
+        assert_eq!(
+            res.state.unwrap().level,
+            BackgroundRestrictionLevel::KeepAsleep
+        );
+        let ran = log.lock().unwrap().clone();
+        assert!(ran
+            .contains(&"cmd appops set com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()));
+        assert!(ran.contains(&"cmd appops write-settings".to_string()));
+        assert!(!ran.iter().any(|c| c.starts_with("am kill")));
+        assert!(!ran.iter().any(|c| c.contains("RUN_IN_BACKGROUND default")));
+
+        // Strict: sets all 4 ops, calls am kill, handles one unsupported secondary op cleanly.
+        let mock = MockAdb::default()
+            .on_shell_err(
+                "cmd appops set com.example.app START_FOREGROUND ignore",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app RUN_ANY_IN_BACKGROUND",
+                "RUN_ANY_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app RUN_IN_BACKGROUND",
+                "RUN_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get com.example.app WAKE_LOCK",
+                "WAKE_LOCK: ignore\n",
+            )
+            .on_shell_err(
+                "cmd appops get com.example.app START_FOREGROUND",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "Strict block failed: {}", res.message);
+        assert_eq!(res.unsupported_ops, vec!["START_FOREGROUND"]);
+        assert_eq!(res.state.unwrap().level, BackgroundRestrictionLevel::Strict);
+        let ran = log.lock().unwrap().clone();
+        assert!(ran.contains(&"am kill com.example.app".to_string()));
+    }
+
+    #[tokio::test]
+    async fn silent_exit_zero_failure_caught_by_readback_and_android8_unsupported() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        // `set` exits 0, `get` still says allow -> must report ok = false.
+        let mock = MockAdb::default().on_shell("cmd appops get", "RUN_ANY_IN_BACKGROUND: allow\n");
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("readback stayed allow"));
+
+        // Android 8: RUN_ANY_IN_BACKGROUND unsupported on read & write.
+        let mock8 = MockAdb::default()
+            .on_shell_err(
+                "RUN_ANY_IN_BACKGROUND",
+                "Error: Unknown operation string: RUN_ANY_IN_BACKGROUND\n",
+            )
+            .on_shell_err(
+                "START_FOREGROUND",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            )
+            .on_shell("RUN_IN_BACKGROUND", "RUN_IN_BACKGROUND: allow\n")
+            .on_shell("WAKE_LOCK", "WAKE_LOCK: allow\n");
+        let log8 = mock8.shell_log();
+        let state8 = state_with(mock8);
+        let read8 = app_background_state_impl(&state8, "TV", "com.example.app")
+            .await
+            .unwrap();
+        assert!(!read8.supported);
+        assert_eq!(read8.level, BackgroundRestrictionLevel::Unsupported);
+
+        let write8 = set_app_background_restriction_impl(
+            &state8,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(!write8.ok);
+        assert!(!log8
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("RUN_IN_BACKGROUND ignore")));
+    }
+
+    #[tokio::test]
+    async fn boot_packages_and_recent_background_commands_parse_and_fail_honestly() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let mock = MockAdb::default()
+            .on_shell(
+                "query-receivers",
+                "com.plexapp.android/.BootReceiver\ncom.netflix.ninja/.Boot\n",
+            )
+            .on_shell(
+                "procstats",
+                "AGGREGATED OVER LAST 3 HOURS:\n  * com.plexapp.android / u0a10 / v1:\n      Bg: 14.0%\n",
+            );
+        let state = state_with(mock);
+        assert_eq!(
+            boot_packages_impl(&state, "TV").await.unwrap(),
+            vec!["com.netflix.ninja", "com.plexapp.android"]
+        );
+        let recent = recent_background_packages_impl(&state, "TV").await.unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].package, "com.plexapp.android");
+
+        // `No receivers found` is empty Ok, whereas command errors fail explicitly.
+        let mock_empty_boot = MockAdb::default()
+            .on_shell("query-receivers", "No receivers found\n")
+            .on_shell_err("procstats", "Can't find service: procstats\n");
+        let state_empty = state_with(mock_empty_boot);
+        assert!(boot_packages_impl(&state_empty, "TV")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(recent_background_packages_impl(&state_empty, "TV")
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn strict_to_keep_asleep_clears_secondary_ops_on_simulated_tv() {
+        use std::sync::Arc;
+
+        use crate::adb::sim::{fixtures_dir, load_profile, SimulatedAdb, TransportState};
+        use crate::engine::{AppListBundle, BackgroundRestrictionLevel};
+
+        let sim = SimulatedAdb::empty();
+        let serial = {
+            let mut w = sim.world();
+            let d = load_profile(&fixtures_dir().join("shield-tv-pro")).expect("profile loads");
+            let s = d.serial.clone();
+            w.add_device(d);
+            w.attach("192.0.2.10:5555", &s, TransportState::Device);
+            "192.0.2.10:5555".to_string()
+        };
+        let state = AppState::new(
+            Arc::new(sim),
+            AppListBundle::default(),
+            tempfile::tempdir().unwrap().keep(),
+        )
+        .with_entitlement(crate::license::Entitlement::Pro);
+
+        let strict = set_app_background_restriction_impl(
+            &state,
+            &serial,
+            "com.netflix.ninja",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(strict.ok, "Strict block failed: {}", strict.message);
+        assert_eq!(
+            strict.state.unwrap().level,
+            BackgroundRestrictionLevel::Strict
+        );
+
+        let kept = set_app_background_restriction_impl(
+            &state,
+            &serial,
+            "com.netflix.ninja",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(kept.ok, "Strict -> KeepAsleep failed: {}", kept.message);
+        let kept_state = kept.state.unwrap();
+        assert_eq!(kept_state.level, BackgroundRestrictionLevel::KeepAsleep);
+        for op in kept_state.ops {
+            if op.op == "RUN_ANY_IN_BACKGROUND" {
+                assert_eq!(op.mode, AppOpMode::Ignore);
+            } else {
+                assert_eq!(op.mode, AppOpMode::Default, "{} should reset", op.op);
+            }
         }
     }
 }
