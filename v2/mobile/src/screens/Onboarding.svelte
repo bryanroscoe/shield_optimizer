@@ -78,6 +78,7 @@
   });
 
   async function openRemoteQuick() {
+    cancelSelfConnect();
     const list = remote2.saved.length ? remote2.saved : await remote2.load();
     if (list.length > 0) {
       const first = list[0];
@@ -98,6 +99,8 @@
 
   async function attemptReconnect(d: SavedDevice, allowWake = true) {
     if (connectingKey) return;
+    cancelSelfConnect();
+    cancelPendingConnect();
     const attempt = ++connectionAttempt;
     reconnectError = "";
     reconnectErrorKey = "";
@@ -147,6 +150,7 @@
   function cancelReconnect() {
     ++connectionAttempt;
     cancelPendingConnect();
+    selfBusy = false;
     connectingKey = "";
     connectingName = "";
     reconnectError = "";
@@ -187,6 +191,14 @@
   let selfPort = $state(5555);
   let selfBusy = $state(false);
   let selfError = $state("");
+
+  function cancelSelfConnect() {
+    if (!selfBusy) return;
+    ++connectionAttempt;
+    cancelPendingConnect();
+    selfBusy = false;
+    selfError = "";
+  }
 
   async function connectThisTv() {
     if (selfBusy || busy) return;
@@ -272,6 +284,7 @@
   function leaveScan() {
     ++scanGeneration;
     busy = false;
+    cancelSelfConnect();
   }
 
   function selectedName(row: DiscoveryRow): string {
@@ -375,6 +388,8 @@
   }
 
   async function startConnect() {
+    cancelSelfConnect();
+    cancelPendingConnect();
     const attempt = ++connectionAttempt;
     error = "";
     notice = "";
@@ -435,6 +450,7 @@
     ++connectionAttempt;
     cancelPendingConnect();
     busy = false;
+    selfBusy = false;
     error = "";
     code = "";
     step = needsPairing ? "pair" : "scan";
@@ -447,6 +463,7 @@
       step === "pair" ? backToScan
       : step === "connecting" ? (error ? backToScan : cancelConnecting)
       : step === "reconnect" && connectingKey ? cancelReconnect
+      : step === "scan" && selfBusy ? cancelSelfConnect
       : null;
     untrack(() => setLocalBack(handler));
   });
@@ -462,6 +479,7 @@
     ++connectionAttempt;
     cancelPendingConnect();
     busy = false;
+    selfBusy = false;
     error = "";
     notice = pairingSucceeded ? pairedDirections : "";
     code = "";

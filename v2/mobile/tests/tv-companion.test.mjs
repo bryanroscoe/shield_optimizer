@@ -49,14 +49,14 @@ test("pure tvMode query resolution and spatial D-pad direction picker", async ()
   assert.equal(mod.pickDirectionalCandidate(originRect, "up", candidates), "above");
 });
 
-async function openMockApp(t, { viewport, isMobile = false, hasTouch = false, tvInfo, query = "", seedConnected = false, companionInstalled = false }) {
+async function openMockApp(t, { viewport, isMobile = false, hasTouch = false, tvInfo, query = "", seedConnected = false, companionInstalled = false, deferSelfConnect = false, deferManualConnect = false }) {
   const context = await browser.newContext({ viewport, isMobile, hasTouch });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   t.after(() => context.close());
 
   await page.addInitScript(
-    ({ tvInfo, seedConnected, companionInstalled }) => {
+    ({ tvInfo, seedConnected, companionInstalled, deferSelfConnect, deferManualConnect }) => {
       localStorage.clear();
       if (seedConnected) {
         localStorage.setItem(
@@ -161,14 +161,28 @@ async function openMockApp(t, { viewport, isMobile = false, hasTouch = false, tv
             case "remote2_list_saved":
               return [];
             case "wireless_connect":
+              if (deferManualConnect && window.__deferManualOnce !== false) {
+                window.__deferManualOnce = false;
+                return await new Promise((resolve) => {
+                  window.resolveManualConnect = resolve;
+                });
+              }
               activeSerial = `${args.host}:${args.port}`;
               return { ok: true, message: "Connected", host: args.host };
             case "wireless_connect_self":
               if (!tvInfo.self_adb_supported) {
                 return { ok: false, message: tvInfo.self_adb_note };
               }
+              if (deferSelfConnect && window.__deferSelfOnce !== false) {
+                window.__deferSelfOnce = false;
+                return await new Promise((resolve) => {
+                  window.resolveSelfConnect = resolve;
+                });
+              }
               activeSerial = `127.0.0.1:${args.port ?? 5555}`;
               return { ok: true, message: `Connected to ${activeSerial}`, host: "127.0.0.1" };
+            case "cancel_wireless_connect":
+              return null;
             case "wireless_status":
               return { connected: true };
             case "list_devices":
@@ -292,7 +306,7 @@ async function openMockApp(t, { viewport, isMobile = false, hasTouch = false, tv
         },
       };
     },
-    { tvInfo, seedConnected, companionInstalled },
+    { tvInfo, seedConnected, companionInstalled, deferSelfConnect, deferManualConnect },
   );
 
   await page.goto(`${origin}/${query}`);
@@ -529,4 +543,59 @@ test("TV mode keeps D-pad focus inside AppActionMenu and preserves arrow scrolli
     () => document.activeElement?.textContent?.trim() === "Done",
   );
   assert.equal(focusedDone, true, "ArrowDown at bottom boundary should move focus to Done");
+});
+
+test("superseding or cancelling a pending local TV connection clears selfBusy", async (t) => {
+  const page = await openMockApp(t, {
+    viewport: { width: 1920, height: 1080 },
+    deferSelfConnect: true,
+    deferManualConnect: true,
+    tvInfo: {
+      is_television: true,
+      has_leanback: true,
+      fire_os_evidence: "not_fire_os",
+      android_sdk: 30,
+      distribution: "tv-sideload",
+      self_adb_supported: true,
+      self_adb_host: "127.0.0.1",
+      self_adb_default_port: 5555,
+      self_adb_note: "",
+    },
+  });
+
+  await page.waitForSelector("html.tv-mode");
+  const portInput = page.getByLabel("Local ADB port");
+  const connectBtn = page.getByRole("button", { name: /Connect to this TV|Connecting to this TV/ });
+
+  // Start local connection and verify controls become disabled while pending.
+  await page.getByRole("button", { name: /Connect to this TV/ }).click();
+  await page.getByRole("button", { name: /Connecting to this TV…/ }).waitFor();
+  assert.equal(await portInput.isDisabled(), true);
+  assert.equal(await connectBtn.isDisabled(), true);
+
+  // Supersede with a manual connection, then cancel back to scan.
+  await page.getByRole("button", { name: /Enter IP address manually/ }).click();
+  await page.getByLabel("TV IP address").fill("192.168.1.50");
+  await page.getByRole("button", { name: "Connect (no code)" }).click();
+  await page.getByRole("button", { name: "Cancel" }).waitFor();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  // Resolve the superseded late self-ADB attempt and deferred manual promise.
+  await page.evaluate(() => {
+    window.resolveSelfConnect?.({ ok: false, message: "superseded" });
+    window.resolveManualConnect?.({ ok: false, message: "canceled" });
+  });
+
+  // Returning to scan must re-enable Local ADB port and Connect to this TV.
+  await portInput.waitFor();
+  assert.equal(await portInput.isDisabled(), false, "Local ADB port should re-enable after superseding local connect");
+  assert.equal(
+    await page.getByRole("button", { name: "Connect to this TV" }).isDisabled(),
+    false,
+    "Connect to this TV button should re-enable after superseding local connect",
+  );
+
+  // Local connect works again cleanly after returning to scan.
+  await page.getByRole("button", { name: "Connect to this TV" }).click();
+  await page.getByRole("navigation", { name: "Primary TV screens" }).waitFor();
 });
