@@ -59,6 +59,9 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `fire_os_launcher_status` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
 | `enable_fire_os_launcher` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `disable_fire_os_launcher` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
+| `open_app_details` | Free | `../crates/core/src/commands/fire_os.rs` | `src/components/AppSheetHost.svelte`, `src/components/FireOsToolsSection.svelte`, `src/screens/Apps.svelte` |
+| `open_fire_os_setting` | Free | `../crates/core/src/commands/fire_os.rs` | `src/components/FireOsToolsSection.svelte` |
+| `list_fire_os_uninstallable_apps` | Free | `../crates/core/src/commands/fire_os.rs` | `src/components/FireOsToolsSection.svelte` |
 | `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/components/DiagnosticReports.svelte`, `src/screens/Apps.svelte` |
 | `clear_app_data` | Free | `../crates/core/src/commands/apps.rs` | `src/components/DiagnosticReports.svelte` |
 | `take_screenshot` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Dashboard.svelte` |

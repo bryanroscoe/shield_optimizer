@@ -31,6 +31,7 @@
     Safety,
   } from "../lib/types";
   import { destructiveWarning } from "../../../shared/support";
+  import { isFireOsProps } from "../../../shared/fire-os";
   import packageMetadata from "../../package.json";
   import AppDetailSheet from "./AppDetailSheet.svelte";
   import AppReportSheet from "./AppReportSheet.svelte";
@@ -306,6 +307,8 @@
     });
   }
 
+  const onFireOs = $derived(isFireOsProps(session.connectedDevice?.properties));
+
   async function handleRestrict(a: AppItem, mode: BackgroundRestrictionMode): Promise<BackgroundRestrictionResult | null> {
     const t = target;
     if (busy || !current(t)) return null;
@@ -343,6 +346,14 @@
     });
   }
 
+  function handleOpenAppInfo(a: AppItem) {
+    void run(async (t) => {
+      const r = await api.openAppDetails(t.serial, a.package);
+      if (!current(t)) return;
+      onToast(r.ok ? r.message : r.message || `Couldn't open App Info for ${label(a)}.`, r.ok ? "success" : "error");
+    });
+  }
+
   function handleReinstall(a: AppItem) {
     if (!uninstalled) return;
     void run(async (t) => {
@@ -360,7 +371,7 @@
   }
 
   const outcome = $derived(
-    intent?.action === "uninstall" ? uninstallOutcome(intent.app.package, intent.app.entry) : null,
+    intent?.action === "uninstall" ? uninstallOutcome(intent.app.package, intent.app.entry, { fireOs: onFireOs }) : null,
   );
 
   const reportDevice = $derived(reportDeviceOf(session.connectedDevice, session.serial));
@@ -428,11 +439,13 @@
   {busy}
   {uninstalled}
   {canReport}
+  {onFireOs}
   onClose={closeSelection}
   onToggle={handleToggle}
   onForceStop={handleForceStop}
   onUninstall={(a) => void requestRemoval(a, "uninstall")}
   onPlayStore={handlePlayStore}
+  onOpenAppInfo={handleOpenAppInfo}
   onReinstall={handleReinstall}
   onRestrict={handleRestrict}
   onReport={openReport}

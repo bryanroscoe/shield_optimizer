@@ -20,7 +20,7 @@ use std::sync::Arc;
 use adb::SubprocessAdb;
 use atv_optimizer_core::adb::{AdbDriver, AdbError, AdbOutput, AdbResult, Leases};
 use atv_optimizer_core::commands::{
-    apps, devices, health, input, launcher, loader, logcat, mac_address, optimize, reboot,
+    apps, devices, fire_os, health, input, launcher, loader, logcat, mac_address, optimize, reboot,
     recovery, screenshot, shell, snapshot, telemetry, tuning,
 };
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -293,6 +293,9 @@ pub fn invoke_handler<R: tauri::Runtime>(
         launcher::fire_os_launcher_status,
         launcher::enable_fire_os_launcher,
         launcher::disable_fire_os_launcher,
+        fire_os::open_app_details,
+        fire_os::open_fire_os_setting,
+        fire_os::list_fire_os_uninstallable_apps,
         apps::disable_package,
         apps::enable_package,
         apps::force_stop,

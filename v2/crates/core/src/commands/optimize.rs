@@ -88,6 +88,12 @@ pub async fn prepare_optimize_impl(
     )
     .filter(|set| !set.is_empty());
 
+    // Confirmed Fire OS without Google Play: never treat `play_store: true` as
+    // reinstallable on this TV, so curated Uninstall defaults downgrade to
+    // reversible Disable.
+    let is_fire_os = installed_set.contains(crate::engine::AMAZON_LAUNCHER_PACKAGE)
+        && !installed_set.contains("com.android.vending");
+
     let plan = compute_plan(
         &apps,
         mode,
@@ -96,6 +102,7 @@ pub async fn prepare_optimize_impl(
             disabled_packages: &disabled_set,
             memory_map: &memory,
             user_installed_packages: user_installed.as_ref(),
+            is_fire_os,
         },
     );
     Ok(plan)
@@ -442,5 +449,67 @@ mod tests {
             row(&restore, "com.example.disabled").action,
             OptimizeAction::Enable
         ));
+    }
+
+    #[tokio::test]
+    async fn prepare_optimize_downgrades_play_store_uninstall_to_disable_on_fire_os() {
+        let mut play_app = bloat("com.example.playonly");
+        play_app.method = crate::engine::ActionMethod::Uninstall;
+        play_app.play_store = true;
+        let bundle = AppListBundle {
+            common: vec![play_app],
+            shield: vec![],
+            googletv: vec![],
+        };
+        let fire_output = batched(&[
+            "package:com.amazon.tv.launcher\npackage:com.example.playonly",
+            "",
+            "",
+            "package:com.example.playonly",
+        ]);
+        let fire_state = AppState::new(
+            Arc::new(MockAdb::default().on_shell(BATCH_SEPARATOR, &fire_output)),
+            bundle.clone(),
+            std::env::temp_dir(),
+        )
+        .with_entitlement(crate::license::Entitlement::Pro);
+        let fire_plan = prepare_optimize_impl(
+            &fire_state,
+            "serial",
+            DeviceType::GoogleTv,
+            OptimizeMode::Optimize,
+        )
+        .await
+        .expect("fire os plan");
+        assert_eq!(
+            row(&fire_plan, "com.example.playonly").action,
+            OptimizeAction::Disable
+        );
+
+        // Same app on a Google TV with Play Store keeps Uninstall.
+        let gtv_output = batched(&[
+            "package:com.android.vending\npackage:com.example.playonly",
+            "",
+            "",
+            "package:com.example.playonly",
+        ]);
+        let gtv_state = AppState::new(
+            Arc::new(MockAdb::default().on_shell(BATCH_SEPARATOR, &gtv_output)),
+            bundle,
+            std::env::temp_dir(),
+        )
+        .with_entitlement(crate::license::Entitlement::Pro);
+        let gtv_plan = prepare_optimize_impl(
+            &gtv_state,
+            "serial",
+            DeviceType::GoogleTv,
+            OptimizeMode::Optimize,
+        )
+        .await
+        .expect("gtv plan");
+        assert_eq!(
+            row(&gtv_plan, "com.example.playonly").action,
+            OptimizeAction::Uninstall
+        );
     }
 }

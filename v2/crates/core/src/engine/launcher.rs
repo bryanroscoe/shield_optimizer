@@ -516,6 +516,7 @@ pub fn safe_home_handlers() -> &'static [&'static str] {
         "com.android.tv.settings",
         "com.android.settings",
         "com.amazon.tv.settings.v2",
+        "com.amazon.tv.settings",
     ]
 }
 

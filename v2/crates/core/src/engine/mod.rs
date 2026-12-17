@@ -15,6 +15,7 @@ pub mod cast_name;
 pub mod crashes;
 pub mod detection;
 pub mod diagnostics;
+pub mod fire_os;
 pub mod install_outcome;
 pub mod launch;
 pub mod launcher;
@@ -48,6 +49,12 @@ pub use detection::{
     TvEvidence, AMAZON_LAUNCHER_PACKAGE,
 };
 pub use diagnostics::{format_diagnostics, DeviceDiagnostics, DiagnosticsInput};
+pub use fire_os::{
+    classify_apk_path, open_app_details_command, parse_am_start_outcome, parse_du_kb,
+    parse_fire_os_version, parse_uninstallable_provider_output, sort_uninstallable_apps,
+    FireOsAppCopyState, FireOsSetting, FireOsUninstallableApp, FireOsUninstallableReport,
+    FireOsVersion, UninstallableProviderRead, MAX_UNINSTALLABLE_APPS, SYSTEM_APP_UNINSTALL_URI,
+};
 pub use launcher::{
     active_fire_os_launcher, add_accessibility_service, components_match,
     format_accessibility_services, home_keep_reason, is_last_enabled_home_handler,

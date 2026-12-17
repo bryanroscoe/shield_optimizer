@@ -58,6 +58,8 @@
   import SupportBanner from "$lib/components/SupportBanner.svelte";
   import { destructiveWarning } from "../../../../shared/support";
   import { metricNumber, temperatureContext } from "../../../../shared/health";
+  import { formatDeviceOsLabel, isFireOsProps } from "../../../../shared/fire-os";
+  import FireOsToolsPanel from "$lib/components/FireOsToolsPanel.svelte";
   import { onSupportTiersUpdated } from "$lib/support-updates";
   import {
     isBlocked,
@@ -275,6 +277,8 @@
   let currentLauncher = $state<CurrentLauncher | null>(null);
   let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
   let isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  let deviceIsFireOs = $derived(isFireOs || isFireOsProps(device?.properties));
+  let recCtx = $derived({ fireOs: deviceIsFireOs });
   let isNotFireOs = $derived(fireOsStatus?.fire_os === "not_fire_os");
   let isFireOsUnknown = $derived(
     launchersLoaded && (fireOsStatus === null || fireOsStatus.fire_os === "unknown"),
@@ -1428,7 +1432,7 @@
       }
       const entry = apps.find((a) => a.package === pkg) ?? null;
       const approved = await confirmAction(
-        removalConfirmation(action, pkg, name, before.safety, entry, destructiveWarning(device?.support)),
+        removalConfirmation(action, pkg, name, before.safety, entry, destructiveWarning(device?.support), recCtx),
       );
       if (!approved
         || !pageContextIsCurrent(context)
@@ -1609,7 +1613,7 @@
     if (entry) {
       return {
         kind: "recommendation",
-        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled)),
+        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled), recCtx),
       };
     }
     return { kind: "verdict", status: memorySafety[m.process] };
@@ -1703,6 +1707,22 @@
       const r = await api.openPlayStore(serial, pkg);
       appActionMessage = r.ok
         ? `Opened Play Store on device for ${pkg} — confirm install on the TV.`
+        : `${pkg}: ${r.message.trim()}`;
+    } catch (e) {
+      appActionMessage = `${pkg}: ${e}`;
+    } finally {
+      appActionBusy = null;
+    }
+  }
+
+  async function openAppDetailsOnTv(pkg: string) {
+    appActionBusy = pkg;
+    appActionMessage = "";
+    appActionError = null; appActionWarning = null;
+    try {
+      const r = await api.openAppDetails(serial, pkg);
+      appActionMessage = r.ok
+        ? r.message
         : `${pkg}: ${r.message.trim()}`;
     } catch (e) {
       appActionMessage = `${pkg}: ${e}`;
@@ -2783,8 +2803,8 @@
       <span>{deviceTypeLabel(device.device_type)}</span>
       {#if device.model}<span>· {device.model}</span>{/if}
       <span class="serial">· {device.serial}</span>
-      {#if device.properties?.android_release}
-        <span>· Android {device.properties.android_release}</span>
+      {#if formatDeviceOsLabel(device.properties)}
+        <span>· {formatDeviceOsLabel(device.properties)}</span>
       {/if}
       {#if device.properties}
         <SupportBadge support={device.support} />
@@ -2905,9 +2925,9 @@
               <span class="prop-value mono">{shown(device.properties.serial_number)}</span>
             </div>
             <div class="prop-row">
-              <span class="prop-label">Android version</span>
+              <span class="prop-label">{deviceIsFireOs ? "OS version" : "Android version"}</span>
               <span class="prop-value mono">
-                {shown(device.properties.android_release)} · SDK {shown(device.properties.sdk_level)}
+                {formatDeviceOsLabel(device.properties) || shown(device.properties.android_release)} · SDK {shown(device.properties.sdk_level)}
               </span>
             </div>
           </div>
@@ -3973,6 +3993,9 @@
               </div>
             {/if}
           </div>
+          {#if isFireOs}
+            <FireOsToolsPanel {serial} />
+          {/if}
           {#if storeOpened}
             <div class="callout callout-ok launcher-store-callout" role="status">
               <Icon name="check_circle" size={16} />
@@ -4206,7 +4229,7 @@
             {#each visibleApps as a (a.package)}
               {@const state = appStates[a.package] ?? null}
               {@const safety = packageSafety[a.package]}
-              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled))}
+              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled), recCtx)}
               {@const kept = keptPackages.has(a.package) && rec.kind !== "restore"}
               {@const canRemove = (state === "enabled" || state === "disabled") && safety?.status === "ready" && !isBlocked(safety.verdict)}
               <AppRow
@@ -4311,12 +4334,12 @@
                        recommends uninstalling (the default is still Disable),
                        and the named sideload recovery path. Defunct alone is
                        not evidence of a working store route. -->
-                  {#if canRemove && (((canOfferStoreUninstall(a) || (a.uninstall_recommended && isReinstallable(a))) && !keptPackages.has(a.package)) || (!isReinstallable(a) && canOfferUninstall(a))) && !((rec.kind === "act" || rec.kind === "review") && rec.action === "uninstall")}
+                  {#if canRemove && (((canOfferStoreUninstall(a, recCtx) || (a.uninstall_recommended && isReinstallable(a, recCtx))) && !keptPackages.has(a.package)) || (!isReinstallable(a, recCtx) && canOfferUninstall(a, recCtx))) && !((rec.kind === "act" || rec.kind === "review") && rec.action === "uninstall")}
                     <button
                       class="small-action subtle danger"
                       onclick={() => uninstallApp(a.package)}
                       disabled={appActionBusy === a.package || appMutationInFlight}
-                      data-tip={a.play_store ? uninstallOutcome(a.package, a).short : `Not on the Play Store — reinstall from ${sideloadSource(a.package)?.name ?? "its source"}`}
+                      data-tip={uninstallOutcome(a.package, a, recCtx).short}
                     >Uninstall</button>
                   {/if}
                   {#if state === "disabled"}
@@ -4362,7 +4385,16 @@
                       aria-label={`Copy ${a.name} to another TV`}
                     ><Icon name="swap_horiz" size={16} /></button>
                   {/if}
-                  {#if a.play_store}
+                  {#if deviceIsFireOs && state !== "missing"}
+                    <button
+                      class="tool-btn"
+                      onclick={() => openAppDetailsOnTv(a.package)}
+                      disabled={appActionBusy === a.package}
+                      data-tip="Open App Info on the TV (clear cache, permissions, or Amazon Uninstall)"
+                      data-tip-align="end"
+                      aria-label={`Open App Info for ${a.name} on the TV`}
+                    ><Icon name="info" size={16} /></button>
+                  {:else if !deviceIsFireOs && a.play_store}
                     <button
                       class="tool-btn"
                       onclick={() => openInPlayStore(a.package)}
@@ -4843,6 +4875,7 @@
         homeNow={currentLauncher?.package ?? null}
         fireOsActiveLauncher={fireOsStatus?.active_launcher ?? null}
         launcherRows={launchers}
+        isFireOs={deviceIsFireOs}
       />
     </div>
   {/if}

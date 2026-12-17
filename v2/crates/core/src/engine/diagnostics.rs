@@ -178,6 +178,7 @@ pub fn format_diagnostics(input: &DiagnosticsInput) -> String {
                         ("ro.product.manufacturer", shown(&props.manufacturer)),
                         ("ro.build.version.release", shown(&props.android_release)),
                         ("ro.build.version.sdk", shown(&props.sdk_level)),
+                        ("ro.build.version.name", shown(&props.build_version_name)),
                         ("ro.build.id", shown(&props.build_id)),
                         ("ro.board.platform", shown(&props.board_platform)),
                         ("ro.build.characteristics", shown(&props.characteristics)),
@@ -363,6 +364,7 @@ mod tests {
             serial_number: "ABC123".into(),
             leanback: Some(true),
             product: "cezanne".into(),
+            build_version_name: String::new(),
         }
     }
 

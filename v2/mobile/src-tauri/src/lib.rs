@@ -26,9 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
-    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, mac_address,
-    optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning, wake, AppState,
-    FreeDisableStatus,
+    apps, devices, diagnostics, fire_os, health, input, launcher, license, loader, logcat,
+    mac_address, optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning, wake,
+    AppState, FreeDisableStatus,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -415,6 +415,9 @@ pub fn run() {
             launcher::fire_os_launcher_status,
             launcher::enable_fire_os_launcher,
             launcher::disable_fire_os_launcher,
+            fire_os::open_app_details,
+            fire_os::open_fire_os_setting,
+            fire_os::list_fire_os_uninstallable_apps,
             apps::force_stop,
             apps::clear_app_data,
             screenshot::take_screenshot,
