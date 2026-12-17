@@ -133,11 +133,13 @@ desktop, keep core aligned, never fork it*.
 
 Mobile has desktop parity for Optimize (search, app sheet, desktop's recommendation defaults; no
 Select all, Keep all, Restore's Re-enable all disabled, a per-row note on how an uninstalled app
-comes back, and a post-run offer to save a snapshot; as of desktop #333, 2026-11-08),
+comes back, on-demand `Disable or uninstall` `?` help via `RemovalHelp.svelte` matching desktop's
+inline filter help [#459], and a post-run offer to save a snapshot; as of desktop #333, 2026-11-08),
 Diagnostics (Suggestion column; a process counts as an app only once the TV confirms the package is
 installed), Snapshots (marked Beta; Preview restore with a Now column that names a skipped Home app
 and packages kept on for Home with the core's reasons; Delete names the snapshot), Apps (Recognised
-section, storage details, Report this app, long-press menu), Launcher (Setup Wraith card, set any
+section, storage details, Report this app, long-press menu, on-demand `Disable or uninstall` `?`
+help [#459]), Launcher (Setup Wraith card, set any
 app as Home, a separate confirmed Disable stock launcher step that stays off while the Home app is
 unknown, source links on every launcher, re-read after every action), Tweaks, and Files (find app
 backups via shared core `commands::files`, copy to phone, TV-side delete under `/sdcard`). Every

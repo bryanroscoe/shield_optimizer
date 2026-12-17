@@ -15,6 +15,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -26,6 +27,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -372,6 +374,10 @@ jobs:
       - name: Frontend build
         working-directory: v2
         run: npm run build
+
+      - name: Device compatibility table
+        working-directory: v2
+        run: npm run compatibility:check && npm run test:compatibility-table
 
       # Guards the SmartTube backup-path catalog (#86) and the pairing flow,
       # which never guesses HOST:5555 (#88).

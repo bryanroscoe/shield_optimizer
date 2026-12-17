@@ -1,5 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
+  import RemovalHelp from "../components/RemovalHelp.svelte";
   import Unfurl from "../components/Unfurl.svelte";
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
@@ -1334,6 +1335,7 @@
           <p><b>Disable:</b> switch to Restore, choose Re-enable all disabled or the apps you want, then Apply restore. Restore covers catalog apps and the apps from a CleanYourTV list you chose; Emergency recovery in More re-enables every disabled app on the TV.</p>
           <p><b>Uninstall:</b> removes the app for the TV's current user, and Restore can't bring it back. Each row set to Uninstall says how to get it back: from the Play Store, or not at all for a discontinued service. If it came with the TV, Reinstall in its app sheet may bring it back while its APK is still on the TV.</p>
         </HelpSheet>
+        <RemovalHelp />
       {:else}
         <HelpSheet title="What Restore covers">
           <p>Restore re-enables catalog apps that are disabled on this TV, and, with a CleanYourTV list chosen, the disabled apps from that list. Only the ones we recommend bringing back start selected; Re-enable all disabled selects the rest.</p>
