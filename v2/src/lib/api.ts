@@ -82,7 +82,9 @@ import type {
   SettingNamespace,
   ShellRunResult,
   SnapshotApplyPlan,
+  SnapshotDriftReport,
   SnapshotFile,
+  SnapshotRestoreSelection,
   TweaksState,
   UpdateChannel,
   UpdateInfo,
@@ -394,8 +396,17 @@ export const api = {
     invoke<SnapshotFile>("save_snapshot", { serial, deviceName, label }),
   previewApply: (serial: string, snapshotPath: string) =>
     invoke<SnapshotApplyPlan>("preview_apply", { serial, snapshotPath }),
-  applySnapshot: (serial: string, snapshotPath: string) =>
-    invoke<ApplyResult>("apply_snapshot", { serial, snapshotPath }),
+  checkSnapshotDrift: (serial: string, snapshotPath: string) =>
+    invoke<SnapshotDriftReport>("check_snapshot_drift", { serial, snapshotPath }),
+  applySnapshot: (
+    serial: string,
+    snapshotPath: string,
+    selection?: SnapshotRestoreSelection,
+  ) =>
+    invoke<ApplyResult>(
+      "apply_snapshot",
+      selection ? { serial, snapshotPath, selection } : { serial, snapshotPath },
+    ),
   deleteSnapshot: (snapshotPath: string) =>
     invoke<void>("delete_snapshot", { snapshotPath }),
   snapshotDirPath: () => invoke<string>("snapshot_dir_path"),

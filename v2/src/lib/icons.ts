@@ -104,6 +104,7 @@ export const ICONS = [
   "content_copy",
   "content_paste",
   "swap_horiz",
+  "compare_arrows",
   "restore",
   "local_cafe",
 ] as const;

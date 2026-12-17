@@ -7,11 +7,13 @@ use tauri::State;
 
 use crate::adb::{
     parse_checked_batch, parse_disabled_packages_output, parse_installed_packages_output,
-    shell_checked_batch,
+    shell_batch, shell_checked_batch, split_batch,
 };
 use crate::engine::snapshot::{
-    absent_catalog_packages, compute_apply_plan_with_roles, is_tracked_setting,
-    tracked_setting_keys, ApplyPlanInputs, Snapshot, SnapshotApplyPlan, SCHEMA_VERSION,
+    absent_catalog_packages, compute_apply_plan_with_roles, compute_snapshot_drift,
+    filter_apply_plan, format_tv_update_context, is_tracked_setting, tracked_setting_keys,
+    verified_hardware_id, ApplyPlanInputs, DriftCheckError, DriftCheckInputs, Snapshot,
+    SnapshotApplyPlan, SnapshotDriftReport, SnapshotRestoreSelection, SCHEMA_VERSION,
 };
 use crate::engine::{home_keep_reason, is_valid_package_name, may_be_home_handler};
 use crate::license::Feature;
@@ -220,6 +222,8 @@ pub struct SnapshotFile {
     pub label: Option<String>,
     pub device_name: String,
     pub device_serial: String,
+    /// Verified hardware identity (`ro.serialno`) recorded when saved, or `None`.
+    pub hardware_id: Option<String>,
     pub device_type: crate::engine::DeviceType,
     pub disabled_count: usize,
     pub settings_count: usize,
@@ -320,6 +324,7 @@ pub async fn list_snapshots(state: State<'_, AppState>) -> Result<Vec<SnapshotFi
             label: snap.label,
             device_name: snap.device_name,
             device_serial: snap.device_serial,
+            hardware_id: snap.hardware_id,
             device_type: snap.device_type,
             disabled_count: snap.disabled_packages.len(),
             settings_count: snap.settings.len() + snap.absent_settings.len(),
@@ -373,15 +378,22 @@ async fn save_snapshot_impl(
 
     // A failed read fails the save: a snapshot recorded as Unknown would
     // warn on every restore to the TV it came from, and its absent apps
-    // would come from the wrong catalog.
-    let device_type = crate::commands::devices::device_type_for(adb.as_ref(), &serial).await?;
+    // would come from the wrong catalog. Also captures verified ro.serialno
+    // so drift checks can match on hardware identity and never IP address.
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), &serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let hardware_id = verified_hardware_id(&props.serial_number).map(str::to_string);
 
-    // Android version.
-    let ver_out = adb
-        .shell(&serial, "getprop ro.build.version.release")
-        .await
-        .map_err(|e| format!("getprop: {e}"))?;
-    let android_version = ver_out.stdout.trim().to_string();
+    // Android version (prefer harvested prop; fall back to direct getprop).
+    let android_version = if !props.android_release.trim().is_empty() {
+        props.android_release.trim().to_string()
+    } else {
+        let ver_out = adb
+            .shell(&serial, "getprop ro.build.version.release")
+            .await
+            .map_err(|e| format!("getprop: {e}"))?;
+        ver_out.stdout.trim().to_string()
+    };
     let absent_packages =
         absent_catalog_packages(&state.app_lists.for_device(device_type), &lists.installed);
 
@@ -392,6 +404,7 @@ async fn save_snapshot_impl(
         label: label.clone(),
         device_name: device_name.clone(),
         device_serial: serial.clone(),
+        hardware_id: hardware_id.clone(),
         device_type,
         android_version,
         disabled_packages: lists.disabled,
@@ -453,6 +466,7 @@ async fn save_snapshot_impl(
         label: snap.label,
         device_name: snap.device_name,
         device_serial: snap.device_serial,
+        hardware_id: snap.hardware_id,
         device_type: snap.device_type,
         disabled_count: snap.disabled_packages.len(),
         settings_count: snap.settings.len() + snap.absent_settings.len(),
@@ -480,6 +494,114 @@ async fn preview_apply_impl(
 ) -> Result<SnapshotApplyPlan, String> {
     let snap = read_confined_snapshot(&state.snapshot_dir, snapshot_path).await?;
     Ok(plan_for(state, serial, &snap).await?.0)
+}
+
+/// `check_snapshot_drift` — compare a saved snapshot against the connected TV
+/// to detect re-enabled apps, reverted settings, or Home app changes after an
+/// update. Strictly requires matching verified hardware IDs (`ro.serialno`);
+/// never falls back to IP addresses.
+#[tauri::command]
+pub async fn check_snapshot_drift(
+    state: State<'_, AppState>,
+    serial: String,
+    snapshot_path: String,
+) -> Result<SnapshotDriftReport, String> {
+    state.require_pro(Feature::Snapshot)?;
+    check_snapshot_drift_impl(state.inner(), &serial, &snapshot_path).await
+}
+
+async fn check_snapshot_drift_impl(
+    state: &AppState,
+    serial: &str,
+    snapshot_path: &str,
+) -> Result<SnapshotDriftReport, String> {
+    let snap = read_confined_snapshot(&state.snapshot_dir, snapshot_path).await?;
+    let adb = state.adb_snapshot().await;
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), serial).await?;
+
+    // Validate verified hardware ID before running package/settings reads.
+    let snap_hw = snap
+        .hardware_id
+        .as_deref()
+        .and_then(verified_hardware_id)
+        .ok_or_else(|| DriftCheckError::SnapshotMissingHardwareId.to_string())?;
+    let dev_hw = verified_hardware_id(&props.serial_number)
+        .ok_or_else(|| DriftCheckError::DeviceMissingHardwareId.to_string())?;
+    if snap_hw != dev_hw {
+        return Err(DriftCheckError::HardwareIdMismatch.to_string());
+    }
+
+    let reads = restore_reads(adb.as_ref(), serial).await?;
+    let current_settings = current_settings_map(adb.as_ref(), serial).await?;
+    let current_launcher = read_current_home(adb.as_ref(), serial)
+        .await
+        .ok()
+        .and_then(|r| r.package);
+
+    // Best-effort TV update context (build timestamp / security patch).
+    let (build_date_utc, security_patch) = match shell_batch(
+        adb.as_ref(),
+        serial,
+        &[
+            "getprop ro.build.date.utc",
+            "getprop ro.build.version.security_patch",
+        ],
+    )
+    .await
+    {
+        Ok(out) => {
+            let parts = split_batch(&out.stdout, 2);
+            (
+                parts.first().cloned().filter(|s| !s.trim().is_empty()),
+                parts.get(1).cloned().filter(|s| !s.trim().is_empty()),
+            )
+        }
+        Err(_) => (None, None),
+    };
+
+    let device_type = crate::engine::detect_device_type(&props);
+    let is_fire_os =
+        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
+            == crate::engine::FireOsEvidence::FireOs;
+    let catalog = state.app_lists.for_device(device_type);
+    let device_name = props
+        .friendly_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let m = props.model.trim();
+            if m.is_empty() {
+                None
+            } else {
+                Some(m)
+            }
+        })
+        .unwrap_or(snap.device_name.as_str());
+    let update_context = format_tv_update_context(
+        build_date_utc.as_deref(),
+        security_patch.as_deref(),
+        &snap.android_version,
+        &props.android_release,
+    );
+
+    compute_snapshot_drift(
+        &snap,
+        &DriftCheckInputs {
+            device_name,
+            connected_hardware_id: Some(dev_hw),
+            android_version: &props.android_release,
+            update_context,
+            currently_disabled: &reads.disabled,
+            currently_installed: &reads.installed,
+            current_settings: &current_settings,
+            current_launcher: current_launcher.as_deref(),
+            catalog: &catalog,
+            launchers: launchers(),
+            target_is_fire_os: is_fire_os,
+        },
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -658,28 +780,50 @@ pub async fn apply_snapshot(
     state: State<'_, AppState>,
     serial: String,
     snapshot_path: String,
+    selection: Option<SnapshotRestoreSelection>,
 ) -> Result<ApplyResult, String> {
     state.require_pro(Feature::Snapshot)?;
-    apply_snapshot_path_impl(state.inner(), &serial, &snapshot_path).await
+    apply_snapshot_path_impl(state.inner(), &serial, &snapshot_path, selection.as_ref()).await
 }
 
 async fn apply_snapshot_path_impl(
     state: &AppState,
     serial: &str,
     snapshot_path: &str,
+    selection: Option<&SnapshotRestoreSelection>,
 ) -> Result<ApplyResult, String> {
     let snap = read_confined_snapshot(&state.snapshot_dir, snapshot_path).await?;
-    apply_snapshot_impl(state, serial, &snap).await
+    apply_snapshot_with_selection_impl(state, serial, &snap, selection).await
 }
 
+#[cfg(test)]
 async fn apply_snapshot_impl(
     state: &AppState,
     serial: &str,
     snap: &Snapshot,
 ) -> Result<ApplyResult, String> {
-    let (plan, reads) = plan_for(state, serial, snap).await?;
-    let adb = state.adb_snapshot().await;
+    apply_snapshot_with_selection_impl(state, serial, snap, None).await
+}
+
+async fn apply_snapshot_with_selection_impl(
+    state: &AppState,
+    serial: &str,
+    snap: &Snapshot,
+    selection: Option<&SnapshotRestoreSelection>,
+) -> Result<ApplyResult, String> {
+    let (full_plan, reads) = plan_for(state, serial, snap).await?;
     let catalog = launchers();
+    let plan = match selection {
+        Some(sel) => filter_apply_plan(
+            &full_plan,
+            sel,
+            &reads.roles,
+            reads.home_handlers.as_deref(),
+            catalog,
+        ),
+        None => full_plan,
+    };
+    let adb = state.adb_snapshot().await;
 
     // 1. Home first, while nothing is disabled yet. `None` skips the whole
     // switch ladder. Fire OS keeps Amazon's launcher as HOME and uses an
@@ -1446,6 +1590,7 @@ mod tests {
             label: None,
             device_name: "TV".into(),
             device_serial: "serial".into(),
+            hardware_id: Some("HW-TEST-001".into()),
             device_type: DeviceType::Unknown,
             android_version: "11".into(),
             disabled_packages: disabled.iter().map(|p| p.to_string()).collect(),
@@ -1730,9 +1875,11 @@ mod tests {
             assert!(super::preview_apply_impl(&state, "serial", path)
                 .await
                 .is_err());
-            assert!(super::apply_snapshot_path_impl(&state, "serial", path)
-                .await
-                .is_err());
+            assert!(
+                super::apply_snapshot_path_impl(&state, "serial", path, None)
+                    .await
+                    .is_err()
+            );
         }
         assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
     }
@@ -2311,5 +2458,156 @@ mod tests {
             res.packages_failed
         );
         assert!(res.launcher_set, "{:?}", res.launcher_message);
+    }
+
+    fn props_batch(name: &str, model: &str, android: &str, hw_id: &str) -> String {
+        let sections = [
+            name,
+            "NVIDIA",
+            model,
+            "mdarcy",
+            "NVIDIA",
+            android,
+            "30",
+            "PPR1.180610.011",
+            "tegra",
+            "tv",
+            hw_id,
+            "true",
+            "mdarcy",
+            "",
+        ];
+        sections.join(&format!("\n{BATCH_SEPARATOR}\n"))
+    }
+
+    #[tokio::test]
+    async fn save_snapshot_records_verified_hardware_id_and_drift_refuses_mismatch() {
+        let root = tempfile::tempdir().unwrap();
+        let save_mock = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[&package_list(&[SETTINGS, BLOAT]), &package_list(&[BLOAT])]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            );
+        let state = state_in(save_mock, root.path());
+        let saved = super::save_snapshot_impl(
+            &state,
+            "192.168.1.42:5555".into(),
+            "Living room Shield".into(),
+            Some("After setup".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.hardware_id.as_deref(), Some("0323220012345"));
+
+        // Another TV at the SAME IP address but different hardware ID is refused.
+        let other_tv = MockAdb::default().on_shell(
+            "getprop ro.product.brand",
+            &props_batch("Bedroom Shield", "SHIELD Android TV", "11", "9999999999999"),
+        );
+        let other_state = state_in(other_tv, root.path());
+        let err = super::check_snapshot_drift_impl(&other_state, "192.168.1.42:5555", &saved.path)
+            .await
+            .unwrap_err();
+        assert!(err.contains("different TV"), "{err}");
+
+        // Same hardware ID after update (BLOAT re-enabled) reports drift + update context.
+        let mut settings_vals = vec![("null", 0); super::tracked_setting_keys().len()];
+        settings_vals[0] = ("1.0", 0);
+        let drifted_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "getprop ro.build.date.utc",
+                &format!("1765324800\n{BATCH_SEPARATOR}\n2026-12-05\n"),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[&package_list(&[SETTINGS, BLOAT]), "", ""]),
+            )
+            .on_checked_reads(&setting_reads(), &settings_vals);
+        let drifted_state = state_in(drifted_tv, root.path());
+        let report =
+            super::check_snapshot_drift_impl(&drifted_state, "192.168.1.99:5555", &saved.path)
+                .await
+                .unwrap();
+        assert_eq!(report.snapshot_name, "After setup");
+        assert_eq!(report.device_name, "Living room Shield");
+        assert_eq!(
+            report.update_context.as_deref(),
+            Some("update installed Dec 10")
+        );
+        assert!(report
+            .items
+            .iter()
+            .any(|i| i.key == BLOAT && i.change == "re-enabled"));
+        assert!(report
+            .items
+            .iter()
+            .any(|i| i.key == "global.window_animation_scale"));
+    }
+
+    #[tokio::test]
+    async fn apply_snapshot_with_selection_only_mutates_selected_items() {
+        let mut snap = snapshot(Some(PROJECTIVY), &[BLOAT, "com.example.skip"]);
+        snap.settings
+            .insert("global.window_animation_scale".into(), "0.5".into());
+        snap.settings
+            .insert("global.hdmi_control_enabled".into(), "0".into());
+
+        let mock = restore_tv(
+            &[SETTINGS, BLOAT, "com.example.skip", PROJECTIVY],
+            &[],
+            &[SETTINGS, PROJECTIVY],
+            &home_list(&[SETTINGS, PROJECTIVY]),
+        )
+        .on_checked_reads(
+            &["settings list global"],
+            &[("window_animation_scale=0.5", 0)],
+        );
+        let log = mock.shell_log();
+        let selection = super::SnapshotRestoreSelection {
+            packages_to_disable: vec![BLOAT.into()],
+            apply_launcher: false,
+            settings_to_write: vec!["global.window_animation_scale".into()],
+            settings_to_delete: Vec::new(),
+        };
+        let res = super::apply_snapshot_with_selection_impl(
+            &state_with(mock),
+            "serial",
+            &snap,
+            Some(&selection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.packages_disabled, [BLOAT]);
+        assert!(!res.launcher_set);
+        assert_eq!(res.settings_written, ["global.window_animation_scale"]);
+        let ran = log.lock().unwrap();
+        assert!(!ran.iter().any(|c| c.contains("com.example.skip")));
+        assert!(!ran.iter().any(|c| {
+            (c.contains("settings put") || c.contains("settings delete"))
+                && c.contains("hdmi_control_enabled")
+        }));
+        assert!(!ran.iter().any(|c| c.contains("set-home-activity")));
     }
 }

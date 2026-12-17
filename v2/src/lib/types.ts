@@ -339,6 +339,8 @@ export interface SnapshotFile {
   label: string | null;
   device_name: string;
   device_serial: string;
+  /// Verified hardware identity (`ro.serialno`) recorded when saved, or null.
+  hardware_id?: string | null;
   device_type: DeviceType;
   disabled_count: number;
   settings_count: number;
@@ -644,6 +646,32 @@ export interface SnapshotApplyPlan {
 export interface KeptPackage {
   package: string;
   reason: string;
+}
+
+export type DriftItemKind = "app" | "setting" | "launcher";
+
+export interface DriftItem {
+  kind: DriftItemKind;
+  key: string;
+  label: string;
+  change: string;
+  expected: string;
+  actual: string;
+}
+
+export interface SnapshotDriftReport {
+  snapshot_name: string;
+  device_name: string;
+  android_version: string;
+  update_context?: string | null;
+  items: DriftItem[];
+}
+
+export interface SnapshotRestoreSelection {
+  packages_to_disable: string[];
+  apply_launcher: boolean;
+  settings_to_write: string[];
+  settings_to_delete: string[];
 }
 
 export interface ApplyResult {

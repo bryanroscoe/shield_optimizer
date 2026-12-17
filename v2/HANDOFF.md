@@ -265,12 +265,20 @@ of being labeled "ADB not found".
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).
-- **Snapshot semantics.** `engine/snapshot.rs` receives the current launcher in
-  `ApplyPlanInputs` and sets `launcher_to_set` only when the snapshot's launcher differs from
-  it; `apply_snapshot` skips the launcher ladder entirely when it is `None`. Settings already at
+- **Snapshot semantics.** `engine/snapshot.rs` keeps `schema_version == 4` and now records the TV's
+  verified `hardware_id` (`ro.serialno`, optional additive field; older v4 files load with `None`).
+  `compute_snapshot_drift` / `check_snapshot_drift` strictly require matching verified hardware IDs
+  (never IP addresses or transport serials), reporting re-enabled apps, reverted tracked settings,
+  and Home app changes plus TV update context (`ro.build.date.utc` / `ro.build.version.security_patch`)
+  when present. `engine/snapshot.rs` receives the current launcher in `ApplyPlanInputs` and sets
+  `launcher_to_set` only when the snapshot's launcher differs from it; `apply_snapshot` skips the
+  launcher ladder entirely when it is `None`. Editable restore previews (#459) pass an optional
+  `SnapshotRestoreSelection` filtered through `filter_apply_plan`, which re-verifies every disable
+  against `safety::classify` / `is_never_disable` / `ActiveRoles` and Home-screen guards (treating
+  user-skipped packages as staying enabled so paired setup helpers stay on too). Settings already at
   the snapshot's value are carried as "already set", so the preview's Now column is real. A
-  restore disables the recorded apps and writes the settings back; it never re-enables or
-  reinstalls anything.
+  restore disables the selected recorded apps and writes the selected settings back; it never
+  uninstalls, re-enables, or reinstalls anything, and `absent_packages` remain skipped.
 - **One label source, one recommendation source.** `src/lib/safety.ts` owns every verdict label
   (Protected, Caution, Safe to remove, Unknown, Checking…, Safety unavailable).
   `src/lib/recommendation.ts` owns `effectiveMethod`, `recommendation`, `canOfferUninstall` and

@@ -556,6 +556,10 @@ jobs:
         working-directory: v2
         run: npm run test:snapshot-delete
 
+      - name: Snapshot drift check & editable restore preview
+        working-directory: v2
+        run: npm run test:snapshot-drift-editable-preview
+
       - name: Catalog uninstall
         working-directory: v2
         run: npm run test:catalog-uninstall

@@ -994,6 +994,15 @@
       ]
     },
     {
+      "command": "check_snapshot_drift",
+      "api": "checkSnapshotDrift",
+      "gate": "Snapshot",
+      "backend": "../crates/core/src/commands/snapshot.rs",
+      "callers": [
+        "src/screens/Snapshots.svelte"
+      ]
+    },
+    {
       "command": "list_remote_dir",
       "api": "listRemoteDir",
       "gate": "Free",
