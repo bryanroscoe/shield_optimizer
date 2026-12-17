@@ -594,6 +594,22 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "Fire TV Settings. Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
     ),
     (
+        "com.amazon.tv.settings",
+        "Fire TV Settings (legacy builds). Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
+    ),
+    (
+        "com.amazon.device.settings",
+        "Fire OS Device Settings service. Required for Fire TV Settings and device configuration.",
+    ),
+    (
+        "com.amazon.tv.oobe",
+        "Fire TV Setup & Wi-Fi provisioning. Owns Wi-Fi setup and device registration on Fire OS; disabling can lock out network configuration and recovery.",
+    ),
+    (
+        "com.amazon.tv.keypolicy",
+        "Fire TV remote key routing policy. Disabling can break remote button handling on Fire OS.",
+    ),
+    (
         "com.amazon.firehomestarter",
         "Fire TV Home starter. Bootstraps the Fire OS home screen at startup and is protected by Fire OS.",
     ),
@@ -649,6 +665,52 @@ const HIGH_RISK: &[(&str, &str)] = &[
     (
         "com.android.networkstack.permissionconfig",
         "Permission settings for the network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
+    ),
+    // --- Amazon Fire OS companions: recoverable, but disabling removes core
+    //     Fire TV store, voice, account, casting, or update plumbing ---
+    (
+        "com.amazon.venezia",
+        "Amazon Appstore. Disabling removes Fire TV's app store and can break app installs, updates, and Appstore app licensing.",
+    ),
+    (
+        "com.amazon.tigris",
+        "Amazon Appstore storefront UI on Fire OS. Disabling can break browsing and installing apps from the Amazon Appstore.",
+    ),
+    (
+        "com.amazon.vizzini",
+        "Alexa voice service on Fire TV. Disabling breaks the remote mic button and voice search, and many Fire OS builds re-enable it automatically at reboot.",
+    ),
+    (
+        "com.amazon.tv.notificationcenter",
+        "Fire TV Notification Center. Handles system alerts and pairing prompts on Fire OS.",
+    ),
+    (
+        "com.amazon.logan",
+        "Fire TV accessibility / VoiceView helper. Disabling can break screen readers and accessibility controls on Fire OS.",
+    ),
+    (
+        "com.amazon.dcp",
+        "Amazon Device Client Platform. Account registration and Fire OS device services depend on it.",
+    ),
+    (
+        "com.amazon.tcomm",
+        "Amazon device messaging service. Account sign-in, sync, and remote/companion communication depend on it.",
+    ),
+    (
+        "com.amazon.whisperlink.core.android",
+        "Amazon Whisperlink service. Handles local device discovery and casting handoffs on Fire OS (protected on several builds).",
+    ),
+    (
+        "com.amazon.device.software.ota",
+        "Fire OS System Updates. Fire OS marks this package as protected and refuses disabling; stopping updates prevents security patches.",
+    ),
+    (
+        "com.amazon.device.software.ota.override",
+        "Fire OS System Update override helper. Protected on many Fire OS builds; stopping updates prevents security patches.",
+    ),
+    (
+        "com.amazon.tv.forcedotaupdater.v2",
+        "Fire OS forced system update companion. Stopping updates prevents security patches.",
     ),
 ];
 
@@ -1354,6 +1416,10 @@ mod tests {
         for pkg in [
             "com.amazon.tv.launcher",
             "com.amazon.tv.settings.v2",
+            "com.amazon.tv.settings",
+            "com.amazon.device.settings",
+            "com.amazon.tv.oobe",
+            "com.amazon.tv.keypolicy",
             "com.amazon.firehomestarter",
             "com.amazon.tv.ime",
             "com.amazon.webview.chromium",
@@ -1369,6 +1435,38 @@ mod tests {
             assert!(
                 shell_command_blocked(&format!("pm disable-user --user 0 {pkg}")).is_some(),
                 "shell gate must block {pkg}"
+            );
+        }
+    }
+
+    #[test]
+    fn fire_os_companion_packages_are_high_risk() {
+        for pkg in [
+            "com.amazon.venezia",
+            "com.amazon.tigris",
+            "com.amazon.vizzini",
+            "com.amazon.tv.notificationcenter",
+            "com.amazon.logan",
+            "com.amazon.dcp",
+            "com.amazon.tcomm",
+            "com.amazon.whisperlink.core.android",
+            "com.amazon.device.software.ota",
+            "com.amazon.device.software.ota.override",
+            "com.amazon.tv.forcedotaupdater.v2",
+        ] {
+            assert!(
+                !is_never_disable(pkg),
+                "should stay HighRisk, not NeverDisable: {pkg}"
+            );
+            assert!(
+                matches!(
+                    classify(pkg),
+                    Safety::HighRisk {
+                        source: SafetySource::HighRiskList,
+                        ..
+                    }
+                ),
+                "expected HighRiskList for {pkg}"
             );
         }
     }

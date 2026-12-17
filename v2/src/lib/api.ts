@@ -239,6 +239,14 @@ export const api = {
       serial,
       package: pkg,
     }),
+  openAppDetails: (serial: string, pkg: string) =>
+    invoke<ActionResult>("open_app_details", { serial, package: pkg }),
+  openFireOsSetting: (serial: string, setting: import("$lib/types").FireOsSetting) =>
+    invoke<ActionResult>("open_fire_os_setting", { serial, setting }),
+  listFireOsUninstallableApps: (serial: string) =>
+    invoke<import("$lib/types").FireOsUninstallableReport>("list_fire_os_uninstallable_apps", {
+      serial,
+    }),
 
   takeScreenshot: (serial: string) =>
     invoke<ScreenshotResult>("take_screenshot", { serial }),

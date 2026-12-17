@@ -1641,7 +1641,7 @@ pub(crate) async fn device_type_for(
 }
 
 /// The property reads, in the order `properties_from_sections` consumes them.
-pub(crate) const PROPERTY_READS: [&str; 13] = [
+pub(crate) const PROPERTY_READS: [&str; 14] = [
     "settings get global device_name",
     "getprop ro.product.brand",
     "getprop ro.product.model",
@@ -1659,6 +1659,10 @@ pub(crate) const PROPERTY_READS: [&str; 13] = [
     // shell) is no answer at all.
     "pm has-feature android.software.leanback",
     "getprop ro.product.name",
+    // Fire OS publishes its own version here (e.g. "Fire OS 8.1.8.5 (...)"),
+    // whereas ro.build.version.release only carries the underlying Android API
+    // release ("11"). Empty on standard Android TV builds.
+    "getprop ro.build.version.name",
 ];
 
 /// Pure: map batched sections onto `DeviceProperties`. Split out so the
@@ -1697,6 +1701,7 @@ fn properties_from_sections(sections: &[String]) -> DeviceProperties {
         serial_number: get(10),
         leanback: parse_bool_answer(&get(11)),
         product: get(12),
+        build_version_name: get(13),
     }
 }
 
@@ -2148,6 +2153,8 @@ mod tests {
         // `value11` is neither `true` nor `false`, so the leanback answer is
         // absent rather than negative — the field is still fed by section 11.
         assert_eq!(props.leanback, None);
+        assert_eq!(props.product, "value12");
+        assert_eq!(props.build_version_name, "value13");
         let yes = vec!["true".to_string(); PROPERTY_READS.len()];
         assert_eq!(properties_from_sections(&yes).leanback, Some(true));
     }

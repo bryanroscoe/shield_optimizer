@@ -396,6 +396,14 @@ export const api = {
     call<AppStorage>("app_apk_size", { serial, package: pkg }),
   openPlayStore: (serial: string, pkg: string) =>
     call<ActionResult>("open_play_store", { serial, package: pkg }),
+  openAppDetails: (serial: string, pkg: string) =>
+    call<ActionResult>("open_app_details", { serial, package: pkg }),
+  openFireOsSetting: (serial: string, setting: import("./types").FireOsSetting) =>
+    call<ActionResult>("open_fire_os_setting", { serial, setting }),
+  listFireOsUninstallableApps: (serial: string) =>
+    call<import("./types").FireOsUninstallableReport>("list_fire_os_uninstallable_apps", {
+      serial,
+    }),
   reinstallExisting: (serial: string, pkg: string) =>
     call<ActionResult>("reinstall_existing", { serial, package: pkg }),
 

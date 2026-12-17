@@ -26,6 +26,9 @@ pub struct OptimizeInputs<'a> {
     /// `pm list packages -3`: what this TV's user installed. `None` when that
     /// read failed, which makes every source `Unknown`.
     pub user_installed_packages: Option<&'a HashSet<String>>,
+    /// True when the target TV is confirmed to run Amazon Fire OS (without the
+    /// Google Play Store), so Play Store listings never authorize Uninstall.
+    pub is_fire_os: bool,
 }
 
 /// Output of `compute_plan`. One item per app entry in input order.
@@ -109,12 +112,13 @@ fn decide(
                 };
             }
             // Gate uninstall to reinstallable apps — never recommend removing
-            // something the user can't get back from the Play Store. A review
-            // row stays reversible while installer provenance is unverified.
+            // something the user can't get back from the Play Store (and on
+            // Fire OS, Play Store listings don't apply). A review row stays
+            // reversible while installer provenance is unverified.
             let method = if entry.review && !entry.default_optimize {
                 entry.suggested_method(source)
             } else {
-                entry.safe_method()
+                entry.safe_method_for(inputs.is_fire_os)
             };
             match method {
                 ActionMethod::Disable => OptimizeAction::Disable,
@@ -185,6 +189,7 @@ mod tests {
                 disabled_packages: &disabled,
                 memory_map: &memory,
                 user_installed_packages: None,
+                is_fire_os: false,
             },
         );
         assert_eq!(plan.items[0].action, OptimizeAction::Disable);
@@ -220,6 +225,7 @@ mod tests {
                 disabled_packages: &disabled,
                 memory_map: &memory,
                 user_installed_packages: None,
+                is_fire_os: false,
             },
         );
         assert_eq!(
@@ -252,6 +258,7 @@ mod tests {
                 disabled_packages: &disabled,
                 memory_map: &memory,
                 user_installed_packages: None,
+                is_fire_os: false,
             },
         );
         assert_eq!(plan.items[0].memory_mb, Some(153.4));
@@ -273,9 +280,32 @@ mod tests {
                 disabled_packages: &disabled,
                 memory_map: &memory,
                 user_installed_packages: None,
+                is_fire_os: false,
             },
         );
         assert_eq!(plan.items[0].action, OptimizeAction::Uninstall);
+    }
+
+    #[test]
+    fn play_store_uninstall_is_downgraded_to_disable_on_fire_os() {
+        let mut play_only = app("com.play.app", ActionMethod::Uninstall);
+        play_only.play_store = true;
+        let mut defunct = app("com.defunct.app", ActionMethod::Uninstall);
+        defunct.defunct = true;
+        let installed = set(&["com.play.app", "com.defunct.app"]);
+        let plan = compute_plan(
+            &[play_only, defunct],
+            OptimizeMode::Optimize,
+            &OptimizeInputs {
+                installed_packages: &installed,
+                disabled_packages: &HashSet::new(),
+                memory_map: &HashMap::new(),
+                user_installed_packages: None,
+                is_fire_os: true,
+            },
+        );
+        assert_eq!(plan.items[0].action, OptimizeAction::Disable);
+        assert_eq!(plan.items[1].action, OptimizeAction::Uninstall);
     }
 
     #[test]
@@ -292,6 +322,7 @@ mod tests {
                 disabled_packages: &HashSet::new(),
                 memory_map: &HashMap::new(),
                 user_installed_packages: None,
+                is_fire_os: false,
             },
         );
         assert_eq!(plan.items[0].action, OptimizeAction::Disable);
@@ -400,6 +431,7 @@ mod tests {
                 disabled_packages: &HashSet::new(),
                 memory_map: &HashMap::new(),
                 user_installed_packages: Some(&user),
+                is_fire_os: false,
             },
         );
         assert_eq!(plan.items[0].install_source, InstallSource::User);
@@ -421,6 +453,7 @@ mod tests {
             disabled_packages: &disabled,
             memory_map: &empty,
             user_installed_packages: Some(&user),
+            is_fire_os: false,
         };
         assert_eq!(install_source("com.a", &read), InstallSource::User);
         assert_eq!(install_source("com.gone", &read), InstallSource::Unknown);

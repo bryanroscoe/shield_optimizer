@@ -246,6 +246,22 @@ of being labeled "ADB not found".
   shortcut + target) reads on or unreadable. Fire TV stays `not_supported` in
   `device-support.json` until hardware evidence exists. Snapshots never capture or restore
   accessibility settings and skip ordinary Home switching on confirmed Fire OS targets.
+- **Fire OS tools, safety, and Play Store / animation guards.** Pure helpers live in
+  `crates/core/src/engine/fire_os.rs` and `v2/shared/fire-os.ts`; host commands live in
+  `crates/core/src/commands/fire_os.rs` (`open_app_details`, `open_fire_os_setting`,
+  `list_fire_os_uninstallable_apps`, all Free). `NEVER_DISABLE` also protects
+  `com.amazon.tv.settings`, `com.amazon.device.settings`, `com.amazon.tv.oobe` (owns Wi-Fi
+  provisioning), and `com.amazon.tv.keypolicy`; `HIGH_RISK` covers Amazon Appstore
+  (`venezia`/`tigris`), Alexa voice (`vizzini`), `notificationcenter`, `logan`, `dcp`, `tcomm`,
+  `whisperlink.core.android`, and OTA packages. `devices.rs` reads `ro.build.version.name` so
+  Fire TVs display their `Fire OS` version without guessing from Android SDK level. On confirmed
+  Fire OS TVs (no Google Play Store), `Optimize` and App List downgrade Play-Store-only
+  `Uninstall` to reversible `Disable`, replace Play Store links with native App Info on TV
+  (`APPLICATION_DETAILS_SETTINGS`), keep Optimize animation scales at `1×` (avoiding the Fire OS
+  8 `0.5×` side-menu bug), and surface allowlisted Fire TV Settings shortcuts plus Fire OS 8's
+  `SystemAppUninstall` list on the Launcher screen (`FireOsToolsPanel.svelte` /
+  `FireOsToolsSection.svelte`). Untested on physical Fire TV hardware (`docs/DEVICE-TEST-SCRIPT.md`
+  F1–F9).
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).

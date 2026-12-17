@@ -1,6 +1,6 @@
 import type { AppEntry } from "$lib/types";
 import { SAFETY_TIERS, type Safety, type SafetyKind } from "$lib/safety";
-import { uninstallOutcome } from "$lib/recommendation";
+import { uninstallOutcome, type RecommendationContext } from "$lib/recommendation";
 
 /// One app the run will change, as the confirmation names it.
 export interface RunConfirmItem {
@@ -41,7 +41,7 @@ const TIER_ORDER: SafetyKind[] = ["never_disable", "high_risk", "unknown", "caut
 
 /// The Optimize/Restore confirmation, in sections: one per safety tier, most
 /// serious first, then re-enables. Every app is named once.
-export function runConfirmation(items: RunConfirmItem[]): {
+export function runConfirmation(items: RunConfirmItem[], ctx?: RecommendationContext): {
   sections: RunConfirmSection[];
   uninstalls: number;
 } {
@@ -63,8 +63,8 @@ export function runConfirmation(items: RunConfirmItem[]): {
     }
     const uninstall = item.action === "uninstall";
     if (uninstall) uninstalls++;
-    const outcome = uninstall ? uninstallOutcome(item.package, item.entry) : null;
-    const noWayBack = uninstall && !item.entry?.play_store;
+    const outcome = uninstall ? uninstallOutcome(item.package, item.entry, ctx) : null;
+    const noWayBack = uninstall && (!item.entry?.play_store || !!ctx?.fireOs);
     // A removal is never listed as a re-enable. Without a verdict it can claim
     // nothing about safety, so it reads as Unknown.
     const kind = item.verdict?.kind ?? "unknown";
@@ -102,6 +102,7 @@ export function removalConfirmation(
   safety: Safety,
   entry: AppEntry | null,
   supportWarning: string | null,
+  ctx?: RecommendationContext,
 ): string {
   const tier = SAFETY_TIERS[safety.kind].label;
   const reason = safety.reason.trim();
@@ -110,7 +111,7 @@ export function removalConfirmation(
     action === "uninstall"
       ? [
           "Removed for this TV's user.",
-          sentence(uninstallOutcome(pkg, entry).short),
+          sentence(uninstallOutcome(pkg, entry, ctx).short),
           ...(entry?.default_restore ? ["Reinstall in the App List can bring it back while its APK is still on the TV."] : []),
         ]
       : ["Stopped for this TV's user. It stays installed.", "Enable in the App List turns it back on."];

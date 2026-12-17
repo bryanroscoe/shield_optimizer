@@ -1,5 +1,11 @@
 import type { SupportInfo } from "../../../shared/support";
 import type { PerformanceTuningState } from "../../../shared/tuning";
+export type {
+  FireOsAppCopyState,
+  FireOsSetting,
+  FireOsUninstallableApp,
+  FireOsUninstallableReport,
+} from "../../../shared/fire-os";
 // Typed contract for the ATV Optimizer mobile frontend.
 // Keep in sync with v2/src/lib (desktop) and crates/core — these mirror the
 // Rust types in crates/core/src/engine/types.rs and the command return shapes.
@@ -45,6 +51,8 @@ export interface DeviceProperties {
   leanback?: boolean | null;
   /// `ro.product.name`; empty when unreadable.
   product?: string;
+  /// `ro.build.version.name` (e.g. `"Fire OS 8.1.8.5 (RS8185.3891N)"`).
+  build_version_name?: string;
 }
 
 export interface Device {

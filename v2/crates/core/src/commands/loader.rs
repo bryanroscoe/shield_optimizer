@@ -792,6 +792,7 @@ mod tests {
                         disabled_packages: disabled,
                         memory_map: &memory,
                         user_installed_packages: None,
+                        is_fire_os: false,
                     },
                 );
                 for record in &reviewed {

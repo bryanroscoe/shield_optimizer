@@ -11,6 +11,7 @@
   import { destructiveWarning, type SupportInfo } from "../../../shared/support";
   import { recordAction } from "../../../shared/telemetry";
   import { dismissHomeOffer, homeOfferDismissed, onStockHome, resolveHomeOffer, type HomeRow } from "../../../shared/home-screen-offer";
+  import { FIRE_OS_ANIMATION_WARNING, isFireOsProps } from "../../../shared/fire-os";
   import type {
     DeviceType,
     OptimizeMode,
@@ -71,6 +72,7 @@
     homeNow = null,
     fireOsActiveLauncher = null,
     launcherRows = null,
+    isFireOs = false,
   }: {
     serial: string;
     deviceType: DeviceType;
@@ -108,7 +110,13 @@
     homeNow?: string | null;
     fireOsActiveLauncher?: string | null;
     launcherRows?: HomeRow[] | null;
+    /// Confirmed Fire OS device — keeps Play Store uninstalls downgraded to
+    /// reversible Disable and avoids recommending 0.5x animations.
+    isFireOs?: boolean;
   } = $props();
+
+  let onFireOs = $derived(isFireOs || isFireOsProps(tv));
+  let recCtx = $derived({ fireOs: onFireOs });
 
   /// The first failure of the last run, shown through ErrorNotice.
   let runFailure = $state<{ name: string; message: string } | null>(null);
@@ -464,6 +472,7 @@
         rowState(item),
         safetyByPackage[item.entry.package],
         item.install_source ?? "unknown",
+        recCtx,
       );
       return rec.kind === "act" ? rec.action : "skip";
     }
@@ -492,7 +501,7 @@
     if (safety?.status !== "ready" || isBlocked(safety.verdict)) return ["skip"];
     // No Uninstall on an app the store can't give back, unless it is a
     // sideload whose source the confirm prompt can name.
-    return canOfferUninstall(item.entry) ? ["skip", "disable", "uninstall"] : ["skip", "disable"];
+    return canOfferUninstall(item.entry, recCtx) ? ["skip", "disable", "uninstall"] : ["skip", "disable"];
   }
 
   // There is deliberately no "arm everything safe": most Safe rows are apps
@@ -649,6 +658,7 @@
         verdict: item.verdict,
         entry: plan.items.find((i) => i.entry.package === item.package)?.entry ?? null,
       })),
+      recCtx,
     );
     const confirmed = await askRun({
       title: `Run ${label} on ${selected.length} app${selected.length === 1 ? "" : "s"}?`,
@@ -1143,7 +1153,7 @@
       {#if eff === "uninstall"}
         <!-- Whether an uninstall can be taken back depends on the
              app, so the row armed with it says which case it is. -->
-        <div class="small uninstall-note">{uninstallOutcome(item.entry.package, item.entry).short}</div>
+        <div class="small uninstall-note">{uninstallOutcome(item.entry.package, item.entry, recCtx).short}</div>
       {/if}
     {/if}
   </td>
@@ -1431,22 +1441,27 @@
       </button>
       </span>
       {#if optimizeSummary && !optimizeRunning}
-        <button
-          onclick={applyPerformanceSettings}
-          disabled={optimizePerfApplied || performanceBusy}
-          data-tip={optimizeMode === "optimize" ? "Set animation scales to 0.5×" : "Reset animation scales to 1×"}
-        >
-          {optimizePerfApplied
-            ? "Animation speed updated"
-            : performanceBusy
-              ? "Applying…"
-              : (optimizeMode === "optimize" ? "Apply 0.5× animations" : "Reset animations to 1×")}
-        </button>
+        {#if !(onFireOs && optimizeMode === "optimize")}
+          <button
+            onclick={applyPerformanceSettings}
+            disabled={optimizePerfApplied || performanceBusy}
+            data-tip={optimizeMode === "optimize" ? "Set animation scales to 0.5×" : "Reset animation scales to 1×"}
+          >
+            {optimizePerfApplied
+              ? "Animation speed updated"
+              : performanceBusy
+                ? "Applying…"
+                : (optimizeMode === "optimize" ? "Apply 0.5× animations" : "Reset animations to 1×")}
+          </button>
+        {/if}
       {/if}
     </div>
     </div>
     {#if optimizeSummary}
       <p class="muted small mono action-message">{optimizeSummary}</p>
+      {#if onFireOs && optimizeMode === "optimize" && !optimizeRunning}
+        <p class="muted small">{FIRE_OS_ANIMATION_WARNING}</p>
+      {/if}
     {/if}
     {#if homeOffer && onOpenLauncher && optimizeMode === "optimize" && !optimizeRunning}
       <div class="home-offer" role="status">

@@ -33,6 +33,8 @@ export interface DeviceProperties {
   leanback?: boolean | null;
   /// `getprop ro.product.name`. Empty when unreadable.
   product?: string;
+  /// `getprop ro.build.version.name` (e.g. `"Fire OS 8.1.8.5 (RS8185.3891N)"`).
+  build_version_name?: string;
 }
 
 export interface Device {
@@ -146,6 +148,13 @@ export interface FireOsLauncherStatus {
   services_readable: boolean;
   enabled_readable: boolean;
 }
+
+export type {
+  FireOsAppCopyState,
+  FireOsSetting,
+  FireOsUninstallableApp,
+  FireOsUninstallableReport,
+} from "../../shared/fire-os";
 
 export interface FireOsLauncherActionResult {
   ok: boolean;

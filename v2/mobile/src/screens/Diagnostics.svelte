@@ -29,6 +29,7 @@
   import { type MediaCapabilities } from "../../../shared/media";
   import { memoryUsage, storageUsage, temperatureContext, metricNumber, formatTemperature } from "../lib/healthPresentation";
   import { preferences } from "../lib/preferences.svelte";
+  import { parseFireOsVersion } from "../../../shared/fire-os";
 
   let { navigate, back }: {
     navigate: (screen: Screen) => void;
@@ -486,6 +487,7 @@
     const trimmed = value?.trim() ?? "";
     return trimmed === "" || trimmed === "unknown" ? "—" : trimmed;
   };
+  const fireOsVersion = $derived(parseFireOsVersion(deviceProps?.build_version_name));
   const androidText = $derived.by(() => {
     const release = shown(deviceProps?.android_release);
     const sdk = shown(deviceProps?.sdk_level);
@@ -497,6 +499,7 @@
   );
   const totalStorageText = $derived(shown(health?.storage?.total));
   const aboutRows = $derived([
+    ...(fireOsVersion ? [{ label: "Fire OS", value: fireOsVersion }] : []),
     { label: "Android version", value: androidText },
     { label: "Manufacturer", value: shown(deviceProps?.manufacturer || deviceProps?.brand) },
     { label: "Model", value: shown(deviceProps?.model) },
