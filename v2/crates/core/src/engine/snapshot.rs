@@ -698,18 +698,25 @@ pub fn compute_snapshot_drift(
     }
 
     if !inputs.target_is_fire_os {
-        if let (Some(wanted), Some(current)) =
-            (snap.current_launcher.as_deref(), inputs.current_launcher)
-        {
-            if wanted != current {
-                items.push(DriftItem {
+        if let Some(wanted) = snap.current_launcher.as_deref() {
+            match inputs.current_launcher {
+                Some(current) if current == wanted => {}
+                Some(current) => items.push(DriftItem {
                     kind: DriftItemKind::Launcher,
                     key: "launcher".to_string(),
                     label: "Home app".to_string(),
                     change: "changed".to_string(),
                     expected: launcher_display_name(wanted, inputs.launchers),
                     actual: launcher_display_name(current, inputs.launchers),
-                });
+                }),
+                None => items.push(DriftItem {
+                    kind: DriftItemKind::Launcher,
+                    key: "launcher".to_string(),
+                    label: "Home app".to_string(),
+                    change: "unset".to_string(),
+                    expected: launcher_display_name(wanted, inputs.launchers),
+                    actual: "no default (Home chooser)".to_string(),
+                }),
             }
         }
     }
@@ -2144,5 +2151,71 @@ mod tests {
         let filtered = filter_apply_plan(&plan, &selection, &roles, None, &NO_LAUNCHERS);
         assert_eq!(filtered.packages_to_disable, ["com.safe.app"]);
         assert_eq!(filtered.packages_protected.len(), 2);
+    }
+
+    #[test]
+    fn compute_snapshot_drift_reports_unset_home_as_drift() {
+        let mut snap = sample_snapshot();
+        snap.disabled_packages.clear();
+        snap.settings.clear();
+        snap.absent_settings.clear();
+        snap.current_launcher = Some("com.spocky.projengmenu".into());
+
+        let launchers = LauncherCatalog {
+            custom: vec![super::super::launcher::LauncherEntry {
+                name: "Projectivy Launcher".into(),
+                package: "com.spocky.projengmenu".into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: Vec::new(),
+                fire_os: None,
+            }],
+            ..NO_LAUNCHERS.clone()
+        };
+
+        let installed = vec!["com.spocky.projengmenu".into()];
+        let empty_settings = BTreeMap::new();
+
+        let report = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Living room Shield",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: None,
+                currently_disabled: &[],
+                currently_installed: &installed,
+                current_settings: &empty_settings,
+                current_launcher: None,
+                catalog: &[],
+                launchers: &launchers,
+                target_is_fire_os: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].kind, DriftItemKind::Launcher);
+        assert_eq!(report.items[0].change, "unset");
+        assert_eq!(report.items[0].expected, "Projectivy Launcher");
+        assert_eq!(report.items[0].actual, "no default (Home chooser)");
+
+        let fire_report = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Fire TV",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: None,
+                currently_disabled: &[],
+                currently_installed: &installed,
+                current_settings: &empty_settings,
+                current_launcher: None,
+                catalog: &[],
+                launchers: &launchers,
+                target_is_fire_os: true,
+            },
+        )
+        .unwrap();
+        assert!(fire_report.items.is_empty());
     }
 }

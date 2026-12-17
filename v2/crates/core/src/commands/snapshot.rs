@@ -532,11 +532,19 @@ async fn check_snapshot_drift_impl(
     }
 
     let reads = restore_reads(adb.as_ref(), serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let is_fire_os =
+        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
+            == crate::engine::FireOsEvidence::FireOs;
     let current_settings = current_settings_map(adb.as_ref(), serial).await?;
-    let current_launcher = read_current_home(adb.as_ref(), serial)
-        .await
-        .ok()
-        .and_then(|r| r.package);
+    let current_launcher = if !is_fire_os && snap.current_launcher.is_some() {
+        read_current_home(adb.as_ref(), serial)
+            .await
+            .map_err(|e| format!("Couldn't verify the TV's current Home app: {e}"))?
+            .package
+    } else {
+        None
+    };
 
     // Best-effort TV update context (build timestamp / security patch).
     let (build_date_utc, security_patch) = match shell_batch(
@@ -559,10 +567,6 @@ async fn check_snapshot_drift_impl(
         Err(_) => (None, None),
     };
 
-    let device_type = crate::engine::detect_device_type(&props);
-    let is_fire_os =
-        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
-            == crate::engine::FireOsEvidence::FireOs;
     let catalog = state.app_lists.for_device(device_type);
     let device_name = props
         .friendly_name
@@ -813,6 +817,19 @@ async fn apply_snapshot_with_selection_impl(
 ) -> Result<ApplyResult, String> {
     let (full_plan, reads) = plan_for(state, serial, snap).await?;
     let catalog = launchers();
+    let user_skipped_pkgs: std::collections::HashSet<String> = match selection {
+        Some(sel) => {
+            let selected: std::collections::HashSet<&str> =
+                sel.packages_to_disable.iter().map(String::as_str).collect();
+            full_plan
+                .packages_to_disable
+                .iter()
+                .filter(|pkg| !selected.contains(pkg.as_str()))
+                .cloned()
+                .collect()
+        }
+        None => std::collections::HashSet::new(),
+    };
     let plan = match selection {
         Some(sel) => filter_apply_plan(
             &full_plan,
@@ -913,12 +930,13 @@ async fn apply_snapshot_with_selection_impl(
             format!("{stock} is disabled")
         };
         use crate::commands::launcher::PairedHelperOutcome as Outcome;
-        match crate::commands::launcher::settle_paired_helpers_after_stock_disable(
+        match crate::commands::launcher::settle_paired_helpers_after_stock_disable_excluding(
             adb.as_ref(),
             serial,
             stock,
             Some(inventory),
             roles,
+            &user_skipped_pkgs,
             &mut diagnostics,
         )
         .await
@@ -2609,5 +2627,119 @@ mod tests {
                 && c.contains("hdmi_control_enabled")
         }));
         assert!(!ran.iter().any(|c| c.contains("set-home-activity")));
+    }
+
+    #[tokio::test]
+    async fn apply_snapshot_with_selection_preserves_user_skipped_setup_helper() {
+        const GTV: &str = "com.google.android.apps.tv.launcherx";
+        const WRAITH: &str = "com.google.android.tungsten.setupwraith";
+        let home = [GTV, WRAITH, PROJECTIVY, SETTINGS];
+        let mock = restore_tv(&home, &[], &home, &home_list(&home))
+            .on_shell("resolve-activity", &format!("{PROJECTIVY}/.Main"));
+        let log = mock.shell_log();
+        let snap = snapshot(None, &[GTV, WRAITH]);
+        let selection = super::SnapshotRestoreSelection {
+            packages_to_disable: vec![GTV.into()],
+            apply_launcher: false,
+            settings_to_write: Vec::new(),
+            settings_to_delete: Vec::new(),
+        };
+        let res = super::apply_snapshot_with_selection_impl(
+            &state_with(mock),
+            "serial",
+            &snap,
+            Some(&selection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.packages_disabled, [GTV]);
+        assert!(!disabled_any(&log, WRAITH));
+        assert!(res.packages_failed.is_empty(), "{:?}", res.packages_failed);
+        assert!(res.summary.contains("(0 failed)"), "{}", res.summary);
+    }
+
+    #[tokio::test]
+    async fn check_snapshot_drift_errors_when_home_unreadable_and_reports_unset_home() {
+        let root = tempfile::tempdir().unwrap();
+        let snap_dir = root.path().join("snapshots");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        let mut snap = snapshot(Some(PROJECTIVY), &[BLOAT]);
+        snap.hardware_id = Some("0323220012345".into());
+        let snap_path = snap_dir.join("home-drift.json");
+        std::fs::write(&snap_path, snap.to_json().unwrap()).unwrap();
+        let snap_path_str = snap_path.display().to_string();
+
+        let unreadable_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[
+                    &package_list(&[SETTINGS, BLOAT, PROJECTIVY]),
+                    &package_list(&[BLOAT]),
+                    &home_list(&[PROJECTIVY]),
+                ]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            )
+            .on_shell_err("resolve-activity", "device offline");
+        let err = super::check_snapshot_drift_impl(
+            &state_in(unreadable_tv, root.path()),
+            "192.168.1.42:5555",
+            &snap_path_str,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.contains("Couldn't verify the TV's current Home app"),
+            "{err}"
+        );
+
+        let chooser_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[
+                    &package_list(&[SETTINGS, BLOAT, PROJECTIVY]),
+                    &package_list(&[BLOAT]),
+                    &home_list(&[PROJECTIVY]),
+                ]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            )
+            .on_shell(
+                "resolve-activity",
+                "android/com.android.internal.app.ResolverActivity",
+            );
+        let report = super::check_snapshot_drift_impl(
+            &state_in(chooser_tv, root.path()),
+            "192.168.1.42:5555",
+            &snap_path_str,
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].kind, crate::engine::DriftItemKind::Launcher);
+        assert_eq!(report.items[0].change, "unset");
+        assert_eq!(report.items[0].actual, "no default (Home chooser)");
     }
 }

@@ -126,7 +126,10 @@ async function snapshotTab(page) {
 
   const settingRows = table.locator("tbody tr").filter({ hasText: /^(global|secure|system)\./ });
   const settings = await settingRows.evaluateAll((trs) =>
-    trs.map((tr) => [tr.cells[0].innerText.trim(), tr.cells[1].innerText.trim()]),
+    trs.map((tr) => {
+      const cells = [...tr.cells].filter((td) => !td.classList.contains("plan-check-col"));
+      return [cells[0].innerText.trim(), cells[1].innerText.trim()];
+    }),
   );
   assert.ok(settings.length > 0, "the preview lists settings");
   const blank = settings.filter(([, now]) => now === "" || now === "—");

@@ -266,7 +266,9 @@
       const absent = res.packages_absent_skipped ?? [];
       absentResult = absent.length && ownsConnection(p.serial, p.generation)
         ? { packages: absent, serial: p.serial, generation: p.generation } : null;
-      const outcome = restoreOutcome(res, p.plan);
+      const outcome = restoreOutcome(res, {
+        launcher_to_set: selection.apply_launcher ? p.plan.launcher_to_set : null,
+      });
       // Only the summary names a stock launcher left off with its setup
       // helper (Setup Wraith) still on; that is not a clean success either.
       const followUp = res.summary?.includes("Setup Wraith");

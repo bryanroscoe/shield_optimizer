@@ -244,6 +244,8 @@ test("mobile Snapshots: Check for drift strictly requires same hardware_id and o
   await dialog.getByRole("checkbox", { name: "Apply global.window_animation_scale" }).check();
   await dialog.getByRole("button", { name: "Restore (2)", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  assert.equal(await page.getByText(/didn't restore/i).count(), 0);
+  assert.equal(await page.getByText(/wasn't set as Home/i).count(), 0);
 
   const applyCalls = await page.evaluate(() => window.calls.filter((c) => c.command === "apply_snapshot"));
   assert.equal(applyCalls.length, 1);
