@@ -2572,7 +2572,7 @@ mod tests {
         assert_eq!(report.device_name, "Living room Shield");
         assert_eq!(
             report.update_context.as_deref(),
-            Some("update installed Dec 10")
+            Some("firmware built Dec 10, 2025")
         );
         assert!(report
             .items

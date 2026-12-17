@@ -497,7 +497,7 @@ pub struct SnapshotDriftReport {
     pub snapshot_name: String,
     pub device_name: String,
     pub android_version: String,
-    /// Optional TV update context (for example `"update installed Dec 10"`).
+    /// Optional TV update context (for example `"firmware built Dec 10, 2025"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_context: Option<String>,
     pub items: Vec<DriftItem>,
@@ -553,14 +553,14 @@ pub fn format_tv_update_context(
         .filter(|&s| s > 0)
     {
         if let Some(dt) = DateTime::from_timestamp(secs, 0) {
-            parts.push(format!("update installed {}", dt.format("%b %-d")));
+            parts.push(format!("firmware built {}", dt.format("%b %-d, %Y")));
         }
     } else if let Some(patch) = security_patch
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
     {
-        parts.push(format!("security patch {}", patch.format("%b %-d")));
+        parts.push(format!("security patch {}", patch.format("%b %-d, %Y")));
     }
 
     if parts.is_empty() {
@@ -1953,7 +1953,7 @@ mod tests {
         ]);
 
         let update_ctx = format_tv_update_context(Some("1765324800"), None, "11", "11");
-        assert_eq!(update_ctx.as_deref(), Some("update installed Dec 10"));
+        assert_eq!(update_ctx.as_deref(), Some("firmware built Dec 10, 2025"));
 
         let report = compute_snapshot_drift(
             &snap,
@@ -1976,7 +1976,7 @@ mod tests {
         assert_eq!(report.snapshot_name, "Bedroom — first setup");
         assert_eq!(
             report.update_context.as_deref(),
-            Some("update installed Dec 10")
+            Some("firmware built Dec 10, 2025")
         );
         // absent_packages ("com.gone") must never appear in drift.
         assert_eq!(report.items.len(), 4);

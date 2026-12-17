@@ -155,7 +155,7 @@ test("mobile Snapshots: Check for drift strictly requires same hardware_id and o
       snapshot_name: "Living room — first setup",
       device_name: "Living room Shield",
       android_version: "11",
-      update_context: "update installed Dec 10",
+      update_context: "firmware built Dec 10, 2025",
       items: [
         {
           kind: "app",
@@ -210,7 +210,7 @@ test("mobile Snapshots: Check for drift strictly requires same hardware_id and o
   await driftCard.waitFor();
   const driftText = (await driftCard.innerText()).replace(/\s+/g, " ");
   assert.match(driftText, /2 changes since this snapshot/);
-  assert.match(driftText, /Living room Shield · Android 11 · update installed Dec 10/);
+  assert.match(driftText, /Living room Shield · Android 11 · firmware built Dec 10, 2025/);
   assert.match(driftText, /APP Nvidia Telemetry re-enabled · disabled → enabled/);
   assert.match(driftText, /SETTING Window animation scale · 0\.5× → 1×/);
   assert.match(driftText, /It never uninstalls apps/);

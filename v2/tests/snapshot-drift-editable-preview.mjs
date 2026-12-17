@@ -63,7 +63,7 @@ try {
   await globalDrift.waitFor();
   const globalDriftText = (await globalDrift.innerText()).replace(/\s+/g, " ");
   assert.match(globalDriftText, /4 changes since this snapshot/);
-  assert.match(globalDriftText, /NVIDIA SHIELD Android TV · Android 11 · update installed Dec 10/);
+  assert.match(globalDriftText, /NVIDIA SHIELD Android TV · Android 11 · firmware built Dec 10, 2025/);
   assert.match(globalDriftText, /APP Google Feedback re-enabled · disabled → enabled/);
   assert.match(globalDriftText, /SETTING Window animation scale · 0\.5× → 1×/);
   assert.match(globalDriftText, /It never uninstalls apps/);

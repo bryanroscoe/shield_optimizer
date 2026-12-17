@@ -2134,7 +2134,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         snapshot_name: snap.label?.trim() || snap.device_name,
         device_name: target.name,
         android_version: target.properties?.android_release ?? "11",
-        update_context: clean ? null : "update installed Dec 10",
+        update_context: clean ? null : "firmware built Dec 10, 2025",
         items: clean
           ? []
           : [
