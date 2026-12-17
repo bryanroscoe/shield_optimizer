@@ -191,6 +191,28 @@ pub fn checked_batch_command(cmds: &[&str]) -> String {
         .join(&format!("; echo {BATCH_SEPARATOR}; "))
 }
 
+/// Split a checked batch into `(status, body)` pairs without discarding stdout
+/// when a sub-command exits nonzero (e.g. `ping` packet loss or DNS failures).
+pub fn parse_checked_batch_raw(output: &str, n: usize) -> Result<Vec<(i32, String)>, String> {
+    let raw: Vec<_> = output.split(BATCH_SEPARATOR).collect();
+    if raw.len() != n {
+        return Err("Incomplete device response. Retry the read.".into());
+    }
+    raw.iter()
+        .enumerate()
+        .map(|(i, section)| {
+            let (body, status) = section.rsplit_once(BATCH_STATUS).ok_or_else(|| {
+                format!("Device read {} did not complete. Retry the read.", i + 1)
+            })?;
+            let status: i32 = status
+                .trim()
+                .parse()
+                .map_err(|_| format!("Invalid status for device read {}.", i + 1))?;
+            Ok((status, body.trim_matches(['\n', '\r']).to_string()))
+        })
+        .collect()
+}
+
 /// One section of a checked batch, preserving its device-side exit status so
 /// optional reads can distinguish a failed command from an empty success.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,20 +228,10 @@ pub fn parse_checked_batch_sections(
     n: usize,
     required: &[usize],
 ) -> Result<Vec<CheckedSection>, String> {
-    let raw: Vec<_> = output.split(BATCH_SEPARATOR).collect();
-    if raw.len() != n {
-        return Err("Incomplete device response. Retry the read.".into());
-    }
-    raw.iter()
+    parse_checked_batch_raw(output, n)?
+        .into_iter()
         .enumerate()
-        .map(|(i, section)| {
-            let (body, status) = section.rsplit_once(BATCH_STATUS).ok_or_else(|| {
-                format!("Device read {} did not complete. Retry the read.", i + 1)
-            })?;
-            let status: i32 = status
-                .trim()
-                .parse()
-                .map_err(|_| format!("Invalid status for device read {}.", i + 1))?;
+        .map(|(i, (status, body))| {
             if status != 0 && required.contains(&i) {
                 return Err(format!(
                     "Device read {} failed (exit {status}). Retry the read.",
@@ -239,11 +251,7 @@ pub fn parse_checked_batch_sections(
                     i + 1
                 ));
             }
-            let stdout = if status != 0 {
-                String::new()
-            } else {
-                body.trim_matches(['\n', '\r']).to_string()
-            };
+            let stdout = if status != 0 { String::new() } else { body };
             Ok(CheckedSection { stdout, status })
         })
         .collect()
@@ -693,6 +701,25 @@ mod tests {
     fn extra_sections_beyond_n_are_dropped() {
         let out = "a\n__SHIELDOPT_SEP__\nb\n__SHIELDOPT_SEP__\nc";
         assert_eq!(split_batch(out, 2), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn checked_batch_sections_keep_nonzero_stdout() {
+        let output = format!(
+            "PING 1.1.1.1: 100% packet loss\n{BATCH_STATUS}1\n{BATCH_SEPARATOR}\nok\n{BATCH_STATUS}0\n"
+        );
+        let sections = parse_checked_batch_raw(&output, 2).unwrap();
+        assert_eq!(
+            sections,
+            vec![
+                (1, "PING 1.1.1.1: 100% packet loss".to_string()),
+                (0, "ok".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_checked_batch(&output, 2, &[1]).unwrap(),
+            vec![String::new(), "ok".to_string()]
+        );
     }
 
     #[test]

@@ -203,6 +203,7 @@ pub fn load_profile(dir: &Path) -> Result<Device, String> {
                 system: system.contains(&name),
                 enabled: !disabled.contains(&name),
                 installed: installed.is_empty() || installed.contains(&name),
+                updated_on_data: false,
             },
         ));
     }
@@ -460,9 +461,29 @@ pub fn synthesize(d: &mut Device) {
     d.texts
         .entry("dumpsys hardware_properties".into())
         .or_insert_with(|| "****** Dump of HardwarePropertiesManagerService ******\nCPU temperatures: [46.5]\nGPU temperatures: [44.0]\nBattery temperature: []\nSkin temperatures: [41.0]\n".into());
-    d.files.entry("/proc/meminfo".into()).or_insert_with(|| {
-        "MemTotal:        3000000 kB\nMemFree:          400000 kB\nMemAvailable:    1500000 kB\n".into()
-    });
+    if d.network.is_some() {
+        d.texts.entry("dumpsys wifi".into()).or_insert_with(|| {
+            "Wi-Fi is enabled\nmWifiInfo SSID: \"SimulatedWiFi\", BSSID: 02:00:00:00:00:00, Supplicant state: COMPLETED, RSSI: -52, Link speed: 866Mbps, Frequency: 5180MHz, Net ID: 0\n".into()
+        });
+    }
+    d.texts
+        .entry("dumpsys activity activities".into())
+        .or_insert_with(|| {
+            "ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\n  mResumedActivity: ActivityRecord{sim u0 com.google.android.tvlauncher/.MainActivity t1}\n".into()
+        });
+    d.texts
+        .entry("dumpsys dropbox".into())
+        .or_insert_with(|| "Drop box contents: 0 entries\n".into());
+    for tag in [
+        "data_app_crash",
+        "data_app_anr",
+        "system_app_crash",
+        "system_app_anr",
+    ] {
+        d.texts
+            .entry(format!("dumpsys dropbox --print {tag}"))
+            .or_default();
+    }
     if is_tv {
         d.files
             .entry("/vendor/etc/media_codecs.xml".into())

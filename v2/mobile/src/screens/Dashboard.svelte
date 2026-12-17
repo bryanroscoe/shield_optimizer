@@ -46,6 +46,13 @@
     session.checkLiveness();
   });
 
+  $effect(() => {
+    void session.serial;
+    void session.generation;
+    busyAction = "";
+    screenshot = null;
+  });
+
   // Stats belong to one connection, so load them whenever a connection goes
   // live: first visit, banner Retry, a recovery onto another TV. Loads that
   // are already cached or in flight return at once.
@@ -147,7 +154,7 @@
   // Results from a connection that has since been replaced (a switch, a
   // reconnect) describe another TV or a dead socket; they are dropped.
   async function handleTrimCaches() {
-    if (busyAction) return;
+    if (busyAction || !session.isConnected) return;
     busyAction = "trim_caches";
     const generation = session.generation;
     try {
@@ -161,7 +168,26 @@
     } catch (e) {
       if (generation === session.generation) showToast(String(e), "error");
     } finally {
-      busyAction = "";
+      if (generation === session.generation) busyAction = "";
+    }
+  }
+
+  async function handleTrimMemory() {
+    if (busyAction || !session.isConnected) return;
+    busyAction = "trim_memory";
+    const generation = session.generation;
+    try {
+      const result = await api.trimMemory(session.serial);
+      if (generation !== session.generation) return;
+      showToast(result.message || (result.ok ? "Background RAM trimmed." : "Couldn't trim background RAM."), result.ok ? "success" : "error");
+      if (result.ok) {
+        session.invalidateHealth();
+        session.loadHealth(true);
+      }
+    } catch (e) {
+      if (generation === session.generation) showToast(String(e), "error");
+    } finally {
+      if (generation === session.generation) busyAction = "";
     }
   }
 
@@ -382,11 +408,19 @@
     <div class="quick-actions-section">
       <span class="section-label">Quick actions</span>
       <div class="actions-grid">
-        <button class="action-btn" disabled={busyAction !== ""} onclick={handleTrimCaches}>
+        <button class="action-btn" disabled={busyAction !== "" || !session.isConnected} onclick={handleTrimCaches}>
           {#if busyAction === "trim_caches"}
             <span class="pdot blink"></span><span class="action-text">Clearing…</span>
           {:else}
             <span class="msr action-icon">cleaning_services</span><span class="action-text">Clear caches</span>
+          {/if}
+        </button>
+
+        <button class="action-btn" disabled={busyAction !== "" || !session.isConnected} onclick={handleTrimMemory}>
+          {#if busyAction === "trim_memory"}
+            <span class="pdot blink"></span><span class="action-text">Trimming…</span>
+          {:else}
+            <span class="msr action-icon">sync_alt</span><span class="action-text">Trim RAM</span>
           {/if}
         </button>
 
@@ -891,7 +925,7 @@
   }
   .actions-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 10px;
   }
   .action-btn {

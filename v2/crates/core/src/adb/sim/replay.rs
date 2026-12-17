@@ -520,6 +520,7 @@ pub fn device_from_session(lines: &[SessionLine], serial_hint: Option<&str>) -> 
                 system: !third.contains(name),
                 enabled: !disabled.contains(name),
                 installed: !installed_observed || installed.contains(name),
+                updated_on_data: false,
             },
         ));
     }

@@ -43,6 +43,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `health_report` | Free | `../crates/core/src/commands/health.rs` | `src/lib/session.svelte.ts` |
 | `media_report` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |
 | `resource_sample` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |
+| `network_check` | Free | `../crates/core/src/commands/health.rs` | `src/components/DiagnosticReports.svelte` |
+| `crash_digest` | Free | `../crates/core/src/commands/health.rs` | `src/components/DiagnosticReports.svelte` |
 | `app_list_for_device` | Free | `../crates/core/src/commands/health.rs` | `src/lib/session.svelte.ts`, `src/screens/Apps.svelte`, `src/screens/Diagnostics.svelte`, `src/screens/Tweaks.svelte` |
 | `report_all` | Free | `../crates/core/src/commands/health.rs` | No direct API caller |
 | `list_launchers` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
@@ -56,7 +58,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `fire_os_launcher_status` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
 | `enable_fire_os_launcher` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `disable_fire_os_launcher` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
-| `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
+| `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/components/DiagnosticReports.svelte`, `src/screens/Apps.svelte` |
+| `clear_app_data` | Free | `../crates/core/src/commands/apps.rs` | `src/components/DiagnosticReports.svelte` |
 | `take_screenshot` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Dashboard.svelte` |
 | `capture_screen_frame` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Remote.svelte` |
 | `package_states` | Free | `../crates/core/src/commands/apps.rs` | `src/lib/session.svelte.ts`, `src/screens/Apps.svelte`, `src/screens/Tweaks.svelte` |
@@ -69,7 +72,10 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `app_usage_map` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |
 | `safety_info` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Diagnostics.svelte`, `src/screens/Optimize.svelte`, `src/components/AppDetailSheet.svelte` |
 | `process_safety_info` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
-| `trim_caches` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte` |
+| `trim_caches` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
+| `trim_memory` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
+| `list_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
+| `reclaim_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
 | `disable_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `enable_package` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `uninstall_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |

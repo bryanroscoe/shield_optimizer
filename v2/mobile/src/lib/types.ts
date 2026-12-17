@@ -797,6 +797,24 @@ export interface StorageVolume {
   fs_type: string | null;
 }
 
+export type {
+  AppCrashSummary,
+  ConnectionKind,
+  CrashDigest,
+  DisabledSystemUpdate,
+  DnsProbe,
+  NetworkCheckReport,
+  NetworkCulprit,
+  NetworkVerdict,
+  PingStats,
+  ReclaimPackageOutcome,
+  ReclaimUpdatesResult,
+  TrimCachesResult,
+  TrimMemoryResult,
+  VerdictSeverity,
+  WifiInfo,
+} from "../../../shared/diagnostics";
+
 export type BackgroundRestrictionMode = "keep_asleep" | "strict" | "reset";
 
 export type AppOpMode =

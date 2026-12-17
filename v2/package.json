@@ -36,6 +36,7 @@
     "test:screen-view": "node tests/screen-view.mjs",
     "test:desktop-parity": "node tests/desktop-parity.mjs",
     "test:memory-safety": "node tests/memory-safety.mjs",
+    "test:health-diagnostics": "node tests/health-diagnostics.mjs",
     "test:recommendation-labels": "node tests/recommendation-labels.mjs",
     "test:optimize-plan": "node tests/optimize-plan.mjs",
     "test:run-plan-dialog": "node tests/run-plan-dialog.mjs",
