@@ -6,8 +6,14 @@
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
   import type { Screen } from "../lib/router.svelte";
-  import type { ApkSetInspection, InstallApkResult } from "../lib/types";
+  import type {
+    ApkSetInspection,
+    CompanionInstallResult,
+    CompanionReadiness,
+    InstallApkResult,
+  } from "../lib/types";
   import {
     abiVerdict,
     deviceAbiLabel,
@@ -34,6 +40,110 @@
   let destroyed = false;
   /// The batch the backend still holds for this screen, so leaving the screen frees it.
   let held: string | null = null;
+
+  // On-TV companion push/install/launch state.
+  let companionStatus = $state<CompanionReadiness | null>(null);
+  let companionLoading = $state(false);
+  let companionBusy = $state<"idle" | "picking" | "installing" | "launching">("idle");
+  let companionSha256 = $state("");
+  let companionResult = $state<CompanionInstallResult | null>(null);
+  let companionNotice = $state("");
+  let companionNoticeError = $state(false);
+  let companionRequest = 0;
+
+  async function refreshCompanionStatus() {
+    if (!session.isConnected || !session.serial || tvMode.active) {
+      companionStatus = null;
+      return;
+    }
+    const req = ++companionRequest;
+    const serial = session.serial;
+    companionLoading = true;
+    try {
+      const status = await api.companionStatus(serial);
+      if (!destroyed && req === companionRequest && session.serial === serial) {
+        companionStatus = status;
+      }
+    } catch {
+      if (!destroyed && req === companionRequest) companionStatus = null;
+    } finally {
+      if (!destroyed && req === companionRequest) companionLoading = false;
+    }
+  }
+
+  $effect(() => {
+    void session.serial;
+    void session.generation;
+    void session.isConnected;
+    void tvMode.active;
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeError = false;
+    void refreshCompanionStatus();
+  });
+
+  async function installCompanionOnTv() {
+    if (!canPick || companionBusy !== "idle") return;
+    const target = { serial: session.serial, generation: session.generation };
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeError = false;
+    companionBusy = "picking";
+    let batch: string | null = null;
+    try {
+      const picked = await api.importPick("companion_apk");
+      if (picked.status === "canceled") {
+        companionNotice = "No companion APK selected. Nothing was installed.";
+        return;
+      }
+      batch = picked.batch;
+      if (!current(target)) {
+        release(batch);
+        return;
+      }
+      companionBusy = "installing";
+      const expected = companionSha256.trim() || undefined;
+      const res = await api.installCompanionApk(target.serial, batch, expected, true);
+      batch = null;
+      if (destroyed) return;
+      if (current(target)) {
+        companionResult = res;
+        companionNotice = res.message;
+        companionNoticeError = !res.ok;
+        if (res.installed) await refreshCompanionStatus();
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeError = true;
+      }
+    } finally {
+      release(batch);
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
+
+  async function launchCompanionOnTv() {
+    if (!session.isConnected || !session.serial || companionBusy !== "idle") return;
+    const serial = session.serial;
+    companionBusy = "launching";
+    companionNotice = "";
+    companionNoticeError = false;
+    try {
+      const res = await api.launchCompanionOnTv(serial);
+      if (!destroyed) {
+        companionNotice = res.message;
+        companionNoticeError = !res.ok;
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeError = true;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
 
   const busy = $derived(phase !== "idle");
   const canPick = $derived(session.isConnected && !!session.serial && !busy);
@@ -199,6 +309,78 @@
       <span class="status" class:bad={noticeError} role="status">{notice}</span>
     {/if}
   </div>
+
+  {#if !tvMode.active}
+    <div class="sl-card companion-card" role="region" aria-label="TV Companion APK">
+      <span class="card-label">TV Companion APK</span>
+      <p class="card-desc">
+        {#if companionLoading}
+          Checking whether ATV Optimizer is installed on {session.deviceLabel}…
+        {:else if companionStatus}
+          {companionStatus.summary}
+        {:else}
+          Push the non-Play tv-sideload APK directly to {session.deviceLabel} over ADB with SHA-256 verification.
+        {/if}
+      </p>
+      <label class="sha-field">
+        <span class="sha-label">Expected SHA-256 (optional)</span>
+        <input
+          type="text"
+          class="sha-input mono"
+          placeholder="64-character hex checksum"
+          aria-label="Expected SHA-256 checksum (optional)"
+          bind:value={companionSha256}
+          disabled={companionBusy !== "idle"}
+        />
+      </label>
+      <div class="actions">
+        <button
+          type="button"
+          class="primary small"
+          onclick={installCompanionOnTv}
+          disabled={!canPick || companionBusy !== "idle"}
+        >
+          <span class="msr" aria-hidden="true">tv</span>
+          {companionBusy === "picking"
+            ? "Waiting for picker…"
+            : companionBusy === "installing"
+              ? "Verifying & installing…"
+              : companionStatus?.installed
+                ? "Update companion on this TV"
+                : "Install companion on this TV"}
+        </button>
+        {#if companionStatus?.can_launch}
+          <button
+            type="button"
+            class="ghost small"
+            onclick={launchCompanionOnTv}
+            disabled={!session.isConnected || companionBusy !== "idle"}
+          >
+            <span class="msr" aria-hidden="true">play_arrow</span>
+            {companionBusy === "launching" ? "Opening…" : "Open on TV"}
+          </button>
+        {/if}
+      </div>
+      <HelpSheet title="About the TV companion">
+        <p class="card-desc">
+          Pick the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
+          the app confirms the APK declares <code>com.atvoptimizer.mobile</code> and verifies its
+          full-file SHA-256 when you supply a checksum.
+        </p>
+        <p class="card-desc">
+          On stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to
+          <code>127.0.0.1:5555</code> (or Wireless Debugging) with no root or background daemon.
+          Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.
+        </p>
+      </HelpSheet>
+      {#if companionResult?.sha256}
+        <span class="mono sha-verified">SHA-256: {companionResult.sha256}</span>
+      {/if}
+      {#if companionNotice}
+        <span class="status" class:bad={companionNoticeError} role="status">{companionNotice}</span>
+      {/if}
+    </div>
+  {/if}
 
   {#if staged}
     {@const inspection = staged.inspection}
@@ -474,5 +656,30 @@
   }
   .error {
     margin: 0;
+  }
+  .sha-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sha-label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .sha-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .sha-verified {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 </style>

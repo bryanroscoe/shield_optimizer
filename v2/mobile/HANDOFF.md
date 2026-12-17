@@ -394,6 +394,20 @@ deferred.
   under collapsed `TV features · Caution & High risk` plus a lazy `"No recent use"` chip. mDNS
   rediscovery resolves saved TVs by verified `ro.serialno` when IPs change; Wake-on-LAN fires
   on explicit wake/offline-connect.
+- **On-TV Companion APK Phase 1 (#490, untested on physical TV hardware).**
+  `ATVOPT_DISTRIBUTION=play` stays completely untouched (`src/main/AndroidManifest.xml` keeps zero
+  Leanback declarations and zero `VpnService`/daemon code). Building with
+  `ATVOPT_DISTRIBUTION=tv-sideload` selects `src/tvSideload/AndroidManifest.xml` (`leanback` and
+  `touchscreen` `required="false"`, `LEANBACK_LAUNCHER`, and 320×180 `tv_banner.png`). Runtime
+  `UI_MODE_TYPE_TELEVISION` detection (`DeviceFormFactor.kt` → `tv_runtime_info`, Free) drives
+  `lib/tvMode.svelte.ts` + `components/TvNavRail.svelte` + `html.tv-mode` 10-foot D-pad styles and
+  spatial arrow-key navigation across Dashboard, Optimize, Apps, Diagnostics, and Snapshots (plus
+  `?tv=1` and a More › Preferences toggle for verification) without changing the portrait phone
+  layout. Local self-ADB (`wireless_connect_self`, Free) connects to `127.0.0.1:5555` (or Android
+  11+ Wireless Debugging port) via `WirelessAdb` on stock Android TV / Google TV / NVIDIA SHIELD and
+  explicitly refuses Fire OS loopback with a clear LAN-ADB explanation. `Sideload.svelte` offers
+  one-tap "Install companion on this TV" (`companion_status`, `install_companion_apk` with
+  `com.atvoptimizer.mobile` manifest + SHA-256 verification, `launch_companion_on_tv`, all Free).
 - **Snapshot v4 absence is recorded, not applied.** The shared engine leaves every
   `absent_packages` entry unchanged because the saved TV's hardware identity is unverified.
   Preview names skipped apps. Explicitly disabled apps, tracked settings and Home protection

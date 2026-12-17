@@ -10,6 +10,7 @@
     type NetworkChangePayload,
   } from "./lib/networkWatch";
   import { phoneNetwork } from "./lib/phoneNetwork.svelte";
+  import { tvMode } from "./lib/tvMode.svelte";
   import { normalizeHardwareId } from "./lib/identity";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
@@ -36,6 +37,7 @@
   import ConnectionBanner from "./components/ConnectionBanner.svelte";
   import Toast from "./components/Toast.svelte";
   import TelemetryNotice from "./components/TelemetryNotice.svelte";
+  import TvNavRail from "./components/TvNavRail.svelte";
 
   function navigate(screen: Screen) {
     router.navigate(screen);
@@ -104,6 +106,15 @@
     const detachWatch = session.attachConnectionWatch();
     const detachPhoneNetwork = phoneNetwork.attach();
     const detachRemote2 = remote2.attach();
+    void tvMode.init();
+    const detachDpad = tvMode.attachDpadNavigation(
+      () => router.current,
+      () => {
+        if (!router.back() && router.current !== "onboarding") {
+          router.navigate("dashboard");
+        }
+      },
+    );
     void (async () => {
       const savedRemotes = await remote2.load();
       if (await applyLaunchTarget(savedRemotes)) return;
@@ -165,6 +176,7 @@
       detachWatch();
       detachPhoneNetwork();
       detachRemote2();
+      detachDpad();
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", probe);
       document.removeEventListener("visibilitychange", refreshPurchases);
@@ -215,7 +227,36 @@
       }
     }
   });
+
+  const showTvRail = $derived(
+    tvMode.active &&
+      router.current !== "onboarding" &&
+      router.current !== "addtv" &&
+      router.current !== "remotesetup",
+  );
+
+  // Keep the root `tv-mode` CSS class synced and move initial D-pad focus
+  // onto the newly mounted screen whenever TV mode is active.
+  $effect(() => {
+    const active = tvMode.active;
+    const screen = router.current;
+    const rail = showTvRail;
+    tvMode.syncDocumentClass();
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("tv-has-rail", rail);
+    }
+    if (!active) return;
+    const timer = setTimeout(() => {
+      void screen;
+      tvMode.focusInitial(true);
+    }, 30);
+    return () => clearTimeout(timer);
+  });
 </script>
+
+{#if showTvRail}
+  <TvNavRail active={router.current} {navigate} />
+{/if}
 
 <!-- One stack so the report notice and the connection banner never cover
      each other. Onboarding shows the notice in its own page flow instead, so

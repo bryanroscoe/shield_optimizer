@@ -66,19 +66,26 @@ impl ImportPurpose {
                 let cap = atv_optimizer_core::commands::launcher::MAX_LAUNCHER_APK_BYTES;
                 (cap, cap)
             }
+            ImportPurpose::CompanionApk => {
+                let cap = atv_optimizer_core::engine::tv_companion::MAX_COMPANION_APK_BYTES;
+                (cap, cap)
+            }
         }
     }
 
     /// Maximum number of files accepted for one pick.
     pub fn max_files(self) -> u32 {
         match self {
-            ImportPurpose::LauncherApk => 1,
+            ImportPurpose::LauncherApk | ImportPurpose::CompanionApk => 1,
             ImportPurpose::Upload | ImportPurpose::Apk => MAX_IMPORT_FILES,
         }
     }
 
     fn requires_apk(self) -> bool {
-        matches!(self, ImportPurpose::Apk | ImportPurpose::LauncherApk)
+        matches!(
+            self,
+            ImportPurpose::Apk | ImportPurpose::LauncherApk | ImportPurpose::CompanionApk
+        )
     }
 }
 
@@ -99,6 +106,8 @@ pub enum ImportPurpose {
     Apk,
     /// Fire OS verified launcher APK: one `.apk` file, capped at 512 MiB.
     LauncherApk,
+    /// ATV Optimizer on-TV companion APK: one `.apk` file, capped at 512 MiB.
+    CompanionApk,
 }
 
 /// One staged copy of a picked document.
@@ -885,6 +894,135 @@ pub async fn install_verified_launcher_apk_impl(
             message
         },
         hint,
+    })
+}
+
+/// `install_companion_apk` — one-tap "Install companion on this TV" push on mobile.
+/// Takes a single staged `.apk`, verifies its full-file SHA-256 (when provided)
+/// and confirms its binary `AndroidManifest.xml` declares `com.atvoptimizer.mobile`,
+/// installs via `raw_transfer` (`install -r`), and optionally launches on the TV.
+#[tauri::command]
+pub async fn install_companion_apk(
+    state: State<'_, AppState>,
+    store: State<'_, ImportStore>,
+    serial: String,
+    batch: String,
+    expected_sha256: Option<String>,
+    launch_after: Option<bool>,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    install_companion_apk_impl(
+        state.inner(),
+        store.inner(),
+        &serial,
+        &batch,
+        expected_sha256.as_deref(),
+        launch_after.unwrap_or(true),
+    )
+    .await
+}
+
+pub async fn install_companion_apk_impl(
+    state: &AppState,
+    store: &ImportStore,
+    serial: &str,
+    batch_id: &str,
+    expected_sha256: Option<&str>,
+    launch_after: bool,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    use atv_optimizer_core::commands::tv_companion::{
+        launch_companion_on_tv_impl, verify_companion_apk_file, CompanionInstallResult,
+    };
+    use atv_optimizer_core::engine::tv_companion::COMPANION_PACKAGE_ID;
+
+    let batch = apk_batch(store, batch_id)?;
+    store.take(batch_id);
+    if batch.files.len() != 1 {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: COMPANION_PACKAGE_ID.into(),
+            sha256: None,
+            message: "Pick a single ATV Optimizer TV companion APK file. Nothing was installed."
+                .into(),
+            hint: None,
+            launch_message: None,
+        });
+    }
+
+    let apk_path = batch.files[0].path.clone();
+    let verify_path = apk_path.clone();
+    let expected = expected_sha256.map(str::to_string);
+    let verified = tokio::task::spawn_blocking(move || {
+        verify_companion_apk_file(&verify_path, expected.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Companion APK verification failed: {e}"))?;
+
+    let verified = match verified {
+        Ok(v) => v,
+        Err(reason) => {
+            return Ok(CompanionInstallResult {
+                ok: false,
+                installed: false,
+                launched: false,
+                package_id: COMPANION_PACKAGE_ID.into(),
+                sha256: None,
+                message: reason,
+                hint: None,
+                launch_message: None,
+            });
+        }
+    };
+
+    let adb = state.adb_snapshot().await;
+    let (installed, raw_message) = install_local_apks(adb.as_ref(), serial, &[apk_path])
+        .await
+        .map_err(|e| format!("install companion: {e}"))?;
+    let hint = if installed {
+        None
+    } else {
+        decode_install_error(&raw_message)
+    };
+    if !installed {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: verified.package_id,
+            sha256: Some(verified.sha256),
+            message: if raw_message.is_empty() {
+                "The TV did not confirm that the companion APK was installed.".into()
+            } else {
+                raw_message
+            },
+            hint,
+            launch_message: None,
+        });
+    }
+
+    let (launched, launch_message) = if launch_after {
+        match launch_companion_on_tv_impl(state, serial).await {
+            Ok(res) => (res.ok, Some(res.message)),
+            Err(err) => (false, Some(err)),
+        }
+    } else {
+        (false, None)
+    };
+
+    Ok(CompanionInstallResult {
+        ok: true,
+        installed: true,
+        launched,
+        package_id: verified.package_id,
+        sha256: Some(verified.sha256),
+        message: if launched {
+            "Installed and opened ATV Optimizer on this TV.".into()
+        } else {
+            "Installed ATV Optimizer on this TV.".into()
+        },
+        hint: None,
+        launch_message,
     })
 }
 

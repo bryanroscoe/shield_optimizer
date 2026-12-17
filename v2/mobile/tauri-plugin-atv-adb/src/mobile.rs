@@ -99,6 +99,14 @@ impl<R: Runtime> Adb<R> {
             .unwrap_or(false)
     }
 
+    /// Runtime `UI_MODE_TYPE_TELEVISION` and local Fire OS evidence for 10-foot
+    /// TV mode and local self-ADB policy checks. Unreadable reads as unknown.
+    pub fn runtime_form_factor(&self) -> RuntimeFormFactor {
+        self.0
+            .run_mobile_plugin::<RuntimeFormFactor>("runtimeFormFactor", serde_json::json!({}))
+            .unwrap_or_default()
+    }
+
     /// What the phone's networks say right now. Blocks on the JNI hop.
     pub fn phone_network(&self) -> Result<PhoneNetwork> {
         let network: PhoneNetwork = self

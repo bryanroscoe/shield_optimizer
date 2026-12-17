@@ -148,6 +148,7 @@
   import { api } from "../lib/api";
   import { billing, FREE_RECOVERY_PROMISE, RESTORE_HINT } from "../lib/billing.svelte";
   import { preferences } from "../lib/preferences.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
   import type { Screen } from "../lib/router.svelte";
   import type { LicenseInfo, RebootMode, RecoveryResult } from "../lib/types";
   import type {
@@ -770,6 +771,28 @@
           <code>device_config</code> overrides back to defaults.
         </p>
         <p class="card-desc">This is experimental (Beta): defaults stay unchanged until you turn a control on.</p>
+      </HelpSheet>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={tvMode.active}
+        onclick={() => tvMode.setOverride(tvMode.active ? "off" : "on")}
+      >
+        <span class="msr tool-icon" aria-hidden="true">tv</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">TV mode (10-foot layout)</span>
+          <span class="pref-switch-detail">
+            {tvMode.detectedTelevision ? "Auto-detected on Android TV" : "Landscape D-pad layout"}
+          </span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About TV mode">
+        <p class="card-desc">
+          Turns on the 10-foot landscape navigation rail, larger text, and D-pad arrow-key focus
+          navigation. On Android TV devices it activates automatically from
+          <code>UI_MODE_TYPE_TELEVISION</code>.
+        </p>
       </HelpSheet>
     </div>
 

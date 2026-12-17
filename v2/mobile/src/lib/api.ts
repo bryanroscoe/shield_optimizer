@@ -85,6 +85,10 @@ import type {
   ImportPick,
   ImportPurpose,
   InstallApkResult,
+  CompanionInstallResult,
+  CompanionLaunchResult,
+  CompanionReadiness,
+  TvRuntimeInfo,
   UploadConflict,
   UploadOutcome,
   WakeResult,
@@ -153,6 +157,9 @@ export const api = {
     call<ConnectResult>("wireless_pair", { host, port, code }),
   wirelessConnect: (host: string, port: number, requestId: number, expectedHardwareId?: string, recovery = false) =>
     call<ConnectResult>("wireless_connect", { host, port, requestId, ...(expectedHardwareId ? { expectedHardwareId } : {}), ...(recovery ? { recovery: true } : {}) }),
+  wirelessConnectSelf: (requestId: number, port?: number) =>
+    call<ConnectResult>("wireless_connect_self", { requestId, ...(port != null ? { port } : {}) }),
+  tvRuntimeInfo: () => call<TvRuntimeInfo>("tv_runtime_info"),
   wirelessDisconnect: (requestId: number) => call<ConnectResult>("wireless_disconnect", { requestId }),
   wirelessCancelConnect: (requestId: number, canceledRequestId: number) =>
     call<void>("wireless_cancel_connect", { requestId, canceledRequestId }),
@@ -530,6 +537,22 @@ export const api = {
     call<ApkSetInspection>("inspect_imported_apks", { serial, batch }),
   installImportedApks: (serial: string, batch: string) =>
     call<InstallApkResult>("install_imported_apks", { serial, batch }),
+  companionStatus: (serial: string) =>
+    call<CompanionReadiness>("companion_status", { serial }),
+  launchCompanionOnTv: (serial: string) =>
+    call<CompanionLaunchResult>("launch_companion_on_tv", { serial }),
+  installCompanionApk: (
+    serial: string,
+    batch: string,
+    expectedSha256?: string,
+    launchAfter = true,
+  ) =>
+    call<CompanionInstallResult>("install_companion_apk", {
+      serial,
+      batch,
+      ...(expectedSha256 ? { expectedSha256 } : {}),
+      launchAfter,
+    }),
 
   // ---- Backups (7.3) ----
   backupApk: (serial: string, pkg: string) =>

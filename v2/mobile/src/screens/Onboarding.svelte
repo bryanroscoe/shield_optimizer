@@ -6,6 +6,7 @@
   import { setRemoteLaunchMode } from "../lib/launchMode";
   import { remote2 } from "../lib/remote2.svelte";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
   import type { Remote2SavedTv } from "../lib/remote2Types";
   import {
     autoConnectEnabled,
@@ -182,6 +183,44 @@
   let connectAfterPair = $state<number | null>(null);
   let notice = $state("");
   let scanGeneration = 0;
+
+  let selfPort = $state(5555);
+  let selfBusy = $state(false);
+  let selfError = $state("");
+
+  async function connectThisTv() {
+    if (selfBusy || busy) return;
+    if (!tvMode.selfAdbSupported) {
+      selfError = tvMode.selfAdbNote;
+      return;
+    }
+    const port = Number(selfPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      selfError = "Enter a valid local ADB port (1–65535), such as 5555.";
+      return;
+    }
+    const attempt = ++connectionAttempt;
+    selfBusy = true;
+    selfError = "";
+    try {
+      const r = await session.connectSelf(port, (gen) => (pendingConnectGeneration = gen));
+      if (attempt !== connectionAttempt) return;
+      if (r.ok) {
+        pendingConnectGeneration = 0;
+        savedDevices = listSavedDevices();
+        onConnected();
+      } else {
+        selfError = r.message || "Couldn't connect to local adbd on 127.0.0.1.";
+      }
+    } catch (e) {
+      if (attempt === connectionAttempt) selfError = String(e);
+    } finally {
+      if (attempt === connectionAttempt) {
+        pendingConnectGeneration = 0;
+        selfBusy = false;
+      }
+    }
+  }
 
   const codeReady = $derived(code.length === 6);
   const validPort = (port: number | undefined) => port !== undefined && Number.isInteger(port) && port > 0 && port <= 65535;
@@ -603,6 +642,50 @@
     </HelpSheet>
     <CellularOnlyNotice />
 
+    {#if tvMode.active}
+      <div class="self-adb-card" role="region" aria-label="Local on-TV connection">
+        <div class="self-adb-head">
+          <span class="msr" aria-hidden="true">tv</span>
+          <div class="self-adb-copy">
+            <span class="self-adb-title">This TV (local ADB)</span>
+            <span class="mono self-adb-addr">{tvMode.selfAdbHost}:{selfPort || tvMode.selfAdbDefaultPort}</span>
+          </div>
+        </div>
+        {#if tvMode.selfAdbSupported}
+          <p class="self-adb-note">{tvMode.selfAdbNote}</p>
+          <div class="self-adb-controls">
+            <label class="self-adb-port-label">
+              <span>Port</span>
+              <input
+                type="number"
+                min="1"
+                max="65535"
+                inputmode="numeric"
+                class="self-adb-port"
+                aria-label="Local ADB port"
+                bind:value={selfPort}
+                disabled={selfBusy}
+              />
+            </label>
+            <button
+              type="button"
+              class="primary small"
+              onclick={connectThisTv}
+              disabled={selfBusy || busy}
+            >
+              <span class="msr" aria-hidden="true">bolt</span>
+              {selfBusy ? "Connecting to this TV…" : "Connect to this TV"}
+            </button>
+          </div>
+        {:else}
+          <p class="error" role="alert">{tvMode.selfAdbNote}</p>
+        {/if}
+        {#if selfError && tvMode.selfAdbSupported}
+          <p class="error" role="alert">{selfError}</p>
+        {/if}
+      </div>
+    {/if}
+
     <div class="radar" class:compact={scanned} aria-hidden="true">
       <span class="ring"></span>
       <span class="ring ring2"></span>
@@ -913,6 +996,70 @@
      fade out at the edge instead of scrolling the page sideways. */
   .screen {
     overflow-x: clip;
+  }
+  .self-adb-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .self-adb-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .self-adb-head .msr {
+    font-size: 28px;
+    color: var(--accent);
+  }
+  .self-adb-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .self-adb-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .self-adb-addr {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .self-adb-note {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-soft);
+  }
+  .self-adb-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+  }
+  .self-adb-port-label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .self-adb-port {
+    width: 112px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    box-sizing: border-box;
   }
   /* Stacked cards (the mobile-data warning, saved TVs, the error) keep a gap instead of touching. */
   .screen > :global(:is(.callout, .devices, .error-notice) + :is(.callout, .devices, .error-notice)) {

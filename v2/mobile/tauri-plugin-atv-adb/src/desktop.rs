@@ -25,6 +25,11 @@ impl<R: Runtime> Adb<R> {
         false
     }
 
+    /// Host builds are not Android TVs.
+    pub fn runtime_form_factor(&self) -> RuntimeFormFactor {
+        RuntimeFormFactor::default()
+    }
+
     /// A host build has no phone network to describe.
     pub fn phone_network(&self) -> Result<PhoneNetwork> {
         Ok(PhoneNetwork::unknown())

@@ -141,6 +141,37 @@ pub(crate) struct DiscoverRemoteResponse {
     pub devices: Vec<DiscoveredRemoteTv>,
 }
 
+/// Runtime Android UI mode (`UI_MODE_TYPE_TELEVISION`) and local Fire OS
+/// evidence reported by the Android host running this app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeFormFactor {
+    #[serde(default)]
+    pub is_television: bool,
+    #[serde(default)]
+    pub has_leanback: bool,
+    /// `"fire_os"`, `"not_fire_os"`, or `"unknown"`.
+    #[serde(default = "default_fire_os_unknown")]
+    pub fire_os_evidence: String,
+    #[serde(default)]
+    pub android_sdk: Option<u32>,
+}
+
+fn default_fire_os_unknown() -> String {
+    "unknown".into()
+}
+
+impl Default for RuntimeFormFactor {
+    fn default() -> Self {
+        Self {
+            is_television: false,
+            has_leanback: false,
+            fire_os_evidence: default_fire_os_unknown(),
+            android_sdk: None,
+        }
+    }
+}
+
 /// One-shot launch target captured from Android launcher shortcuts or intents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

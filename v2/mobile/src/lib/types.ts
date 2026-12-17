@@ -577,7 +577,7 @@ export type ExportOutcome =
   | { status: "share_opened" };
 
 /// Files picked with Android's file picker and staged in the app for one upload or install.
-export type ImportPurpose = "upload" | "apk" | "launcher_apk";
+export type ImportPurpose = "upload" | "apk" | "launcher_apk" | "companion_apk";
 export interface ImportedFile {
   name: string;
   size_bytes: number;
@@ -606,6 +606,50 @@ export interface InstallApkResult {
   ok: boolean;
   message: string;
   hint: string | null;
+}
+
+/// Runtime Android TV form-factor and local self-ADB policy (`tv_runtime_info`).
+export interface TvRuntimeInfo {
+  is_television: boolean;
+  has_leanback: boolean;
+  fire_os_evidence: FireOsEvidence;
+  android_sdk: number | null;
+  distribution: "play" | "tv-sideload" | "sideload";
+  self_adb_supported: boolean;
+  self_adb_host: string;
+  self_adb_default_port: number;
+  self_adb_note: string;
+}
+
+/// Companion install & launch readiness on the connected TV (`companion_status`).
+export interface CompanionReadiness {
+  package_id: string;
+  installed: boolean;
+  enabled: boolean;
+  version_name: string | null;
+  version_code: number | null;
+  fire_os: FireOsEvidence;
+  self_adb_supported: boolean;
+  can_launch: boolean;
+  summary: string;
+}
+
+/// Result of launching the companion APK on the connected TV (`launch_companion_on_tv`).
+export interface CompanionLaunchResult {
+  ok: boolean;
+  message: string;
+}
+
+/// Result of verifying, pushing, installing, and optionally launching the companion APK.
+export interface CompanionInstallResult {
+  ok: boolean;
+  installed: boolean;
+  launched: boolean;
+  package_id: string;
+  sha256: string | null;
+  message: string;
+  hint: string | null;
+  launch_message: string | null;
 }
 
 /// A device file pulled into the app's scoped `downloads/` dir.
@@ -735,7 +779,7 @@ export interface BillingStatus {
   entitlement: Entitlement;
   /// Which sources grant Pro right now: "play", "license", both or none.
   sources: ("play" | "license")[];
-  distribution: "play" | "sideload";
+  distribution: "play" | "tv_sideload" | "sideload";
   /// False in Google Play builds: offline license keys are sideload-only.
   license_key_entry: boolean;
   /// Whether Buy and Restore purchases can work in this build on this phone.
