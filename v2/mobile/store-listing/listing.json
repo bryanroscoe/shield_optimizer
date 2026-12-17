@@ -16,14 +16,14 @@
       "screen": "dashboard",
       "headline": "Take back your Android TV",
       "subline": "Debloat plus a power-user toolkit. No PC.",
-      "alt": "Dashboard connected to NVIDIA SHIELD TV showing 10 enabled apps, 1.0 GB free RAM, 64% storage used, 78 C temp, Tweaks and Launcher."
+      "alt": "Dashboard connected to NVIDIA SHIELD TV showing 11 enabled apps, 1.0 GB free RAM, 64% storage used, 78 C temp, Tweaks and Launcher."
     },
     {
       "file": "screenshots/02-optimize.png",
       "screen": "optimize",
       "headline": "Debloat with safety checks",
       "subline": "Reviewed labels. Protected apps stay blocked.",
-      "alt": "Optimize screen naming its plan sources, a 9 selected summary with RAM in play, and Google Feedback marked Caution with its impact note."
+      "alt": "Optimize screen naming its plan sources, a 9 selected summary with RAM in play, and Google Feedback marked Safe to remove."
     },
     {
       "file": "screenshots/03-remote.png",

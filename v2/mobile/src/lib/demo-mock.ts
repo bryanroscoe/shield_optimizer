@@ -120,6 +120,7 @@ async function handleAsync(cmd: string, args: Record<string, unknown>): Promise<
 
 let telemetryEnabled = true;
 let demoFreeDisablesRemaining = 1;
+const demoPackageOverrides = new Map<string, "disabled" | "enabled">();
 
 let demoRemotes = [
   {
@@ -187,17 +188,63 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "billing_refresh":
       return billingStatus();
     // Read-only Optimize / Restore preview is Free.
-    case "prepare_optimize":
-      return sharedHandle(cmd, args);
+    case "package_states": {
+      const states = { ...(sharedHandle(cmd, args) as Record<string, string>) };
+      for (const [pkg, override] of demoPackageOverrides) {
+        if (pkg in states) states[pkg] = override;
+      }
+      return states;
+    }
+    case "prepare_optimize": {
+      const plan = sharedHandle(cmd, args) as {
+        mode: "optimize" | "restore";
+        items: Array<{
+          entry: { package: string };
+          action: { kind: string; reason?: string };
+          memory_mb: number | null;
+          install_source?: string;
+        }>;
+      };
+      if (demoPackageOverrides.size === 0) return plan;
+      return {
+        ...plan,
+        items: plan.items.map((item) => {
+          const override = demoPackageOverrides.get(item.entry.package);
+          if (!override) return item;
+          if (plan.mode === "optimize") {
+            if (override === "disabled") return { ...item, action: { kind: "skip", reason: "already_disabled" } };
+            if (override === "enabled" && item.action.kind === "skip" && item.action.reason === "already_disabled") {
+              return { ...item, action: { kind: "disable" } };
+            }
+          } else {
+            if (override === "disabled") return { ...item, action: { kind: "enable" } };
+            if (override === "enabled") return { ...item, action: { kind: "skip", reason: "already_enabled" } };
+          }
+          return item;
+        }),
+      };
+    }
     case "disable_package": {
+      const pkg = String(args.package ?? "");
       if (demoBilling !== "owned") {
-        const verdict = sharedHandle("safety_info", { package: args.package }) as { kind?: string } | null;
+        const verdict = sharedHandle("safety_info", { package: pkg }) as { kind?: string } | null;
         if (verdict?.kind !== "safe" || demoFreeDisablesRemaining <= 0) throw "LOCKED:curated_debloat";
         const result = sharedHandle(cmd, args) as { ok?: boolean };
-        if (result?.ok) demoFreeDisablesRemaining = Math.max(0, demoFreeDisablesRemaining - 1);
+        if (result?.ok) {
+          demoFreeDisablesRemaining = Math.max(0, demoFreeDisablesRemaining - 1);
+          if (pkg) demoPackageOverrides.set(pkg, "disabled");
+        }
         return result;
       }
-      return sharedHandle(cmd, args);
+      const result = sharedHandle(cmd, args) as { ok?: boolean };
+      if (result?.ok && pkg) demoPackageOverrides.set(pkg, "disabled");
+      return result;
+    }
+    case "enable_package": {
+      const pkg = String(args.package ?? "");
+      const result = sharedHandle(cmd, args) as { ok?: boolean };
+      if (result?.ok && pkg) demoPackageOverrides.set(pkg, "enabled");
+      return result;
     }
     case "uninstall_package":
       if (demoBilling !== "owned") throw "LOCKED:curated_debloat";
