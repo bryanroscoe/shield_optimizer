@@ -147,7 +147,7 @@
                   <span class="size-badge">{formatFireOsSizeKb(app.size_kb)}</span>
                   <button
                     type="button"
-                    class="fire-btn primary"
+                    class="fire-btn accent"
                     onclick={() => openAppInfo(app.package)}
                     disabled={openingApp !== null}
                   >
@@ -235,9 +235,10 @@
     color: var(--text);
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
     flex-shrink: 0;
   }
-  .fire-btn.primary {
+  .fire-btn.accent {
     border-color: color-mix(in srgb, var(--accent, var(--teal)) 45%, transparent);
   }
   .fire-btn:disabled {
@@ -288,5 +289,6 @@
     font-family: var(--mono);
     font-size: 11px;
     color: var(--muted);
+    white-space: nowrap;
   }
 </style>

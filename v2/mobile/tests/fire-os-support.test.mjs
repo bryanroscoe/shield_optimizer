@@ -242,7 +242,12 @@ test("mobile Fire OS: Launcher tools, Optimize 1x animation guard, and Apps App 
 
   await tools.getByRole("button", { name: "Check list" }).click();
   await tools.getByText("Amazon Silk").waitFor();
-  await tools.getByRole("button", { name: "Open on TV" }).click();
+  const silkRow = tools.locator(".app-row").filter({ hasText: "Amazon Silk" });
+  const openBtn = silkRow.getByRole("button", { name: "Open on TV" });
+  const rowBox = await silkRow.boundingBox();
+  const btnBox = await openBtn.boundingBox();
+  assert.ok(rowBox && btnBox && btnBox.x + btnBox.width <= rowBox.x + rowBox.width + 1, "Open on TV button must fit inside its row");
+  await openBtn.click();
   await page.getByText(/Opened com\.amazon\.cloud9 on the TV/).waitFor();
 
   // 2. Optimize screen: skips apply_performance_settings on Fire OS Optimize.
@@ -270,4 +275,104 @@ test("mobile Fire OS: Launcher tools, Optimize 1x animation guard, and Apps App 
   assert.equal(await page.getByRole("button", { name: /Play Store/ }).count(), 0);
   await page.getByRole("button", { name: /App info/ }).click();
   await page.getByText(/Opened App Info on the TV for com\.example\.bloat/).waitFor();
+});
+
+test("cancelling Optimize during the Fire OS status probe skips animation writes", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  t.after(() => context.close());
+
+  const catalog = [
+    {
+      package: "com.example.bloat",
+      name: "Sample Bloat",
+      method: "disable",
+      risk: "safe",
+      optimize_description: "Optional.",
+      restore_description: "",
+      default_optimize: true,
+      default_restore: false,
+      play_store: true,
+    },
+  ];
+
+  await page.addInitScript(({ catalog }) => {
+    localStorage.clear();
+    window.calls = [];
+    window.states = { "com.example.bloat": "enabled" };
+    window.releaseFireProbe = null;
+    window.fireProbeStarted = false;
+    let cb = 0;
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => ++cb,
+      invoke: async (command, args) => {
+        window.calls.push({ command, args });
+        switch (command) {
+          case "get_entitlement": return "pro";
+          case "wireless_connect": return { ok: true };
+          case "wireless_status": return { connected: true };
+          case "list_devices":
+            return [{
+              id: 1, serial: "192.168.1.42:5555", name: "Shield", model: "SHIELD Android TV",
+              status: "device", connection: "network", device_type: "shield", tv_evidence: "tv",
+              properties: { brand: "NVIDIA", model: "SHIELD Android TV", android_release: "11", serial_number: "SHIELD-1" },
+            }];
+          case "health_report": return { ram: { free_mb: 1024, total_mb: 3072 }, storage: {}, display: {}, top_memory: [] };
+          case "app_list_for_device": return catalog;
+          case "app_usage_map": return {};
+          case "package_states": return Object.fromEntries((args.packages ?? []).map((p) => [p, window.states[p] ?? "missing"]));
+          case "safety_info": return { kind: "safe", reason: "Reviewed.", source: "reviewed_catalog" };
+          case "prepare_optimize":
+            return {
+              mode: args.mode,
+              items: catalog.map((entry) => ({
+                entry,
+                action: window.states[entry.package] === "enabled" ? { kind: "disable" } : { kind: "skip", reason: "already_disabled" },
+                memory_mb: null,
+              })),
+            };
+          case "disable_package":
+            window.states[args.package] = "disabled";
+            return { ok: true, message: "" };
+          case "fire_os_launcher_status":
+            window.fireProbeStarted = true;
+            await new Promise((resolve) => { window.releaseFireProbe = resolve; });
+            return {
+              fire_os: "not_fire_os", active_launcher: null, registered_launchers: [],
+              restore_pending_launchers: [], accessibility_enabled: null, enabled_services: [],
+              settings_readable: false, services_readable: false, enabled_readable: false,
+            };
+          case "apply_performance_settings":
+            return { ok: true, message: "Animations → 0.5×" };
+          case "telemetry_settings":
+            return { enabled: false, notice_dismissed: true, support_id: null };
+          default:
+            return null;
+        }
+      },
+    };
+  }, { catalog });
+
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    session.entitlement = "pro";
+    await session.connect("192.168.1.42", 5555);
+    router.reset("dashboard");
+    router.navigate("optimize");
+  });
+
+  await page.getByRole("button", { name: /Apply optimization/ }).click();
+  await page.locator(".dialog-card").getByRole("button", { name: "Apply", exact: true }).click();
+  await page.waitForFunction(() => window.fireProbeStarted === true);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+  await page.evaluate(() => window.releaseFireProbe?.());
+  await page.getByText(/Stopped after 1 of 1/).waitFor();
+
+  const perfCalls = await page.evaluate(() =>
+    window.calls.filter((c) => c.command === "apply_performance_settings"),
+  );
+  assert.equal(perfCalls.length, 0, "Cancelling during Fire OS status probe must not call apply_performance_settings");
 });

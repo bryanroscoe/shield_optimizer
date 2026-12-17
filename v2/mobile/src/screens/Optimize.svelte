@@ -1023,10 +1023,18 @@
           skipForFireOs = isFireOsProps(session.connectedDevice?.properties);
           if (!skipForFireOs) {
             const fireStatus = await api.fireOsLauncherStatus(serial).catch(() => null);
-            skipForFireOs = fireStatus?.fire_os === "fire_os";
+            if (!session.isPro) {
+              entitlementLost = true;
+            } else if (cancelRequested || !runCurrent()) {
+              canceled = true;
+            } else {
+              skipForFireOs = fireStatus?.fire_os === "fire_os";
+            }
           }
         }
-        if (skipForFireOs) {
+        if (entitlementLost || canceled) {
+          // Stopped while probing Fire OS status; skip any settings mutation.
+        } else if (skipForFireOs) {
           // Hardware finding on Fire OS 8 sticks: 0.5x animation scale can break
           // the Fire TV side menu, so Optimize leaves animations at 1x on Fire OS.
           skippedFireOsAnimations = true;
