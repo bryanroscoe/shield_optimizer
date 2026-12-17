@@ -978,6 +978,8 @@ const USER_INSTALLED = new Set([
   "me.efesser.flauncher",
   "com.teamsmart.videomanager.tv",
   "ca.devmesh.overseerrtv",
+  "org.smarttube.beta",
+  "com.aurora.store",
   "org.fdroid.fdroid",
 ]);
 
@@ -1372,7 +1374,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return [
         ...apps.map((a) => ({
           package: a.package,
-          system: true,
+          system: !USER_INSTALLED.has(a.package),
           enabled: true,
           name: a.name,
         })),
@@ -1390,7 +1392,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         { package: "com.nvidia.shield.remote.server", system: true, enabled: true, name: null },
         { package: "com.teamsmart.videomanager.tv", system: false, enabled: true, name: "SmartTube" },
         { package: "ca.devmesh.overseerrtv", system: false, enabled: true, name: "Overseerr (TV)" },
-        { package: "org.fdroid.fdroid", system: false, enabled: true, name: "F-Droid" },
+        { package: "org.smarttube.beta", system: false, enabled: true, name: "SmartTube (Beta)" },
         { package: "com.android.vending", system: true, enabled: true, name: null },
         { package: "com.android.providers.media", system: true, enabled: true, name: null },
         { package: "com.nvidia.ota", system: true, enabled: false, name: null },
@@ -1402,7 +1404,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return [
         { package: "com.teamsmart.videomanager.tv", system: false, enabled: true, name: "SmartTube", description: "An open-source YouTube client for Android TV." },
         { package: "ca.devmesh.overseerrtv", system: false, enabled: true, name: "Overseerr (TV)", description: "Browse and request movies and shows from an Overseerr server." },
-        { package: "org.fdroid.fdroid", system: false, enabled: true, name: "F-Droid", description: "A catalog of free and open-source Android apps." },
+        { package: "org.smarttube.beta", system: false, enabled: true, name: "SmartTube (Beta)", description: "The beta channel of SmartTube, an open-source YouTube client for Android TV." },
         { package: "com.spocky.projengmenu", system: false, enabled: true, name: "Projectivy Launcher", description: "A customizable third-party Home screen for Android TV." },
         { package: "com.android.vending", system: true, enabled: true, name: "Google Play Store", description: "Google's app store." },
         { package: "com.android.providers.media", system: true, enabled: true, name: "Media Storage", description: "Indexes photos, music and video for apps." },
@@ -1457,8 +1459,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return { ok: true, message: `Restored default background behavior for ${pkg}.`, state, unsupported_ops: [] };
     }
     // Installed storage (disk, not RAM). Shaped like a real `dumpsys
-    // diskstats` read: data includes cache. F-Droid is left out on purpose so
-    // its panel shows the APK-size fallback instead.
+    // diskstats` read: data includes cache. SmartTube (Beta) is left out on
+    // purpose so its panel shows the APK-size fallback instead.
     case "app_storage_map":
       return {
         "com.teamsmart.videomanager.tv": { app_bytes: 83_800_064, data_bytes: 360_448, cache_bytes: 40_960 },
