@@ -908,5 +908,62 @@
     ],
     "expected_risk": "safe",
     "expected_verdict": "safe"
+  },
+  {
+    "package": "com.internet.tvbrowser",
+    "name": "Browser (browser-app.com)",
+    "consequence_fragments": [
+      "web browsing, bookmarks, downloads and links opened through the Browser app by browser-app.com",
+      "distinct from Android System WebView and TCL BrowseHere",
+      "does not cancel any Browser in-app subscription or paid upgrade"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.graymatrix.did",
+    "name": "ZEE5",
+    "consequence_fragments": [
+      "ZEE5 movies, web series, TV shows, live TV channels",
+      "Android TV's Live TV guide (TvInputService)",
+      "distinct from legacy OEM stubs such as com.zee5.xiaomiTV",
+      "does not cancel a ZEE5 subscription or bundled telecom plan"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.mercadolibre.android.mplay_tv",
+    "name": "Mercado Play",
+    "consequence_fragments": [
+      "movies, series, documentaries and kids content through Mercado Play on this TV",
+      "dedicated Mercado Play shortcut",
+      "does not affect your Mercado Libre or Mercado Pago account or cancel any Meli+ subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.instagram.airwave",
+    "name": "Instagram for TV",
+    "consequence_fragments": [
+      "Instagram Reels, creator channels and videos on this TV through Instagram for TV",
+      "linked household TV accounts and casting from mobile to this TV app",
+      "does not delete or affect your Instagram or Meta account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.tencent.qqlivei18n",
+    "name": "WeTV",
+    "consequence_fragments": [
+      "Asian dramas, movies, variety shows and anime through WeTV",
+      "distinct from regional or separate TV variants such as com.tencent.qqlivei18n.tw, com.tencent.qqlivei18n.us or com.ktcp.tvvideo",
+      "dedicated WeTV shortcut",
+      "does not cancel a WeTV VIP subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
