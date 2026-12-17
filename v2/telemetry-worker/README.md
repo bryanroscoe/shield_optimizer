@@ -345,6 +345,17 @@ malformed support id. No migration was needed. After the deploy `/privacy` showe
 `/v1/support-tiers` answered `200`, and events kept arriving (26 in the 20 minutes before the
 check). The database was 25 MB.
 
+Bug reports deployed 2026-11-22 (PR #398): Worker version `1acfffe5`, after migration
+`0004_bug_reports.sql`.
+
+App reports deployed 2026-12-17: Worker version `02e2895e-4bf2-466f-8b22-7ef2db2558b1` serves main
+`32d45019`, adding `kind` `apps` uploads (More › Unreviewed system apps › Send to developer), the
+diagnostics fields from `98c66c80` and the privacy policy effective December 2, 2026. No migration
+was pending. Until this deploy the live Worker refused `apps` uploads with `bad_kind`, so Android
+0.1.8's Send to developer failed from its release on 2026-12-06, and `/privacy` still said app
+lists were never uploaded. After the deploy `/privacy` showed December 2, `/v1/support-tiers`
+answered `200` and `GET /v1/admin/uploads?kind=apps` answered `200`.
+
 Before changing `GLOBAL_DAILY_EVENT_BYTES` (10 MiB/day), check that it clears real traffic with
 room to spare; events over it are refused with `429 global_daily_cap` for the rest
 of the UTC day. This read-only query (`sql/event-volume.sql`) lists the last 14 days' event counts,
