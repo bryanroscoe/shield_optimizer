@@ -436,6 +436,7 @@ deferred.
   new install or a phone away from its TV can buy or restore. More's Licensing card is the other
   entry point. In sideload builds the sheet there says to enter a license key once a TV is
   connected instead of opening More, whose tabs lead to screens that need a TV.
+- Free Optimize preview, Restore and 1 free Safe disable (2026-12-16): `prepare_optimize` is Free so Free users can inspect their TV's Optimize plan and re-enable disabled apps in Restore (skipping Pro animation tweaks). Mobile configures `AppState::with_free_disable_limit(1)` (`free_disable.json`, failing closed if unreadable/corrupt): Free users get one trial `disable_package` strictly for reviewed `Safe` non-launcher catalog apps (never launchers, active Home handlers, `Caution`/`High risk`/`Unknown`, or `uninstall_package`), serialized across concurrent calls and counted only after the TV confirms success.
 - Planned, not built: bounded Free undo ([#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)). Until it ships, copy
   promises only that re-enabling apps and emergency recovery are always free. `EntitlementPreview` is an isolated
   test-only reducer and does not authorize anything. `BILLING-COMMAND-MATRIX.json` is checked by
@@ -554,5 +555,5 @@ Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_
    - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
    - Standby / deep-sleep reachability on TCP 6466 and `_androidtvremote2._tcp.`.
 2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
-   (bounded Free undo, read-only Optimize preview, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
+   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
 3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).

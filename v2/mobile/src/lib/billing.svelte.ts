@@ -108,8 +108,12 @@ class BillingStore {
 
   private apply(status: unknown): status is BillingStatus {
     if (!isStatus(status)) return false;
+    const prev = session.entitlement;
     this.status = status;
     session.entitlement = status.entitlement;
+    if (status.entitlement === "free" && (prev !== "free" || !session.freeDisableLoaded)) {
+      void session.loadFreeDisable();
+    }
     this.watchPending(status.play.state === "pending" || status.tip_pending === true);
     return true;
   }

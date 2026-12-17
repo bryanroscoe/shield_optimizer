@@ -16,6 +16,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `find_remote` | Free | `src-tauri/src/wireless_commands.rs` | `src/components/FindRemoteButton.svelte` |
 | `activate_license` | Free in sideload builds; refused in Play builds (`ATVOPT_DISTRIBUTION=play`) | `src-tauri/src/lib.rs` | `src/lib/session.svelte.ts` |
 | `get_entitlement` | Free | `src-tauri/src/lib.rs` | `src/lib/session.svelte.ts` |
+| `free_disable_status` | Free | `src-tauri/src/lib.rs` | `src/lib/session.svelte.ts` |
 | `billing_status` | Free | `src-tauri/src/billing_commands.rs` | `src/lib/billing.svelte.ts` |
 | `billing_refresh` | Free | `src-tauri/src/billing_commands.rs` | `src/lib/billing.svelte.ts` |
 | `billing_purchase` | Free | `src-tauri/src/billing_commands.rs` | `src/lib/billing.svelte.ts` |
@@ -79,7 +80,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `trim_memory` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
 | `list_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
 | `reclaim_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
-| `disable_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
+| `disable_package` | conditional: 1 free disable for Safe non-launcher catalog apps when configured; otherwise CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `enable_package` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `uninstall_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |
 | `reinstall_existing` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
@@ -103,7 +104,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `remote_warm` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |
 | `panic_recovery` | Free | `../crates/core/src/commands/recovery.rs` | `src/screens/More.svelte` |
 | `reboot_device` | conditional: normal Free; recovery/bootloader AdvancedReboot | `../crates/core/src/commands/reboot.rs` | `src/screens/Dashboard.svelte`, `src/screens/More.svelte` |
-| `prepare_optimize` | OptimizeWizard | `../crates/core/src/commands/optimize.rs` | `src/screens/Optimize.svelte` |
+| `prepare_optimize` | Free | `../crates/core/src/commands/optimize.rs` | `src/screens/Optimize.svelte` |
 | `apply_performance_settings` | TweaksWrite | `../crates/core/src/commands/optimize.rs` | `src/screens/Optimize.svelte` |
 | `get_tweaks` | Free | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `write_setting` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
@@ -156,8 +157,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 
 - Onboarding/Devices and compatibility reads are Free. Read errors/unknown evidence must stay honest.
 - More marks Optimize, Launcher, Snapshots and Shell as Pro tools; navigation is still allowed, with per-action LOCKED handling. Tweaks current-value reads are Free; setters are Pro.
-- Apps enable/reinstall and More emergency recovery are Free; the latter re-enables disabled packages rather than undoing every change. Existing UI/backend behavior is tested without widening gates.
-- Optimize restore still requires Pro to prepare the plan; snapshots list/delete/apply are Pro-gated. Snapshot apply can disable packages and change settings, so it cannot be made Free as arbitrary undo.
+- Apps enable/reinstall, Optimize plan preview, Optimize restore (re-enabling apps without animation tweaks), and More emergency recovery are Free; emergency recovery re-enables disabled packages rather than undoing every change. Mobile also enables a persisted 1-free-disable trial in `disable_package` scoped strictly to reviewed `Safe` non-launcher catalog packages, counted only after the TV confirms success; uninstall, Caution/High risk/Unknown apps, launchers, and animation tweaks remain Pro.
+- Snapshots list/delete/apply are Pro-gated. Snapshot apply can disable packages and change settings, so it cannot be made Free as arbitrary undo.
 - Settings, permission and Home before-value restore remain gated or incomplete. A bounded journal/undo mechanism needs separate review. This slice creates no persistent journal and does not make arbitrary writes free.
 - FileManager/BackupClone enum labels do not imply enforcement: mobile file/backup handlers currently have no Pro prerequisite. No gate changes are proposed here.
 - Import (2026-11-09) is Free: `import_pick`, `discard_import`, Upload to TV (`upload_conflicts`, `upload_imported`) and Install APK (`inspect_imported_apks`, `install_imported_apks`). This follows the rule above (file transfer and APK restore are Free on mobile) and desktop, whose `install_apk` and file push have no Pro gate. Installing an APK is not a curated disable action, so the do-not-disable list doesn't apply; it is also not a safety claim, and the screen says the app doesn't vouch for the file. Upload stays `/sdcard`-confined like delete.

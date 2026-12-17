@@ -208,7 +208,7 @@ test("before any pairing: Buy Pro completes (mocked Play) with no TV and no TV c
   await page.getByRole("button", { name: "Pro is active" }).waitFor();
   assert.equal((await calls(page, "billing_purchase")).length, 1);
   const tvCommands = (await page.evaluate(() => window.calls.map((c) => c.command)))
-    .filter((c) => /^wireless_(connect|pair)$|shell|disable|uninstall|install/.test(c));
+    .filter((c) => /^wireless_(connect|pair)$|^run_shell$|^disable_|uninstall|install/.test(c));
   assert.deepEqual(tvCommands, [], "billing never reaches the TV");
   await shot(page, "05-pro-active-before-pairing");
 });

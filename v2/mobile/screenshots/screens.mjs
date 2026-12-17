@@ -19,7 +19,7 @@ export const SCREENS = [
   { name: "tweaks", open: ["tweaks"] },
   { name: "remote", open: ["remote"] },
   { name: "more", open: ["more"] },
-  { name: "optimize", open: ["optimize"] },
+  { name: "optimize", open: ["optimize"], ready: (p) => p.getByText(/Sources:/).waitFor() },
   // `?billing=free` switches the demo to a Free Play build (see demo-mock.ts).
   { name: "paywall", query: "?billing=free", open: ["optimize"], then: openPaywall },
   { name: "diagnostics", open: ["diagnostics"] },

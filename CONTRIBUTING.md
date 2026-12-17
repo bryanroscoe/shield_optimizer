@@ -45,8 +45,10 @@ leave required checks pending. See
 
 ## Agent-authored PR evidence
 
-This checklist is required for our agent-authored PRs and subsequent updates. External contributors may use it voluntarily; it does not retroactively impose requirements on their existing PRs, including PR168.
+This checklist is required by default for every new feature and agent-authored PR (and subsequent updates). External contributors may use it voluntarily; it does not retroactively impose requirements on their existing PRs, including PR168.
 
+- **Run both desktop and mobile apps:** verify new features and changes across both the desktop app (`v2/`) and the mobile app (`v2/mobile/`) before handoff or merge.
+- **Keep docs and Google Play listing in sync:** update relevant docs (`README.md`, `v2/CHANGELOG.md`, handoff/setup guides, billing matrix) and Play Store metadata/assets (`v2/mobile/store-listing/`, `npm run store-assets`) whenever user-facing behavior or screens change.
 - **Observable UI or interaction changes:** include both screenshots and a short video demonstrating the changed flow, including relevant before/after or failure states. Put attachments or reviewer-accessible links in the PR body; a local path alone is not evidence reviewers can access. Verify access without making private material public.
 - **Label the evidence accurately:** distinguish simulated/fixture captures, real native UI without a device, and real-device captures. Identify the platform and device model where relevant; do not imply a simulator or browser recording proves native/device behavior.
 - **Make it reproducible:** give the exact tested commit SHA for each evidence set, commands or short reproduction steps, and observed results. Explain differences from the PR head; refresh evidence when later changes alter the demonstrated behavior.

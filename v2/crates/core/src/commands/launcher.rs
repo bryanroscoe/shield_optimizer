@@ -152,6 +152,8 @@ pub async fn disable_launcher_impl(
              device. Enable another launcher first."
         ));
     }
+    // Disabling a launcher is always Pro — never eligible for the Free trial disable.
+    state.require_pro(Feature::CuratedDebloat)?;
 
     let result = crate::commands::apps::disable_package_impl(state, serial, package).await?;
 

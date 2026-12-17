@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use crate::adb::lifetimes::{ClosedAdb, LeasedAdb};
@@ -16,6 +17,115 @@ use crate::adb::{AdbDriver, AdbError, Lease, Leases, ServerStop};
 use crate::engine::{AppListBundle, SupportRules};
 use crate::license::{Entitlement, Feature, LicenseInfo};
 use crate::telemetry::Telemetry;
+
+/// Status of the Free tier's one-time trial disable allowance.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FreeDisableStatus {
+    pub remaining: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct FreeDisableFile {
+    used: u32,
+}
+
+const FREE_DISABLE_FILE: &str = "free_disable.json";
+
+struct FreeDisableAllowance {
+    limit: u32,
+    used: AtomicU32,
+    path: Option<PathBuf>,
+    /// Serializes concurrent Free-tier disable calls so two simultaneous
+    /// requests cannot both pass the remaining > 0 check.
+    gate: tokio::sync::Mutex<()>,
+}
+
+impl FreeDisableAllowance {
+    /// Fail closed: no free disables until explicitly opted in (mobile).
+    fn disabled() -> Self {
+        Self {
+            limit: 0,
+            used: AtomicU32::new(0),
+            path: None,
+            gate: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn load(data_dir: &Path, limit: u32) -> Self {
+        if limit == 0 {
+            return Self::disabled();
+        }
+        let path = data_dir.join(FREE_DISABLE_FILE);
+        let used = match std::fs::read_to_string(&path) {
+            Ok(contents) => match serde_json::from_str::<FreeDisableFile>(&contents) {
+                Ok(file) => file.used.min(limit),
+                Err(error) => {
+                    // Fail closed if the persisted marker was corrupted.
+                    tracing::warn!(%error, "failed to parse free_disable.json; treating allowance as used");
+                    limit
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(error) => {
+                tracing::warn!(%error, "failed to read free_disable.json; treating allowance as used");
+                limit
+            }
+        };
+        Self {
+            limit,
+            used: AtomicU32::new(used),
+            path: Some(path),
+            gate: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn status(&self) -> FreeDisableStatus {
+        let used = self.used.load(Ordering::Acquire);
+        FreeDisableStatus {
+            remaining: self.limit.saturating_sub(used),
+            limit: self.limit,
+        }
+    }
+
+    fn record_used(&self) {
+        if self.limit == 0 {
+            return;
+        }
+        let mut cur = self.used.load(Ordering::Acquire);
+        let next = loop {
+            let candidate = cur.saturating_add(1).min(self.limit);
+            match self.used.compare_exchange_weak(
+                cur,
+                candidate,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break candidate,
+                Err(actual) => cur = actual,
+            }
+        };
+        if let Some(path) = &self.path {
+            if let Err(error) = persist_free_disable(path, next) {
+                tracing::warn!(%error, "failed to persist free_disable.json");
+            }
+        }
+    }
+}
+
+fn persist_free_disable(path: &Path, used: u32) -> std::io::Result<()> {
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    std::fs::create_dir_all(dir)?;
+    let json = serde_json::to_vec(&FreeDisableFile { used })
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    std::io::Write::write_all(&mut temp, &json)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map(|_| ()).map_err(|e| e.error)
+}
 
 /// State managed by Tauri's state store. Held by `tauri::Builder::manage`.
 pub struct AppState {
@@ -44,6 +154,9 @@ pub struct AppState {
     /// synchronous read. Desktop constructs this as Pro; mobile starts Free and
     /// replaces it after license validation. Encoded via [`entitlement_to_u8`].
     entitlement: AtomicU8,
+    /// Optional Free-tier trial disable allowance (mobile opts in with 1;
+    /// desktop and default states fail closed at 0).
+    free_disable: FreeDisableAllowance,
     /// Details of the license behind a Pro entitlement, recorded by the
     /// activation path so `license_info` can show the licensee and term
     /// without keeping the key itself around. `None` on Free.
@@ -73,6 +186,7 @@ impl AppState {
             // Fail closed: a construction path that forgets `with_entitlement`
             // must not silently grant Pro.
             entitlement: AtomicU8::new(entitlement_to_u8(Entitlement::Free)),
+            free_disable: FreeDisableAllowance::disabled(),
             license_info: std::sync::Mutex::new(None),
             remote_registry: crate::adb::remote_lifecycle::RemoteRegistry::default(),
             remote_driver_swap: tokio::sync::Mutex::new(()),
@@ -125,6 +239,28 @@ impl AppState {
     pub fn with_entitlement(self, entitlement: Entitlement) -> Self {
         self.set_entitlement(entitlement);
         self
+    }
+
+    /// Enable the persisted Free-tier trial disable allowance under `data_dir`.
+    pub fn with_free_disable_limit(mut self, limit: u32) -> Self {
+        self.free_disable = FreeDisableAllowance::load(&self.data_dir, limit);
+        self
+    }
+
+    /// Remaining and configured Free-tier trial disables.
+    pub fn free_disable_status(&self) -> FreeDisableStatus {
+        self.free_disable.status()
+    }
+
+    /// Serialize Free-tier trial disable attempts so concurrent calls cannot
+    /// race past `remaining == 1`.
+    pub(crate) async fn lock_free_disable(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.free_disable.gate.lock().await
+    }
+
+    /// Consume one Free-tier trial disable after the TV confirms success.
+    pub(crate) fn record_free_disable_used(&self) {
+        self.free_disable.record_used();
     }
 
     /// Read the live entitlement.

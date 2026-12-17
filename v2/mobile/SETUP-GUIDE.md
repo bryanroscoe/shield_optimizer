@@ -51,9 +51,9 @@ Project information: https://bryanroscoe.com/atv-optimizer/
 
 ## What's free and what Pro adds
 
-Free: connecting, the remote, the app list and app details, diagnostics, files and APK backups, re-enabling apps and More → Emergency recovery.
+Free: connecting, previewing your TV's Optimize plan, trying 1 free disable on a Safe to remove app, Optimize Restore, the remote, the app list and app details, diagnostics, files and APK backups, re-enabling apps and More → Emergency recovery.
 
-Pro adds Optimize, disabling and uninstalling apps, launcher switching, changing tweaks, Snapshots and the expert Shell. It's a one-time Google Play purchase, US $4.99 or the local price shown in Google Play, with no subscription.
+Pro adds applying the full Optimize plan, disabling and uninstalling apps, launcher switching, changing tweaks, Snapshots and the expert Shell. It's a one-time Google Play purchase, US $4.99 or the local price shown in Google Play, with no subscription.
 
 ### Free Pro offer
 

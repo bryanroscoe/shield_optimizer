@@ -29,7 +29,7 @@ mod verification;
 pub mod wake;
 
 pub use license::license_info;
-pub use state::AppState;
+pub use state::{AppState, FreeDisableStatus};
 
 /// Setting keys must match `[A-Za-z0-9._-]+` — all real Android setting keys
 /// do. Anything else (spaces, semicolons, `$`, backticks, …) would be

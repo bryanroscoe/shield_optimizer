@@ -142,6 +142,15 @@ These are load-bearing — break them and the safety story falls over.
 
 CI runs all of this across ubuntu-22.04 / macos-latest / windows-latest plus a frontend type-check job. Don't claim green based on one OS.
 
+### Default checklist for every new feature and change
+
+By default, every new feature and user-facing change must complete all four of these before handoff or merge:
+
+1. **Run both the desktop and mobile apps** — verify the changed flow on both `v2/` (desktop) and `v2/mobile/` (Android), confirming both work as intended and neither regressed (for example, `cd v2 && npm run e2e` for desktop and the live `v2/mobile` app / Playwright suite, plus physical device runs when available).
+2. **Take screenshots** — capture screenshots of the changed screens/states for PR review, and regenerate committed galleries (`cd v2 && npm run screenshots` and `cd v2/mobile && npm run screenshots`) whenever any captured screen changes.
+3. **Update documentation and Play Store assets** — keep `README.md`, `v2/CHANGELOG.md`, `v2/HANDOFF.md`, `v2/mobile/HANDOFF.md`, `v2/mobile/SETUP-GUIDE.md`, `v2/mobile/BILLING-COMMAND-MATRIX.{json,md}`, and Google Play metadata/assets (`v2/mobile/store-listing/listing.json`, `cd v2/mobile && npm run store-assets`, `whats-new/` on release, `data-safety.csv` when data handling changes) in sync with the new behavior.
+4. **Record a short video** — record a walkthrough video proving the feature works correctly and looks right, and attach the screenshots and video to the PR with `gh pr edit <n> --attach <file>` or `gh pr comment <n> --attach <file>` (never commit raw evidence to git; label every capture accurately as simulated/fixture, native, or real-device).
+
 From `v2/src-tauri/`:
 
 ```

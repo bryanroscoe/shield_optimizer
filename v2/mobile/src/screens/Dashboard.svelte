@@ -362,7 +362,6 @@
       <button class="cta-btn" onclick={() => navigate("optimize")}>
         <span class="msr" aria-hidden="true">auto_fix_high</span>
         <span class="cta-label">Review app choices</span>
-        {#if !session.isPro}<span class="pro-marker">PRO</span>{/if}
         <span class="msr cta-arrow" aria-hidden="true">arrow_forward</span>
       </button>
     </div>
@@ -819,10 +818,6 @@
   }
   .cta-label {
     flex: 1;
-  }
-  .cta-btn .pro-marker {
-    background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
-    color: var(--accent-ink);
   }
   .pro-marker {
     padding: 2px 5px;

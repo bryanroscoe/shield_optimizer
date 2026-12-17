@@ -43,8 +43,8 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 
 | Plan | Price | Included |
 |---|---|---|
-| **Free** | Free | Connect and check your TV · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · re-enable apps and **Emergency recovery** |
-| **Pro** | One-time **US $4.99** (local prices in other regions), no subscription | **Optimize** wizard · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
+| **Free** | Free | Connect and check your TV · preview your TV's **Optimize** plan and try **1 free disable** on a Safe to remove app · app list with safety labels, RAM and storage · fast remote with live typing and pinned apps · live diagnostics and TV screenshots · file transfer, APK installs and APK backups · Restore, re-enable apps and **Emergency recovery** |
+| **Pro** | One-time **US $4.99** (local prices in other regions), no subscription | Apply the full **Optimize** plan · disable and uninstall apps · custom launcher switching and stock-launcher disable · system tweaks · Snapshots (Beta) · expert Shell |
 
 > [!TIP]
 > **Ko-fi supporters get Pro free:** [Ko-fi supporters](https://ko-fi.com/bryanroscoe) receive a Google Play promo code for Pro. Leave a note or message on Ko-fi, redeem the code, and open the app within 3 days (tap **More → Restore purchases** if it doesn't show right away).

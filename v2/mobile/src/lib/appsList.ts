@@ -38,6 +38,8 @@ export interface AppMenuItem {
   danger?: boolean;
   /// Marks a Pro feature for a Free user, as the detail sheet's buttons do.
   pro?: boolean;
+  /// Marks the Free user's one-time Safe disable allowance.
+  free?: boolean;
   run: () => void;
 }
 

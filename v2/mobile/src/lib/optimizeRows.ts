@@ -249,8 +249,10 @@ export interface ConfirmSection {
 export function applyConfirmation(
   items: ConfirmItem[],
   mode: OptimizeMode,
-  ctx?: RecommendationContext,
+  options: RecommendationContext & { adjustAnimations?: boolean; freeDisable?: boolean } = {},
 ): { sections: ConfirmSection[]; message: string } {
+  const adjustAnimations = options.adjustAnimations ?? true;
+  const freeDisable = options.freeDisable ?? false;
   const tiers = new Map<SafetyKind, ConfirmChange[]>();
   const enables: string[] = [];
   // How an uninstalled app comes back depends on the app. When every
@@ -260,7 +262,7 @@ export function applyConfirmation(
   const outcomes = new Set(
     items
       .filter(({ item }) => naturalAction(item) === "uninstall")
-      .map(({ item }) => uninstallOutcome(item.entry.package, item.entry, ctx).short),
+      .map(({ item }) => uninstallOutcome(item.entry.package, item.entry, options).short),
   );
   const perApp = outcomes.size > 1;
   for (const { item, verdict } of items) {
@@ -277,7 +279,7 @@ export function applyConfirmation(
     changes.push({
       label:
         action === "uninstall"
-          ? `Uninstall ${item.entry.name}${perApp ? ` (${lower(uninstallOutcome(item.entry.package, item.entry, ctx).short)})` : ""}`
+          ? `Uninstall ${item.entry.name}${perApp ? ` (${lower(uninstallOutcome(item.entry.package, item.entry, options).short)})` : ""}`
           : `Disable ${item.entry.name}`,
       reason: reason ? sentence(reason) : "",
     });
@@ -293,11 +295,14 @@ export function applyConfirmation(
           perApp ? "" : ` ${[...outcomes][0]}.`
         }`
       : "",
-    mode === "optimize"
-      ? ctx?.fireOs
-        ? "Animation scales stay at 1× on Fire OS (0.5× can break the Fire TV side menu)."
-        : "Afterward, animation scales are set to 0.5×."
-      : "Afterward, animation scales are reset to 1×.",
+    freeDisable ? "Uses your 1 free disable. Re-enabling is always free." : "",
+    !adjustAnimations
+      ? "Animation scales aren't changed without Pro."
+      : mode === "optimize"
+        ? options.fireOs
+          ? "Animation scales stay at 1× on Fire OS (0.5× can break the Fire TV side menu)."
+          : "Afterward, animation scales are set to 0.5×."
+        : "Afterward, animation scales are reset to 1×.",
   ]
     .filter(Boolean)
     .join(" ");
