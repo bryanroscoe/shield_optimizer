@@ -7,10 +7,6 @@
     "name": "Projectivy Launcher",
     "description": "A customizable third-party Home screen for Android TV."
   },
-  "org.pbskids.video": {
-    "name": "PBS Kids Video",
-    "description": "Free videos from PBS Kids shows."
-  },
   "com.teamsmart.videomanager.tv": {
     "name": "SmartTube",
     "description": "An open-source YouTube client for Android TV."
@@ -22,10 +18,6 @@
   "org.smarttube.beta": {
     "name": "SmartTube (Beta)",
     "description": "The beta channel of SmartTube, an open-source YouTube client for Android TV."
-  },
-  "org.fdroid.fdroid": {
-    "name": "F-Droid",
-    "description": "A catalog of free and open-source Android apps."
   },
   "air.com.shirogames.evoland12": {
     "name": "Evoland 2",

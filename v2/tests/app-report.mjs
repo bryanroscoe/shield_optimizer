@@ -25,7 +25,7 @@ const FIXTURE = JSON.parse(
 // The demo SHIELD: its adb serial is an address, and its ro.serialno is set.
 const DEVICE_SERIAL = "192.168.1.42:5555";
 const HARDWARE_SERIAL = "0323220012345";
-const UNCATALOGUED = "org.fdroid.fdroid";
+const UNCATALOGUED = "org.smarttube.beta";
 const CATALOGUED = "com.netflix.ninja";
 
 function serverURL(server) {
@@ -189,7 +189,7 @@ async function exercise({ browser, base }) {
   assertTriageShape(report);
   let record = report.records[0];
   assert.equal(record.token, UNCATALOGUED);
-  assert.equal(record.app_name, "F-Droid");
+  assert.equal(record.app_name, "SmartTube (Beta)");
   assert.equal(record.reason, "user_report_not_listed");
   assert.equal(record.device_family, "shield");
   assert.equal(record.device_os, "11");
@@ -199,8 +199,8 @@ async function exercise({ browser, base }) {
 
   // Ticking the box adds the state, and still nothing identifying.
   await checkbox.check();
-  // F-Droid has no diskstats row in the demo, so storage is the APK fallback
-  // the panel shows, and no meminfo process means a measured "not running".
+  // SmartTube (Beta) has no diskstats row in the demo, so storage is the APK
+  // fallback the panel shows, and no meminfo process means a measured "not running".
   await page.waitForFunction(() =>
     (document.querySelector('textarea[aria-label="Report preview"]')?.value ?? "").includes('"apk_files"'),
   );

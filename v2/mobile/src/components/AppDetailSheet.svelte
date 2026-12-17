@@ -15,7 +15,18 @@
   import { router } from "../lib/router.svelte";
   import { formatBytes, hasStorage, measuredAt, type AppMeasurements, type ApkReportMeasurement, type MeasureStatus } from "../lib/app-details";
   import type { AppItem } from "../lib/appsList";
-  import type { AppStorage, AppUsage, InstallSource, Safety } from "../lib/types";
+  import type {
+    AppStorage,
+    AppUsage,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionMode,
+    BackgroundRestrictionResult,
+    BackgroundRestrictionState,
+    InstallSource,
+    RecentBackgroundApp,
+    Safety,
+  } from "../lib/types";
+  import Unfurl from "./Unfurl.svelte";
 
   let {
     app,
@@ -38,6 +49,10 @@
     onReport,
     onVerdict,
     onResearch,
+    startsAtBoot = null,
+    recentBackground = null,
+    onRestrict,
+    onBackgroundState,
   }: {
     app: AppItem | null;
     memoryMb: number | null;
@@ -64,6 +79,10 @@
     /// The verdict this sheet resolved, so a report opened from here carries
     /// the same one the user is looking at.
     onVerdict?: (pkg: string, verdict: Safety | null) => void;
+    startsAtBoot?: boolean | null;
+    recentBackground?: RecentBackgroundApp | null;
+    onRestrict?: (app: AppItem, mode: BackgroundRestrictionMode) => Promise<BackgroundRestrictionResult | null>;
+    onBackgroundState?: (pkg: string, state: BackgroundRestrictionState | null) => void;
   } = $props();
 
   let safety = $state<Safety | null>(null);
@@ -73,6 +92,67 @@
   let safetyRetry = $state(0);
   let tierOpen = $state(false);
   let sourcesOpen = $state(false);
+  let bgHelpOpen = $state(false);
+  let bgState = $state<BackgroundRestrictionState | null>(null);
+  let bgLoading = $state(false);
+  let bgError = $state(false);
+  let bgBusy = $state(false);
+  let bgStatus = $state<{ ok: boolean; text: string } | null>(null);
+  let bgRequest = 0;
+  let lastBgSessionKey = "";
+
+  function isValidBgState(raw: unknown): raw is BackgroundRestrictionState {
+    if (!raw || typeof raw !== "object") return false;
+    const candidate = raw as Record<string, unknown>;
+    return typeof candidate.level === "string" && Array.isArray(candidate.ops);
+  }
+
+  $effect(() => {
+    const pkg = app?.package ?? "";
+    const device = session.connectedDevice;
+    const liveness = session.liveness;
+    const generation = session.generation;
+    const present = !!app && !uninstalled && app.state !== "missing";
+    const batch = measurementId;
+    void batch;
+    const sessionKey = `${pkg}|${device?.serial ?? ""}|${generation}`;
+    if (sessionKey !== lastBgSessionKey) {
+      lastBgSessionKey = sessionKey;
+      bgStatus = null;
+      bgHelpOpen = false;
+      bgBusy = false;
+    }
+    const request = ++bgRequest;
+    bgState = null;
+    bgError = false;
+    bgLoading = present && device !== null && liveness === "live";
+    if (!present || !pkg || !device || liveness !== "live") return;
+    const serial = device.serial;
+    const current = () =>
+      request === bgRequest &&
+      app?.package === pkg &&
+      session.serial === serial &&
+      session.generation === generation &&
+      session.isConnected;
+    api
+      .appBackgroundState(serial, pkg)
+      .then((result) => {
+        if (!current()) return;
+        if (isValidBgState(result)) {
+          bgState = result;
+          onBackgroundState?.(pkg, result);
+        } else {
+          bgError = true;
+        }
+      })
+      .catch(() => {
+        if (!current()) return;
+        bgError = true;
+      })
+      .finally(() => {
+        if (current()) bgLoading = false;
+      });
+  });
 
   // Reload safety whenever the selected package changes.
   $effect(() => {
@@ -223,6 +303,7 @@
 
   onDestroy(() => {
     ++safetyRequest;
+    ++bgRequest;
     ++apkToken;
     ++backupToken;
   });
@@ -355,6 +436,64 @@
     if (a.state === "disabled") return { text: "Disabled", off: true };
     if (a.state === "missing") return { text: "Not installed", off: true };
     return { text: "State unavailable", off: true };
+  }
+
+  function bgLevelLabel(level: BackgroundRestrictionLevel): string {
+    switch (level) {
+      case "default":
+        return "Default";
+      case "keep_asleep":
+        return "Kept asleep";
+      case "strict":
+        return "Strict block";
+      case "custom":
+        return "Custom";
+      case "unsupported":
+        return "Unsupported";
+      case "unknown":
+        return "Unknown";
+    }
+  }
+
+  const bgProtected = $derived(blocked || app?.package === "android" || app?.package === "system");
+  const bgUnsupported = $derived(bgState !== null && !bgState.supported);
+  const bgReady = $derived(!bgLoading && !bgError && bgState !== null && !bgUnsupported);
+  const bgRestrictDisabled = $derived(
+    busy || bgBusy || !stateKnown || safetyUnavailable || bgProtected || !bgReady || !onRestrict,
+  );
+  const bgResetDisabled = $derived(busy || bgBusy || !stateKnown || !bgReady || !onRestrict);
+  const bgCueText = $derived.by(() => {
+    const parts: string[] = [];
+    if (startsAtBoot === true) parts.push("Starts at boot");
+    if (recentBackground) parts.push(`Ran recently (${recentBackground.summary})`);
+    return parts.join(" · ");
+  });
+
+  async function requestBgMode(mode: BackgroundRestrictionMode) {
+    if (!app || !onRestrict || bgBusy || busy || !stateKnown) return;
+    if (mode !== "reset" && (bgRestrictDisabled || bgProtected)) return;
+    const targetApp = app;
+    const serial = session.serial;
+    const generation = session.generation;
+    const request = ++bgRequest;
+    bgBusy = true;
+    bgStatus = null;
+    try {
+      const r = await onRestrict(targetApp, mode);
+      if (app?.package !== targetApp.package || session.serial !== serial || session.generation !== generation) return;
+      if (!r) return;
+      if (isValidBgState(r.state)) {
+        bgState = r.state;
+        bgError = false;
+        onBackgroundState?.(targetApp.package, r.state);
+      }
+      bgStatus = {
+        ok: r.ok,
+        text: r.message || (r.ok ? "Updated background behavior." : "Couldn't update background behavior."),
+      };
+    } finally {
+      if (request === bgRequest || app?.package === targetApp.package) bgBusy = false;
+    }
   }
 
   function requestToggle(a: AppItem) {
@@ -523,6 +662,68 @@
             </div>
           {/each}
         </dl>
+
+        {#if onRestrict}
+          <section class="bg-box" aria-label="Background restriction">
+            <div class="bg-head">
+              <span class="reason-label">Background</span>
+              <span class="mono bg-state" class:warn={bgUnsupported || bgError}>
+                {#if bgLoading}
+                  Reading…
+                {:else if bgError}
+                  Unavailable
+                {:else if bgState}
+                  {bgLevelLabel(bgState.level)}
+                {/if}
+              </span>
+            </div>
+            {#if bgCueText}
+              <p class="bg-cues">{bgCueText}</p>
+            {/if}
+            {#if bgState?.note}
+              <p class="fine-note">{bgState.note}</p>
+            {/if}
+            <div class="sheet-actions">
+              <button
+                class="act-btn"
+                disabled={bgRestrictDisabled || bgState?.level === "keep_asleep"}
+                onclick={() => void requestBgMode("keep_asleep")}
+              >
+                Keep asleep{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+              <button
+                class="act-btn"
+                disabled={bgRestrictDisabled || bgState?.level === "strict"}
+                onclick={() => void requestBgMode("strict")}
+              >
+                Strict block{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+              <button
+                class="act-btn"
+                disabled={bgResetDisabled || bgState?.level === "default"}
+                onclick={() => void requestBgMode("reset")}
+              >
+                Wake up{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+            </div>
+            {#if bgProtected}
+              <p class="blocked-note">Protected app — Keep asleep and Strict block are disabled. Wake up can still reset defaults.</p>
+            {/if}
+            {#if bgStatus}
+              <p class="fine-note" class:bg-err={!bgStatus.ok} role="status">{bgStatus.text}</p>
+            {/if}
+            <Unfurl
+              label="What these restrictions do"
+              context={fmtLabel(app)}
+              open={bgHelpOpen}
+              onToggle={() => (bgHelpOpen = !bgHelpOpen)}
+            >
+              <p class="bg-help-copy"><strong>Keep asleep</strong> sets <code>RUN_ANY_IN_BACKGROUND</code> to <code>ignore</code> (Android 9+).</p>
+              <p class="bg-help-copy"><strong>Strict background block</strong> also sets <code>RUN_IN_BACKGROUND</code>, <code>WAKE_LOCK</code>, and <code>START_FOREGROUND</code> to <code>ignore</code>, then stops background processes with <code>am kill</code>.</p>
+              <p class="bg-help-copy"><strong>Wake up</strong> sets those ops back to <code>default</code>.</p>
+            </Unfurl>
+          </section>
+        {/if}
       {/if}
 
       <div class="tools">
@@ -810,6 +1011,10 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .tier-tag.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .tier-tag.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -960,6 +1165,42 @@
     font-weight: 700;
     text-decoration: underline;
     cursor: pointer;
+  }
+  .bg-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 13px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .bg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .bg-state {
+    font-size: 12px;
+    color: var(--text);
+  }
+  .bg-state.warn {
+    color: var(--amber);
+  }
+  .bg-cues {
+    margin: 0;
+    font-size: 11px;
+    color: var(--text-soft);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .bg-err {
+    color: var(--danger);
+  }
+  .bg-help-copy {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   @keyframes sheetUp {
     from {

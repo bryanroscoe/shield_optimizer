@@ -21,6 +21,9 @@
     CurrentLauncher,
     FireOsLauncherStatus,
     AppEntry,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionState,
+    RecentBackgroundApp,
     SnapshotFile,
     SnapshotApplyPlan,
     SnapshotSaveOutcome,
@@ -32,8 +35,19 @@
     ResourceSample,
     Safety,
     DeviceType,
+    NetworkCheckReport,
+    CrashDigest,
+    AppCrashSummary,
+    DisabledSystemUpdate,
+    ReclaimUpdatesResult,
   } from "$lib/types";
   import { deviceTypeLabel } from "$lib/types";
+  import {
+    formatUptime,
+    connectionLabel,
+    formatPingSummary,
+    formatBytesMb,
+  } from "../../../../shared/diagnostics";
   import { failureOutcome, homeAlreadyMatches, launcherSkipReason, splitRestoreFailures } from "$lib/snapshot-restore";
   import PackageOutcomeList from "$lib/components/PackageOutcomeList.svelte";
   import type { MemoryEntry } from "$lib/types";
@@ -228,6 +242,29 @@
 
   let trimBusy = $state(false);
   let trimMessage = $state("");
+  let trimMemBusy = $state(false);
+  let trimMemMessage = $state("");
+
+  let netCheck = $state<NetworkCheckReport | null>(null);
+  let netCheckLoading = $state(false);
+  let netCheckErr = $state<string | null>(null);
+  let netCheckRequest = 0;
+
+  let crashDigest = $state<CrashDigest | null>(null);
+  let crashLoading = $state(false);
+  let crashErr = $state<string | null>(null);
+  let crashActionBusy = $state<string | null>(null);
+  let crashActionMsg = $state("");
+  let crashRequest = 0;
+
+  let disabledUpdates = $state<DisabledSystemUpdate[]>([]);
+  let updatesLoaded = $state(false);
+  let updatesLoading = $state(false);
+  let updatesErr = $state<string | null>(null);
+  let updatesRequest = 0;
+  let reclaimBusy = $state(false);
+  let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
+  let reclaimErr = $state<string | null>(null);
 
   let launchers = $state<LauncherStatus[]>([]);
   // "Loaded" flags track load *attempts* — an empty result is a valid loaded
@@ -348,6 +385,27 @@
   /// Whether each of the three reads above landed, and when. An empty map
   /// beside an unavailable read means "we don't know", never "nothing".
   let appMeasures = $state<AppMeasurements>(idleMeasurements());
+  type ActivityFilter = "all" | "boot" | "background";
+  let appActivityFilter = $state<ActivityFilter>("all");
+  let bootPackages = $state<Set<string> | null>(null);
+  let bootReadError = $state(false);
+  let recentBgMap = $state<Record<string, RecentBackgroundApp>>({});
+  let recentBgReady = $state(false);
+  let recentBgError = $state(false);
+  let bgLevelMap = $state<Record<string, BackgroundRestrictionLevel>>({});
+
+  function handleBackgroundChanged(pkg: string, state: BackgroundRestrictionState | null) {
+    if (!state) return;
+    bgLevelMap = { ...bgLevelMap, [pkg]: state.level };
+  }
+
+  function matchesActivityFilter(pkg: string): boolean {
+    if (appActivityFilter === "boot") return bootPackages?.has(pkg) ?? false;
+    if (appActivityFilter === "background") {
+      return recentBgReady && Object.prototype.hasOwnProperty.call(recentBgMap, pkg);
+    }
+    return true;
+  }
 
   function appDetails(pkg: string): AppDetailInputs {
     return {
@@ -396,6 +454,7 @@
         const st = appStates[a.package];
         if (keptPackages.has(a.package) || st === "disabled" || st === "missing") return false;
       }
+      if (!matchesActivityFilter(a.package)) return false;
       return matchesSearch(a.name, a.package);
     }),
   );
@@ -403,6 +462,7 @@
     otherPackages.filter((o) => {
       if (packageStateFilter !== "all" && (o.enabled ? "enabled" : "disabled") !== packageStateFilter) return false;
       if (!showSystemOthers && o.system) return false;
+      if (!matchesActivityFilter(o.package)) return false;
       return matchesSearch(o.name ?? o.package, o.package);
     }),
   );
@@ -502,19 +562,189 @@
   }
 
   async function clearCaches() {
+    const context = capturePageContext();
     trimBusy = true;
     trimMessage = "";
     try {
-      const r = await api.trimCaches(serial);
-      trimMessage = r.ok ? "App caches cleared." : r.message.trim();
+      const r = await api.trimCaches(context.serial);
+      if (!pageContextIsCurrent(context)) return;
+      trimMessage = r.message.trim() || (r.ok ? "App caches cleared." : "Failed to clear caches.");
       if (r.ok) {
         refreshMeasurements();
         await loadHealth();
       }
     } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
       trimMessage = String(e);
     } finally {
       trimBusy = false;
+    }
+  }
+
+  async function trimMemory() {
+    const context = capturePageContext();
+    trimMemBusy = true;
+    trimMemMessage = "";
+    try {
+      const r = await api.trimMemory(context.serial);
+      if (!pageContextIsCurrent(context)) return;
+      trimMemMessage = r.message.trim();
+      if (r.ok) {
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      trimMemMessage = String(e);
+    } finally {
+      trimMemBusy = false;
+    }
+  }
+
+  async function runNetworkCheck() {
+    const context = capturePageContext();
+    const request = ++netCheckRequest;
+    netCheckLoading = true;
+    netCheckErr = null;
+    try {
+      const next = await api.networkCheck(context.serial);
+      if (!pageContextIsCurrent(context) || request !== netCheckRequest) return;
+      netCheck = next;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== netCheckRequest) return;
+      netCheckErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === netCheckRequest) {
+        netCheckLoading = false;
+      }
+    }
+  }
+
+  async function loadCrashDigest() {
+    const context = capturePageContext();
+    const request = ++crashRequest;
+    crashLoading = true;
+    crashErr = null;
+    crashActionMsg = "";
+    try {
+      const next = await api.crashDigest(context.serial);
+      if (!pageContextIsCurrent(context) || request !== crashRequest) return;
+      crashDigest = next;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== crashRequest) return;
+      crashErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === crashRequest) {
+        crashLoading = false;
+      }
+    }
+  }
+
+  async function forceStopCrasher(pkg: string) {
+    const context = capturePageContext();
+    crashActionBusy = pkg;
+    crashActionMsg = "";
+    try {
+      const r = await api.forceStop(context.serial, pkg);
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = r.message.trim() || (r.ok ? `Force-stopped ${pkg}.` : `Couldn't force-stop ${pkg}.`);
+      if (r.ok) {
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        crashActionBusy = null;
+      }
+    }
+  }
+
+  async function clearCrasherData(app: AppCrashSummary) {
+    // Defense-in-depth: UI only renders Clear Data for confirmed non-system,
+    // non-protected apps, and refuses again before confirming.
+    if (app.system || app.protected || !app.can_clear_data) return;
+    const context = capturePageContext();
+    const ok = await confirmAction(
+      `Clear app data for ${app.package}?\n\nThis permanently erases logins, settings, and downloaded files for this app. It cannot be undone (the app stays installed).`,
+    );
+    if (!ok || !pageContextIsCurrent(context)) return;
+    crashActionBusy = app.package;
+    crashActionMsg = "";
+    try {
+      const r = await api.clearAppData(context.serial, app.package);
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = r.message.trim();
+      if (r.ok) {
+        refreshMeasurements();
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        crashActionBusy = null;
+      }
+    }
+  }
+
+  async function scanDisabledUpdates(preserveReclaim = false) {
+    const context = capturePageContext();
+    const request = ++updatesRequest;
+    updatesLoading = true;
+    updatesErr = null;
+    if (!preserveReclaim) {
+      reclaimResult = null;
+      reclaimErr = null;
+    }
+    try {
+      const list = await api.listDisabledSystemUpdates(context.serial);
+      if (!pageContextIsCurrent(context) || request !== updatesRequest) return;
+      disabledUpdates = list;
+      updatesLoaded = true;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== updatesRequest) return;
+      updatesErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === updatesRequest) {
+        updatesLoading = false;
+      }
+    }
+  }
+
+  async function reclaimUpdates() {
+    if (disabledUpdates.length === 0) return;
+    const context = capturePageContext();
+    const packages = disabledUpdates.map((u) => u.package);
+    const count = packages.length;
+    const ok = await confirmAction(
+      `Reclaim downloaded updates for ${count} disabled preinstalled app(s)?\n\n` +
+        `Warning: downgrading an updated system app back to its factory version permanently deletes its saved app data (logins, settings, and downloads) and cannot be undone by re-enabling it.\n\n` +
+        `Requires Android 10+. Runs pm uninstall-system-updates and immediately re-disables each app for user 0 so none come back enabled; Protected apps are excluded.`,
+    );
+    if (!ok || !pageContextIsCurrent(context)) return;
+    reclaimBusy = true;
+    reclaimErr = null;
+    reclaimResult = null;
+    try {
+      const r = await api.reclaimDisabledSystemUpdates(context.serial, packages);
+      if (!pageContextIsCurrent(context)) return;
+      reclaimResult = r;
+      if (r.reclaimed_count > 0 || r.ok) {
+        const reclaimedSet = new Set(r.packages.filter((p) => p.ok).map((p) => p.package));
+        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
+        await scanDisabledUpdates(true);
+        refreshMeasurements();
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      reclaimErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        reclaimBusy = false;
+      }
     }
   }
 
@@ -821,6 +1051,12 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     if (appMutationInFlight) appActionBusy = null;
     appActionMessage = "";
@@ -884,16 +1120,40 @@
     const context = capturePageContext();
     const request = ++enrichmentRequest;
     appMeasures = loadingMeasurements();
-    const [mem, usage, storage] = await Promise.allSettled([
+    const [mem, usage, storage, boot, recent] = await Promise.allSettled([
       api.appMemoryMap(context.serial),
       api.appUsageMap(context.serial),
       api.appStorageMap(context.serial),
+      api.bootPackages(context.serial),
+      api.recentBackgroundPackages(context.serial),
     ]);
     if (!pageContextIsCurrent(context) || request !== enrichmentRequest) return;
     const at = Date.now();
     appMemory = mem.status === "fulfilled" ? mem.value : {};
     appUsage = usage.status === "fulfilled" ? usage.value : {};
     appStorage = storage.status === "fulfilled" ? storage.value : {};
+    if (boot.status === "fulfilled" && Array.isArray(boot.value)) {
+      bootPackages = new Set(boot.value.filter((p): p is string => typeof p === "string"));
+      bootReadError = false;
+    } else {
+      bootPackages = null;
+      bootReadError = true;
+    }
+    if (recent.status === "fulfilled" && Array.isArray(recent.value)) {
+      const next: Record<string, RecentBackgroundApp> = {};
+      for (const item of recent.value) {
+        if (item && typeof item.package === "string" && typeof item.summary === "string") {
+          next[item.package] = item;
+        }
+      }
+      recentBgMap = next;
+      recentBgReady = true;
+      recentBgError = false;
+    } else {
+      recentBgMap = {};
+      recentBgReady = false;
+      recentBgError = true;
+    }
     appMeasures = {
       memory: settled(mem, at),
       usage: settled(usage, at),
@@ -1359,6 +1619,7 @@
   function openInAppList(pkg: string) {
     appSearch = pkg;
     packageStateFilter = "all";
+    appActivityFilter = "all";
     hideNotInstalled = false;
     hideDecided = false;
     showSystemOthers = true;
@@ -2323,6 +2584,12 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     appsLoaded = false;
     appsLoading = false;
@@ -2373,13 +2640,34 @@
     homePickerMessage = ""; homePickerOk = false; stockConfirmOpen = false; stockHoldsHomeFor = null;
     appStatesResync++; appStatesResyncing = false; statesUnreadAfterRun = false; othersStaleAfterRun = false; optimizeRunActive = false;
     apps = []; appsLoaded = false; appsErr = null; appStates = {}; packageSafety = {}; appActionBusy = null; appActionMessage = ""; appActionError = null; appActionWarning = null;
-    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; hideNotInstalled = true; showSystemOthers = false;
+    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; appActivityFilter = "all"; bootPackages = null; bootReadError = false; recentBgMap = {}; recentBgReady = false; recentBgError = false; bgLevelMap = {}; hideNotInstalled = true; showSystemOthers = false;
     clonePkg = null; cloneTargets = [];
     snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewPath = null; previewErr = null; saveResult = "";
     snapshotDeletePath = null; snapshotDeleteMsg = ""; snapshotDeleteErr = null;
     headerActionMsg = ""; recoveryResult = null; recoveryErr = null; screenshot = null;
     renaming = false; renameValue = "";
     trimMessage = "";
+    trimBusy = false;
+    trimMemBusy = false;
+    trimMemMessage = "";
+    netCheckRequest++;
+    netCheck = null;
+    netCheckLoading = false;
+    netCheckErr = null;
+    crashRequest++;
+    crashDigest = null;
+    crashLoading = false;
+    crashErr = null;
+    crashActionBusy = null;
+    crashActionMsg = "";
+    updatesRequest++;
+    disabledUpdates = [];
+    updatesLoaded = false;
+    updatesLoading = false;
+    updatesErr = null;
+    reclaimBusy = false;
+    reclaimResult = null;
+    reclaimErr = null;
     applyResult = null; applyErr = null;
   }
 
@@ -2734,8 +3022,14 @@
               </div>
             {/if}
             <div class="stat-foot mono">
-              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}</span>
-              {#if ramPct != null}<span>{100 - ramPct}% free</span>{/if}
+              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null} · {100 - ramPct}% free{/if}</span>
+              <button
+                class="small-action subtle"
+                onclick={trimMemory}
+                disabled={trimMemBusy}
+                data-tip="Asks background non-system apps to trim memory without closing the foreground app"
+                data-tip-align="end"
+              >{trimMemBusy ? "Trimming…" : "Trim RAM"}</button>
             </div>
           </div>
 
@@ -2861,6 +3155,12 @@
             </div>
           </div>
         </div>
+        {#if trimMemMessage || trimMessage}
+          <div class="diag-feedback mono small" role="status">
+            {#if trimMemMessage}<span>{trimMemMessage}</span>{/if}
+            {#if trimMessage}<span>{trimMessage}</span>{/if}
+          </div>
+        {/if}
         {/if}
       </div>
 
@@ -2870,7 +3170,6 @@
           <div class="card">
             <h2><Icon name="speed" size={20} /> Network · per interface</h2>
             {#if resourceErr}<p class="error">Resource sample: {resourceErr}</p>{/if}
-            {#if trimMessage}<p class="muted small mono trim-note">{trimMessage}</p>{/if}
             <!-- Every interface as its own row, as the board has it. -->
             {#if resource?.interfaces.length}
               <table class="net-table">
@@ -3024,6 +3323,207 @@
             <p class="muted small">{appActionMessage}</p>
           {/if}
         {/if}
+        </div>
+      </div>
+
+      <div class="diag-cards">
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="speed" size={20} /> Why is it buffering?</h2>
+            <button onclick={runNetworkCheck} disabled={netCheckLoading}>
+              {netCheckLoading ? "Checking…" : netCheck ? "Run again" : "Run check"}
+            </button>
+          </div>
+          <HelpDetails label="How the network check works">
+            <p class="muted small">
+              Runs one read-only probe batch over ADB: Wi-Fi link stats, default route,
+              5x ping to your router and 1.1.1.1, a DNS lookup, and Private DNS settings.
+              Pinpoints one primary bottleneck without leaving anything running on the TV.
+            </p>
+          </HelpDetails>
+          {#if netCheckErr}
+            <p class="error">{netCheckErr}</p>
+          {:else if netCheck}
+            <div class="diag-verdict diag-verdict--{netCheck.verdict.severity}" role="status">
+              <span class="diag-verdict-icon" aria-hidden="true">
+                <Icon
+                  name={netCheck.verdict.severity === "ok" ? "check_circle" : netCheck.verdict.severity === "unknown" ? "info" : "warning"}
+                  size={20}
+                />
+              </span>
+              <div class="diag-verdict-body">
+                <strong>{netCheck.verdict.headline}</strong>
+                <p class="small">{netCheck.verdict.detail}</p>
+              </div>
+            </div>
+            <dl class="diag-metrics mono small">
+              <div class="diag-metric">
+                <dt>Connection</dt>
+                <dd>{connectionLabel(netCheck.connection, netCheck.interface)}</dd>
+              </div>
+              {#if netCheck.wifi}
+                <div class="diag-metric">
+                  <dt>Wi-Fi link</dt>
+                  <dd>
+                    {netCheck.wifi.rssi_dbm} dBm{#if netCheck.wifi.link_speed_mbps != null} · {netCheck.wifi.link_speed_mbps} Mbps{/if}{#if netCheck.wifi.band} · {netCheck.wifi.band}{/if}
+                  </dd>
+                </div>
+              {/if}
+              <div class="diag-metric">
+                <dt>Router{netCheck.gateway_ip ? ` (${netCheck.gateway_ip})` : ""}</dt>
+                <dd>{formatPingSummary(netCheck.gateway_ping)}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>Internet (1.1.1.1)</dt>
+                <dd>{formatPingSummary(netCheck.internet_ping)}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>DNS ({netCheck.dns.host})</dt>
+                <dd>{netCheck.dns.resolved ? `Resolved${netCheck.dns.resolved_ip ? ` (${netCheck.dns.resolved_ip})` : ""}` : (netCheck.dns.error ?? "Failed")}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>Private DNS</dt>
+                <dd>{netCheck.private_dns_mode ?? "default"}{netCheck.private_dns_specifier ? ` (${netCheck.private_dns_specifier})` : ""}</dd>
+              </div>
+            </dl>
+          {/if}
+        </div>
+
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="bug_report" size={20} /> Crashes &amp; freezes</h2>
+            <button onclick={loadCrashDigest} disabled={crashLoading}>
+              {crashLoading ? "Scanning…" : crashDigest ? "Rescan" : "Scan crashes"}
+            </button>
+          </div>
+          <HelpDetails label="About crashes, freezes, and Clear Data">
+            <p class="muted small">
+              Summarizes Android dropbox crash and ANR (freeze) records alongside TV uptime.
+              Force Stop closes a misbehaving app right now; Clear Data is shown only for
+              confirmed non-system, non-protected apps and asks for confirmation before erasing
+              app logins and cache.
+            </p>
+          </HelpDetails>
+          {#if crashErr}
+            <p class="error">{crashErr}</p>
+          {:else if crashDigest}
+            <div class="diag-uptime-row small">
+              <span>
+                Uptime: <strong class="mono">{formatUptime(crashDigest.uptime_seconds)}</strong>
+              </span>
+              {#if crashDigest.oldest_dropbox_date}
+                <span class="muted">Records since <span class="mono">{crashDigest.oldest_dropbox_date}</span></span>
+              {/if}
+            </div>
+            {#if crashDigest.uptime_long}
+              <div class="diag-verdict diag-verdict--warn" role="status">
+                <span class="diag-verdict-icon" aria-hidden="true"><Icon name="info" size={18} /></span>
+                <div class="diag-verdict-body small">
+                  This TV has been running for {crashDigest.uptime_days ?? 14}+ days without a restart. A quick reboot from the header often clears lingering sluggishness or freezes.
+                </div>
+              </div>
+            {/if}
+            {#if !crashDigest.dropbox_available}
+              <p class="muted small">Dropbox crash history is unavailable on this TV (restricted permission or disabled service).</p>
+            {:else if crashDigest.apps.length === 0}
+              <p class="muted small">No recent app crashes or freezes recorded.</p>
+            {:else}
+              <div class="diag-crash-list">
+                {#each crashDigest.apps as app (app.package)}
+                  <div class="diag-crash-row">
+                    <div class="diag-crash-info">
+                      <span class="mono diag-pkg"><BreakableId text={app.package} /></span>
+                      <span class="muted small diag-counts">
+                        {app.crashes} crash{app.crashes === 1 ? "" : "es"} · {app.anrs} freeze{app.anrs === 1 ? "" : "s"}
+                        {#if app.system} · system{/if}
+                        {#if app.protected} · protected{/if}
+                        {#if app.last_seen} · <span class="mono">{app.last_seen}</span>{/if}
+                      </span>
+                    </div>
+                    <div class="diag-crash-actions">
+                      <button
+                        class="small-action"
+                        onclick={() => forceStopCrasher(app.package)}
+                        disabled={crashActionBusy !== null}
+                      >{crashActionBusy === app.package ? "Working…" : "Force Stop"}</button>
+                      {#if app.can_clear_data && !app.system && !app.protected}
+                        <button
+                          class="small-action danger"
+                          onclick={() => clearCrasherData(app)}
+                          disabled={crashActionBusy !== null}
+                        >Clear Data</button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if crashActionMsg}
+              <p class="muted small mono diag-status" role="status">{crashActionMsg}</p>
+            {/if}
+          {/if}
+        </div>
+
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="storage" size={20} /> Reclaim disabled app updates</h2>
+            <div class="diag-header-actions">
+              <button onclick={() => scanDisabledUpdates()} disabled={updatesLoading || reclaimBusy}>
+                {updatesLoading ? "Scanning…" : updatesLoaded ? "Rescan" : "Scan updates"}
+              </button>
+              {#if disabledUpdates.length > 0}
+                <button class="danger-button small-action" onclick={reclaimUpdates} disabled={reclaimBusy || updatesLoading}>
+                  {reclaimBusy ? "Reclaiming…" : `Reclaim (${disabledUpdates.length})`}
+                </button>
+              {/if}
+            </div>
+          </div>
+          <HelpDetails label="How reclaiming disabled updates works">
+            <p class="muted small">
+              Preinstalled apps disabled after updating can keep a large Play Store APK under
+              <code>/data/app/</code>. Reclaiming (Android 10+ only) downgrades each app back to its
+              factory version with <code>pm uninstall-system-updates</code> — which permanently deletes
+              its saved data (logins, settings, and downloads) — and immediately re-disables it for
+              user 0. Protected packages are never touched.
+            </p>
+          </HelpDetails>
+          {#if updatesErr}
+            <p class="error">{updatesErr}</p>
+          {:else if reclaimErr}
+            <p class="error">{reclaimErr}</p>
+          {/if}
+          {#if reclaimResult}
+            <p class="small mono diag-status" role="status">{reclaimResult.message}</p>
+            {#if reclaimResult.packages.length > 0}
+              <ul class="diag-outcome-list small">
+                {#each reclaimResult.packages as outcome (outcome.package)}
+                  <li class:error-text={!outcome.ok}>
+                    <span class="mono"><BreakableId text={outcome.package} /></span> — {outcome.message}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+          {#if updatesLoaded && disabledUpdates.length === 0 && !updatesErr}
+            <p class="muted small">No disabled preinstalled apps are carrying updates on /data.</p>
+          {:else if disabledUpdates.length > 0}
+            <div class="diag-crash-list">
+              {#each disabledUpdates as item (item.package)}
+                <div class="diag-crash-row">
+                  <div class="diag-crash-info">
+                    <span>
+                      <strong>{item.name ?? item.package}</strong>
+                      {#if item.name}
+                        <span class="muted small mono"> (<BreakableId text={item.package} />)</span>
+                      {/if}
+                    </span>
+                    <span class="muted small mono diag-path"><BreakableId text={item.apk_path} /></span>
+                  </div>
+                  <span class="mono small diag-size">{formatBytesMb(item.app_bytes)}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       </div>
 
@@ -3623,6 +4123,14 @@
             <option value="disabled">Disabled only</option>
           </select>
         </label>
+        <label class="app-state-filter">
+          Activity
+          <select aria-label="Background activity" bind:value={appActivityFilter}>
+            <option value="all">All activity</option>
+            <option value="boot">Starts at boot</option>
+            <option value="background">Ran in background</option>
+          </select>
+        </label>
         <label class="inline-check">
           <input type="checkbox" bind:checked={hideNotInstalled} />
           Hide not installed
@@ -3637,6 +4145,11 @@
         </label>
         <RemovalHelp />
       </div>
+      {#if appActivityFilter === "boot" && bootReadError}
+        <p class="muted small">Couldn't read boot receivers from this TV, so "Starts at boot" is unavailable.</p>
+      {:else if appActivityFilter === "background" && recentBgError}
+        <p class="muted small">Couldn't read recent background process stats from this TV.</p>
+      {/if}
       {#if appsErr}
         <div class="error">{appsErr}</div>
       {/if}
@@ -3714,6 +4227,10 @@
                 onToggleDetail={() =>
                   (expandedSafety = expandedSafety === a.package ? null : a.package)}
                 details={appDetails(a.package)}
+                startsAtBoot={bootPackages?.has(a.package) ?? false}
+                recentBackground={recentBgMap[a.package] ?? null}
+                backgroundLevel={bgLevelMap[a.package] ?? null}
+                onBackgroundChanged={handleBackgroundChanged}
               >
                 {#snippet actions()}
                 <td class="rec-cell controls-start">
@@ -3942,6 +4459,10 @@
                     onToggleDetail={() =>
                       (expandedSafety = expandedSafety === o.package ? null : o.package)}
                     details={appDetails(o.package)}
+                    startsAtBoot={bootPackages?.has(o.package) ?? false}
+                    recentBackground={recentBgMap[o.package] ?? null}
+                    backgroundLevel={bgLevelMap[o.package] ?? null}
+                    onBackgroundChanged={handleBackgroundChanged}
                   >
                     {#snippet actions()}
                     <td class="rec-cell controls-start">
@@ -4305,6 +4826,7 @@
         {serial}
         deviceType={device.device_type}
         {appUsage}
+        usageStatus={appMeasures.usage.status}
         {appDetails}
         {keptPackages}
         resetToken={optimizeResetToken}
@@ -4642,10 +5164,155 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 0.6rem;
     margin-top: auto;
     font-size: 0.72rem;
     color: var(--fg-muted);
+  }
+  .diag-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-top: 0.6rem;
+    color: var(--fg-secondary);
+  }
+  .diag-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+    gap: 1.25rem;
+    align-items: start;
+  }
+  .diag-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .diag-card h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+  }
+  .diag-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .diag-verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-surface-2);
+  }
+  .diag-verdict-icon {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 0.08rem;
+  }
+  .diag-verdict-body {
+    min-width: 0;
+  }
+  .diag-verdict-body p {
+    margin: 0.2rem 0 0;
+  }
+  .diag-verdict--ok {
+    border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+    color: var(--fg-primary);
+  }
+  .diag-verdict--ok .diag-verdict-icon {
+    color: var(--ok);
+  }
+  .diag-verdict--warn {
+    border-color: var(--warn-border);
+    background: var(--warn-surface);
+  }
+  .diag-verdict--warn .diag-verdict-icon {
+    color: var(--warn);
+  }
+  .diag-verdict--problem {
+    border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  .diag-verdict--problem .diag-verdict-icon {
+    color: var(--danger-text);
+  }
+  .diag-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem 0.9rem;
+    margin: 0;
+  }
+  .diag-metric {
+    min-width: 0;
+  }
+  .diag-metric dt {
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .diag-metric dd {
+    margin: 0.15rem 0 0;
+    overflow-wrap: anywhere;
+  }
+  .diag-uptime-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1rem;
+    align-items: baseline;
+  }
+  .diag-crash-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .diag-crash-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-2);
+  }
+  .diag-crash-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    flex: 1 1 13rem;
+  }
+  .diag-pkg,
+  .diag-path {
+    overflow-wrap: anywhere;
+  }
+  .diag-crash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .diag-size {
+    white-space: nowrap;
+    color: var(--fg-secondary);
+  }
+  .diag-status {
+    margin: 0;
+  }
+  .diag-outcome-list {
+    margin: 0;
+    padding-left: 1.2rem;
+  }
+  .error-text {
+    color: var(--danger-text);
   }
   .net-table {
     width: 100%;
@@ -5284,7 +5951,7 @@
     letter-spacing: 0.04em;
   }
   .tag.installed { background: var(--ok-surface); color: var(--ok); }
-  .tag.review { background: var(--warn-surface-2); color: var(--warn); }
+  .tag.review { background: var(--bg-button); border: 1px solid var(--border); color: var(--fg-muted); }
   .tag.stock { background: var(--bg-muted); color: var(--accent); }
   .tag.missing { background: var(--bg-muted); color: var(--fg-faint); }
   .tag.disabled { background: var(--warn-surface-2); color: var(--warn); }
@@ -5583,11 +6250,11 @@
   .small-action.recommended.danger:hover:not(:disabled) {
     background: var(--danger-border);
   }
-  /* Review (remove-if-unused): optional, not a default — outlined in the warn
-     color so it reads as "consider this", lighter than a recommended action. */
+  /* Review (remove-if-unused): optional, not a default — calm neutral border
+     for safe apps so amber warns stay reserved for actual trade-offs. */
   .small-action.review-action {
-    border-color: var(--warn);
-    color: var(--warn);
+    border-color: var(--fg-muted);
+    color: var(--fg-primary);
   }
   .small-action.review-action.danger {
     border-color: var(--danger-strong);

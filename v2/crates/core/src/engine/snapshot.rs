@@ -506,6 +506,7 @@ mod tests {
             name: pkg.into(),
             method: super::super::types::ActionMethod::Disable,
             risk,
+            category: super::super::types::AppCategory::default(),
             optimize_description: String::new(),
             restore_description: String::new(),
             default_optimize: false,

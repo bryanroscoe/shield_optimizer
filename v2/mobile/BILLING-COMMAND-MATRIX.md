@@ -39,9 +39,13 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `list_devices` | Free | `../crates/core/src/commands/devices.rs` | `src/lib/session.svelte.ts` |
 | `device_profile` | Free | `../crates/core/src/commands/devices.rs` | No direct API caller |
 | `rename_device` | Free | `../crates/core/src/commands/devices.rs` | `src/screens/Devices.svelte` |
+| `device_mac_address` | Free | `../crates/core/src/commands/mac_address.rs` | `src/lib/session.svelte.ts` |
+| `wake_device` | Free | `../crates/core/src/commands/wake.rs` | `src/lib/session.svelte.ts` |
 | `health_report` | Free | `../crates/core/src/commands/health.rs` | `src/lib/session.svelte.ts` |
 | `media_report` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |
 | `resource_sample` | Free | `../crates/core/src/commands/health.rs` | `src/screens/Diagnostics.svelte` |
+| `network_check` | Free | `../crates/core/src/commands/health.rs` | `src/components/DiagnosticReports.svelte` |
+| `crash_digest` | Free | `../crates/core/src/commands/health.rs` | `src/components/DiagnosticReports.svelte` |
 | `app_list_for_device` | Free | `../crates/core/src/commands/health.rs` | `src/lib/session.svelte.ts`, `src/screens/Apps.svelte`, `src/screens/Diagnostics.svelte`, `src/screens/Tweaks.svelte` |
 | `report_all` | Free | `../crates/core/src/commands/health.rs` | No direct API caller |
 | `list_launchers` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
@@ -55,7 +59,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `fire_os_launcher_status` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte` |
 | `enable_fire_os_launcher` | LauncherTakeover | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
 | `disable_fire_os_launcher` | Free | `../crates/core/src/commands/launcher.rs` | `src/screens/Launcher.svelte` |
-| `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
+| `force_stop` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/components/DiagnosticReports.svelte`, `src/screens/Apps.svelte` |
+| `clear_app_data` | Free | `../crates/core/src/commands/apps.rs` | `src/components/DiagnosticReports.svelte` |
 | `take_screenshot` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Dashboard.svelte` |
 | `capture_screen_frame` | Free | `../crates/core/src/commands/screenshot.rs` | `src/screens/Remote.svelte` |
 | `package_states` | Free | `../crates/core/src/commands/apps.rs` | `src/lib/session.svelte.ts`, `src/screens/Apps.svelte`, `src/screens/Tweaks.svelte` |
@@ -65,10 +70,13 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `app_memory_map` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
 | `app_storage_map` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
 | `app_apk_size` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppDetailSheet.svelte` |
-| `app_usage_map` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
+| `app_usage_map` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |
 | `safety_info` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Diagnostics.svelte`, `src/screens/Optimize.svelte`, `src/components/AppDetailSheet.svelte` |
 | `process_safety_info` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
-| `trim_caches` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte` |
+| `trim_caches` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
+| `trim_memory` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
+| `list_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
+| `reclaim_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
 | `disable_package` | conditional: 1 free disable for Safe non-launcher catalog apps when configured; otherwise CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `enable_package` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `uninstall_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |
@@ -77,6 +85,10 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `app_permission_state` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Tweaks.svelte` |
 | `set_app_op` | AppPermissionWrite | `../crates/core/src/commands/apps.rs` | No direct API caller |
 | `get_app_op` | Free | `../crates/core/src/commands/apps.rs` | No direct API caller |
+| `app_background_state` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppDetailSheet.svelte` |
+| `set_app_background_restriction` | AppPermissionWrite | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte` |
+| `boot_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |
+| `recent_background_packages` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Apps.svelte` |
 | `open_play_store` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte` |
 | `remote_open` | Free | `../crates/core/src/commands/input.rs` | No mobile API wrapper or direct caller |
 | `remote_close` | Free | `../crates/core/src/commands/input.rs` | No mobile API wrapper or direct caller |
@@ -97,6 +109,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `set_display_scaling` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `get_private_dns` | Free | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `set_private_dns` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
+| `set_performance_tuning` | TweaksWrite | `../crates/core/src/commands/tuning.rs` | `src/screens/Tweaks.svelte` |
 | `delete_snapshot` | Snapshot | `../crates/core/src/commands/snapshot.rs` | `src/screens/Snapshots.svelte` |
 | `snapshot_dir_path` | Snapshot | `../crates/core/src/commands/snapshot.rs` | No direct API caller |
 | `list_snapshots` | Snapshot | `../crates/core/src/commands/snapshot.rs` | `src/screens/Snapshots.svelte` |
@@ -120,6 +133,21 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `inspect_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
 | `install_imported_apks` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
 | `install_verified_launcher_apk` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Launcher.svelte` |
+| `remote2_discover` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_list_saved` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_pair_start` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_pair_finish` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_pair_cancel` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/RemoteSetup.svelte` |
+| `remote2_connect` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_disconnect` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_status` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_send_key` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_send_text` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_launch_app` | Free | `src-tauri/src/remote2_commands.rs` | `src/screens/Remote.svelte` |
+| `remote2_rename` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_forget` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_verify_adb_link` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
+| `remote2_take_launch_target` | Free | `src-tauri/src/remote2_commands.rs` | `src/App.svelte` |
 | `plugin:opener|open_url` | Free | `src/lib/api.ts (scoped opener plugin)` | `src/components/AppReportSheet.svelte`, `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/screens/Catalog.svelte`, `src/screens/Launcher.svelte`, `src/screens/More.svelte`, `src/screens/Optimize.svelte`, `src/screens/Sideload.svelte` |
 
 ## UI and recovery findings

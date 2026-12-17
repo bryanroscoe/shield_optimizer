@@ -67,4 +67,47 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "health-diagnostics-and-maintenance",
+    async run(ctx) {
+      await ctx.reset(shieldScenario());
+      await ctx.openDevice(SHIELD.key, "health");
+      const page = ctx.page;
+
+      // Wait for initial health cards to finish loading.
+      await page.getByRole("button", { name: "Trim RAM" }).waitFor();
+
+      // 1. Non-destructive RAM trim
+      await page.getByRole("button", { name: "Trim RAM" }).click();
+      const feedback = page.locator(".diag-feedback");
+      await feedback.waitFor();
+      await ctx.waitFor(
+        async () => /Trimmed \d+ background process\(es\).*MemAvailable/i.test(await feedback.innerText()),
+        { message: "RAM trim feedback landed" },
+      );
+
+      // 2. Cache trim + fstrim
+      await page.getByRole("button", { name: "Clear caches" }).click();
+      await ctx.waitFor(
+        async () => /App caches cleared.*fstrim completed/i.test(await feedback.innerText()),
+        { message: "Clear caches + fstrim feedback landed" },
+      );
+
+      // 3. Why is it buffering? network check
+      await page.getByRole("button", { name: "Run check" }).click();
+      await page.getByText("TV network path looks healthy", { exact: false }).waitFor();
+      await page.getByText("192.0.2.254", { exact: false }).first().waitFor();
+
+      // 4. Crashes & freezes digest
+      await page.getByRole("button", { name: "Scan crashes" }).click();
+      await page.getByText("Uptime:", { exact: false }).first().waitFor();
+      await page.getByText("No recent app crashes or freezes recorded.", { exact: false }).waitFor();
+
+      // 5. Reclaim disabled app updates scan
+      await page.getByRole("button", { name: "Scan updates" }).click();
+      await page.getByText("No disabled preinstalled apps are carrying updates on /data.", { exact: false }).waitFor();
+
+      await ctx.step("health diagnostics and maintenance");
+    },
+  },
 ];

@@ -11,6 +11,7 @@
     error,
     pins,
     message,
+    remoteOnly = false,
     onOpen,
     onPin,
     onRefresh,
@@ -21,6 +22,7 @@
     error: string;
     pins: string[];
     message: string;
+    remoteOnly?: boolean;
     onOpen: (pkg: string) => void;
     onPin: (pkg: string) => void;
     onRefresh: () => void;
@@ -47,9 +49,30 @@
       <h3 id="{id}-title">Apps on this TV</h3>
       <span class="pin-count">{pins.length} of {MAX_PINS} pinned</span>
     </div>
-    <input class="apps-search" type="search" placeholder="Search apps" aria-label="Search apps" bind:value={query} />
+    {#if !remoteOnly}
+      <input class="apps-search" type="search" placeholder="Search apps" aria-label="Search apps" bind:value={query} />
+    {/if}
     <div class="apps-scroll">
-      {#if loading && !apps}
+      {#if remoteOnly}
+        <p class="apps-note">Connect with ADB to browse the TV's apps.</p>
+        {#if pins.length > 0}
+          <ul class="apps-list">
+            {#each pins as pkg (pkg)}
+              <li class="app-item" data-app={pkg}>
+                <button class="app-open" onclick={() => onOpen(pkg)} aria-label={`Open ${pkg}`}>
+                  <span class="app-name">{pkg}</span>
+                </button>
+                <button
+                  class="app-pin pinned"
+                  onclick={() => onPin(pkg)}
+                  aria-pressed={true}
+                  aria-label={`Unpin ${pkg}`}
+                >Unpin</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {:else if loading && !apps}
         <p class="apps-note" role="status">Reading the TV's apps…</p>
       {:else if error}
         <p class="apps-error" role="alert">Couldn't list the TV's apps. {error}</p>

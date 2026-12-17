@@ -25,6 +25,7 @@
     onDeviceCount,
     otherItems,
     validatedStates,
+    type ActivityFilter,
     type AppItem,
     type AppMenuItem,
     type ListFilters,
@@ -32,7 +33,19 @@
   } from "../lib/appsList";
   import packageMetadata from "../../package.json";
   import { router, type Screen } from "../lib/router.svelte";
-  import type { AppEntry, AppStorage, AppUsage, DeviceType, OtherPackage, Safety } from "../lib/types";
+  import type {
+    AppEntry,
+    AppStorage,
+    AppUsage,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionMode,
+    BackgroundRestrictionResult,
+    BackgroundRestrictionState,
+    DeviceType,
+    OtherPackage,
+    RecentBackgroundApp,
+    Safety,
+  } from "../lib/types";
   import BottomTabs from "../components/BottomTabs.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import AppDetailSheet from "../components/AppDetailSheet.svelte";
@@ -56,6 +69,7 @@
   let debouncedQuery = $state("");
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeFilter = $state<StatusFilter>("all");
+  let activityFilter = $state<ActivityFilter>("all");
   let showSystemApps = $state(false);
   // Desktop's default: a catalogue entry this TV doesn't have is noise until
   // the user asks for it.
@@ -100,6 +114,12 @@
   let memoryMap = $state<Record<string, number>>({});
   let usageMap = $state<Record<string, AppUsage>>({});
   let storageMap = $state<Record<string, AppStorage>>({});
+  let bootPackages = $state<ReadonlySet<string> | null>(null);
+  let bootError = $state(false);
+  let recentBgMap = $state<Record<string, RecentBackgroundApp>>({});
+  let recentBgPackages = $state<ReadonlySet<string> | null>(null);
+  let recentBgError = $state(false);
+  let bgLevelMap = $state<Record<string, BackgroundRestrictionLevel>>({});
   let measures = $state<AppMeasurements>(idleMeasurements());
   /// Verdicts the detail sheet resolved, so a report carries what was shown.
   let sheetVerdicts = $state<Record<string, Safety | null>>({});
@@ -356,6 +376,51 @@
     } catch (e) {
       settle("storage", { status: "unavailable", at: Date.now(), reason: String(e) });
     }
+    try {
+      const boot = await api.bootPackages(identity.serial);
+      if (current()) {
+        if (Array.isArray(boot)) {
+          bootPackages = new Set(boot.filter((p): p is string => typeof p === "string"));
+          bootError = false;
+        } else {
+          bootPackages = null;
+          bootError = true;
+        }
+      }
+    } catch {
+      if (current()) {
+        bootPackages = null;
+        bootError = true;
+      }
+    }
+    try {
+      const recent = await api.recentBackgroundPackages(identity.serial);
+      if (current()) {
+        if (Array.isArray(recent)) {
+          const map: Record<string, RecentBackgroundApp> = {};
+          const set = new Set<string>();
+          for (const item of recent) {
+            if (item && typeof item.package === "string" && typeof item.summary === "string") {
+              map[item.package] = item;
+              set.add(item.package);
+            }
+          }
+          recentBgMap = map;
+          recentBgPackages = set;
+          recentBgError = false;
+        } else {
+          recentBgMap = {};
+          recentBgPackages = null;
+          recentBgError = true;
+        }
+      }
+    } catch {
+      if (current()) {
+        recentBgMap = {};
+        recentBgPackages = null;
+        recentBgError = true;
+      }
+    }
   }
 
   function remeasure() {
@@ -382,6 +447,13 @@
       memoryMap = {};
       usageMap = {};
       storageMap = {};
+      bootPackages = null;
+      bootError = false;
+      recentBgMap = {};
+      recentBgPackages = null;
+      recentBgError = false;
+      bgLevelMap = {};
+      activityFilter = "all";
       measures = idleMeasurements();
       sheetVerdicts = {};
       catalogSafety = {};
@@ -416,6 +488,9 @@
     status: activeFilter,
     showSystem: showSystemApps,
     hideNotInstalled,
+    activity: activityFilter,
+    bootPackages,
+    recentBackgroundPackages: recentBgPackages,
   });
   const visibleCatalog = $derived(filterCatalog(catalogRows, filters));
   const visibleOthers = $derived(filterOthers(otherRows, filters));
@@ -576,6 +651,48 @@
     } catch (e) {
       if (!actionCurrent(request, identity)) return;
       showToast(String(e), "error");
+    } finally {
+      if (request === actionRequest) busyAction = "";
+    }
+  }
+
+  async function handleRestrict(
+    input: AppItem,
+    mode: BackgroundRestrictionMode,
+  ): Promise<BackgroundRestrictionResult | null> {
+    if (busyAction) return null;
+    const app = currentTarget(input);
+    const identity = listIdentity;
+    if (!app || !identity) return null;
+    const request = ++actionRequest;
+    busyAction = app.package;
+    actionFailure = null;
+    actionWarning = null;
+    try {
+      const r = await settleChange(api.setAppBackgroundRestriction(identity.serial, app.package, mode));
+      if (!actionCurrent(request, identity)) return null;
+      if (r.state && typeof r.state.level === "string") {
+        bgLevelMap = { ...bgLevelMap, [app.package]: r.state.level };
+      }
+      if (r.ok) {
+        showToast(r.message || `Updated ${label(app)}.`, "success");
+      } else if (r.partial) {
+        actionWarning = {
+          title: `Partially updated ${label(app)}`,
+          message: r.message,
+        };
+      } else {
+        showFailure(`Couldn't update ${label(app)}`, r.message || "Background restriction failed.");
+      }
+      if (mode === "strict" && (r.ok || r.partial)) {
+        void loadEnrichment(identity);
+      }
+      return r;
+    } catch (e) {
+      if (!actionCurrent(request, identity)) return null;
+      if (isLocked(e)) showPaywall = true;
+      else showFailure(`Couldn't update ${label(app)}`, e);
+      return null;
     } finally {
       if (request === actionRequest) busyAction = "";
     }
@@ -942,12 +1059,25 @@
 
   <HelpSheet title="Using the app list">
     <p class="search-hint">Search covers every app on the TV, by name or package name. Tap an app for its description, consequences and safety details, or long-press it for quick actions. Catalog apps have reviewed notes; apps under “Everything else” don't. Every removal runs the same safety checks.</p>
+    <p class="search-hint">Badges mark apps that start at <strong>Boot</strong>, ran in <strong>Background</strong> recently, or are <strong>Asleep</strong> / <strong>Strict</strong>. Open an app's details to keep it asleep or apply a strict background block.</p>
   </HelpSheet>
 
   <div class="filters-row">
     <button class="filter-chip" class:active={activeFilter === "all"} onclick={() => (activeFilter = "all")}>All</button>
     <button class="filter-chip" class:active={activeFilter === "enabled"} onclick={() => (activeFilter = "enabled")}>Enabled</button>
     <button class="filter-chip" class:active={activeFilter === "disabled"} onclick={() => (activeFilter = "disabled")}>Disabled</button>
+    <button
+      class="filter-chip"
+      class:active={activityFilter === "boot"}
+      aria-pressed={activityFilter === "boot"}
+      onclick={() => (activityFilter = activityFilter === "boot" ? "all" : "boot")}
+    >Starts at boot</button>
+    <button
+      class="filter-chip"
+      class:active={activityFilter === "background"}
+      aria-pressed={activityFilter === "background"}
+      onclick={() => (activityFilter = activityFilter === "background" ? "all" : "background")}
+    >Background</button>
   </div>
 
   <div class="toggles">
@@ -1015,6 +1145,9 @@
         {@const safety = rowSafety(app)}
         {@const rec = rowRecommendation(app)}
         {@const badge = stateBadge(app)}
+        {@const isBoot = bootPackages?.has(app.package) ?? false}
+        {@const isRecentBg = Boolean(recentBgPackages?.has(app.package))}
+        {@const bgLevel = bgLevelMap[app.package]}
         <div class="app-card" class:selected={selectedPkg === app.package} class:missing={app.state === "missing"}>
           <button
             class="app-row"
@@ -1033,7 +1166,7 @@
               {#if app.name}
                 <span class="mono app-pkg-text">{app.package}</span>
               {/if}
-              {#if badge || app.entry}
+              {#if badge || app.entry || isBoot || isRecentBg || bgLevel === "keep_asleep" || bgLevel === "strict"}
                 <span class="row-meta">
                   {#if badge}
                     <span class="status-badge" class:off={badge.off}>{badge.text}</span>
@@ -1048,6 +1181,17 @@
                     {#if rec}
                       <span class="rec-text" class:act={rec.kind === "act" || rec.kind === "restore"} data-rec={rec.label}>{recText(rec)}</span>
                     {/if}
+                  {/if}
+                  {#if isBoot}
+                    <span class="chip muted-chip">Boot</span>
+                  {/if}
+                  {#if isRecentBg}
+                    <span class="chip muted-chip">Background</span>
+                  {/if}
+                  {#if bgLevel === "keep_asleep"}
+                    <span class="chip bg-asleep-chip">Asleep</span>
+                  {:else if bgLevel === "strict"}
+                    <span class="chip bg-strict-chip">Strict</span>
                   {/if}
                 </span>
               {/if}
@@ -1105,7 +1249,11 @@
           <div class="empty-message" role="status">
             <h4>{debouncedQuery ? "No matching apps" : "No apps to show"}</h4>
             <p>
-              {#if debouncedQuery}
+              {#if activityFilter === "boot" && bootError}
+                Couldn't read boot receivers from this TV, so “Starts at boot” is unavailable.
+              {:else if activityFilter === "background" && recentBgError}
+                Couldn't read recent background process stats from this TV.
+              {:else if debouncedQuery}
                 No {activeFilter === "all" ? "" : `${activeFilter} `}apps match “{searchQuery.trim()}” in this view.
               {:else if activeFilter === "all"}
                 No apps are available in this view.
@@ -1115,6 +1263,9 @@
             </p>
           </div>
           <div class="empty-actions">
+            {#if activityFilter !== "all"}
+              <button class="ghost small" onclick={() => (activityFilter = "all")}>Show all activity</button>
+            {/if}
             {#if debouncedQuery}
               <button class="ghost small" onclick={() => (searchQuery = "")}>Clear search</button>
             {/if}
@@ -1155,6 +1306,12 @@
     onUninstall={requestUninstall}
     onPlayStore={handlePlayStore}
     onReinstall={handleReinstall}
+    onRestrict={handleRestrict}
+    startsAtBoot={sheetApp ? (bootPackages?.has(sheetApp.package) ?? null) : null}
+    recentBackground={sheetApp ? (recentBgMap[sheetApp.package] ?? null) : null}
+    onBackgroundState={(pkg: string, state: BackgroundRestrictionState | null) => {
+      if (state) bgLevelMap = { ...bgLevelMap, [pkg]: state.level };
+    }}
     onReport={openReport}
     onVerdict={(pkg, verdict) => (sheetVerdicts = { ...sheetVerdicts, [pkg]: verdict })}
   />
@@ -1519,12 +1676,24 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .verdict-chip.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .verdict-chip.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);
   }
   .verdict-chip.checking {
     font-weight: 500;
+  }
+  .bg-asleep-chip {
+    color: var(--teal);
+    background: var(--surface-2);
+  }
+  .bg-strict-chip {
+    color: var(--amber);
+    background: var(--surface-2);
   }
   .rec-text {
     font-size: 11px;

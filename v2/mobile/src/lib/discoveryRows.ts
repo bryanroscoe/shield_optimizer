@@ -300,3 +300,55 @@ export function buildDiscoveryRows(
 
   return rows;
 }
+
+/// Find a discovered ADB connect endpoint for a saved TV by its verified
+/// hardware serial (never by address or name). Used after a saved `host:port`
+/// stops answering — e.g. when Android 11+ wireless debugging rotates its port
+/// or DHCP moves the TV. Returns null when `hardwareId` is missing, nothing
+/// unambiguous matches, conflicting hosts claim the same serial, or the only
+/// matching endpoint is the one that already failed.
+export function findDiscoveredEndpointForSaved(
+  discoveries: Discovery[],
+  hardwareId: string | undefined,
+  currentHost?: string,
+  currentPort?: number,
+): { host: string; port: number } | null {
+  const wanted = normalizeHardwareId(hardwareId);
+  if (!wanted) return null;
+  const exactMatches: { host: string; port: number }[] = [];
+  const suffixedMatches: { host: string; port: number }[] = [];
+  const exactHosts = new Set<string>();
+  const suffixedHosts = new Set<string>();
+  for (const discovery of discoveries) {
+    const host = discovery.host.trim();
+    if (!host || !validPort(discovery.port)) continue;
+    if (discovery.service.includes("pairing")) continue;
+    const match = advertisedMatch(
+      [{ name: discovery.name ?? "", service: discovery.service }],
+      wanted,
+    );
+    if (!match) continue;
+    if (match === "exact") {
+      exactHosts.add(host);
+      exactMatches.push({ host, port: discovery.port });
+    } else {
+      suffixedHosts.add(host);
+      suffixedMatches.push({ host, port: discovery.port });
+    }
+  }
+  const pool =
+    exactMatches.length > 0
+      ? { matches: exactMatches, hosts: exactHosts }
+      : { matches: suffixedMatches, hosts: suffixedHosts };
+  if (pool.matches.length === 0 || pool.hosts.size > 1) return null;
+  const distinct = new Map<string, { host: string; port: number }>();
+  for (const endpoint of pool.matches) {
+    distinct.set(`${endpoint.host}:${endpoint.port}`, endpoint);
+  }
+  const changed = [...distinct.values()].filter(
+    (endpoint) => endpoint.host !== currentHost || endpoint.port !== currentPort,
+  );
+  if (changed.length === 0) return null;
+  if (changed.length === 1) return changed[0];
+  return changed.sort((a, b) => a.port - b.port)[0];
+}

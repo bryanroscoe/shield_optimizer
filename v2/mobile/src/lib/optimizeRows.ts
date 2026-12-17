@@ -3,7 +3,8 @@
 // mobile's Recommended tab and desktop's Optimize wizard pre-select the same
 // apps for the same TV.
 
-import type { OptimizeMode, OptimizePlanItem, Safety } from "./types";
+import type { AppCategory, AppUsage, OptimizeMode, OptimizePlanItem, Safety } from "./types";
+import { daysSinceUsed } from "../../../shared/usage";
 import { catalogItem, type AppItem } from "./appsList";
 import { SAFETY_TIERS, isBlocked, type SafetyKind, type SafetyStatus, type SafetyTier } from "./safety";
 import {
@@ -114,7 +115,115 @@ function sentence(text: string): string {
   return /[.!?…]$/.test(text) ? text : `${text}.`;
 }
 
-const CONFIRM_TIER_ORDER: SafetyKind[] = ["never_disable", "unknown", "caution", "safe"];
+const CONFIRM_TIER_ORDER: SafetyKind[] = ["never_disable", "high_risk", "unknown", "caution", "safe"];
+
+export type OptionalCategoryKey = "streaming" | "bloat" | "utilities" | "tv_features";
+
+export type OptimizeRiskFilter = "all" | "safe" | "caution_high";
+
+export interface OptionalCategoryGroup {
+  key: OptionalCategoryKey;
+  title: string;
+  subtitle: string;
+  defaultCollapsed: boolean;
+  items: OptimizePlanItem[];
+}
+
+const OPTIONAL_GROUPS: readonly Omit<OptionalCategoryGroup, "items">[] = [
+  {
+    key: "streaming",
+    title: "Streaming & partner apps",
+    subtitle: "Safe to disable if nobody here uses them",
+    defaultCollapsed: false,
+  },
+  {
+    key: "bloat",
+    title: "OEM & preinstalled extras",
+    subtitle: "Preinstalled extras, promos and retired services",
+    defaultCollapsed: false,
+  },
+  {
+    key: "utilities",
+    title: "Media players & tools",
+    subtitle: "Players, browsers, file managers and network tools",
+    defaultCollapsed: false,
+  },
+  {
+    key: "tv_features",
+    title: "TV features · Caution & High risk",
+    subtitle: "Affects live channels, voice search, casting, Home or system updates",
+    defaultCollapsed: true,
+  },
+];
+
+export function optionalCategoryKey(
+  item: OptimizePlanItem,
+  verdict: Safety | undefined,
+): OptionalCategoryKey {
+  if (verdict?.kind === "caution" || verdict?.kind === "high_risk") return "tv_features";
+  const cat: AppCategory | undefined = item.entry.category;
+  if (cat === "tv_features") return "tv_features";
+  if (cat === "streaming") return "streaming";
+  if (cat === "utilities") return "utilities";
+  return "bloat";
+}
+
+/// Group Optional catalog rows by functional category, keeping CleanYourTV
+/// rows separate and putting TV feature trade-offs (`Caution` before
+/// `High risk`) into their own collapsible group at the bottom.
+export function groupOptionalCatalogItems(
+  items: readonly OptimizePlanItem[],
+  verdictOfPkg: (pkg: string) => Safety | undefined,
+): OptionalCategoryGroup[] {
+  const buckets: Record<OptionalCategoryKey, OptimizePlanItem[]> = {
+    streaming: [],
+    bloat: [],
+    utilities: [],
+    tv_features: [],
+  };
+  for (const item of items) {
+    if (item.entry.listed_by) continue;
+    buckets[optionalCategoryKey(item, verdictOfPkg(item.entry.package))].push(item);
+  }
+  const tvRank = (item: OptimizePlanItem): number => {
+    const kind = verdictOfPkg(item.entry.package)?.kind;
+    return kind === "caution" ? 0 : kind === "high_risk" ? 1 : 2;
+  };
+  buckets.tv_features.sort((a, b) => tvRank(a) - tvRank(b));
+  return OPTIONAL_GROUPS.map((meta) => ({
+    ...meta,
+    items: buckets[meta.key],
+  })).filter((g) => g.items.length > 0);
+}
+
+/// Apply search query, risk filter and lazy usage filter to an Optimize item.
+/// Never applies `noRecentUse` when `usageReady` is false, so an unreadable or
+/// pending usagestats dump never hides rows or claims everything is unused.
+export function matchesOptionalFilters(
+  item: OptimizePlanItem,
+  opts: {
+    query: string;
+    riskFilter: OptimizeRiskFilter;
+    noRecentUse: boolean;
+    usageReady: boolean;
+    verdict: Safety | undefined;
+    usage: AppUsage | undefined;
+  },
+): boolean {
+  if (!matchesPlanQuery(item, opts.query)) return false;
+  if (opts.riskFilter === "safe" && opts.verdict?.kind !== "safe") return false;
+  if (
+    opts.riskFilter === "caution_high" &&
+    opts.verdict?.kind !== "caution" &&
+    opts.verdict?.kind !== "high_risk"
+  ) {
+    return false;
+  }
+  if (opts.noRecentUse && opts.usageReady) {
+    if (daysSinceUsed(opts.usage) !== null) return false;
+  }
+  return true;
+}
 
 /// One removal in the Apply confirmation: its verb and name, and the safety
 /// reason it expands to.

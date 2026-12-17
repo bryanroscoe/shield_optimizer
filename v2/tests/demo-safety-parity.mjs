@@ -19,16 +19,17 @@ const rust = await readFile(join(root, "crates/core/src/engine/safety.rs"), "utf
 const block = (name) => rust.slice(rust.indexOf(`const ${name}:`), rust.indexOf("\n];", rust.indexOf(`const ${name}:`)));
 const entries = (name) => block(name).match(/\(\n\s+"/g).length;
 const protectedList = rustSafetyTable(rust, "NEVER_DISABLE");
-const cautionList = rustSafetyTable(rust, "CAUTION");
+const highRiskList = rustSafetyTable(rust, "HIGH_RISK");
 assert.equal(Object.keys(protectedList).length, entries("NEVER_DISABLE"), "every protected entry is read");
-assert.equal(Object.keys(cautionList).length, entries("CAUTION"), "every caution entry is read");
+assert.equal(Object.keys(highRiskList).length, entries("HIGH_RISK"), "every high-risk entry is read");
 assert.ok(protectedList["com.android.systemui"]);
-assert.match(cautionList["com.google.android.feedback"], /crash reports/);
-assert.throws(() => rustSafetyTable("", "CAUTION"), /no CAUTION table/);
+assert.match(highRiskList["com.google.android.katniss"], /voice recognition/);
+assert.ok(!highRiskList["com.google.android.feedback"], "Google Feedback is no longer overridden by a rule table");
+assert.throws(() => rustSafetyTable("", "HIGH_RISK"), /no HIGH_RISK table/);
 // Rust string escapes are read as Rust reads them.
 const escaped = rustSafetyTable(
-  'const CAUTION: &[(&str, &str)] = &[\n    (\n        "a.b",\n        "Say \\"no\\" \\u{2014} twice.\\nThen \\\n         stop.",\n    ),\n];',
-  "CAUTION",
+  'const HIGH_RISK: &[(&str, &str)] = &[\n    (\n        "a.b",\n        "Say \\"no\\" \\u{2014} twice.\\nThen \\\n         stop.",\n    ),\n];',
+  "HIGH_RISK",
 );
 assert.deepEqual(escaped, { "a.b": 'Say "no" — twice.\nThen stop.' });
 
@@ -43,27 +44,29 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`, { waitUntil: "networkidle" });
-  const verdicts = await page.evaluate(async ([guarded, cautioned]) => {
+  const verdicts = await page.evaluate(async ([guarded, highRisked]) => {
     const { handle } = await import("/src/lib/demo-mock.ts");
     const out = {};
-    for (const pkg of [...guarded, ...cautioned]) out[pkg] = handle("safety_info", { package: pkg });
-    out.process = handle("process_safety_info", { process: "com.google.android.feedback:remote" });
+    for (const pkg of [...guarded, ...highRisked]) out[pkg] = handle("safety_info", { package: pkg });
+    out.process = handle("process_safety_info", { process: "com.google.android.katniss:remote" });
     out.catalogProcess = handle("process_safety_info", { process: "com.android.gallery3d" });
+    out.feedback = handle("safety_info", { package: "com.google.android.feedback" });
     out.mainlineOverlay = handle("safety_info", { package: "com.google.android.overlay.modules.permissioncontroller" });
     return out;
-  }, [Object.keys(protectedList), Object.keys(cautionList)]);
+  }, [Object.keys(protectedList), Object.keys(highRiskList)]);
   for (const [pkg, reason] of Object.entries(protectedList)) {
     assert.deepEqual(verdicts[pkg], { kind: "never_disable", reason, source: "protected_list" }, pkg);
   }
-  for (const [pkg, reason] of Object.entries(cautionList)) {
+  for (const [pkg, reason] of Object.entries(highRiskList)) {
     if (protectedList[pkg]) continue;
-    assert.deepEqual(verdicts[pkg], { kind: "caution", reason, source: "caution_list" }, pkg);
+    assert.deepEqual(verdicts[pkg], { kind: "high_risk", reason, source: "high_risk_list" }, pkg);
   }
-  assert.equal(verdicts.process.source, "caution_list", "a process gets the rule tables, before its :suffix");
+  assert.equal(verdicts.process.source, "high_risk_list", "a process gets the rule tables, before its :suffix");
   assert.equal(verdicts.catalogProcess.source, "no_record", "a process never inherits a catalog verdict");
+  assert.equal(verdicts.feedback.kind, "safe", "Google Feedback now reads cleanly as Safe from the catalog");
   assert.equal(verdicts.mainlineOverlay.kind, "never_disable", "mainline overlay prefix stays protected in demo mode");
   assert.equal(verdicts.mainlineOverlay.source, "protected_list");
-  console.log(`Demo safety parity: ${Object.keys(protectedList).length} protected and ${Object.keys(cautionList).length} caution packages match the app. Browser simulation only.`);
+  console.log(`Demo safety parity: ${Object.keys(protectedList).length} protected and ${Object.keys(highRiskList).length} high-risk packages match the app. Browser simulation only.`);
 } finally {
   await browser?.close();
   await server?.close();

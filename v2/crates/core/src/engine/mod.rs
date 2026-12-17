@@ -9,8 +9,10 @@ pub mod apk_abis;
 pub mod apk_verify;
 pub mod app_lists;
 pub mod app_review;
+pub mod background;
 pub mod bug_report;
 pub mod cast_name;
+pub mod crashes;
 pub mod detection;
 pub mod diagnostics;
 pub mod install_outcome;
@@ -18,16 +20,29 @@ pub mod launch;
 pub mod launcher;
 pub mod log_redact;
 pub mod logcat;
+pub mod maintenance;
 pub mod media;
+pub mod net_check;
 pub mod optimize;
+pub mod remote_keys;
+pub mod remote_links;
 pub mod safety;
 pub mod snapshot;
 pub mod support;
 pub mod telemetry;
 pub mod telemetry_diag;
+pub mod tuning;
 pub mod types;
 
 pub use app_lists::{AppList, AppListBundle};
+pub use background::{
+    check_boot_receivers_error, check_procstats_error, classify_restriction_state,
+    is_appop_unsupported_output, is_valid_appop_package, parse_appop_mode, parse_boot_receivers,
+    parse_procstats_recent, restriction_refusal_reason, target_ops_for_mode,
+    verify_restriction_readback, AppOpMode, BackgroundOpStatus, BackgroundRestrictionLevel,
+    BackgroundRestrictionMode, BackgroundRestrictionResult, BackgroundRestrictionState,
+    RecentBackgroundApp, KEEP_ASLEEP_OPS, STRICT_BACKGROUND_OPS,
+};
 pub use detection::{
     detect_device_type, fire_os_evidence, is_fire_tv, tv_evidence, DeviceType, FireOsEvidence,
     TvEvidence, AMAZON_LAUNCHER_PACKAGE,
@@ -57,6 +72,6 @@ pub use safety::{
 pub use snapshot::{Snapshot, SnapshotApplyPlan, SnapshotError, SCHEMA_VERSION};
 pub use support::{classify_support, parse_support_rules, SupportInfo, SupportRules, SupportTier};
 pub use types::{
-    ActionMethod, AppEntry, Device, DeviceProperties, DeviceStatus, InstallSource, OptimizeAction,
-    OptimizeMode, OptimizePlanItem, RiskTier, SkipReason,
+    ActionMethod, AppCategory, AppEntry, Device, DeviceProperties, DeviceStatus, InstallSource,
+    OptimizeAction, OptimizeMode, OptimizePlanItem, RiskTier, SkipReason,
 };

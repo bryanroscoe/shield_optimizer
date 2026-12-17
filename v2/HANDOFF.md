@@ -151,7 +151,7 @@ of being labeled "ADB not found".
 
 ## Things the next reader needs that the code does not say
 
-- **Optimize catalog expansion**: reviewed source leads live in `crates/core/data/app-lists/common.json` as optional Disable-if-unused suggestions on both apps, with Caution verdicts, default Keep and no automatic Restore (56 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` through `../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-12-15 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md) adds exact optional Caution Disable suggestions for File Manager + (`com.alphainventor.filemanager`), MobiOffice (`com.mobisystems.office`, `play_store: false` Disable-only), ABC iview (`au.net.abc.iview`), and AirScreen (`com.ionitech.airscreen`), and holds `com.tcl.UpdatePeripheral`, `com.tcl.android.webview`, `com.jio.media.stb.ondemand`, and `com.mxtech.videoplayer.television`.
+- **Optimize catalog expansion**: reviewed source leads live in `crates/core/data/app-lists/common.json` as optional Disable-if-unused suggestions on both apps, with default Keep and no automatic Restore (97 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` through `../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-12-17 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md) adds exact optional Caution Disable suggestions for Browser (browser-app.com) (`com.internet.tvbrowser`), ZEE5 (`com.graymatrix.did`), Mercado Play (`com.mercadolibre.android.mplay_tv`), Instagram for TV (`com.instagram.airwave`), and WeTV (`com.tencent.qqlivei18n`), and holds `org.droidtv.candeebug`, `com.android.hotspot2.osulogin`, and `com.tiktok.tv`.
 
 - **Source catalog** (`shared/components/ProfileCatalog.svelte`, desktop `/catalog`, mobile More → Device & app catalog) exposes the MIT source snapshot under `catalogs/cleanyourtv/`. It is research information with original source/profile context and the full MIT notice. Package-detail links prefill an identity but require explicit source-profile selection. The view never reads or matches the connected device and has no action or safety-classification imports. Core app lists, safety and support tiers remain the action authorities. `test:profile-catalog` and mobile `profile-catalog.test.mjs` cover source isolation and navigation.
 
@@ -329,6 +329,16 @@ of being labeled "ADB not found".
   file with today's `updated` date and a `support.rs` test (`../docs/DEVICE-SUPPORT.md`).
 - **TV evidence** is a three-way value (`tv | not_tv | unknown`); only `not_tv` blocks a row. Do
   not re-introduce "unknown means phone" — that was #120.
+- **5-tier safety & package guidance (2026-12)**: `engine::safety` classifies apps across five
+  tiers (`NeverDisable`, `HighRisk`, `Caution`, `Safe`, `Unknown`), and every entry in
+  `crates/core/data/app-lists/*.json` carries an explicit `AppCategory`. Both desktop and mobile
+  group TV features separately (`Caution & High risk`, collapsed by default on mobile), use calm
+  neutral badges on `Caution`, and compute a lazy `"No recent use"` chip from `dumpsys usagestats`
+  (`v2/shared/usage.ts`).
+- **Android TV Remote v2, mDNS & Wake-on-LAN (2026-12, mobile)** — mobile adds
+  `v2/crates/atv-remote2` for no-ADB Remote-only setup/control (`mobile/HANDOFF.md`), mDNS
+  rediscovery on verified `ro.serialno`, and offline Wake-on-LAN (`wake_device`). Research notes
+  for an optional companion TV APK live in [`docs/TV-COMPANION-RESEARCH.md`](../docs/TV-COMPANION-RESEARCH.md).
 
 ## Roadmap
 

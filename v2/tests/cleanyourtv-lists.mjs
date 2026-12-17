@@ -187,10 +187,15 @@ try {
   await group.waitFor();
   assert.match(await card.innerText(), /Sources: ATV Optimizer catalog, then CleanYourTV's list for NVIDIA SHIELD TV Pro 2019/);
   assert.deepEqual(await stored(), {}, "nothing is remembered until the person changes something");
+  const catBefore = await opt.locator("[data-optimize-group]").first().evaluate(
+    (cat, listedEl) => !!(cat.compareDocumentPosition(listedEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+    await group.elementHandle(),
+  );
+  assert.equal(catBefore, true, "the catalog comes first");
   const headings = await opt.locator(".listed-heading").allInnerTexts();
-  assert.match(headings[0], /^ATV Optimizer catalog/, "the catalog comes first");
-  assert.match(headings[1], /^CleanYourTV list for NVIDIA SHIELD TV Pro 2019/);
-  assert.match(headings[1], /Community list, not reviewed by ATV Optimizer · Disable only/);
+  assert.equal(headings.length, 1);
+  assert.match(headings[0], /^CleanYourTV list for NVIDIA SHIELD TV Pro 2019/);
+  assert.match(headings[0], /Community list, not reviewed by ATV Optimizer · Disable only/);
   const listedRow = group.locator('tr[data-package="android.autoinstalls.config.nvidia"]');
   await listedRow.waitFor();
   assert.equal(

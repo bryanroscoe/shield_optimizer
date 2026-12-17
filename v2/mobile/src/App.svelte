@@ -10,7 +10,13 @@
     type NetworkChangePayload,
   } from "./lib/networkWatch";
   import { phoneNetwork } from "./lib/phoneNetwork.svelte";
+  import { normalizeHardwareId } from "./lib/identity";
+  import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
+  import { remote2 } from "./lib/remote2.svelte";
+  import type { Remote2SavedTv } from "./lib/remote2Types";
+  import { api } from "./lib/api";
   import Onboarding from "./screens/Onboarding.svelte";
+  import RemoteSetup from "./screens/RemoteSetup.svelte";
   import Dashboard from "./screens/Dashboard.svelte";
   import Diagnostics from "./screens/Diagnostics.svelte";
   import Optimize from "./screens/Optimize.svelte";
@@ -40,10 +46,16 @@
 
   function handleConnected() {
     // Onboarding has already populated the session via session.connect().
+    setFullLaunchMode();
+    if (remote2.target.kind === "none") remote2.setTarget({ kind: "adb" });
     router.reset("dashboard");
   }
   async function handleDisconnect() {
-    if (await session.disconnect()) router.reset("onboarding");
+    setFullLaunchMode();
+    if (await session.disconnect()) {
+      await remote2.deactivate(true);
+      router.reset("onboarding");
+    }
   }
 
   // A dropped TV socket is only visible when something talks to it. Probe on
@@ -51,6 +63,29 @@
   // slow heartbeat, so a dead connection turns into a silent reconnect (or the
   // banner) within seconds of a Wi-Fi change and within a minute otherwise.
   const LIVENESS_HEARTBEAT_MS = 45_000;
+
+  async function applyLaunchTarget(savedRemotes?: Remote2SavedTv[]): Promise<boolean> {
+    if (session.applyInProgress) return false;
+    const launchTarget = await api.remote2TakeLaunchTarget().catch(() => null);
+    if (!launchTarget || typeof launchTarget !== "object") return false;
+    if (launchTarget.mode === "remote") {
+      const remotes = savedRemotes ?? (await remote2.load());
+      const chosen =
+        (launchTarget.remoteId &&
+          remotes.find((t) => t.id === launchTarget.remoteId)) ??
+        remotes[0] ??
+        null;
+      if (chosen) {
+        setRemoteLaunchMode(chosen.id, chosen.name, true);
+        router.reset("remote");
+        void remote2.activate(chosen.id);
+      } else {
+        router.push("remotesetup");
+      }
+      return true;
+    }
+    return false;
+  }
 
   onMount(() => {
     session.loadEntitlement();
@@ -60,10 +95,32 @@
     const refreshPurchases = () => {
       if (document.visibilityState === "visible") void billing.checkOwned();
     };
+    const checkLaunchTarget = () => {
+      if (document.visibilityState === "visible") void applyLaunchTarget();
+    };
     document.addEventListener("visibilitychange", refreshPurchases);
+    document.addEventListener("visibilitychange", checkLaunchTarget);
     const cleanupBack = initBackHandler();
     const detachWatch = session.attachConnectionWatch();
     const detachPhoneNetwork = phoneNetwork.attach();
+    const detachRemote2 = remote2.attach();
+    void (async () => {
+      const savedRemotes = await remote2.load();
+      if (await applyLaunchTarget(savedRemotes)) return;
+      if (router.current === "remote") {
+        const lm = readLaunchMode();
+        const saved = lm?.remote
+          ? savedRemotes.find((t) => t.id === lm.remote?.id)
+          : null;
+        if (saved) {
+          void remote2.activate(saved.id);
+        } else if (lm?.remote) {
+          remote2.removedNote = "That remote was removed.";
+          setFullLaunchMode();
+          router.reset("onboarding");
+        }
+      }
+    })();
     const probe = () => {
       if (document.visibilityState === "visible" && session.connectedDevice) {
         session.checkLiveness();
@@ -107,9 +164,11 @@
       cleanupBack();
       detachWatch();
       detachPhoneNetwork();
+      detachRemote2();
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", probe);
       document.removeEventListener("visibilitychange", refreshPurchases);
+      document.removeEventListener("visibilitychange", checkLaunchTarget);
     };
   });
 
@@ -136,12 +195,32 @@
     }, 4000);
     return () => clearTimeout(timer);
   });
+  $effect(() => {
+    if (!remote2.removedNote) return;
+    const timer = setTimeout(() => {
+      remote2.removedNote = "";
+    }, 4000);
+    return () => clearTimeout(timer);
+  });
+
+  // When ADB is live and a saved Remote v2 TV shares its address (or is active),
+  // cryptographically verify whether both transports reach the exact same physical TV.
+  $effect(() => {
+    if (!session.isConnected || session.liveness !== "live" || !session.serial) return;
+    const hw = normalizeHardwareId(session.connectedDevice?.properties?.serial_number);
+    if (!hw) return;
+    for (const tv of remote2.saved) {
+      if (tv.lastHost === session.host || tv.id === remote2.activeId) {
+        void remote2.maybeVerifyAdbLink(tv.id, session.serial, hw);
+      }
+    }
+  });
 </script>
 
 <!-- One stack so the report notice and the connection banner never cover
      each other. Onboarding shows the notice in its own page flow instead, so
      nothing floats over the buttons that get the user connected. -->
-{#if router.current !== "onboarding" && router.current !== "addtv"}
+{#if router.current !== "onboarding" && router.current !== "addtv" && router.current !== "remotesetup"}
   <div class="bottom-stack">
     <TelemetryNotice onOpenSettings={() => navigate("more")} />
     <ConnectionBanner onSwitch={() => navigate("devices")} />
@@ -149,6 +228,8 @@
 {/if}
 {#if session.identityNote}
   <Toast message={session.identityNote} type="info" />
+{:else if remote2.removedNote}
+  <Toast message={remote2.removedNote} type="info" />
 {:else if billing.unlockNote}
   <Toast message={billing.unlockNote} type="success" />
 {/if}
@@ -157,6 +238,8 @@
   <Onboarding intent="launch" onConnected={handleConnected} />
 {:else if router.current === "addtv"}
   <Onboarding intent="add" onConnected={handleConnected} onCancel={back} />
+{:else if router.current === "remotesetup"}
+  <RemoteSetup onCancel={back} />
 {:else if router.current === "dashboard"}
   <Dashboard {navigate} onDisconnect={handleDisconnect} />
 {:else if router.current === "diagnostics"}

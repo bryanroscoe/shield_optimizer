@@ -115,7 +115,7 @@ The open physical gates are GitHub [#93](https://github.com/bryanroscoe/shield_o
 (the app-restart report), and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)
 (code pairing, fast-remote Phase 4, and remaining mobile verification).
 
-Optimize recognizes reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions (56 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). Each retains Caution, default Keep and explicit Restore selection; no source-profile matching is involved. Reviews follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md) from [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) through the latest [2026-12-15 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-15.md), which adds optional Caution Disable suggestions for File Manager + (`com.alphainventor.filemanager`), MobiOffice (`com.mobisystems.office`, `play_store: false` Disable-only), ABC iview (`au.net.abc.iview`), and AirScreen (`com.ionitech.airscreen`), and holds `com.tcl.UpdatePeripheral`, `com.tcl.android.webview`, `com.jio.media.stb.ondemand`, and `com.mxtech.videoplayer.television`.
+Optimize recognizes reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions (97 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). Each retains default Keep and explicit Restore selection; no source-profile matching is involved. Reviews follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md) from [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) through the latest [2026-12-17 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md), which adds optional Caution Disable suggestions for Browser (browser-app.com) (`com.internet.tvbrowser`), ZEE5 (`com.graymatrix.did`), Mercado Play (`com.mercadolibre.android.mplay_tv`), Instagram for TV (`com.instagram.airwave`), and WeTV (`com.tencent.qqlivei18n`), and holds `org.droidtv.candeebug`, `com.android.hotspot2.osulogin`, and `com.tiktok.tv`.
 
 ## 1. What this is
 
@@ -260,6 +260,15 @@ deferred.
   30-second background grace (remaining Phase 4 device checks tracked in
   [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460); archived plan in
   `docs/ARCHIVE-INDEX.md`).
+- **Android TV Remote Protocol v2 (`v2/crates/atv-remote2`)**: clean-room Google Polo pairing (TCP
+  6467) and Remote v2 control/IME/app-link channel (TCP 6466) over `tokio-rustls` + `ring` (zero
+  `aws-lc-sys`, zero GPL). Each TV is identified by its TLS Server SPKI SHA-256 fingerprint
+  (`r2:...`), persisted alongside client identity in `remote2_manager.rs` (kept out of Android
+  backup/transfer in `res/xml/data_extraction_rules.xml`), and discovered via `_androidtvremote2._tcp.`
+  in `tauri-plugin-atv-adb`. All 15 `remote2_*` commands are Free-gated. When an ADB session is
+  also connected, `remote2_verify_adb_link` proves same-hardware identity via a host-initiated ADB
+  loopback/SPKI check before merging TV Switcher rows; `remote_lifecycle.rs` calls
+  `Remote2Manager::suspend()` on background transitions.
 
 ## 3. Behavior that must not regress
 
@@ -366,6 +375,20 @@ deferred.
 - **Restore keeps a Home app and never re-enables anything.** Core decides; the plan's
   `launcher_disabled` and `packages_kept` and the result's `(kept: …)` entries are shown with their
   reasons. A preview with one of them never says the TV already matches the snapshot.
+- **Remote-only onboarding, switcher, and error isolation.** `atv.launch.v1` + pure `bootStack()`
+  decide synchronously whether startup lands on `remote` (`remoteAuto: true`) or `onboarding`,
+  overridden by `LaunchTargetStore` when launched from the static `"Remote"` App Shortcut
+  (`res/xml/shortcuts.xml`). Explicit Disconnect flips `remoteAuto` to `false`. `buildSwitcherRows`
+  in `TvSwitcherSheet.svelte` and `linkedAdb()` / `adbFeaturesAvailable()` in `lib/remoteRoute.ts`
+  merge or expose ADB features ONLY on verified `adbLink.hardwareId` (never matching IP alone).
+  `canFallbackAfterRemote2Error` allows ADB fallback ONLY when `delivered === "not-sent"`, never
+  replaying `"written"` or `"unknown"` frames. `isConnectionLostError` ignores every `REMOTE2_*`
+  code so Remote v2 failures show only the inline Remote banner and never mount ADB `ConnectionBanner`
+  or trigger `wireless_connect` redials.
+- **5-tier safety & mDNS/WOL.** Apps render across 5 safety tiers with neutral `Caution` tags
+  under collapsed `TV features · Caution & High risk` plus a lazy `"No recent use"` chip. mDNS
+  rediscovery resolves saved TVs by verified `ro.serialno` when IPs change; Wake-on-LAN fires
+  on explicit wake/offline-connect.
 - **Snapshot v4 absence is recorded, not applied.** The shared engine leaves every
   `absent_packages` entry unchanged because the saved TV's hardware identity is unverified.
   Preview names skipped apps. Explicitly disabled apps, tracked settings and Home protection
@@ -416,18 +439,20 @@ deferred.
 
 ## 5. Repo layout
 
-- `v2/mobile/src/` — Svelte 5 frontend: `screens/` (14), `components/`, and `lib/` (typed
-  `api.ts`/`types.ts` mirroring desktop and core, the runes `session.svelte.ts` and
-  `router.svelte.ts`, `savedDevices.ts`/`identity.ts`/`discoveryRows.ts`, `log.ts` debug ring
-  buffer, `safety.ts`), `app.css` (design tokens + offline `@font-face`).
+- `v2/mobile/src/` — Svelte 5 frontend: `screens/` (`RemoteSetup.svelte`, `Onboarding.svelte`,
+  `Remote.svelte`, etc.), `components/` (`TvSwitcherSheet.svelte`, etc.), and `lib/` (typed
+  `api.ts`/`types.ts`/`remote2Types.ts`, the runes `session.svelte.ts`, `remote2.svelte.ts`, and
+  `router.svelte.ts`, `remoteRoute.ts`, `launchMode.ts`, `savedDevices.ts`/`identity.ts`/`discoveryRows.ts`,
+  `log.ts` debug ring buffer, `safety.ts`), `app.css` (design tokens + offline `@font-face`).
 - `v2/mobile/src-tauri/src/` — `lib.rs` (builder + `generate_handler!`, license persistence),
-  `wireless_adb.rs` (transport), `wireless_commands.rs` (`wireless_*`), `file_commands.rs`
+  `wireless_adb.rs` (transport), `wireless_commands.rs` (`wireless_*`), `remote2_manager.rs` +
+  `remote2_commands.rs` (Remote v2 state, SPKI pinning & IPC), `file_commands.rs`
   (remote listing, pull, find/delete via core, APK backup/restore with core
   `engine::install_outcome`, and the startup cleanup of interrupted pulls and manifest-less backup
-  bundles), `remote_lifecycle.rs` (Android background grace), `scrcpy_resource.rs`.
+  bundles), `remote_lifecycle.rs` (Android background grace + Remote v2 `suspend()`), `scrcpy_resource.rs`.
 - `v2/mobile/src-tauri/gen/android/` — the generated Android project, tracked **with hand edits**
-  (icons, `AndroidManifest.xml`, `strings.xml`, `build.gradle.kts` signing config). Don't rerun
-  `tauri android init`; it would overwrite them.
+  (icons, `AndroidManifest.xml`, `strings.xml`, `res/xml/shortcuts.xml`, `build.gradle.kts`
+  signing config). Don't rerun `tauri android init`; it would overwrite them.
 - `v2/mobile/tauri-plugin-atv-adb/` — the mDNS discovery and network-watch plugin (Kotlin
   `NsdManager`/`ConnectivityManager` + thin Rust). Its pure logic has JVM tests
   (`android/src/test/`); Android smoke and release CI run them and retain JUnit reports.
@@ -471,8 +496,8 @@ Android-target clippy works with the NDK clang exported as `CC_aarch64_linux_and
 literal text. If you add a crate, rerun `scripts/gen-notices.sh`.
 
 Hot files that parallel agents must not edit at the same time: `wireless_adb.rs`,
-`session.svelte.ts`, `App.svelte`, `router.svelte.ts`, `api.ts`, `types.ts`, mobile `lib.rs`. One
-lead owns those while parallel agents take disjoint screens.
+`remote2_manager.rs`, `session.svelte.ts`, `remote2.svelte.ts`, `App.svelte`, `router.svelte.ts`,
+`api.ts`, `types.ts`, mobile `lib.rs`. One lead owns those while parallel agents take disjoint screens.
 
 ## 7. Device playbook
 
@@ -516,7 +541,14 @@ Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_
 1. Physical device verification: [#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
    [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105) (`LIFECYCLE-EVIDENCE.md`),
    and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460) (code pairing,
-   fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing).
+   fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing), plus the 6
+   Remote v2 `P0-verify` physical-TV checks:
+   - `FEATURES` mask (`615` vs `622`) accepted by real TVs (`atv-remote2/src/machine/control.rs`).
+   - Ping cadence & 15 s idle timeout vs real TV ping interval (~5 s).
+   - `RemoteImeBatchEdit` replace vs append behavior on real TV text fields.
+   - `market://launch?id=<pkg>` app launching on Google TV, SHIELD, and Sony TVs (`core/src/engine/remote_links.rs`).
+   - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
+   - Standby / deep-sleep reachability on TCP 6466 and `_androidtvremote2._tcp.`.
 2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
    (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
 3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).

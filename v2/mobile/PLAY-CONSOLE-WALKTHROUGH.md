@@ -127,11 +127,11 @@ for 14 consecutive days**. Both ran on Google's clock.
   (Google's own example is a Firebase installation ID), even though it is random and not tied to
   the phone.
 - **Purchase history.** The audit said to declare it "per Google's guidance" without deciding.
-  This guide recommends declaring Financial info > Purchase history (optional, app
-  functionality), because the app uses the Billing Library and stores the signed purchase record.
-- **Deletion.** The Worker README says a user can read their install id from the app. They can't:
-  More never displays it, so a deletion request can't name its data. See the Data safety deletion
-  answer.
+  It is declared as Financial info > Purchase history (optional, app functionality), because the
+  app uses the Billing Library and stores the signed purchase record.
+- **Deletion.** At the audit, More never displayed the install id, so a deletion request couldn't
+  name its data. More > Privacy now shows and copies it as the Support ID, and the deletion answer
+  is Yes (Phase 2.2a).
 - **License testers versus Ko-fi supporters.** RELEASE.md §6.8 said to add every closed tester as
   a license tester. This guide keeps **supporters out of the license-tester list** so their
   promo-code Pro is a normal, permanent entitlement. Google doesn't document how promo redemption
@@ -191,7 +191,7 @@ You can create the product before this, but nobody can buy until it's done.
 | Support and privacy contact | `<<OWNER: support email>>`, `<<OWNER: contact name shown in the privacy policy>>` | Required in store settings, the payments profile and the privacy policy. Testers see it as the feedback address. |
 | Privacy-policy host | (a) GitHub Pages from this public repo, (b) a static page on the telemetry Worker's domain, (c) a personal site. `<<OWNER: choose>>` | Must be a public, non-PDF page reachable from every country. The agent drafts the text from `DATA-INVENTORY.md`. |
 | Upload key custody | (a) **Agent generates**: runs RELEASE.md §1's `keytool` with random passwords, saves the `.jks` and both passwords to 1Password (item "ATV Optimizer Play upload key"), and the owner confirms the vault and makes the offline backup. (b) **Owner generates**: runs the command below and stores everything in 1Password. `<<OWNER: a or b>>` | The upload key is resettable through Play support if lost, but losing it means days of delay. |
-| Telemetry deletion | See the deletion answer in Phase 2.2. `<<OWNER: choose>>` | It decides one Data safety answer. |
+| Telemetry deletion | **Decided:** Yes, by email with the Support ID shown in More > Privacy. See "Deletion" in Phase 2.2a. | It decides one Data safety answer. |
 | Telemetry consent | **Decided 2026-11-01:** on by default with the first-launch notice and the opt-out in More; the Worker stores no location. See "Telemetry consent" in Phase 2.2a. | It sets the reports sentence below and the Data safety answers. |
 
 Option (b), run by the owner (from RELEASE.md §1; RSA 4096 is above Google's RSA 2048 minimum):
@@ -386,6 +386,13 @@ from the library.
 ### 2.2a Data safety answers (from `DATA-INVENTORY.md` and the Worker code)
 
 Help: <https://support.google.com/googleplay/android-developer/answer/10787469>.
+**No Play Console step.** The declaration is `v2/mobile/store-listing/data-safety.csv` (Play
+Console's own CSV format) and is sent over the Play Developer API with
+`v2/mobile/scripts/play-data-safety.py`; see [RELEASE.md, Change the Data safety
+declaration](RELEASE.md#change-the-data-safety-declaration). It was last sent on 2026-12-16,
+adding the bug report and the unreviewed-app upload of 0.1.8. This section explains each answer;
+change the CSV and this section together.
+
 These answers assume the release build **sets `ATVOPT_TELEMETRY_URL`**. Without it, the
 telemetry rows below drop out, but the purchase-history row still applies.
 
@@ -393,27 +400,30 @@ telemetry rows below drop out, but the purchase-history row still applies.
 
 | Question | Answer | Basis |
 | --- | --- | --- |
-| Does your app collect or share any of the required user data types? | **Yes** | Anonymous reports go to the owner's Cloudflare Worker, and Pro purchases go through the Play Billing Library. |
+| Does your app collect or share any of the required user data types? | **Yes** | Anonymous reports, bug reports and unreviewed-app lists go to the owner's Cloudflare Worker, and Pro purchases go through the Play Billing Library. |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** | HTTPS only. Non-HTTPS URLs other than loopback are ignored at build time (RELEASE.md, Telemetry endpoint). |
-| Do you provide a way for users to request that their data is deleted? | **See "Deletion" below** | Owner decision. |
+| Account creation | **My app does not allow users to create an account**; no login with outside accounts | The app has no accounts. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**; Delete data URL is the privacy policy (`https://atv-optimizer-telemetry.bryanroscoe.workers.dev/privacy`) | See "Deletion" below. |
 
-**Telemetry data types.** Each one: Collected **Yes**, Shared **No** (Cloudflare is a service provider
+**Data types.** Each one: Collected **Yes**, Shared **No** (Cloudflare is a service provider
 processing on the owner's behalf, which Google excludes from sharing), Processed ephemerally
-**No** (stored), Required or optional **Optional** (users can turn reports off in More > Privacy,
-in every region), Purpose **Analytics**.
+**No** (stored), Required or optional **Optional**. Automatic reports can be turned off in More >
+Privacy, in every region; the bug report and the unreviewed-app list are sent only when the user
+taps Send.
 
-| Category > data type | What is actually sent | Notes |
-| --- | --- | --- |
-| App activity > **App interactions** | Action kind (for example `disable`) and whether it succeeded | Not which app it ran on. |
-| App info and performance > **Crash logs** | Error events (`panic`, `uncaught_error` and others) with a short code and a redacted message of at most 500 characters | Redacted on the phone and again on the server. |
-| App info and performance > **Diagnostics** | App version, phone OS release, and the TV's manufacturer, brand, model, codename, product, Android release, SDK level, detected family and support tier | TV build properties only. No serial. |
-| Device or other IDs > **Device or other IDs** | Random UUID v4 install id | Not derived from hardware. Regenerated when reports are turned back on. Google's example of this type is a Firebase installation ID. |
+| Category > data type | Purposes | What is actually sent | Notes |
+| --- | --- | --- | --- |
+| App activity > **App interactions** | Analytics | Action kind (for example `disable`) and whether it succeeded | Not which app it ran on. |
+| App activity > **Installed apps** | App functionality, Analytics | Package names of the TV's unreviewed preinstalled apps, with TV family and Android release, when the user taps Send in More > Unreviewed system apps | Never apps the user installed. Chosen over "Other actions" as the conservative answer (owner, 2026-12-16). |
+| App activity > **Other user-generated content** | App functionality, Analytics | The description typed in More > Help > Report a bug, scrubbed of identifiers, when the user taps Send | |
+| App info and performance > **Crash logs** | Analytics | Error events (`panic`, `uncaught_error` and others) with a short code and a redacted message of at most 500 characters | Redacted on the phone and again on the server. |
+| App info and performance > **Diagnostics** | App functionality, Analytics | App version, phone OS release, and the TV's manufacturer, brand, model, codename, product, Android release, SDK level, detected family and support tier; a bug report adds the phone model and recent connection step outcomes | TV build properties only. No serial. |
+| Device or other IDs > **Device or other IDs** | Analytics | Random UUID v4 install id (the Support ID) | Not derived from hardware. Regenerated when reports are turned back on. Google's example of this type is a Firebase installation ID. |
+| Financial info > **Purchase history** | App functionality | Nothing reaches the developer; see below | |
 
-**Purchase history: declare it (recommended).** This row differs from the telemetry rows:
-Financial info > **Purchase history**: Collected **Yes**, Shared **No**, Processed ephemerally
-**No**, **Optional** (the Free tier works without it and buying Pro is the user's choice;
-Google reserves "required" for data the app's primary functionality needs), Purpose **App
-functionality**.
+**Purchase history: declared.** This row differs from the others: the Free tier works without it
+and buying Pro is the user's choice, so it is **Optional** (Google reserves "required" for data
+the app's primary functionality needs), for **App functionality**.
 
 The case for declaring it: the app links the Google Play Billing Library. The library exchanges
 the purchase with Google Play, and the app receives and stores the signed order id, purchase
@@ -424,36 +434,31 @@ financial information, like purchase history" (<https://support.google.com/googl
 Google also holds developers responsible for what included libraries collect.
 The case against: the developer never receives it, and the record never leaves the phone
 except between the phone and Google Play itself. Google's pages don't settle this, and
-over-declaring is the safer error. `<<OWNER: confirm; leaving it unticked is a judgment call
-Google may disagree with>>`. User payment info (card numbers) stays unticked: Play collects it
-under its own terms and the app never sees it.
+over-declaring is the safer error. User payment info (card numbers) stays unticked: Play collects
+it under its own terms and the app never sees it.
 
-**Not collected** (answer No or leave unticked): Personal info (name, email, address, phone),
+**Not collected** (left unticked): Personal info (name, email, address, phone),
 Financial info other than purchase history (reports never include order id, token, price or
 product), Messages, Photos and videos (TV screenshots stay on the phone), Audio, Files and docs
 (pulled files stay on the phone), Calendar, Contacts, Web browsing, Health and fitness, Location
 (approximate and precise: the Worker never reads Cloudflare's request location data, not even the
-country, and stores no IP address), and Installed apps (TV package lists are never sent). Saved
-TVs, ADB keys and snapshots never leave the phone, so they aren't "collected".
+country, and stores no IP address), and App activity's in-app search history and other actions.
+Saved TVs, ADB keys, snapshots and full TV package lists never leave the phone, so they aren't
+"collected".
 
-**Deletion.** Be honest; this is an owner decision. What exists today:
-- Raw events are deleted automatically 30 days after receipt (daily cron).
-- Aggregate tables keep the install id per device group (`agg_device_installs`) indefinitely.
-  That means Google's "automatically deleted or anonymized within 90 days" description isn't fully
-  met.
-- An operator can delete one install's rows with SQL (Worker README, Retention), but the app
-  **doesn't show the install id**, so a user has no way to say which rows are theirs.
+**Deletion: Yes.** What exists:
+- More > Privacy shows and copies the full Support ID while reports are on. The privacy policy
+  tells users to email `bryanroscoe+atv@gmail.com` with it, and to copy it before turning reports
+  off or clearing app data. A bug report or app list sent while reports are off still carries the
+  install id, but More > Privacy doesn't show it then: the user sees it only in the unreviewed-app
+  preview and as the short Support ID after a bug report is sent (`support-lookup.sh` finds the
+  full id from the short one). Turning reports back on starts a new id.
+- The owner deletes that install's rows with the Worker README's `DELETE` statements (Retention),
+  including bug reports, unreviewed-app lists and the install id in `agg_device_installs`.
+- Raw events, bug reports and app lists are deleted automatically 30 days after receipt (daily
+  cron). Per-day counts can't be attributed to an install and stay.
 - Turning reports off stops sending and discards anything unsent. Turning them back on starts a
   new id, so old and new data aren't linked.
-
-`<<OWNER: choose one>>`
-1. **Answer No for now.** It's truthful, and there are no accounts, so no deletion mechanism is
-   required. The privacy policy explains the opt-out and the 30-day raw retention.
-2. **Make it Yes (agent work, about half a day):** show a copyable install id in More > Privacy,
-   name the support email in the privacy policy as the deletion channel, and have the owner run
-   the README's `DELETE` statements on request. Optionally also purge or anonymize
-   `agg_device_installs.install_id` within 90 days, so the automatic-deletion description fits. Raw
-   retention (30 days) already meets it; the install ids in the aggregates are what don't.
 
 **Telemetry consent: decided 2026-11-01.** Reports start at launch, before the user taps
 anything; the first-launch notice is non-blocking. Google requires prominent in-app disclosure
@@ -468,9 +473,11 @@ values, and there is no Location row in the table above. Reports stay on by defa
 notice and the opt-out in More. The install id and diagnostics are still sent by default; if review
 objects to that, a blocking first-launch choice (agent code work) is the fallback.
 
-Keep the "Optional" answer: every user can turn reports off.
+Keep the "Optional" answer: every user can turn reports off, and the other uploads need a tap.
 
-**Done when:** Data safety shows a preview that matches the table above, saved and submitted.
+**Done when:** `play-data-safety.py --apply` prints the summary matching the table above and Play
+accepts it. The public page (<https://play.google.com/store/apps/datasafety?id=com.atvoptimizer.mobile>)
+shows the change once Google has processed it.
 
 ### 2.3 Store listing. AGENT prepares assets and text; OWNER pastes and uploads
 

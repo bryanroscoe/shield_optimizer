@@ -49,7 +49,8 @@ test("the TV's CleanYourTV list adds unselected Disable-only rows under its name
     await heading.waitFor();
     assert.match(await heading.innerText(), /CleanYourTV list for NVIDIA SHIELD TV Pro 2019/);
     assert.match(await heading.innerText(), /Community list, not reviewed by ATV Optimizer · Disable only/);
-    assert.match(await page.locator(".listed-heading").first().innerText(), /^ATV Optimizer catalog/, "the catalog comes first");
+    const firstGroupClass = await page.locator(".optimize-list > section, .optimize-list > .listed-heading").first().evaluate((el) => el.className);
+    assert.ok(!firstGroupClass.includes("listed-heading"), "the catalog groups come before CleanYourTV");
     const row = page.locator(".optimize-item").filter({ has: page.getByText("android.autoinstalls.config.nvidia", { exact: true }) });
     await row.scrollIntoViewIfNeeded();
     assert.equal(await row.getByRole("button", { name: "Keep", exact: true }).getAttribute("aria-pressed"), "true");

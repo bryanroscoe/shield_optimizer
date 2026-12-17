@@ -92,13 +92,19 @@ impl FreeDisableAllowance {
         if self.limit == 0 {
             return;
         }
-        let prev = self
-            .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                Some(cur.saturating_add(1).min(self.limit))
-            })
-            .unwrap_or(self.limit);
-        let next = prev.saturating_add(1).min(self.limit);
+        let mut cur = self.used.load(Ordering::Acquire);
+        let next = loop {
+            let candidate = cur.saturating_add(1).min(self.limit);
+            match self.used.compare_exchange_weak(
+                cur,
+                candidate,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break candidate,
+                Err(actual) => cur = actual,
+            }
+        };
         if let Some(path) = &self.path {
             if let Err(error) = persist_free_disable(path, next) {
                 tracing::warn!(%error, "failed to persist free_disable.json");

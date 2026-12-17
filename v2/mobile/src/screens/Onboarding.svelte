@@ -3,7 +3,10 @@
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { router, setLocalBack } from "../lib/router.svelte";
+  import { setRemoteLaunchMode } from "../lib/launchMode";
+  import { remote2 } from "../lib/remote2.svelte";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
+  import type { Remote2SavedTv } from "../lib/remote2Types";
   import {
     autoConnectEnabled,
     lastUsedLabel,
@@ -64,15 +67,35 @@
 
   onMount(() => {
     void phoneNetwork.refresh();
+    void remote2.load();
     savedDevices = listSavedDevices();
     if (intent !== "launch" || savedDevices.length === 0) return;
     step = "reconnect";
     if (shouldAutoDialSavedDevices(savedDevices, autoConnectEnabled())) {
-      attemptReconnect(savedDevices[0]);
+      attemptReconnect(savedDevices[0], false);
     }
   });
 
-  async function attemptReconnect(d: SavedDevice) {
+  async function openRemoteQuick() {
+    const list = remote2.saved.length ? remote2.saved : await remote2.load();
+    if (list.length > 0) {
+      const first = list[0];
+      setRemoteLaunchMode(first.id, first.name, true);
+      router.reset("remote");
+      void remote2.activate(first.id);
+    } else {
+      router.push("remotesetup");
+    }
+  }
+
+  function openSavedRemote(tv: Remote2SavedTv) {
+    cancelReconnect();
+    setRemoteLaunchMode(tv.id, tv.name, true);
+    router.reset("remote");
+    void remote2.activate(tv.id);
+  }
+
+  async function attemptReconnect(d: SavedDevice, allowWake = true) {
     if (connectingKey) return;
     const attempt = ++connectionAttempt;
     reconnectError = "";
@@ -80,7 +103,11 @@
     connectingKey = savedDeviceKey(d);
     connectingName = d.name;
     try {
-      const r = await session.connectSaved(d, (generation) => (pendingConnectGeneration = generation));
+      const r = await session.connectSaved(
+        d,
+        (generation) => (pendingConnectGeneration = generation),
+        { allowWake },
+      );
       // Cancelled attempts resolve later; ignore them.
       if (attempt !== connectionAttempt) return;
       if (r.ok) {
@@ -246,7 +273,7 @@
     if (!row.savedTarget) return;
     leaveScan();
     step = "reconnect";
-    attemptReconnect(row.savedTarget);
+    attemptReconnect(row.savedTarget, true);
   }
 
   function openDashboard() {
@@ -419,9 +446,19 @@
         <BrandMark size={30} />
         <span class="wordmark">ATV&nbsp;Optimizer</span>
       </div>
-      <span class="statuspill" class:live={connectingKey !== ""}>
-        <span class="pdot" class:blink={connectingKey !== ""}></span>{connectingKey ? "Connecting" : "Ready"}
-      </span>
+      <div class="topline-right">
+        <button
+          class="iconbtn"
+          aria-label="Open remote"
+          title="Open remote"
+          onclick={openRemoteQuick}
+        >
+          <span class="msr">settings_remote</span>
+        </button>
+        <span class="statuspill" class:live={connectingKey !== ""}>
+          <span class="pdot" class:blink={connectingKey !== ""}></span>{connectingKey ? "Connecting" : "Ready"}
+        </span>
+      </div>
     </div>
 
     <p class="eyebrow">Welcome back</p>
@@ -454,7 +491,7 @@
         <button
           class="device"
           class:dialing={connectingKey === savedDeviceKey(d)}
-          onclick={() => attemptReconnect(d)}
+          onclick={() => attemptReconnect(d, true)}
           disabled={connectingKey !== ""}
         >
           <span class="device-icon"><span class="msr">{d.deviceType === "shield" ? "cast" : "tv"}</span></span>
@@ -490,12 +527,45 @@
       <ErrorNotice error={reconnectError} guidance={connectFailureGuidance(reconnectError)} action="Reconnect to a saved TV" support={null} />
     {/if}
 
+    {#if remote2.saved.length > 0}
+      <p class="section-label">Remotes</p>
+      <div class="devices">
+        {#each remote2.saved as tv (tv.id)}
+          <button class="device" onclick={() => openSavedRemote(tv)}>
+            <span class="device-icon"><span class="msr">settings_remote</span></span>
+            <span class="device-body">
+              <span class="device-name">{tv.name}</span>
+              <span class="mono device-addr">{tv.lastHost} · {lastUsedLabel(tv.lastUsed)}</span>
+              <span class="device-tag">Remote</span>
+            </span>
+            <span class="msr device-go">arrow_forward</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
     <div class="spacer"></div>
 
     {#if connectingKey}
       <button class="ghost cancel" onclick={cancelReconnect}>Cancel</button>
     {/if}
     <button class="ghost-link" onclick={goScan}>Scan for a different TV</button>
+    <div class="remote-entry">
+      <button class="ghost small remote-entry-btn" onclick={openRemoteQuick}>
+        <span class="msr">settings_remote</span>
+        <span>
+          <span class="remote-entry-title">Use as a remote</span>
+          <span class="remote-entry-sub">No Developer options needed</span>
+        </span>
+      </button>
+      <HelpSheet title="What works without ADB">
+        <p class="card-desc">
+          Control navigation, media playback, volume, app launch links, wake/power, and text entry
+          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
+          screen view, debloating, and tweaks still need ADB.
+        </p>
+      </HelpSheet>
+    </div>
   {:else if step === "scan"}
     <div class="topline">
       <div class="brand">
@@ -508,9 +578,19 @@
         {/if}
         <span class="wordmark">{intent === "add" ? "Add a TV" : "ATV\u00a0Optimizer"}</span>
       </div>
-      <span class="statuspill" class:live={busy}>
-        <span class="pdot" class:blink={busy}></span>{busy ? "Scanning" : "Ready"}
-      </span>
+      <div class="topline-right">
+        <button
+          class="iconbtn"
+          aria-label="Open remote"
+          title="Open remote"
+          onclick={openRemoteQuick}
+        >
+          <span class="msr">settings_remote</span>
+        </button>
+        <span class="statuspill" class:live={busy}>
+          <span class="pdot" class:blink={busy}></span>{busy ? "Scanning" : "Ready"}
+        </span>
+      </div>
     </div>
 
     <p class="eyebrow">Step 1 of 2</p>
@@ -633,6 +713,22 @@
     <button class="primary" disabled={busy} onclick={scan}>
       <span class="msr">wifi_tethering</span>{scanned ? "Scan again" : "Scan network"}
     </button>
+    <div class="remote-entry">
+      <button class="ghost small remote-entry-btn" onclick={openRemoteQuick}>
+        <span class="msr">settings_remote</span>
+        <span>
+          <span class="remote-entry-title">Use as a remote</span>
+          <span class="remote-entry-sub">No Developer options needed</span>
+        </span>
+      </button>
+      <HelpSheet title="What works without ADB">
+        <p class="card-desc">
+          Control navigation, media playback, volume, app launch links, wake/power, and text entry
+          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
+          screen view, debloating, and tweaks still need ADB.
+        </p>
+      </HelpSheet>
+    </div>
     <button class="ghost-link" onclick={() => (manual = !manual)}>
       {manual ? "Hide manual entry" : "Enter IP address manually"}
     </button>
@@ -863,5 +959,43 @@
     font-size: 13px;
     line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+  .topline-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .remote-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .remote-entry-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: flex-start;
+    text-align: left;
+    min-height: 54px;
+    padding: 10px 14px;
+    border-radius: 14px;
+  }
+  .remote-entry-btn .msr {
+    font-size: 22px;
+    color: var(--accent);
+    flex: none;
+  }
+  .remote-entry-title {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .remote-entry-sub {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
   }
 </style>

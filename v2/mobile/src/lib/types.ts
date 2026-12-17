@@ -1,4 +1,5 @@
 import type { SupportInfo } from "../../../shared/support";
+import type { PerformanceTuningState } from "../../../shared/tuning";
 // Typed contract for the ATV Optimizer mobile frontend.
 // Keep in sync with v2/src/lib (desktop) and crates/core — these mirror the
 // Rust types in crates/core/src/engine/types.rs and the command return shapes.
@@ -8,11 +9,23 @@ import type { SupportInfo } from "../../../shared/support";
 export type ConnectionType = "network" | "usb";
 export type DeviceStatus = "device" | "unauthorized" | "offline";
 export type DeviceType = "shield" | "google_tv" | "unknown";
+  /// Result of `device_mac_address` — never fails on the device side; null when unknown.
+export interface DeviceMacAddress {
+  hardware_id: string | null;
+  mac: string | null;
+}
+
+/// Result of `wake_device` — how many Wake-on-LAN packets went out.
+export interface WakeResult {
+  sent: number;
+}
+
 /// What the device said about being a TV. Distinct from DeviceType, whose
 /// "unknown" only means "no catalog match" — see engine/detection.rs.
 export type TvEvidence = "tv" | "not_tv" | "unknown";
 export type ActionMethod = "disable" | "uninstall";
 export type RiskTier = "safe" | "medium" | "high" | "advanced";
+export type AppCategory = "bloat" | "streaming" | "utilities" | "tv_features" | "other";
 
 export interface DeviceProperties {
   friendly_name: string | null;
@@ -54,6 +67,7 @@ export interface AppEntry {
   name: string;
   method: ActionMethod;
   risk: RiskTier;
+  category?: AppCategory;
   optimize_description: string;
   restore_description: string;
   default_optimize: boolean;
@@ -360,6 +374,15 @@ export interface SetHomeAnyResult {
   diagnostics: string[];
 }
 
+export type {
+  CachedProcessCap,
+  TuningToggleState,
+  WakeupBackend,
+  PerformanceTuningAction,
+  PerformanceTuningState,
+  PerformanceTuningResult,
+} from "../../../shared/tuning";
+
 // ---- Tweaks (crates/core/src/commands/tuning.rs) ----
 
 /// Every field is `"1"` / `"0"` / a raw value string, or null when unset on the
@@ -390,6 +413,7 @@ export interface TweaksState {
   screensaver_components: string | null;
   /// `secure.screensaver_enabled`: whether Daydream runs at all.
   screensaver_enabled: string | null;
+  performance?: PerformanceTuningState;
 }
 
 export interface WriteResult {
@@ -634,6 +658,9 @@ export interface SavedDevice {
   /// or manufacturer now answering at this row's address -- without ever
   /// upgrading the match to "verified".
   fingerprint?: DeviceFingerprint;
+  /// Valid unicast MAC of the interface this TV was reached on (only kept when
+  /// `hardwareId` is present), used for best-effort Wake-on-LAN on explicit connect.
+  mac?: string;
   /// ISO timestamp of the last successful connect, for "last used" copy.
   lastUsed: string;
 }
@@ -774,4 +801,70 @@ export interface StorageVolume {
   read_only: boolean;
   /// The filesystem from the TV's /proc/mounts (`vfat` is FAT32), or null when unknown.
   fs_type: string | null;
+}
+
+export type {
+  AppCrashSummary,
+  ConnectionKind,
+  CrashDigest,
+  DisabledSystemUpdate,
+  DnsProbe,
+  NetworkCheckReport,
+  NetworkCulprit,
+  NetworkVerdict,
+  PingStats,
+  ReclaimPackageOutcome,
+  ReclaimUpdatesResult,
+  TrimCachesResult,
+  TrimMemoryResult,
+  VerdictSeverity,
+  WifiInfo,
+} from "../../../shared/diagnostics";
+
+export type BackgroundRestrictionMode = "keep_asleep" | "strict" | "reset";
+
+export type AppOpMode =
+  | "allow"
+  | "ignore"
+  | "deny"
+  | "default"
+  | "foreground"
+  | "unsupported"
+  | "unknown";
+
+export type BackgroundRestrictionLevel =
+  | "default"
+  | "keep_asleep"
+  | "strict"
+  | "custom"
+  | "unsupported"
+  | "unknown";
+
+export interface BackgroundOpStatus {
+  op: string;
+  mode: AppOpMode;
+}
+
+export interface BackgroundRestrictionState {
+  package: string;
+  supported: boolean;
+  level: BackgroundRestrictionLevel;
+  ops: BackgroundOpStatus[];
+  note: string | null;
+}
+
+export interface BackgroundRestrictionResult {
+  ok: boolean;
+  partial?: boolean;
+  message: string;
+  state: BackgroundRestrictionState | null;
+  unsupported_ops: string[];
+}
+
+export interface RecentBackgroundApp {
+  package: string;
+  process_count: number;
+  background_percent: number | null;
+  cached_percent: number | null;
+  summary: string;
 }

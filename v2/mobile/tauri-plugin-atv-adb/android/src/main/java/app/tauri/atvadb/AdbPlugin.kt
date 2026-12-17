@@ -126,6 +126,28 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun discoverRemote(invoke: Invoke) = scope.launch {
+    try {
+      val args = invoke.parseArgs(DiscoverArgs::class.java)
+      val devices = service.discoverRemote(args.timeoutMs)
+      val response = JSONArray()
+      devices.forEach { response.put(it.toJson()) }
+      invoke.resolve(JSObject().put("devices", response))
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: error.javaClass.simpleName)
+    }
+  }
+
+  @Command
+  fun takeLaunchTarget(invoke: Invoke) {
+    val target = LaunchTargetStore.take()
+    val payload = target?.let {
+      JSObject().put("mode", it.mode).put("remoteId", it.remoteId)
+    }
+    invoke.resolve(JSObject().put("target", payload))
+  }
+
+  @Command
   fun watchNetwork(invoke: Invoke) {
     try {
       val args = invoke.parseArgs(WatchNetworkArgs::class.java)
@@ -384,3 +406,9 @@ private fun DiscoveredAdbDevice.toJson() = JSObject()
   .put("port", port)
   .put("service", service)
   .put("friendly_name", friendlyName)
+
+private fun DiscoveredRemoteTv.toJson() = JSObject()
+  .put("name", name)
+  .put("host", host)
+  .put("port", port)
+  .put("service", service)

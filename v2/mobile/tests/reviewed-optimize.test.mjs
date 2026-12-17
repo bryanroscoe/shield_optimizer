@@ -7,7 +7,7 @@ import { startViteServer } from "./helpers/vite-harness.mjs";
 
 const reviewed = JSON.parse(await readFile(new URL("../../tests/fixtures/reviewed-optimize-packages.json", import.meta.url), "utf8"));
 
-test("reviewed source leads appear in mobile Optimize as unchecked Caution choices", async () => {
+test("reviewed source leads appear in mobile Optimize as unchecked choices with distinct risk tiers", async () => {
   const previousDemo = process.env.VITE_DEMO;
   process.env.VITE_DEMO = "1";
   let server, browser;
@@ -43,10 +43,14 @@ test("reviewed source leads appear in mobile Optimize as unchecked Caution choic
       router.navigate("optimize");
     });
     await page.getByRole("button", { name: /^Optional/ }).click();
+    const tvFeaturesBtn = page.getByRole("button", { name: /^TV features · Caution & High risk/ });
+    if ((await tvFeaturesBtn.count()) > 0 && (await tvFeaturesBtn.getAttribute("aria-expanded")) !== "true") {
+      await tvFeaturesBtn.click();
+    }
     for (const entry of reviewed) {
       const row = page.locator(".optimize-item").filter({ has: page.getByText(entry.package, { exact: true }) });
       await row.scrollIntoViewIfNeeded();
-      await row.locator(".tier-chip.caution").waitFor();
+      await row.locator(`.tier-chip.${entry.expected_verdict}`).waitFor();
       assert.equal(await row.getByRole("button", { name: "Keep", exact: true }).getAttribute("aria-pressed"), "true", entry.package);
       assert.equal(await row.getByRole("button", { name: "Disable", exact: true }).getAttribute("aria-pressed"), "false", entry.package);
       await row.getByText("Review: disable if unused", { exact: true }).waitFor();

@@ -15,6 +15,8 @@ mod export_commands;
 mod file_commands;
 mod import_commands;
 mod play_billing;
+mod remote2_commands;
+mod remote2_manager;
 mod remote_lifecycle;
 mod scrcpy_resource;
 mod wireless_adb;
@@ -24,8 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
-    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, optimize, reboot,
-    recovery, screenshot, shell, snapshot, telemetry, tuning, AppState, FreeDisableStatus,
+    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, mac_address,
+    optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning, wake, AppState,
+    FreeDisableStatus,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -336,6 +339,7 @@ pub fn run() {
                         auth_reports.record_diagnostic(reason, None, once.as_deref(), Diag { auth: Some(auth), ..Default::default() });
                     }),
             );
+            let remote2_manager = remote2_manager::Remote2Manager::new(data_dir.clone());
             let state = AppState::new(wireless.clone(), app_lists, data_dir)
                 .with_known_names(loader::load_known_names())
                 .with_entitlement(entitlement)
@@ -348,6 +352,7 @@ pub fn run() {
             app.manage(state);
             spawn_support_refresh(app.handle().clone());
             app.manage(MobileState { wireless });
+            app.manage(remote2_manager);
             app.manage(remote_lifecycle::RemoteLifecycle::default());
             app.manage(export_commands::ExportGate::default());
             app.manage(import_commands::ImportStore::default());
@@ -390,9 +395,13 @@ pub fn run() {
             devices::list_devices,
             devices::device_profile,
             devices::rename_device,
+            mac_address::device_mac_address,
+            wake::wake_device,
             health::health_report,
             health::media_report,
             health::resource_sample,
+            health::network_check,
+            health::crash_digest,
             health::app_list_for_device,
             health::report_all,
             launcher::list_launchers,
@@ -407,6 +416,7 @@ pub fn run() {
             launcher::enable_fire_os_launcher,
             launcher::disable_fire_os_launcher,
             apps::force_stop,
+            apps::clear_app_data,
             screenshot::take_screenshot,
             screenshot::capture_screen_frame,
             apps::package_states,
@@ -420,6 +430,9 @@ pub fn run() {
             apps::safety_info,
             apps::process_safety_info,
             apps::trim_caches,
+            apps::trim_memory,
+            apps::list_disabled_system_updates,
+            apps::reclaim_disabled_system_updates,
             apps::disable_package,
             apps::enable_package,
             apps::uninstall_package,
@@ -428,6 +441,10 @@ pub fn run() {
             apps::app_permission_state,
             apps::set_app_op,
             apps::get_app_op,
+            apps::app_background_state,
+            apps::set_app_background_restriction,
+            apps::boot_packages,
+            apps::recent_background_packages,
             apps::open_play_store,
             input::remote_open,
             input::remote_close,
@@ -447,6 +464,7 @@ pub fn run() {
             tuning::set_display_scaling,
             tuning::get_private_dns,
             tuning::set_private_dns,
+            tuning::set_performance_tuning,
             snapshot::delete_snapshot,
             snapshot::snapshot_dir_path,
             snapshot::list_snapshots,
@@ -475,6 +493,21 @@ pub fn run() {
             telemetry::dismiss_telemetry_notice,
             telemetry::telemetry_action,
             telemetry::telemetry_error,
+            remote2_commands::remote2_discover,
+            remote2_commands::remote2_list_saved,
+            remote2_commands::remote2_pair_start,
+            remote2_commands::remote2_pair_finish,
+            remote2_commands::remote2_pair_cancel,
+            remote2_commands::remote2_connect,
+            remote2_commands::remote2_disconnect,
+            remote2_commands::remote2_status,
+            remote2_commands::remote2_send_key,
+            remote2_commands::remote2_send_text,
+            remote2_commands::remote2_launch_app,
+            remote2_commands::remote2_rename,
+            remote2_commands::remote2_forget,
+            remote2_commands::remote2_verify_adb_link,
+            remote2_commands::remote2_take_launch_target,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ATV Optimizer mobile application")

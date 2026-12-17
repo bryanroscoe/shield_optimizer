@@ -29,17 +29,21 @@ import type {
   StorageVolume,
   PulledFile,
   ConnectResult,
+  CrashDigest,
   CurrentDisplayScaling,
   CurrentLauncher,
   Device,
+  DeviceMacAddress,
   DeviceReport,
   DeviceType,
+  DisabledSystemUpdate,
   DiscoveryResult,
   DisplayScalePreset,
   DisplayScaleResult,
   Entitlement,
   FreeDisableStatus,
   HealthReport,
+  NetworkCheckReport,
   ResourceSample,
   LauncherStatus,
   LicenseInfo,
@@ -47,6 +51,8 @@ import type {
   OptimizePlan,
   PerformanceProfile,
   PerformanceResult,
+  PerformanceTuningAction,
+  PerformanceTuningResult,
   OtherPackage,
   PermissionState,
   PrivateDnsResult,
@@ -55,8 +61,11 @@ import type {
   TipOutcome,
   RebootMode,
   RebootResult,
+  ReclaimUpdatesResult,
   RecoveryResult,
   RemoteWarmResult,
+  TrimCachesResult,
+  TrimMemoryResult,
   Safety,
   ScreenFrame,
   ScreenshotResult,
@@ -78,6 +87,7 @@ import type {
   InstallApkResult,
   UploadConflict,
   UploadOutcome,
+  WakeResult,
 } from "./types";
 
 type PackageState = "enabled" | "disabled" | "missing";
@@ -153,12 +163,20 @@ export const api = {
   listDevices: () => call<Device[]>("list_devices"),
   deviceProfile: (serial: string) =>
     call<Device>("device_profile", { serial }),
+  deviceMacAddress: (serial: string, host: string | null) =>
+    call<DeviceMacAddress>("device_mac_address", { serial, host }),
+  wakeDevice: (mac: string, host: string | null) =>
+    call<WakeResult>("wake_device", { mac, host }),
 
   // ---- Health / catalog ----
   healthReport: (serial: string) =>
     call<HealthReport>("health_report", { serial }),
   mediaReport: (serial: string) => call<MediaCapabilities>("media_report", { serial }),
   resourceSample: (serial: string) => call<ResourceSample>("resource_sample", { serial }),
+  networkCheck: (serial: string) =>
+    call<NetworkCheckReport>("network_check", { serial }),
+  crashDigest: (serial: string) =>
+    call<CrashDigest>("crash_digest", { serial }),
   appListForDevice: (deviceType: DeviceType) =>
     call<AppEntry[]>("app_list_for_device", { deviceType }),
   packageStates: (serial: string, packages: string[]) =>
@@ -181,6 +199,8 @@ export const api = {
     call<ActionResult>("uninstall_package", { serial, package: pkg }),
   forceStop: (serial: string, pkg: string) =>
     call<ActionResult>("force_stop", { serial, package: pkg }),
+  clearAppData: (serial: string, pkg: string) =>
+    call<ActionResult>("clear_app_data", { serial, package: pkg }),
   /// Backend-audited protected / caution / unknown verdict for one package.
   safetyInfo: async (pkg: string): Promise<Safety> =>
     parseSafety(await call<unknown>("safety_info", { package: pkg })),
@@ -200,10 +220,39 @@ export const api = {
   /// Raw `appops get` mode string for one op. Read-only, free.
   getAppOp: (serial: string, pkg: string, op: string) =>
     call<string>("get_app_op", { serial, package: pkg, op }),
+  /// Background appops status (`RUN_ANY_IN_BACKGROUND`, etc.). Read-only, free.
+  appBackgroundState: (serial: string, pkg: string) =>
+    call<import("./types").BackgroundRestrictionState>("app_background_state", {
+      serial,
+      package: pkg,
+    }),
+  /// Apply Keep asleep / Strict block / Wake up background restriction. Pro (AppPermissionWrite).
+  setAppBackgroundRestriction: (
+    serial: string,
+    pkg: string,
+    mode: import("./types").BackgroundRestrictionMode,
+  ) =>
+    call<import("./types").BackgroundRestrictionResult>("set_app_background_restriction", {
+      serial,
+      package: pkg,
+      mode,
+    }),
+  /// Packages with `BOOT_COMPLETED` receivers. Read-only, free.
+  bootPackages: (serial: string) =>
+    call<string[]>("boot_packages", { serial }),
+  /// Packages with recent background activity from `dumpsys procstats --hours 3`. Read-only, free.
+  recentBackgroundPackages: (serial: string) =>
+    call<import("./types").RecentBackgroundApp[]>("recent_background_packages", { serial }),
 
   // ---- Maintenance ----
   trimCaches: (serial: string) =>
-    call<ActionResult>("trim_caches", { serial }),
+    call<TrimCachesResult>("trim_caches", { serial }),
+  trimMemory: (serial: string) =>
+    call<TrimMemoryResult>("trim_memory", { serial }),
+  listDisabledSystemUpdates: (serial: string) =>
+    call<DisabledSystemUpdate[]>("list_disabled_system_updates", { serial }),
+  reclaimDisabledSystemUpdates: (serial: string, packages: string[] | null = null) =>
+    call<ReclaimUpdatesResult>("reclaim_disabled_system_updates", { serial, packages }),
   takeScreenshot: (serial: string) =>
     call<ScreenshotResult>("take_screenshot", { serial }),
   /// Remote's screen view: one PNG frame, nothing saved. Free, like a screenshot.
@@ -233,6 +282,94 @@ export const api = {
   /// Nvidia-Shield-only remote locator (gated on device_type in the UI).
   findRemote: (serial: string) =>
     call<ConnectResult>("find_remote", { serial }),
+
+  // ---- Android TV Remote Protocol v2 ----
+  remote2Discover: (timeoutMs?: number) =>
+    call<import("./remote2Types").Remote2Discovery>(
+      "remote2_discover",
+      timeoutMs !== undefined ? { timeoutMs } : undefined,
+    ),
+  remote2ListSaved: () =>
+    call<import("./remote2Types").Remote2SavedTv[]>("remote2_list_saved"),
+  remote2PairStart: (host: string, port?: number, advertisedName?: string | null) =>
+    call<import("./remote2Types").Remote2PairStart>("remote2_pair_start", {
+      host,
+      ...(port !== undefined ? { port } : {}),
+      ...(advertisedName ? { advertisedName } : {}),
+    }),
+  remote2PairFinish: (pairingId: string, code: string, name?: string | null) =>
+    call<import("./remote2Types").Remote2SavedTv>("remote2_pair_finish", {
+      pairingId,
+      code,
+      ...(name ? { name } : {}),
+    }),
+  remote2PairCancel: (pairingId: string) =>
+    call<void>("remote2_pair_cancel", { pairingId }),
+  remote2Connect: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    hostHint?: string,
+  ) =>
+    call<import("./remote2Types").Remote2ConnectResult>("remote2_connect", {
+      tvId,
+      generation,
+      ...(hostHint ? { hostHint } : {}),
+    }),
+  remote2Disconnect: (generation: number) =>
+    call<void>("remote2_disconnect", { generation }),
+  remote2Status: () =>
+    call<import("./remote2Types").Remote2Status>("remote2_status"),
+  remote2SendKey: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    key: string,
+    action: import("./remote2Types").Remote2KeyAction,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_send_key", {
+      tvId,
+      generation,
+      key,
+      action,
+    }),
+  remote2SendText: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    text: string,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_send_text", {
+      tvId,
+      generation,
+      text,
+    }),
+  remote2LaunchApp: (
+    tvId: import("./remote2Types").Remote2Id,
+    generation: number,
+    pkg: string,
+  ) =>
+    call<import("./remote2Types").Remote2SendResult>("remote2_launch_app", {
+      tvId,
+      generation,
+      package: pkg,
+    }),
+  remote2Rename: (tvId: import("./remote2Types").Remote2Id, name: string) =>
+    call<import("./remote2Types").Remote2SavedTv>("remote2_rename", {
+      tvId,
+      name,
+    }),
+  remote2Forget: (tvId: import("./remote2Types").Remote2Id) =>
+    call<void>("remote2_forget", { tvId }),
+  remote2VerifyAdbLink: (
+    tvId: import("./remote2Types").Remote2Id,
+    serial: string,
+  ) =>
+    call<import("./remote2Types").Remote2LinkResult>("remote2_verify_adb_link", {
+      tvId,
+      serial,
+    }),
+  remote2TakeLaunchTarget: () =>
+    call<import("./remote2Types").Remote2LaunchTarget | null>(
+      "remote2_take_launch_target",
+    ),
 
   // ---- Optimize ----
   prepareOptimize: (serial: string, deviceType: DeviceType, mode: OptimizeMode) =>
@@ -333,6 +470,8 @@ export const api = {
     call<PrivateDnsState>("get_private_dns", { serial }),
   setPrivateDns: (serial: string, mode: string, hostname?: string) =>
     call<PrivateDnsResult>("set_private_dns", { serial, mode, hostname }),
+  setPerformanceTuning: (serial: string, action: PerformanceTuningAction) =>
+    call<PerformanceTuningResult>("set_performance_tuning", { serial, action }),
 
   // ---- Snapshots (5.2) — all Pro (Snapshot) ----
   listSnapshots: () => call<SnapshotFile[]>("list_snapshots"),

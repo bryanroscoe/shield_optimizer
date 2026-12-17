@@ -685,6 +685,24 @@
     <div class="more-card" data-testid="settings-card">
       <span class="card-label">Settings</span>
       <div class="pref-row">
+        <span class="msr tool-icon" aria-hidden="true">settings_remote</span>
+        <span class="setting-title pref-title" id="remote-transport-label">Remote transport</span>
+        <div class="segmented" role="group" aria-labelledby="remote-transport-label">
+          {#each [
+            { id: "auto", label: "Auto" },
+            { id: "adb", label: "ADB" },
+            { id: "remote2", label: "Remote v2" },
+          ] as const as opt (opt.id)}
+            <button
+              class="seg"
+              class:active={preferences.remoteTransportPref === opt.id}
+              aria-pressed={preferences.remoteTransportPref === opt.id}
+              onclick={() => preferences.setRemoteTransportPref(opt.id)}>{opt.label}</button
+            >
+          {/each}
+        </div>
+      </div>
+      <div class="pref-row">
         <span class="msr tool-icon" aria-hidden="true">thermostat</span>
         <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
         <div class="segmented" role="group" aria-labelledby="temperature-unit-label">
@@ -723,6 +741,35 @@
           stops when you leave Remote, pause it or switch away from this app.
         </p>
         <p class="card-desc">This is experimental: it may be slow, or not work, on some TVs.</p>
+      </HelpSheet>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={preferences.performanceTuning}
+        onclick={() => preferences.setPerformanceTuning(!preferences.performanceTuning)}
+      >
+        <span class="msr tool-icon" aria-hidden="true">memory</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">Performance &amp; memory tuning</span>
+          <span class="pref-switch-detail">Experimental</span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About performance & memory tuning">
+        <p class="card-desc">
+          Turns on Beta performance and memory tuning controls in Tweaks, including
+          <code>device_config</code> background process caps and app compaction plus
+          Activity Manager service-restart / CPU limits and wake-up limits.
+        </p>
+        <p class="card-desc">
+          Every change verifies live readback from the TV and has a Reset button.
+        </p>
+        <p class="card-desc">
+          <code>device_config</code> requires Android 10 or newer. On some Google TV builds,
+          Google Play Services Phenotype sync may periodically reset
+          <code>device_config</code> overrides back to defaults.
+        </p>
+        <p class="card-desc">This is experimental (Beta): defaults stay unchanged until you turn a control on.</p>
       </HelpSheet>
     </div>
 

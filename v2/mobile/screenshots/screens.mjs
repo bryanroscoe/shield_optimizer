@@ -37,6 +37,8 @@ export const SCREENS = [
   { name: "shell", open: ["shell"], then: runShell },
   { name: "riskguide", open: ["riskguide"] },
   { name: "add-tv", open: ["addtv"] },
+  { name: "remotesetup", open: ["remotesetup"], connect: false, ready: (p) => p.getByText("Living Room TV").waitFor() },
+  { name: "remote-switcher", open: ["remote"], then: openRemoteSwitcher },
   { name: "catalog", open: ["catalog"], then: openCatalogProfile },
   // Variants for the store listing. `npm run screenshots` skips them unless named.
   { name: "diagnostics-live", open: ["diagnostics"], then: turnOnLive, extra: true },
@@ -130,6 +132,11 @@ async function openCatalogProfile(page) {
   await page.locator('[data-package-source="com.realtek.leanbacklauncher.partnercustomizer"]').waitFor();
 }
 
+async function openRemoteSwitcher(page) {
+  await page.locator('[data-testid="remote-switcher-pill"]').click();
+  await page.getByRole("dialog", { name: "Switch TV" }).waitFor();
+}
+
 async function openPaywall(page) {
   await page.getByRole("button", { name: "Unlock Pro" }).click();
   await page.getByRole("button", { name: /Buy Pro/ }).waitFor();
@@ -190,7 +197,12 @@ export async function captureScreen(browser, origin, screen, { viewport, scale, 
     await page.evaluate(async ({ connect, open }) => {
       const { session } = await import("/src/lib/session.svelte.ts");
       const { router } = await import("/src/lib/router.svelte.ts");
-      if (!connect) return;
+      if (!connect) {
+        if (open.length > 0) {
+          for (const s of open) router.navigate(s);
+        }
+        return;
+      }
       await session.connect("192.168.1.42", 5555);
       router.reset("dashboard");
       for (const s of open) router.navigate(s);

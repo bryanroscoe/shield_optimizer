@@ -20,7 +20,9 @@ import type {
   BackupApkResult,
   CloneAppResult,
   ConnectResult,
+  CrashDigest,
   DeviceMacAddress,
+  DisabledSystemUpdate,
   WakeResult,
   ForgetResult,
   RepromptResult,
@@ -49,18 +51,24 @@ import type {
   LocalNetworkAccess,
   LauncherStatus,
   MediaCapabilities,
+  NetworkCheckReport,
   OptimizeMode,
   OptimizePlan,
   OtherPackage,
   PerformanceProfile,
   PerformanceResult,
+  PerformanceTuningAction,
+  PerformanceTuningResult,
   PrivateDnsResult,
   PrivateDnsState,
   RebootMode,
   RebootResult,
+  ReclaimUpdatesResult,
   RecoveryResult,
   ResourceSample,
   RestartResult,
+  TrimCachesResult,
+  TrimMemoryResult,
   StopAdbOnQuit,
   Safety,
   ScanNetworks,
@@ -293,13 +301,40 @@ export const api = {
   /// no row for. Data and cache come back null.
   appApkSize: (serial: string, pkg: string) =>
     invoke<import("$lib/types").AppStorage>("app_apk_size", { serial, package: pkg }),
+  appBackgroundState: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").BackgroundRestrictionState>("app_background_state", {
+      serial,
+      package: pkg,
+    }),
+  setAppBackgroundRestriction: (
+    serial: string,
+    pkg: string,
+    mode: import("$lib/types").BackgroundRestrictionMode,
+  ) =>
+    invoke<import("$lib/types").BackgroundRestrictionResult>("set_app_background_restriction", {
+      serial,
+      package: pkg,
+      mode,
+    }),
+  bootPackages: (serial: string) => invoke<string[]>("boot_packages", { serial }),
+  recentBackgroundPackages: (serial: string) =>
+    invoke<import("$lib/types").RecentBackgroundApp[]>("recent_background_packages", { serial }),
   safetyInfo: async (pkg: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("safety_info", { package: pkg })),
   /// Classify a *process* name from a memory report. Catalog-free on purpose —
   /// see the Rust doc on `process_safety_info`.
   processSafetyInfo: async (process: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("process_safety_info", { process })),
-  trimCaches: (serial: string) => invoke<ActionResult>("trim_caches", { serial }),
+  trimCaches: (serial: string) => invoke<TrimCachesResult>("trim_caches", { serial }),
+  trimMemory: (serial: string) => invoke<TrimMemoryResult>("trim_memory", { serial }),
+  networkCheck: (serial: string) => invoke<NetworkCheckReport>("network_check", { serial }),
+  crashDigest: (serial: string) => invoke<CrashDigest>("crash_digest", { serial }),
+  clearAppData: (serial: string, pkg: string) =>
+    invoke<ActionResult>("clear_app_data", { serial, package: pkg }),
+  listDisabledSystemUpdates: (serial: string) =>
+    invoke<DisabledSystemUpdate[]>("list_disabled_system_updates", { serial }),
+  reclaimDisabledSystemUpdates: (serial: string, packages: string[] | null = null) =>
+    invoke<ReclaimUpdatesResult>("reclaim_disabled_system_updates", { serial, packages }),
   remoteOpen: (serial: string) => invoke<{ generation: string }>("remote_open", { serial }),
   remoteClose: (serial: string, generation: string) => invoke<void>("remote_close", { serial, generation }),
   sendText: (serial: string, text: string, forceShell = false, generation?: string) =>
@@ -386,6 +421,8 @@ export const api = {
     invoke<PrivateDnsState>("get_private_dns", { serial }),
   setPrivateDns: (serial: string, mode: string, hostname: string | null = null) =>
     invoke<PrivateDnsResult>("set_private_dns", { serial, mode, hostname }),
+  setPerformanceTuning: (serial: string, action: PerformanceTuningAction) =>
+    invoke<PerformanceTuningResult>("set_performance_tuning", { serial, action }),
 
   /// The bug-report bundle. Returns text; nothing is sent anywhere.
   collectDiagnostics: (serial: string | null = null) =>

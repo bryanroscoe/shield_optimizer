@@ -1,7 +1,7 @@
 // The one safety vocabulary for the desktop UI.
 //
-// Core's `safety_info` returns exactly four kinds
-// (crates/core/src/engine/safety.rs: NeverDisable / Caution / Safe / Unknown).
+// Core's `safety_info` returns five kinds
+// (crates/core/src/engine/safety.rs: NeverDisable / HighRisk / Caution / Safe / Unknown).
 // `safe` only ever comes from the reviewed app list, never as a fallback. This
 // maps each to the label, blurb and class every screen renders. Screens must
 // not invent tiers and must not classify packages themselves, so one state
@@ -38,22 +38,29 @@ export const SAFETY_TIERS: Record<SafetyKind, SafetyTier> = {
     kind: "safe",
     label: "Safe to remove",
     description:
-      "The reason says what the app is and what you lose. Only given to catalog apps, never as a fallback.",
+      "Low risk. Reviewed for Android TV — disabling stops only this app itself. Only given to catalog apps, never as a fallback.",
     cls: "safety-tier safety-tier--safe",
   },
   unknown: {
     kind: "unknown",
     label: "Unknown",
     description:
-      "No protection or caution rule matched. That doesn't prove removing this app is safe, so review its purpose and confirm explicitly.",
+      "Not in the reviewed catalog. No protection or high-risk rule matched, which doesn't prove removing it is safe. Check its purpose before acting.",
     cls: "safety-tier safety-tier--unknown",
   },
   caution: {
     kind: "caution",
     label: "Caution",
     description:
-      "Removing it has a known side effect. Read the reason to see what can stop working before you act.",
+      "Medium risk — feature trade-off. Recoverable, but disabling affects an optional TV feature such as a screensaver, remote companion, game saves, Live Channels or an active custom launcher.",
     cls: "safety-tier safety-tier--caution",
+  },
+  high_risk: {
+    kind: "high_risk",
+    label: "High risk",
+    description:
+      "Major feature trade-off. Recoverable, but disabling breaks a core TV capability (voice search/mic, Chromecast, Watch Next, Play Store, Home screen, system updates or unverified networking).",
+    cls: "safety-tier safety-tier--high-risk",
   },
   never_disable: {
     kind: "never_disable",
@@ -66,8 +73,9 @@ export const SAFETY_TIERS: Record<SafetyKind, SafetyTier> = {
 
 export const SAFETY_TIER_LIST: SafetyTier[] = [
   SAFETY_TIERS.safe,
-  SAFETY_TIERS.unknown,
   SAFETY_TIERS.caution,
+  SAFETY_TIERS.high_risk,
+  SAFETY_TIERS.unknown,
   SAFETY_TIERS.never_disable,
 ];
 
@@ -140,7 +148,7 @@ export function isBlocked(safety: Safety | null | undefined): boolean {
 
 /// Needs an explicit confirm carrying the reason before any removal.
 export function needsConfirm(safety: Safety | null | undefined): boolean {
-  return safety?.kind === "caution" || safety?.kind === "unknown";
+  return safety?.kind === "high_risk" || safety?.kind === "caution" || safety?.kind === "unknown";
 }
 
 /// The Safety/Reason lines shared by every removal confirm prompt.

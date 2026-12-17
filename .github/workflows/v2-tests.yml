@@ -521,6 +521,10 @@ jobs:
         working-directory: v2
         run: npm run test:memory-safety
 
+      - name: Health diagnostics
+        working-directory: v2
+        run: npm run test:health-diagnostics
+
       # Debloat wizard rows must resolve instead of sitting on "Checking
       # safety", which leaves the plan with no actions. Silent; only rendering
       # the wizard catches it.
@@ -543,6 +547,10 @@ jobs:
       - name: App List enabled and disabled filters
         working-directory: v2
         run: npm run test:app-state-filter
+
+      - name: Background restriction and boot discovery
+        working-directory: v2
+        run: npm run test:background-restriction
 
       - name: Snapshot deletion
         working-directory: v2
@@ -699,6 +707,10 @@ jobs:
       - name: Display scaling read errors
         working-directory: v2
         run: npm run test:display-scaling
+
+      - name: Performance tuning controls
+        working-directory: v2
+        run: npm run test:performance-tuning
 
       - name: Snapshot preview skipped settings
         working-directory: v2

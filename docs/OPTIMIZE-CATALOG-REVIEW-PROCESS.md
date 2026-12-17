@@ -40,15 +40,21 @@ even when another profile disabled the same ID.
 Use the existing shared JSON app lists and canonical planner/safety logic.
 Include `reviewed_at`, primary evidence, pinned source observations and a short
 assessment in `sources`; write a package-specific consequence and recovery
-description. Choose scope from evidence, not from profile-name similarity.
+description, and set an explicit `category` (`"streaming"`, `"bloat"`,
+`"utilities"`, or `"tv_features"`). Choose scope from evidence, not from
+profile-name similarity.
 
-Known optional app functionality may justify Caution with explicit
-Disable-if-unused review. Prefer reversible Disable; keep new entries at Keep
-with both defaults false unless a separate assessment substantiates a stronger
-decision. A global Safe verdict or default action requires affirmative evidence
-of removal safety and applicability; ordinary functional identity review is
-insufficient. Do not turn unresolved data into a convenient Caution action
-either: hold it when dependencies or consequences cannot be assessed.
+Once two agents verify that a standalone partner streaming app, music/news/sports
+client, player, browser or user utility has no shared TV system dependencies,
+it enters as `risk: "safe"` with `review: true`, `default_optimize: false`, and
+`default_restore: false` (shown in Optional apps under its category as
+Safe to remove). Reserve `risk: "medium"` (`Caution`) for genuine feature
+trade-offs (screensavers, Live Channels, operator-box home clients, remote
+services, game overlays) and `risk: "high"` (`High risk`) for core TV breakage
+(Home screens, voice search, Chromecast, system updaters); neither `high` nor
+`advanced` may ever set `default_optimize: true`. Do not turn unresolved data
+into a convenient Caution action either: hold it when dependencies or
+consequences cannot be assessed.
 
 Accessibility, input/remote, launcher, setup, network, update and vendor system
 components require particular attention to dependency evidence. When model or

@@ -31,7 +31,12 @@ pub enum Safety {
         reason: String,
         source: SafetySource,
     },
-    /// Recoverable, but the UI should surface a loud confirm.
+    /// Major feature trade-off. Recoverable, but the UI should surface a strong warning.
+    HighRisk {
+        reason: String,
+        source: SafetySource,
+    },
+    /// Recoverable feature trade-off, surfaced with a caution confirmation.
     Caution {
         reason: String,
         source: SafetySource,
@@ -56,7 +61,9 @@ pub enum Safety {
 pub enum SafetySource {
     /// The do-not-disable list in this module.
     ProtectedList,
-    /// The caution list in this module.
+    /// The high-risk rule list in this module.
+    HighRiskList,
+    /// Legacy caution list source preserved for wire compatibility.
     CautionList,
     /// The curated app lists under `crates/core/data/app-lists/`.
     ReviewedCatalog,
@@ -96,10 +103,11 @@ pub struct CatalogVerdict<'a> {
 /// Precedence is deliberate and the order matters:
 ///
 /// 1. **Protected list** — bricking tier, always wins.
-/// 2. **Caution list** — a hand-written reason about this exact package beats a
-///    risk tier, which is why the seven packages in both stay Caution.
+/// 2. **High-risk list** — a hand-written reason about this exact package beats
+///    a catalog risk tier.
 /// 3. **Reviewed catalog** — a curated entry means somebody assessed it.
-/// 4. **Unknown** — nothing covers it, and we say so plainly.
+/// 4. **Launcher list** — custom Home screens get a feature trade-off caution.
+/// 5. **Unknown** — nothing covers it, and we say so plainly.
 pub fn classify_with_catalog(package: &str, catalog: Option<CatalogVerdict<'_>>) -> Safety {
     classify_with_sources(package, catalog, false)
 }
@@ -118,10 +126,10 @@ pub fn classify_with_sources(
             source: SafetySource::ProtectedList,
         };
     }
-    if let Some(reason) = caution_reason(package) {
-        return Safety::Caution {
+    if let Some(reason) = high_risk_reason(package) {
+        return Safety::HighRisk {
             reason: reason.to_string(),
-            source: SafetySource::CautionList,
+            source: SafetySource::HighRiskList,
         };
     }
     if let Some(entry) = catalog {
@@ -141,21 +149,14 @@ pub fn classify_with_sources(
 
 /// Map a reviewed risk tier onto a verdict.
 ///
-/// Only `Safe` yields `Safety::Safe`. Everything above it is `Caution`: the
-/// tiers above safe exist precisely because removing those has consequences,
-/// and the catalog's own sentence explains what they are, so it leads the
-/// reason rather than being replaced by a generic one.
+/// The chip itself distinguishes Safe, Caution, and High risk, so every tier
+/// leads straight with the catalog's own consequence sentence rather than
+/// repeating a boilerplate tier preamble. Only `Advanced` keeps a short
+/// `"Advanced — "` lead.
 fn from_catalog(entry: CatalogVerdict<'_>) -> Safety {
     use crate::engine::types::RiskTier;
     let description = entry.description.trim();
-    let detail = if description.is_empty() {
-        String::new()
-    } else {
-        format!(" {description}")
-    };
     match entry.risk {
-        // The label already says "Safe to remove", so the reason is the
-        // catalog's own sentence about the app rather than a restatement.
         RiskTier::Safe => Safety::Safe {
             reason: if description.is_empty() {
                 "Reviewed for Android TV.".to_string()
@@ -165,19 +166,27 @@ fn from_catalog(entry: CatalogVerdict<'_>) -> Safety {
             source: SafetySource::ReviewedCatalog,
         },
         RiskTier::Medium => Safety::Caution {
-            reason: format!(
-                "Reviewed and rated medium risk — removable, but you may notice it go.{detail}"
-            ),
+            reason: if description.is_empty() {
+                "Removable feature trade-off — you may notice it gone.".to_string()
+            } else {
+                description.to_string()
+            },
             source: SafetySource::ReviewedCatalog,
         },
-        RiskTier::High => Safety::Caution {
-            reason: format!("Reviewed and rated high risk — read this before removing it.{detail}"),
+        RiskTier::High => Safety::HighRisk {
+            reason: if description.is_empty() {
+                "High risk — removing this breaks a core TV capability.".to_string()
+            } else {
+                description.to_string()
+            },
             source: SafetySource::ReviewedCatalog,
         },
-        RiskTier::Advanced => Safety::Caution {
-            reason: format!(
-                "Reviewed and rated advanced — for people who already know what this does.{detail}"
-            ),
+        RiskTier::Advanced => Safety::HighRisk {
+            reason: if description.is_empty() {
+                "Advanced — for people who already know what this does.".to_string()
+            } else {
+                format!("Advanced — {description}")
+            },
             source: SafetySource::ReviewedCatalog,
         },
     }
@@ -340,8 +349,8 @@ fn never_disable_reason(package: &str) -> Option<&'static str> {
     None
 }
 
-fn caution_reason(package: &str) -> Option<&'static str> {
-    reason_in(CAUTION, package)
+fn high_risk_reason(package: &str) -> Option<&'static str> {
+    reason_in(HIGH_RISK, package)
 }
 
 fn reason_in(table: &[(&str, &'static str)], package: &str) -> Option<&'static str> {
@@ -608,7 +617,7 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     ),
 ];
 
-const CAUTION: &[(&str, &str)] = &[
+const HIGH_RISK: &[(&str, &str)] = &[
     (
         "com.android.providers.tv",
         "Live Channels provider — disabling breaks Watch Next / Continue Watching rows (Netflix, Apple TV, Disney+ and others) and the Live Channels app.",
@@ -632,14 +641,6 @@ const CAUTION: &[(&str, &str)] = &[
     (
         "com.android.vending",
         "Google Play Store. Disabling removes your way to install apps that aren't already on the device.",
-    ),
-    (
-        "com.google.android.feedback",
-        "Disabling stops crash reports. Recoverable but it's how Google fixes Android bugs.",
-    ),
-    (
-        "com.android.printspooler",
-        "Print Spooler. Unused on TV; shown here so it isn't mistaken for bloat.",
     ),
     // --- Network stack companions: not the stack itself, but nobody has
     //     shown that removing them leaves networking intact ---
@@ -841,11 +842,11 @@ mod tests {
     }
 
     #[test]
-    fn channel_provider_is_caution_not_never() {
-        // v1 lets users disable this with a warning; we mirror that.
+    fn channel_provider_is_high_risk_not_never() {
+        // v1 lets users disable this with a strong warning; we classify it as HighRisk.
         assert!(matches!(
             classify("com.android.providers.tv"),
-            Safety::Caution { .. }
+            Safety::HighRisk { .. }
         ));
     }
 
@@ -902,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn the_network_stack_is_never_disable_and_its_companions_are_caution() {
+    fn the_network_stack_is_never_disable_and_its_companions_are_high_risk() {
         for package in [
             "com.android.networkstack.inprocess",
             "com.google.android.networkstack",
@@ -921,8 +922,8 @@ mod tests {
             assert!(
                 matches!(
                     classify(package),
-                    Safety::Caution {
-                        source: SafetySource::CautionList,
+                    Safety::HighRisk {
+                        source: SafetySource::HighRiskList,
                         ..
                     }
                 ),
@@ -1087,16 +1088,16 @@ mod tests {
     }
 
     #[test]
-    fn caution_rules_keep_their_reasons_unless_protected_precedence_wins() {
-        for &(package, caution_reason) in CAUTION {
+    fn high_risk_rules_keep_their_reasons_unless_protected_precedence_wins() {
+        for &(package, high_risk_reason) in HIGH_RISK {
             let expected = match never_disable_reason(package) {
                 Some(reason) => Safety::NeverDisable {
                     reason: reason.to_string(),
                     source: SafetySource::ProtectedList,
                 },
-                None => Safety::Caution {
-                    reason: caution_reason.to_string(),
-                    source: SafetySource::CautionList,
+                None => Safety::HighRisk {
+                    reason: high_risk_reason.to_string(),
+                    source: SafetySource::HighRiskList,
                 },
             };
             assert_eq!(classify(package), expected);
@@ -1105,14 +1106,15 @@ mod tests {
                 never_disable_reason(package).is_some()
             );
         }
-        assert_eq!(
+        // feedback and printspooler were dropped from the rule table so catalog verdicts apply cleanly.
+        assert!(matches!(
             classify("com.google.android.feedback"),
-            Safety::Caution {
-                reason: "Disabling stops crash reports. Recoverable but it's how Google fixes Android bugs."
-                    .to_string(),
-                source: SafetySource::CautionList,
-            }
-        );
+            Safety::Unknown { .. }
+        ));
+        assert!(matches!(
+            classify("com.android.printspooler"),
+            Safety::Unknown { .. }
+        ));
     }
 
     #[test]
@@ -1158,24 +1160,59 @@ mod tests {
     }
 
     #[test]
-    fn a_risky_reviewed_app_is_caution_and_says_why() {
+    fn a_risky_reviewed_app_keeps_its_distinct_tier_and_description() {
         use crate::engine::types::RiskTier;
+        let medium = classify_with_catalog(
+            "com.google.android.backdrop",
+            Some(catalog(
+                RiskTier::Medium,
+                "Ambient Mode screensaver — disabling stops backdrop slideshows.",
+            )),
+        );
+        match medium {
+            Safety::Caution { reason, source } => {
+                assert_eq!(source, SafetySource::ReviewedCatalog);
+                assert_eq!(
+                    reason,
+                    "Ambient Mode screensaver — disabling stops backdrop slideshows."
+                );
+            }
+            other => panic!("expected Caution, got {other:?}"),
+        }
+
         // com.google.android.tvlauncher: risk "high", and the app has a whole
         // guarded wizard for it. Reporting "effects unknown" would be false.
-        let verdict = classify_with_catalog(
+        let high = classify_with_catalog(
             "com.google.android.tvlauncher",
             Some(catalog(
                 RiskTier::High,
                 "Requires custom launcher first! Use Launcher Wizard.",
             )),
         );
-        match verdict {
-            Safety::Caution { reason, source } => {
+        match high {
+            Safety::HighRisk { reason, source } => {
                 assert_eq!(source, SafetySource::ReviewedCatalog);
-                assert!(reason.contains("high risk"), "{reason}");
-                assert!(reason.contains("Launcher Wizard"), "{reason}");
+                assert_eq!(
+                    reason,
+                    "Requires custom launcher first! Use Launcher Wizard."
+                );
             }
-            other => panic!("expected Caution, got {other:?}"),
+            other => panic!("expected HighRisk, got {other:?}"),
+        }
+
+        let adv = classify_with_catalog(
+            "com.plexapp.mediaserver.smb",
+            Some(catalog(
+                RiskTier::Advanced,
+                "Local media server + SMB share.",
+            )),
+        );
+        match adv {
+            Safety::HighRisk { reason, source } => {
+                assert_eq!(source, SafetySource::ReviewedCatalog);
+                assert_eq!(reason, "Advanced — Local media server + SMB share.");
+            }
+            other => panic!("expected HighRisk, got {other:?}"),
         }
     }
 
@@ -1198,20 +1235,20 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_written_caution_outranks_a_generic_risk_tier() {
+    fn a_hand_written_high_risk_outranks_a_generic_risk_tier() {
         use crate::engine::types::RiskTier;
-        // Seven packages are in both the caution list and the catalog. A
-        // sentence written about that exact package beats a tier.
+        // Packages on the high-risk rule table carry a hand-written consequence
+        // that outranks any catalog tier.
         let verdict = classify_with_catalog(
-            "com.google.android.feedback",
-            Some(catalog(RiskTier::Safe, "Crash and feedback telemetry.")),
+            "com.google.android.katniss",
+            Some(catalog(RiskTier::Safe, "Google app.")),
         );
         match verdict {
-            Safety::Caution { reason, source } => {
-                assert_eq!(source, SafetySource::CautionList);
-                assert!(reason.contains("crash reports"), "{reason}");
+            Safety::HighRisk { reason, source } => {
+                assert_eq!(source, SafetySource::HighRiskList);
+                assert!(reason.contains("voice recognition"), "{reason}");
             }
-            other => panic!("expected the caution-list verdict, got {other:?}"),
+            other => panic!("expected the high-risk-list verdict, got {other:?}"),
         }
     }
 
@@ -1277,15 +1314,27 @@ mod tests {
             })
         );
         assert_eq!(
+            serde_json::to_value(Safety::HighRisk {
+                reason: "breaks cast".to_string(),
+                source: SafetySource::HighRiskList,
+            })
+            .unwrap(),
+            serde_json::json!({
+                "kind": "high_risk",
+                "reason": "breaks cast",
+                "source": "high_risk_list"
+            })
+        );
+        assert_eq!(
             serde_json::to_value(Safety::Caution {
                 reason: "review".to_string(),
-                source: SafetySource::CautionList,
+                source: SafetySource::ReviewedCatalog,
             })
             .unwrap(),
             serde_json::json!({
                 "kind": "caution",
                 "reason": "review",
-                "source": "caution_list"
+                "source": "reviewed_catalog"
             })
         );
         assert_eq!(
@@ -1344,6 +1393,10 @@ mod tests {
             reason: "review".into(),
             source: SafetySource::CautionList,
         };
+        let high_risk = Safety::HighRisk {
+            reason: "major trade-off".into(),
+            source: SafetySource::HighRiskList,
+        };
         let protected = Safety::NeverDisable {
             reason: "protected".into(),
             source: SafetySource::ProtectedList,
@@ -1355,6 +1408,7 @@ mod tests {
         assert!(eligible_for_free_disable(&safe, false));
         assert!(!eligible_for_free_disable(&safe, true));
         assert!(!eligible_for_free_disable(&caution, false));
+        assert!(!eligible_for_free_disable(&high_risk, false));
         assert!(!eligible_for_free_disable(&protected, false));
         assert!(!eligible_for_free_disable(&unknown, false));
     }

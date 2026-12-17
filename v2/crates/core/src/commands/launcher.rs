@@ -6847,6 +6847,7 @@ mod tests {
                 system: true,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         dev.home.components.push(crate::adb::sim::HomeComponent {
@@ -6938,6 +6939,7 @@ mod tests {
                 system: true,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         let (state, _dir) = state_with_sim(insignia);
@@ -6960,6 +6962,7 @@ mod tests {
                 system: true,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         let (state, _dir) = state_with_sim(shield);
@@ -7547,6 +7550,7 @@ mod tests {
                 system: true,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         shield.settings.get_mut("secure").unwrap().insert(
@@ -7748,6 +7752,7 @@ mod tests {
                 system: true,
                 enabled: true,
                 installed: true,
+                updated_on_data: false,
             },
         );
         let (state, _dir) = state_with_sim_faults(

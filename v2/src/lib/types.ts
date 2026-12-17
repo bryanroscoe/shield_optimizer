@@ -4,6 +4,7 @@
 import type { SupportInfo } from "../../shared/support";
 import type { TemperatureReading } from "../../shared/health";
 import type { LocalNetworkStatus } from "./adb-errors";
+import type { PerformanceTuningState } from "../../shared/tuning";
 
 export type ConnectionType = "network" | "usb";
 export type DeviceStatus = "device" | "unauthorized" | "offline";
@@ -13,6 +14,7 @@ export type DeviceType = "shield" | "google_tv" | "unknown";
 export type TvEvidence = "tv" | "not_tv" | "unknown";
 export type ActionMethod = "disable" | "uninstall";
 export type RiskTier = "safe" | "medium" | "high" | "advanced";
+export type AppCategory = "bloat" | "streaming" | "utilities" | "tv_features" | "other";
 
 export interface DeviceProperties {
   friendly_name: string | null;
@@ -66,6 +68,7 @@ export interface AppEntry {
   name: string;
   method: ActionMethod;
   risk: RiskTier;
+  category?: AppCategory;
   optimize_description: string;
   restore_description: string;
   default_optimize: boolean;
@@ -670,6 +673,15 @@ export interface RebootResult {
   message: string;
 }
 
+export type {
+  CachedProcessCap,
+  TuningToggleState,
+  WakeupBackend,
+  PerformanceTuningAction,
+  PerformanceTuningState,
+  PerformanceTuningResult,
+} from "../../shared/tuning";
+
 export interface TweaksState {
   hdmi_control_enabled: string | null;
   hdmi_control_auto_wakeup_enabled: string | null;
@@ -697,6 +709,7 @@ export interface TweaksState {
   /// component with this still on can fall back to a framework/vendor
   /// default, so "None" has to turn this off too.
   screensaver_enabled: string | null;
+  performance?: PerformanceTuningState;
 }
 
 export type SettingNamespace = "global" | "secure" | "system";
@@ -771,4 +784,70 @@ export interface StorageVolume {
   read_only: boolean;
   /// The filesystem from the TV's /proc/mounts (`vfat` is FAT32), or null when unknown.
   fs_type: string | null;
+}
+
+export type {
+  AppCrashSummary,
+  ConnectionKind,
+  CrashDigest,
+  DisabledSystemUpdate,
+  DnsProbe,
+  NetworkCheckReport,
+  NetworkCulprit,
+  NetworkVerdict,
+  PingStats,
+  ReclaimPackageOutcome,
+  ReclaimUpdatesResult,
+  TrimCachesResult,
+  TrimMemoryResult,
+  VerdictSeverity,
+  WifiInfo,
+} from "../../shared/diagnostics";
+
+export type BackgroundRestrictionMode = "keep_asleep" | "strict" | "reset";
+
+export type AppOpMode =
+  | "allow"
+  | "ignore"
+  | "deny"
+  | "default"
+  | "foreground"
+  | "unsupported"
+  | "unknown";
+
+export type BackgroundRestrictionLevel =
+  | "default"
+  | "keep_asleep"
+  | "strict"
+  | "custom"
+  | "unsupported"
+  | "unknown";
+
+export interface BackgroundOpStatus {
+  op: string;
+  mode: AppOpMode;
+}
+
+export interface BackgroundRestrictionState {
+  package: string;
+  supported: boolean;
+  level: BackgroundRestrictionLevel;
+  ops: BackgroundOpStatus[];
+  note: string | null;
+}
+
+export interface BackgroundRestrictionResult {
+  ok: boolean;
+  partial?: boolean;
+  message: string;
+  state: BackgroundRestrictionState | null;
+  unsupported_ops: string[];
+}
+
+export interface RecentBackgroundApp {
+  package: string;
+  process_count: number;
+  background_percent: number | null;
+  cached_percent: number | null;
+  summary: string;
 }

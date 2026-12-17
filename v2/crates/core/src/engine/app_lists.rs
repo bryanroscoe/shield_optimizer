@@ -82,7 +82,7 @@ impl AppListBundle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::types::{ActionMethod, RiskTier};
+    use crate::engine::types::{ActionMethod, AppCategory, RiskTier};
     use pretty_assertions::assert_eq;
 
     fn entry(pkg: &str, name: &str) -> AppEntry {
@@ -91,6 +91,7 @@ mod tests {
             name: name.to_string(),
             method: ActionMethod::Uninstall,
             risk: RiskTier::Safe,
+            category: AppCategory::default(),
             optimize_description: String::new(),
             restore_description: String::new(),
             default_optimize: false,
