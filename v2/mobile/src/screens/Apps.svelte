@@ -1,5 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
+  import RemovalHelp from "../components/RemovalHelp.svelte";
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
@@ -1078,10 +1079,13 @@
     />
   </div>
 
-  <HelpSheet title="Using the app list">
-    <p class="search-hint">Search covers every app on the TV, by name or package name. Tap an app for its description, consequences and safety details, or long-press it for quick actions. Catalog apps have reviewed notes; apps under “Everything else” don't. Every removal runs the same safety checks.</p>
-    <p class="search-hint">Badges mark apps that start at <strong>Boot</strong>, ran in <strong>Background</strong> recently, or are <strong>Asleep</strong> / <strong>Strict</strong>. Open an app's details to keep it asleep or apply a strict background block.</p>
-  </HelpSheet>
+  <div class="help-row">
+    <HelpSheet title="Using the app list">
+      <p class="search-hint">Search covers every app on the TV, by name or package name. Tap an app for its description, consequences and safety details, or long-press it for quick actions. Catalog apps have reviewed notes; apps under “Everything else” don't. Every removal runs the same safety checks.</p>
+      <p class="search-hint">Badges mark apps that start at <strong>Boot</strong>, ran in <strong>Background</strong> recently, or are <strong>Asleep</strong> / <strong>Strict</strong>. Open an app's details to keep it asleep or apply a strict background block.</p>
+    </HelpSheet>
+    <RemovalHelp />
+  </div>
 
   <div class="filters-row">
     <button class="filter-chip" class:active={activeFilter === "all"} onclick={() => (activeFilter = "all")}>All</button>
@@ -1437,6 +1441,13 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
     border-color: transparent;
+  }
+
+  .help-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    margin-bottom: 4px;
   }
 
   .search-hint {

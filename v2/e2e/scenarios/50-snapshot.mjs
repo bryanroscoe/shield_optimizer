@@ -72,4 +72,59 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "snapshot-drift-and-editable-restore",
+    async run(ctx) {
+      await ctx.reset(shieldScenario());
+      const original = await ctx.device(SHIELD.serial);
+      ctx.assert.ok(original.packages.disabled.includes(PRINTSPOOLER));
+      ctx.assert.equal(original.settings.global.window_animation_scale, "0.5");
+
+      await ctx.openDevice(SHIELD.key, "snapshot");
+      const page = ctx.page;
+      await page.getByRole("button", { name: "Save snapshot" }).first().click();
+      await ctx.nameSnapshot("Before OTA update");
+      await page.getByRole("button", { name: /Check for drift/i }).first().waitFor();
+
+      // Clean match right after saving.
+      await page.getByRole("button", { name: /Check for drift/i }).first().click();
+      const clean = page.locator('[data-drift-status="clean"]');
+      await clean.waitFor();
+      ctx.assert.match(await clean.innerText(), /matches 'Before OTA update'\./);
+      await ctx.step("drift check clean match");
+
+      // Simulate post-update drift: re-enable printspooler and revert animation scale.
+      await ctx.shell(SHIELD.serial, `pm enable ${PRINTSPOOLER}`);
+      await ctx.shell(SHIELD.serial, "settings put global window_animation_scale 1.0");
+
+      await page.getByRole("button", { name: /Check for drift/i }).first().click();
+      const drifted = page.locator('[data-drift-status="drifted"]');
+      await drifted.waitFor();
+      const driftText = (await drifted.innerText()).replace(/\s+/g, " ");
+      ctx.assert.match(driftText, /2 changes since this snapshot/);
+      ctx.assert.match(driftText, /re-enabled · disabled → enabled/);
+      ctx.assert.match(driftText, /Window animation scale · 0\.5× → 1×/);
+      await ctx.step("drift check detected post-update drift");
+
+      // Open Preview restore… from drift panel and skip the setting write.
+      await drifted.getByRole("button", { name: /Preview restore…/i }).click();
+      await page.locator(".plan-table").waitFor();
+      await page.getByRole("checkbox", { name: "Apply setting global.window_animation_scale" }).uncheck();
+      const restoreBtn = page.getByRole("button", { name: "Restore selected (1 of 2)", exact: true });
+      await restoreBtn.waitFor();
+      await ctx.step("editable restore preview with setting skipped");
+
+      await restoreBtn.click();
+      await page.getByRole("button", { name: "Restored" }).waitFor({ timeout: 60_000 });
+      await ctx.step("partial restore applied");
+
+      const after = await ctx.device(SHIELD.serial);
+      ctx.assert.ok(after.packages.disabled.includes(PRINTSPOOLER), "selected app was disabled");
+      ctx.assert.equal(
+        after.settings.global.window_animation_scale,
+        "1.0",
+        "unchecked setting was skipped and left at 1.0",
+      );
+    },
+  },
 ];

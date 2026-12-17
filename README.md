@@ -10,7 +10,7 @@ Disable bloat safely with reviewed labels, swap ad-heavy stock home screens for 
 
 Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV Streamer, onn. 4K Pro, Chromecast with Google TV, TCL, Xiaomi, Sony BRAVIA** and other Android TV / Google TV devices. *(Amazon Fire TV remains **Not supported** — Fire OS blocks some changes; Fire OS launcher switching uses the launcher's accessibility service and hasn't been tested on Fire TV hardware.)*
 
-[Get the app](#get-the-android-app) · [Safety](#safety) · [TV setup](#before-you-start) · [Devices](#supported-devices) · [Desktop](#desktop-app) · [Privacy](#privacy)
+[Get the app](#get-the-android-app) · [Safety](#safety) · [TV setup](#before-you-start) · [Compatibility](docs/COMPATIBILITY.md) · [Desktop](#desktop-app) · [Privacy](#privacy)
 
 </div>
 
@@ -119,7 +119,7 @@ Over 900 NVIDIA SHIELD installs and 400+ TV models have sent optional reports. E
 | ○ | **Other Android TV / Google TV devices** *(e.g. Chromecast HD, onn. 4K Plus, Sony BRAVIA, Haier, Hisense)* | **Not verified** — may connect and work over compatible Wi-Fi ADB |
 | ✕ | **Amazon Fire TV** (`AFT*`) | **Not supported** — Fire OS blocks some changes; launcher switching leaves Amazon's launcher enabled and uses the launcher's accessibility service (untested on Fire TV hardware). Newer Fire TVs running Vega OS aren't Android and can't be reached over ADB |
 
-See per-model install counts, success rates, mixed-result models under review, and unrated user-reported TVs in **[Supported devices](docs/SUPPORTED-DEVICES.md)**.
+See the full auto-generated **[Device compatibility table](docs/COMPATIBILITY.md)** (synced directly from [`v2/crates/core/data/device-support.json`](v2/crates/core/data/device-support.json)) for every **Fully Supported**, **Beta**, and **Not Supported** rule and its caveats, or view the telemetry snapshot in **[Supported devices](docs/SUPPORTED-DEVICES.md)**.
 
 ---
 

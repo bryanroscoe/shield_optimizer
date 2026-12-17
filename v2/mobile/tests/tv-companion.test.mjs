@@ -444,3 +444,89 @@ test("portrait phone layout stays untouched and Sideload pushes companion APK wi
   await page.getByRole("button", { name: /Open on TV/ }).click();
   await page.getByText("Opened ATV Optimizer on this TV.").waitFor();
 });
+
+test("TV mode keeps D-pad focus inside AppActionMenu and preserves arrow scrolling in overflowing HelpSheet", async (t) => {
+  const page = await openMockApp(t, {
+    viewport: { width: 1920, height: 1080 },
+    seedConnected: true,
+    tvInfo: {
+      is_television: true,
+      has_leanback: true,
+      fire_os_evidence: "not_fire_os",
+      android_sdk: 30,
+      distribution: "tv-sideload",
+      self_adb_supported: true,
+      self_adb_host: "127.0.0.1",
+      self_adb_default_port: 5555,
+      self_adb_note: "",
+    },
+  });
+
+  await page.waitForSelector("html.tv-mode");
+  await page.getByRole("navigation", { name: "Primary TV screens" }).waitFor();
+
+  // Navigate to Apps and open AppActionMenu (role="menu") via context menu.
+  await page.locator(".tv-nav-rail .tv-rail-btn", { hasText: "Apps" }).click();
+  await page.getByRole("heading", { name: "Apps", exact: true }).waitFor();
+  const firstAppRow = page.locator(".app-row").first();
+  await firstAppRow.waitFor();
+  await firstAppRow.click({ button: "right" });
+
+  const menu = page.getByRole("menu");
+  await menu.waitFor();
+  const firstMenuItem = menu.locator('[role="menuitem"]:not([disabled])').first();
+  await firstMenuItem.focus();
+
+  // Pressing ArrowUp / ArrowLeft / ArrowDown must never escape into the rail or background rows.
+  for (const key of ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowLeft"]) {
+    await page.keyboard.press(key);
+    const insideMenu = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[role="menu"]')),
+    );
+    assert.equal(insideMenu, true, `focus must stay inside role="menu" after ${key}`);
+  }
+
+  // Close the action menu with Escape.
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+
+  // Open a HelpSheet whose text overflows vertically so modal.ts creates a scroll stop.
+  await page.getByRole("button", { name: "Disable or uninstall" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  await page.addStyleTag({ content: ".help-scroll { max-height: 72px !important; }" });
+
+  const doneBtn = dialog.getByRole("button", { name: "Done" });
+  await doneBtn.focus();
+  await page.keyboard.press("ArrowUp");
+
+  const scrollStopFocused = await page.evaluate(() =>
+    Boolean(document.activeElement?.hasAttribute("data-modal-scroll-stop")),
+  );
+  assert.equal(scrollStopFocused, true, "ArrowUp from Done should focus the overflowing scroll stop");
+
+  const initialTop = await dialog.locator(".help-scroll").evaluate((el) => el.scrollTop);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(
+    (start) => (document.querySelector(".help-scroll")?.scrollTop ?? 0) > start,
+    initialTop,
+  );
+  const stillFocusedOnScroll = await dialog
+    .locator(".help-scroll")
+    .evaluate((el) => document.activeElement === el);
+  assert.equal(
+    stillFocusedOnScroll,
+    true,
+    "ArrowDown while scroll stop can scroll must keep focus on the scroll stop",
+  );
+
+  // Once scrolled to the bottom boundary, ArrowDown moves focus back to Done.
+  await dialog.locator(".help-scroll").evaluate((el) => {
+    el.scrollTop = el.scrollHeight - el.clientHeight;
+  });
+  await page.keyboard.press("ArrowDown");
+  const focusedDone = await page.evaluate(
+    () => document.activeElement?.textContent?.trim() === "Done",
+  );
+  assert.equal(focusedDone, true, "ArrowDown at bottom boundary should move focus to Done");
+});

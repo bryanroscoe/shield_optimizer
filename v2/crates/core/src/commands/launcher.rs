@@ -737,6 +737,7 @@ pub async fn disable_stock_launcher_impl(
             if failure.is_none() {
                 let verification = verify_active(&*adb, serial, target, &mut diagnostics).await;
                 if let Some(home) = verification.paired_target(target, &disabled) {
+                    let empty = std::collections::HashSet::new();
                     match disable_paired_holders(
                         &*adb,
                         serial,
@@ -744,6 +745,7 @@ pub async fn disable_stock_launcher_impl(
                         &disabled,
                         Some(&handlers),
                         &roles,
+                        &empty,
                         progress,
                         &mut diagnostics,
                     )
@@ -1299,6 +1301,7 @@ async fn disable_paired_holders(
     stocks: &[String],
     inventory: Option<&[String]>,
     roles: &ActiveRoles,
+    skipped_helpers: &std::collections::HashSet<String>,
     progress: &Progress,
     diagnostics: &mut Vec<String>,
 ) -> Result<Vec<HeldHelper>, String> {
@@ -1325,7 +1328,10 @@ async fn disable_paired_holders(
         diagnostics.push("query-activities HOME (setup helper) -> unavailable".to_string());
         return Err("Couldn't read this TV's Home apps to check the setup helper".to_string());
     };
-    let holders = paired_transient_holders(launchers(), stocks, enabled);
+    let holders: Vec<String> = paired_transient_holders(launchers(), stocks, enabled)
+        .into_iter()
+        .filter(|h| !skipped_helpers.contains(h.as_str()))
+        .collect();
     if let Some(helper) = blocking_helper {
         if !holders.iter().any(|holder| holder == helper) {
             return Err(format!(
@@ -1525,12 +1531,37 @@ pub(crate) async fn settle_paired_helpers_after_stock_disable(
     roles: &ActiveRoles,
     diagnostics: &mut Vec<String>,
 ) -> PairedHelperOutcome {
+    let empty = std::collections::HashSet::new();
+    settle_paired_helpers_after_stock_disable_excluding(
+        adb,
+        serial,
+        stock,
+        inventory,
+        roles,
+        &empty,
+        diagnostics,
+    )
+    .await
+}
+
+pub(crate) async fn settle_paired_helpers_after_stock_disable_excluding(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    stock: &str,
+    inventory: Option<&[String]>,
+    roles: &ActiveRoles,
+    skipped_helpers: &std::collections::HashSet<String>,
+    diagnostics: &mut Vec<String>,
+) -> PairedHelperOutcome {
     let catalog = launchers();
     let stocks = vec![stock.to_string()];
     let paired: Vec<String> = match inventory {
         Some(enabled) => paired_transient_holders(catalog, &stocks, enabled),
         None => catalog.disable_with_for(stock).to_vec(),
-    };
+    }
+    .into_iter()
+    .filter(|h| !skipped_helpers.contains(h.as_str()))
+    .collect();
     if paired.is_empty() {
         return PairedHelperOutcome::Untouched;
     }
@@ -1554,6 +1585,7 @@ pub(crate) async fn settle_paired_helpers_after_stock_disable(
         &stocks,
         inventory,
         roles,
+        skipped_helpers,
         &Progress::Silent,
         diagnostics,
     )
@@ -1828,6 +1860,7 @@ async fn stock_takeover(
         let stocks = [active.to_string()];
         let mut paired_failure = None;
         if let Some(home) = verification.paired_target(package, &stocks) {
+            let empty = std::collections::HashSet::new();
             match disable_paired_holders(
                 adb,
                 serial,
@@ -1835,6 +1868,7 @@ async fn stock_takeover(
                 &stocks,
                 inventory.as_deref(),
                 roles,
+                &empty,
                 progress,
                 diagnostics,
             )

@@ -26,6 +26,7 @@
     RecentBackgroundApp,
     SnapshotFile,
     SnapshotApplyPlan,
+    SnapshotDriftReport,
     SnapshotSaveOutcome,
     ApplyResult,
     RecoveryResult,
@@ -48,8 +49,19 @@
     formatPingSummary,
     formatBytesMb,
   } from "../../../../shared/diagnostics";
-  import { failureOutcome, homeAlreadyMatches, launcherSkipReason, splitRestoreFailures } from "$lib/snapshot-restore";
+  import {
+    countSelectedActions,
+    countTotalActions,
+    failureOutcome,
+    homeAlreadyMatches,
+    initialRestoreSelection,
+    launcherSkipReason,
+    splitRestoreFailures,
+    toRestoreSelection,
+    type RestoreSelectionDraft,
+  } from "$lib/snapshot-restore";
   import PackageOutcomeList from "$lib/components/PackageOutcomeList.svelte";
+  import SnapshotDriftPanel from "$lib/components/SnapshotDriftPanel.svelte";
   import type { MemoryEntry } from "$lib/types";
   import { getKeptPackages, setPackageKept, getShellAcknowledged, setShellAcknowledged, idKey } from "$lib/prefs";
   import Icon from "$lib/components/Icon.svelte";
@@ -504,8 +516,12 @@
   let saveResult = $state<string>("");
   let previewPath = $state<string | null>(null);
   let preview = $state<SnapshotApplyPlan | null>(null);
+  let previewSelection = $state<RestoreSelectionDraft | null>(null);
   let previewBusy = $state(false);
   let previewErr = $state<string | null>(null);
+  let driftBusyPath = $state<string | null>(null);
+  let driftByPath = $state<Record<string, SnapshotDriftReport>>({});
+  let driftErrByPath = $state<Record<string, string>>({});
 
   // Header actions: reboot menu visibility, disconnect/reboot status, recovery.
   let rebootMenuOpen = $state(false);
@@ -2341,28 +2357,106 @@
     }));
   }
 
+  function snapshotMatchesThisHardware(snap: SnapshotFile): boolean {
+    const devHw = idKey(device?.properties?.serial_number);
+    const snapHw = idKey(snap.hardware_id);
+    return !!devHw && !!snapHw && devHw === snapHw;
+  }
+
+  async function checkSnapshotDrift(snap: SnapshotFile) {
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const context = capturePageContext();
+    driftBusyPath = snap.path;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[snap.path];
+    driftErrByPath = nextErr;
+    try {
+      const report = await api.checkSnapshotDrift(context.serial, snap.path);
+      if (!pageContextIsCurrent(context)) return;
+      driftByPath = { ...driftByPath, [snap.path]: report };
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      const nextReports = { ...driftByPath };
+      delete nextReports[snap.path];
+      driftByPath = nextReports;
+      driftErrByPath = { ...driftErrByPath, [snap.path]: String(e) };
+    } finally {
+      if (pageContextIsCurrent(context)) driftBusyPath = null;
+    }
+  }
+
+  function dismissDrift(path: string) {
+    const nextReports = { ...driftByPath };
+    delete nextReports[path];
+    driftByPath = nextReports;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[path];
+    driftErrByPath = nextErr;
+  }
+
+  function togglePreviewPkg(pkg: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.packages);
+    if (next.has(pkg)) next.delete(pkg);
+    else next.add(pkg);
+    previewSelection = { ...previewSelection, packages: next };
+  }
+
+  function togglePreviewLauncher() {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    previewSelection = { ...previewSelection, launcher: !previewSelection.launcher };
+  }
+
+  function togglePreviewWrite(key: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.writes);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    previewSelection = { ...previewSelection, writes: next };
+  }
+
+  function togglePreviewDelete(key: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.deletes);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    previewSelection = { ...previewSelection, deletes: next };
+  }
+
+  function setAllPreviewSelected(select: boolean) {
+    if (!preview || applyBusy || applyResult !== null) return;
+    previewSelection = select
+      ? initialRestoreSelection(preview)
+      : { packages: new Set(), launcher: false, writes: new Set(), deletes: new Set() };
+  }
+
   async function previewSnapshot(path: string) {
-    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const context = capturePageContext();
     previewBusy = true;
     previewErr = null;
     preview = null;
+    previewSelection = null;
     previewPath = path;
     // Clear any previous apply result when switching snapshots.
     applyResult = null;
     applyErr = null;
     try {
-      preview = await api.previewApply(serial, path);
+      const plan = await api.previewApply(context.serial, path);
+      if (!pageContextIsCurrent(context)) return;
+      preview = plan;
+      previewSelection = initialRestoreSelection(plan);
     } catch (e) {
-      previewErr = String(e);
+      if (pageContextIsCurrent(context)) previewErr = String(e);
     } finally {
-      previewBusy = false;
+      if (pageContextIsCurrent(context)) previewBusy = false;
     }
   }
 
   async function deleteSnapshot(snap: SnapshotFile) {
-    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
     if (!(await confirmAction(`Delete snapshot "${snap.label ?? snap.device_name}"?\n\n${snap.filename}\n\nThis permanently deletes the saved file from this computer. It does not change the TV.`))
-      || saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+      || saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
     const context = capturePageContext();
     snapshotDeletePath = snap.path;
     snapshotDeleteMsg = "";
@@ -2371,9 +2465,11 @@
       await api.deleteSnapshot(snap.path);
       if (!pageContextIsCurrent(context)) return;
       snapshots = snapshots.filter((s) => s.path !== snap.path);
+      dismissDrift(snap.path);
       if (previewPath === snap.path) {
         previewPath = null;
         preview = null;
+        previewSelection = null;
         previewErr = null;
         applyResult = null;
         applyErr = null;
@@ -2417,12 +2513,10 @@
   }
 
   async function applySnapshot() {
-    if (!previewPath || !preview || applyBusy || snapshotDeletePath) return;
-    const total =
-      preview.packages_to_disable.length +
-      Object.keys(preview.settings_to_write).length +
-      preview.settings_to_delete.length +
-      (preview.launcher_to_set ? 1 : 0);
+    if (!previewPath || !preview || !previewSelection || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const total = countSelectedActions(preview, previewSelection);
+    if (total === 0) return;
+    const selection = toRestoreSelection(preview, previewSelection);
     const tierWarning = destructiveWarning(device?.support);
     const path = previewPath;
     const plan = preview;
@@ -2432,7 +2526,7 @@
     applyErr = null;
     applyResult = null;
     try {
-      applyResult = await api.applySnapshot(serial, path);
+      applyResult = await api.applySnapshot(serial, path, selection);
     } catch (e) {
       applyErr = String(e);
     } finally {
@@ -2616,7 +2710,11 @@
     othersLoaded = false;
     othersLoading = false;
     preview = null;
+    previewSelection = null;
     previewPath = null;
+    driftByPath = {};
+    driftErrByPath = {};
+    driftBusyPath = null;
     optimizeResetToken++;
     visited.tweaks = false;
     void loadDevice();
@@ -2662,7 +2760,8 @@
     apps = []; appsLoaded = false; appsErr = null; appStates = {}; packageSafety = {}; appActionBusy = null; appActionMessage = ""; appActionError = null; appActionWarning = null;
     otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; appActivityFilter = "all"; bootPackages = null; bootReadError = false; recentBgMap = {}; recentBgReady = false; recentBgError = false; bgLevelMap = {}; hideNotInstalled = true; showSystemOthers = false;
     clonePkg = null; cloneTargets = [];
-    snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewPath = null; previewErr = null; saveResult = "";
+    snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewSelection = null; previewPath = null; previewErr = null; saveResult = "";
+    driftBusyPath = null; driftByPath = {}; driftErrByPath = {};
     snapshotDeletePath = null; snapshotDeleteMsg = ""; snapshotDeleteErr = null;
     headerActionMsg = ""; recoveryResult = null; recoveryErr = null; screenshot = null;
     renaming = false; renameValue = "";
@@ -4577,6 +4676,9 @@
         <ul class="snap-list">
           {#each snapshots as s (s.path)}
             {@const selected = previewPath === s.path}
+            {@const sameHw = snapshotMatchesThisHardware(s)}
+            {@const driftReport = driftByPath[s.path] ?? null}
+            {@const driftErr = driftErrByPath[s.path] ?? null}
             <li class:is-selected={selected}>
               <div class="snap-body">
                 <span class="snap-icon" aria-hidden="true"><Icon name="history" size={18} /></span>
@@ -4592,18 +4694,37 @@
                 </div>
               </div>
               <span class="snap-actions">
+                {#if sameHw}
+                  <button
+                    class="small-action"
+                    onclick={() => checkSnapshotDrift(s)}
+                    disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
+                    aria-label={`Check for drift on ${s.label ?? s.device_name}`}
+                  ><Icon name="compare_arrows" size={14} /> {driftBusyPath === s.path ? "Checking…" : "Check for drift"}</button>
+                {/if}
                 {#if selected}
                   <span class="tag installed">SELECTED</span>
                 {:else}
-                  <button class="small-action" onclick={() => previewSnapshot(s.path)} disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath}>Preview restore</button>
+                  <button class="small-action" onclick={() => previewSnapshot(s.path)} disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}>Preview restore</button>
                 {/if}
                 <button
                   class="small-action danger"
                   onclick={() => deleteSnapshot(s)}
-                  disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath}
+                  disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
                   aria-label={`Delete ${s.filename}`}
                 ><Icon name="delete" size={14} /> {snapshotDeletePath === s.path ? "Deleting…" : "Delete"}</button>
               </span>
+              {#if driftReport || driftErr}
+                <div class="snap-drift-wrap">
+                  <SnapshotDriftPanel
+                    report={driftReport}
+                    error={driftErr}
+                    previewDisabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
+                    onPreviewRestore={() => previewSnapshot(s.path)}
+                    onDismiss={() => dismissDrift(s.path)}
+                  />
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -4630,24 +4751,27 @@
         <p class="muted">Building preview…</p>
       {:else if previewErr}
         <div class="error">{previewErr}</div>
-      {:else if preview && previewPath}
+      {:else if preview && previewPath && previewSelection}
+        {@const draft = previewSelection}
         {@const settingsToWrite = Object.entries(preview.settings_to_write)}
         {@const nowValues = preview.current_values ?? {}}
         {@const snapLauncher = snapshots.find((s) => s.path === previewPath)?.launcher ?? null}
         {@const launcherUnchanged = homeAlreadyMatches(preview, snapLauncher)}
         {@const launcherSkip = launcherSkipReason(preview)}
-        {@const willChange =
-          preview.packages_to_disable.length +
-          settingsToWrite.length +
-          preview.settings_to_delete.length +
-          (preview.launcher_to_set ? 1 : 0)}
+        {@const totalActionable = countTotalActions(preview)}
+        {@const willChange = countSelectedActions(preview, draft)}
+        {@const skippedByUser = totalActionable - willChange}
+        {@const allSelected = totalActionable > 0 && willChange === totalActionable}
+        {@const someSelected = willChange > 0 && willChange < totalActionable}
+        {@const selectionLocked = applyBusy || applyResult !== null}
         {@const unchanged =
           preview.packages_already_disabled.length +
           preview.packages_not_installed.length +
           preview.settings_already_set.length +
           preview.packages_kept.length +
           (preview.packages_protected ?? []).length +
-          (launcherUnchanged || launcherSkip ? 1 : 0)}
+          (launcherUnchanged || launcherSkip ? 1 : 0) +
+          skippedByUser}
         <p class="rail-label">Restore plan — preview before running</p>
         {#if preview.cross_device_warning}
           <div class="warning">{preview.cross_device_warning}</div>
@@ -4661,41 +4785,119 @@
         <div class="plan-box">
           <table class="plan-table">
             <thead>
-              <tr><th class="plan-item-col">Item</th><th class="plan-now-col">Now</th><th class="plan-next-col">Will become</th></tr>
+              <tr>
+                <th class="plan-check-col">
+                  {#if totalActionable > 0}
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      indeterminate={someSelected}
+                      disabled={selectionLocked}
+                      aria-label="Select all changes"
+                      onchange={() => setAllPreviewSelected(!allSelected)}
+                    />
+                  {/if}
+                </th>
+                <th class="plan-item-col">Item</th>
+                <th class="plan-now-col">Now</th>
+                <th class="plan-next-col">Will become</th>
+              </tr>
             </thead>
             <tbody>
               {#each preview.packages_to_disable as pkg (pkg)}
-                <tr><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">ENABLED</td><td class="plan-next change">→ DISABLED</td></tr>
+                {@const included = draft.packages.has(pkg)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply disable ${pkg}`}
+                      onchange={() => togglePreviewPkg(pkg)}
+                    />
+                  </td>
+                  <td class="mono"><BreakableId text={pkg} /></td>
+                  <td class="plan-now">ENABLED</td>
+                  {#if included}
+                    <td class="plan-next change">→ DISABLED</td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
+                </tr>
               {/each}
               {#if preview.launcher_to_set}
-                <tr data-plan-item="launcher">
+                {@const included = draft.launcher}
+                <tr class:plan-noop={!included} class:plan-skipped={!included} data-plan-item="launcher">
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply Home app ${preview.launcher_to_set}`}
+                      onchange={togglePreviewLauncher}
+                    />
+                  </td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
-                  <td class="plan-next change mono">→ <BreakableId text={preview.launcher_to_set} /></td>
+                  {#if included}
+                    <td class="plan-next change mono">→ <BreakableId text={preview.launcher_to_set} /></td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/if}
               {#each settingsToWrite as [key, value] (key)}
-                <tr>
+                {@const included = draft.writes.has(key)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply setting ${key}`}
+                      onchange={() => togglePreviewWrite(key)}
+                    />
+                  </td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "UNSET"} /></td>
-                  <td class="plan-next mono change">→ <BreakableId text={value} /></td>
+                  {#if included}
+                    <td class="plan-next mono change">→ <BreakableId text={value} /></td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/each}
               {#each preview.settings_to_delete as key (key)}
-                <tr>
+                {@const included = draft.deletes.has(key)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply reset ${key}`}
+                      onchange={() => togglePreviewDelete(key)}
+                    />
+                  </td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "—"} /></td>
-                  <td class="plan-next change">→ DEVICE DEFAULT</td>
+                  {#if included}
+                    <td class="plan-next change">→ DEVICE DEFAULT</td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/each}
               {#if launcherUnchanged}
                 <tr class="plan-noop" data-plan-item="launcher">
+                  <td class="plan-check-col"></td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
                   <td class="plan-next">→ <BreakableId text={snapLauncher ?? "—"} /> (no change)</td>
                 </tr>
               {:else if launcherSkip}
                 <tr class="plan-noop" data-plan-item="launcher">
+                  <td class="plan-check-col"></td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
                   <td class="plan-next">→ {launcherSkip}</td>
@@ -4703,6 +4905,7 @@
               {/if}
               {#each preview.packages_kept as kept (kept.package)}
                 <tr class="plan-noop" data-plan-item="kept">
+                  <td class="plan-check-col"></td>
                   <td class="mono"><BreakableId text={kept.package} /></td>
                   <td class="plan-now">ENABLED</td>
                   <td class="plan-next">→ kept on: {kept.reason}</td>
@@ -4710,6 +4913,7 @@
               {/each}
               {#each preview.packages_protected ?? [] as held (held.package)}
                 <tr class="plan-noop" data-plan-item="protected">
+                  <td class="plan-check-col"></td>
                   <td class="mono"><BreakableId text={held.package} /></td>
                   <td class="plan-now">ENABLED</td>
                   <td class="plan-next">→ protected, left on: {held.reason}</td>
@@ -4717,16 +4921,17 @@
               {/each}
               {#each preview.settings_already_set as key (key)}
                 <tr class="plan-noop">
+                  <td class="plan-check-col"></td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "UNSET"} /></td>
                   <td class="plan-next mono">→ <BreakableId text={nowValues[key] ?? "DEVICE DEFAULT"} /> (no change)</td>
                 </tr>
               {/each}
               {#each preview.packages_already_disabled as pkg (pkg)}
-                <tr class="plan-noop"><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">DISABLED</td><td class="plan-next">→ DISABLED (no change)</td></tr>
+                <tr class="plan-noop"><td class="plan-check-col"></td><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">DISABLED</td><td class="plan-next">→ DISABLED (no change)</td></tr>
               {/each}
               {#each preview.packages_not_installed as pkg (pkg)}
-                <tr class="plan-noop"><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">NOT INSTALLED</td><td class="plan-next">→ skipped</td></tr>
+                <tr class="plan-noop"><td class="plan-check-col"></td><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">NOT INSTALLED</td><td class="plan-next">→ skipped</td></tr>
               {/each}
             </tbody>
           </table>
@@ -4745,9 +4950,15 @@
           <button
             class="primary apply-btn"
             onclick={applySnapshot}
-            disabled={applyBusy || !!snapshotDeletePath || applyResult !== null}
+            disabled={applyBusy || !!snapshotDeletePath || !!driftBusyPath || applyResult !== null || willChange === 0}
           >
-            {applyBusy ? "Restoring…" : applyResult ? "Restored" : "Restore this snapshot"}
+            {applyBusy
+              ? "Restoring…"
+              : applyResult
+                ? "Restored"
+                : skippedByUser > 0
+                  ? `Restore selected (${willChange} of ${totalActionable})`
+                  : "Restore this snapshot"}
           </button>
           <span class="muted small">
             You can re-enable disabled apps with Emergency recovery on the Overview tab.
@@ -6113,11 +6324,30 @@
     border-collapse: collapse;
     font-size: 0.8rem;
   }
+  .plan-check-col {
+    width: 2.3rem;
+    text-align: center;
+    padding-inline: 0.4rem !important;
+  }
+  .plan-check-col input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent);
+    cursor: pointer;
+    vertical-align: middle;
+  }
   .plan-item-col {
-    width: 42%;
+    width: 40%;
   }
   .plan-now-col {
-    width: 25%;
+    width: 24%;
+  }
+  .plan-skipped td:nth-child(2) {
+    text-decoration: line-through;
+  }
+  .snap-drift-wrap {
+    flex: 1 0 100%;
+    min-width: 0;
   }
   .plan-table th {
     padding: 0.5rem 0.9rem;

@@ -11,6 +11,14 @@ let revision = 0;
 let stackListener: (() => void) | null = null;
 export function onModalStackChange(listener: (() => void) | null) { stackListener = listener; }
 export function hasOpenModal(): boolean { return stack.length > 0; }
+export function topModalNode(): HTMLElement | null {
+  const top = stack.at(-1);
+  return top?.node.isConnected ? top.node : null;
+}
+export function syncTopModalScrollStops(): void {
+  const top = stack.at(-1);
+  if (top?.node.isConnected) syncScrollStops(top.node);
+}
 /// Back on the top modal, exactly as Escape: its own onClose decides whether
 /// it may close right now.
 export function closeTopModal(): boolean {

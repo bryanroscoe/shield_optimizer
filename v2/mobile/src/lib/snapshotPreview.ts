@@ -4,7 +4,15 @@
 // setting already at the snapshot's value is listed as "Already set" rather
 // than counted as work.
 
-import type { ApplyResult, SnapshotApplyPlan, SnapshotFile } from "./types";
+import type {
+  ApplyResult,
+  DriftItem,
+  DriftItemKind,
+  SnapshotApplyPlan,
+  SnapshotDriftReport,
+  SnapshotFile,
+  SnapshotRestoreSelection,
+} from "./types";
 
 export type PreviewRowKind = "disable" | "launcher" | "setting" | "reset";
 
@@ -14,6 +22,114 @@ export interface PreviewRow {
   /// What happens — the action for acting rows, the reason for the rest.
   result: string;
   kind: PreviewRowKind;
+}
+
+export interface RestoreSelectionDraft {
+  packages: Set<string>;
+  launcher: boolean;
+  writes: Set<string>;
+  deletes: Set<string>;
+}
+
+export function initialRestoreSelection(plan: SnapshotApplyPlan): RestoreSelectionDraft {
+  return {
+    packages: new Set(plan.packages_to_disable),
+    launcher: plan.launcher_to_set !== null,
+    writes: new Set(Object.keys(plan.settings_to_write)),
+    deletes: new Set(plan.settings_to_delete),
+  };
+}
+
+export function countTotalActions(plan: SnapshotApplyPlan): number {
+  return (
+    plan.packages_to_disable.length +
+    (plan.launcher_to_set ? 1 : 0) +
+    Object.keys(plan.settings_to_write).length +
+    plan.settings_to_delete.length
+  );
+}
+
+export function countSelectedActions(
+  plan: SnapshotApplyPlan,
+  draft: RestoreSelectionDraft,
+): number {
+  let n = 0;
+  for (const pkg of plan.packages_to_disable) {
+    if (draft.packages.has(pkg)) n++;
+  }
+  if (plan.launcher_to_set && draft.launcher) n++;
+  for (const k of Object.keys(plan.settings_to_write)) {
+    if (draft.writes.has(k)) n++;
+  }
+  for (const k of plan.settings_to_delete) {
+    if (draft.deletes.has(k)) n++;
+  }
+  return n;
+}
+
+export function isRowSelected(row: PreviewRow, draft: RestoreSelectionDraft): boolean {
+  if (row.kind === "disable") return draft.packages.has(row.item);
+  if (row.kind === "launcher") return draft.launcher;
+  if (row.kind === "setting") return draft.writes.has(row.item);
+  return draft.deletes.has(row.item);
+}
+
+export function toggleRowSelection(
+  row: PreviewRow,
+  draft: RestoreSelectionDraft,
+): RestoreSelectionDraft {
+  if (row.kind === "disable") {
+    const packages = new Set(draft.packages);
+    if (packages.has(row.item)) packages.delete(row.item);
+    else packages.add(row.item);
+    return { ...draft, packages };
+  }
+  if (row.kind === "launcher") {
+    return { ...draft, launcher: !draft.launcher };
+  }
+  if (row.kind === "setting") {
+    const writes = new Set(draft.writes);
+    if (writes.has(row.item)) writes.delete(row.item);
+    else writes.add(row.item);
+    return { ...draft, writes };
+  }
+  const deletes = new Set(draft.deletes);
+  if (deletes.has(row.item)) deletes.delete(row.item);
+  else deletes.add(row.item);
+  return { ...draft, deletes };
+}
+
+export function toRestoreSelection(
+  plan: SnapshotApplyPlan,
+  draft: RestoreSelectionDraft,
+): SnapshotRestoreSelection {
+  return {
+    packages_to_disable: plan.packages_to_disable.filter((pkg) => draft.packages.has(pkg)),
+    apply_launcher: Boolean(plan.launcher_to_set && draft.launcher),
+    settings_to_write: Object.keys(plan.settings_to_write).filter((k) => draft.writes.has(k)),
+    settings_to_delete: plan.settings_to_delete.filter((k) => draft.deletes.has(k)),
+  };
+}
+
+export function driftContextLine(report: SnapshotDriftReport): string {
+  const parts: string[] = [];
+  if (report.device_name.trim()) parts.push(report.device_name.trim());
+  if (report.android_version.trim()) parts.push(`Android ${report.android_version.trim()}`);
+  if (report.update_context?.trim()) parts.push(report.update_context.trim());
+  return parts.join(" · ");
+}
+
+export function driftKindTag(kind: DriftItemKind): string {
+  if (kind === "app") return "APP";
+  if (kind === "setting") return "SETTING";
+  return "HOME";
+}
+
+export function driftItemSummary(item: DriftItem): string {
+  if (item.kind === "app") {
+    return `${item.label} ${item.change} · ${item.expected} → ${item.actual}`;
+  }
+  return `${item.label} · ${item.expected} → ${item.actual}`;
 }
 
 export interface PreviewRows {
@@ -136,14 +252,26 @@ export function previewRows(plan: SnapshotApplyPlan, snapshotLauncher: string | 
 }
 
 /// Desktop's one-line plan summary.
-export function previewSummary(plan: SnapshotApplyPlan): string {
-  const settings = Object.keys(plan.settings_to_write).length;
+export function previewSummary(
+  plan: SnapshotApplyPlan,
+  draft?: RestoreSelectionDraft,
+): string {
+  const pkgs = draft
+    ? plan.packages_to_disable.filter((p) => draft.packages.has(p)).length
+    : plan.packages_to_disable.length;
+  const settings = draft
+    ? Object.keys(plan.settings_to_write).filter((k) => draft.writes.has(k)).length
+    : Object.keys(plan.settings_to_write).length;
+  const deletes = draft
+    ? plan.settings_to_delete.filter((k) => draft.deletes.has(k)).length
+    : plan.settings_to_delete.length;
+  const launcher = draft ? Boolean(plan.launcher_to_set && draft.launcher) : Boolean(plan.launcher_to_set);
   const parts = [
-    `${plan.packages_to_disable.length} to disable`,
+    `${pkgs} to disable`,
     `${plan.packages_already_disabled.length} already disabled`,
     `${plan.packages_not_installed.length} not installed`,
     `${settings} setting${settings === 1 ? "" : "s"} to change`,
-    `${plan.settings_to_delete.length} to reset`,
+    `${deletes} to reset`,
   ];
   const absent = plan.packages_absent_skipped?.length ?? 0;
   if (absent > 0) parts.push(`${absent} recorded absent (skipped)`);
@@ -151,7 +279,11 @@ export function previewSummary(plan: SnapshotApplyPlan): string {
   if (kept > 0) parts.push(`${kept} kept on for Home`);
   const held = plan.packages_protected?.length ?? 0;
   if (held > 0) parts.push(`${held} protected`);
-  if (plan.launcher_to_set) parts.push("Home app");
+  if (launcher) parts.push("Home app");
+  if (draft) {
+    const skipped = countTotalActions(plan) - countSelectedActions(plan, draft);
+    if (skipped > 0) parts.push(`${skipped} skipped`);
+  }
   return parts.join(" · ");
 }
 

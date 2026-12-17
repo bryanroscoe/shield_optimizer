@@ -77,7 +77,11 @@ pub use safety::{
     eligible_for_free_disable, is_never_disable, removal_refusal_reason, shell_command_blocked,
     ActiveRoles, CatalogVerdict, Safety, SafetySource,
 };
-pub use snapshot::{Snapshot, SnapshotApplyPlan, SnapshotError, SCHEMA_VERSION};
+pub use snapshot::{
+    compute_snapshot_drift, filter_apply_plan, format_tv_update_context, verified_hardware_id,
+    DriftCheckError, DriftCheckInputs, DriftItem, DriftItemKind, Snapshot, SnapshotApplyPlan,
+    SnapshotDriftReport, SnapshotError, SnapshotRestoreSelection, SCHEMA_VERSION,
+};
 pub use support::{classify_support, parse_support_rules, SupportInfo, SupportRules, SupportTier};
 pub use tv_companion::{
     companion_launch_shell_command, evaluate_self_adb, format_sha256_hex, is_loopback_host,

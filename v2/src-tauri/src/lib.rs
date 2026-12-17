@@ -354,6 +354,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         snapshot::list_snapshots,
         snapshot::save_snapshot,
         snapshot::preview_apply,
+        snapshot::check_snapshot_drift,
         snapshot::apply_snapshot,
         snapshot::delete_snapshot,
         snapshot::snapshot_dir_path,

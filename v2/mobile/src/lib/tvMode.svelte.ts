@@ -6,6 +6,7 @@
 // Leaves the mobile portrait phone layout completely untouched when inactive.
 
 import { api } from "./api";
+import { syncTopModalScrollStops, topModalNode } from "./modal";
 import type { Screen } from "./router.svelte";
 import type { FireOsEvidence, TvRuntimeInfo } from "./types";
 
@@ -146,7 +147,11 @@ function isElementVisible(el: HTMLElement): boolean {
 
 function activeFocusScope(): ParentNode {
   if (typeof document === "undefined") return {} as ParentNode;
-  const dialogs = document.querySelectorAll<HTMLElement>("[role='dialog'], [role='alertdialog']");
+  const topModal = topModalNode();
+  if (topModal && isElementVisible(topModal)) return topModal;
+  const dialogs = document.querySelectorAll<HTMLElement>(
+    "[role='dialog'], [role='alertdialog'], [role='menu']",
+  );
   for (let i = dialogs.length - 1; i >= 0; i--) {
     if (isElementVisible(dialogs[i])) return dialogs[i];
   }
@@ -158,9 +163,25 @@ function visibleFocusables(scope: ParentNode): HTMLElement[] {
   const out: HTMLElement[] = [];
   for (let i = 0; i < nodes.length; i++) {
     const el = nodes[i];
-    if (isElementVisible(el)) out.push(el);
+    if (!el.closest("[inert]") && isElementVisible(el)) out.push(el);
   }
   return out;
+}
+
+function canScrollInDirection(el: HTMLElement | null, direction: DpadDirection): boolean {
+  if (!el || (direction !== "up" && direction !== "down")) return false;
+  const style = getComputedStyle(el);
+  if (
+    !el.hasAttribute("data-modal-scroll-stop") &&
+    !/^(auto|scroll)$/.test(style.overflowY)
+  ) {
+    return false;
+  }
+  if (el.scrollHeight <= el.clientHeight + 1) return false;
+  if (direction === "down") {
+    return el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+  }
+  return el.scrollTop > 1;
 }
 
 function isEditableInput(el: Element | null): boolean {
@@ -253,8 +274,15 @@ class TvModeStore {
     if (candidates.length === 0) return false;
     const target =
       (preferMain
-        ? candidates.find((el) => !el.closest(".tv-nav-rail") && !el.classList.contains("dropdown-backdrop"))
-        : null) ?? candidates[0];
+        ? candidates.find(
+            (el) =>
+              !el.closest(".tv-nav-rail") &&
+              !el.classList.contains("dropdown-backdrop") &&
+              !el.hasAttribute("data-modal-scroll-stop"),
+          )
+        : null) ??
+      candidates.find((el) => !el.hasAttribute("data-modal-scroll-stop")) ??
+      candidates[0];
     if (!target) return false;
     target.focus({ preventScroll: false });
     try {
@@ -307,6 +335,11 @@ class TvModeStore {
 
       // Inside a text field, let Left/Right move the text cursor; Up/Down leave the field.
       if (inTextInput && (direction === "left" || direction === "right")) {
+        return;
+      }
+
+      syncTopModalScrollStops();
+      if (canScrollInDirection(activeEl, direction)) {
         return;
       }
 

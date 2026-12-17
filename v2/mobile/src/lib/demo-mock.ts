@@ -253,6 +253,15 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "apply_performance_settings":
       if (demoBilling !== "owned") throw "LOCKED:tweaks_write";
       return sharedHandle(cmd, args);
+    case "list_snapshots":
+    case "save_snapshot":
+    case "preview_apply":
+    case "check_snapshot_drift":
+    case "apply_snapshot":
+    case "delete_snapshot":
+    case "snapshot_dir_path":
+      if (demoBilling !== "owned") throw "LOCKED:snapshot";
+      return sharedHandle(cmd, args);
     case "set_app_background_restriction": {
       const pkg = String(args.package ?? "");
       const mode = String(args.mode ?? "");

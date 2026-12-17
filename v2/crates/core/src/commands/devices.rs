@@ -267,11 +267,7 @@ fn hardware_id(device: &Device) -> Option<&str> {
 
 /// Accepts only hardware identity evidence used by transport deduplication.
 pub fn verified_hardware_id(raw: &str) -> Option<&str> {
-    let id = raw.trim();
-    if id.is_empty() || id.eq_ignore_ascii_case("unknown") {
-        return None;
-    }
-    Some(id)
+    crate::engine::verified_hardware_id(raw)
 }
 
 /// Collapse rows that are the same physical device reached two ways.

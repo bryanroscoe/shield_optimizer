@@ -37,7 +37,9 @@ import type {
   RecentBackgroundApp,
   ReclaimUpdatesResult,
   SnapshotApplyPlan,
+  SnapshotDriftReport,
   SnapshotFile,
+  SnapshotRestoreSelection,
   StopAdbOnQuit,
   TrimCachesResult,
   TrimMemoryResult,
@@ -929,6 +931,7 @@ const snapshots: SnapshotFile[] = [
     label: "After debloat + Projectivy",
     device_name: "NVIDIA SHIELD Android TV",
     device_serial: SERIAL,
+    hardware_id: "0323220012345",
     device_type: "shield",
     disabled_count: 23,
     settings_count: 6,
@@ -941,6 +944,7 @@ const snapshots: SnapshotFile[] = [
     label: null,
     device_name: "SHIELD (Bedroom)",
     device_serial: "192.168.1.57:5555",
+    hardware_id: "0323220099999",
     device_type: "shield",
     disabled_count: 19,
     settings_count: 4,
@@ -2010,6 +2014,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         label,
         device_name: "NVIDIA SHIELD Android TV",
         device_serial: SERIAL,
+        hardware_id: "0323220012345",
         device_type: "shield",
         disabled_count: DISABLED.size,
         settings_count: 6,
@@ -2136,7 +2141,90 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         stock_takeover_available: false,
         diagnostics: [],
       };
-    case "apply_snapshot":
+    case "check_snapshot_drift": {
+      const snap = snapshots.find((s) => s.path === args.snapshotPath);
+      if (!snap) throw new Error("Snapshot not found");
+      const target =
+        [device, unconfirmedDevice, usbDevice].find((d) => d.serial === args.serial) ?? device;
+      const devHw = target.properties?.serial_number?.trim() ?? "";
+      const snapHw = snap.hardware_id?.trim() ?? "";
+      if (!snapHw) {
+        throw new Error(
+          "this snapshot does not record a verified hardware ID; save a new snapshot on this TV or use Preview restore instead",
+        );
+      }
+      if (!devHw || devHw.toLowerCase() === "unknown") {
+        throw new Error("this TV did not report a verified hardware ID, so drift cannot be checked");
+      }
+      if (snapHw !== devHw) {
+        throw new Error(
+          "this snapshot belongs to a different TV (hardware ID mismatch); use Preview restore to copy its setup",
+        );
+      }
+      const clean =
+        demoFlag("driftClean") || snap.filename.includes("2026-06-02");
+      return {
+        snapshot_name: snap.label?.trim() || snap.device_name,
+        device_name: target.name,
+        android_version: target.properties?.android_release ?? "11",
+        update_context: clean ? null : "firmware built Dec 10, 2025",
+        items: clean
+          ? []
+          : [
+              {
+                kind: "app",
+                key: "com.google.android.feedback",
+                label: "Google Feedback",
+                change: "re-enabled",
+                expected: "disabled",
+                actual: "enabled",
+              },
+              {
+                kind: "app",
+                key: "com.android.printspooler",
+                label: "Print Spooler",
+                change: "re-enabled",
+                expected: "disabled",
+                actual: "enabled",
+              },
+              {
+                kind: "setting",
+                key: "global.window_animation_scale",
+                label: "Window animation scale",
+                change: "changed",
+                expected: "0.5×",
+                actual: "1×",
+              },
+              {
+                kind: "setting",
+                key: "global.hdmi_control_enabled",
+                label: "HDMI-CEC",
+                change: "changed",
+                expected: "Off",
+                actual: "On",
+              },
+            ],
+      } satisfies SnapshotDriftReport;
+    }
+    case "apply_snapshot": {
+      const sel = args.selection as SnapshotRestoreSelection | undefined;
+      if (sel) {
+        const disabled = sel.packages_to_disable ?? [];
+        const written = sel.settings_to_write ?? [];
+        const deleted = sel.settings_to_delete ?? [];
+        const launcherSet = Boolean(sel.apply_launcher);
+        return {
+          packages_disabled: disabled,
+          packages_failed: [],
+          packages_absent_skipped: ["tv.twitch.android.app"],
+          launcher_set: launcherSet,
+          launcher_message: launcherSet ? "Set Projectivy as default." : null,
+          settings_written: written,
+          settings_deleted: deleted,
+          settings_failed: [],
+          summary: `Disabled ${disabled.length} apps (0 failed). Launcher: ${launcherSet ? "set" : "unchanged"}. ${written.length} settings updated, ${deleted.length} reset (0 failed). Left 1 recorded absent app unchanged.`,
+        } satisfies ApplyResult;
+      }
       return {
         packages_disabled: ["com.google.android.feedback", "com.android.printspooler"],
         packages_failed: [],
@@ -2148,6 +2236,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         settings_failed: [],
         summary: "Applied snapshot: 2 disabled, launcher set, 2 settings updated, 1 reset. Left 1 recorded absent app unchanged.",
       } satisfies ApplyResult;
+    }
     case "prepare_optimize":
       return optimizePlan((args.mode as "optimize" | "restore") ?? "optimize");
     case "report_all":

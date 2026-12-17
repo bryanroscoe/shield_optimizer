@@ -15,6 +15,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -26,6 +27,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -373,6 +375,10 @@ jobs:
         working-directory: v2
         run: npm run build
 
+      - name: Device compatibility table
+        working-directory: v2
+        run: npm run compatibility:check && npm run test:compatibility-table
+
       # Guards the SmartTube backup-path catalog (#86) and the pairing flow,
       # which never guesses HOST:5555 (#88).
       - name: App-files catalog
@@ -555,6 +561,10 @@ jobs:
       - name: Snapshot deletion
         working-directory: v2
         run: npm run test:snapshot-delete
+
+      - name: Snapshot drift check & editable restore preview
+        working-directory: v2
+        run: npm run test:snapshot-drift-editable-preview
 
       - name: Catalog uninstall
         working-directory: v2
