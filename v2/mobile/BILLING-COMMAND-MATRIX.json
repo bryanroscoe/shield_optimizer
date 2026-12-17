@@ -1368,6 +1368,51 @@
       "callers": [
         "src/App.svelte"
       ]
+    },
+    {
+      "command": "tv_runtime_info",
+      "api": "tvRuntimeInfo",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/tvMode.svelte.ts"
+      ]
+    },
+    {
+      "command": "wireless_connect_self",
+      "api": "wirelessConnectSelf",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "install_companion_apk",
+      "api": "installCompanionApk",
+      "gate": "Free",
+      "backend": "src-tauri/src/import_commands.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
+      ]
+    },
+    {
+      "command": "companion_status",
+      "api": "companionStatus",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/tv_companion.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
+      ]
+    },
+    {
+      "command": "launch_companion_on_tv",
+      "api": "launchCompanionOnTv",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/tv_companion.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
+      ]
     }
   ]
 }

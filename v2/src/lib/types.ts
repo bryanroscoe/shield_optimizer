@@ -598,6 +598,34 @@ export interface InstallResult {
   message: string;
 }
 
+export interface CompanionReadiness {
+  package_id: string;
+  installed: boolean;
+  enabled: boolean;
+  version_name: string | null;
+  version_code: number | null;
+  fire_os: FireOsEvidence;
+  self_adb_supported: boolean;
+  can_launch: boolean;
+  summary: string;
+}
+
+export interface CompanionLaunchResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface CompanionInstallResult {
+  ok: boolean;
+  installed: boolean;
+  launched: boolean;
+  package_id: string;
+  sha256: string | null;
+  message: string;
+  hint: string | null;
+  launch_message: string | null;
+}
+
 export interface PrivateDnsState {
   mode: string | null;
   hostname: string | null;

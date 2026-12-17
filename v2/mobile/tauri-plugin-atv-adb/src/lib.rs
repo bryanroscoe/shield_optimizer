@@ -27,7 +27,7 @@ mod models;
 pub use error::{Error, Result};
 pub use models::{
     DiscoveredAdbDevice, DiscoveredRemoteTv, LaunchTarget, NetworkChange, PhoneNetwork,
-    PickDocumentsResponse, PickedDocument, SaveCopyResponse,
+    PickDocumentsResponse, PickedDocument, RuntimeFormFactor, SaveCopyResponse,
 };
 
 /// App event emitted (Android only) when the phone's default network is lost or

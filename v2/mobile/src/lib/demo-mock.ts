@@ -14,6 +14,7 @@ import type { BackupEntry, Device, FileEntry } from "./types";
 const HOST = "192.168.1.42";
 const PORT = 5555;
 const SERIAL = `${HOST}:${PORT}`;
+let activeSerial = SERIAL;
 const DATA_DIR = "/data/user/0/com.atvoptimizer.mobile";
 
 // A stand-in TV frame for the screenshot preview, drawn at runtime so no image ships.
@@ -441,7 +442,7 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       // say what the shipped rules say about a SHIELD.
       return [{
         ...device,
-        serial: SERIAL,
+        serial: activeSerial,
         support: device.support ?? {
           tier: "fully_supported",
           note: "NVIDIA SHIELD is the device this app is built and tested on.",
@@ -478,7 +479,13 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
         : { status: "saved", name: "tv-screenshot-2026-11-08_12-00-00.png" };
     // The file picker is Android's own UI; the demo answers as if these were picked.
     case "import_pick":
-      return args.purpose === "launcher_apk"
+      return args.purpose === "companion_apk"
+        ? {
+            status: "picked",
+            batch: "import-demo-companion-apk",
+            files: [{ name: "atv-optimizer-tv-sideload-0.1.9.apk", size_bytes: 18_432_000 }],
+          }
+        : args.purpose === "launcher_apk"
         ? {
             status: "picked",
             batch: "import-demo-launcher-apk",
@@ -513,6 +520,51 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
       };
     case "install_imported_apks":
       return { ok: true, message: "Success", hint: null };
+    case "tv_runtime_info": {
+      const params = typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
+      const isTv = params.get("tv") === "1" || params.get("tv") === "true";
+      const isFireOs = params.get("fireOs") === "1";
+      return {
+        is_television: isTv,
+        has_leanback: isTv,
+        fire_os_evidence: isFireOs ? "fire_os" : "not_fire_os",
+        android_sdk: 30,
+        distribution: isTv ? "tv-sideload" : "play",
+        self_adb_supported: !isFireOs,
+        self_adb_host: "127.0.0.1",
+        self_adb_default_port: 5555,
+        self_adb_note: isFireOs
+          ? "Local loopback ADB (127.0.0.1) is blocked by Amazon Fire OS. Fire OS 7.6.6.9+ and Fire OS 8.1.0.3+ drop device-local adbd connections with EOF. ATV Optimizer does not use VPN loopback workarounds or exploits; connect to this Fire TV over your local network from the phone or desktop app instead."
+          : "Connects to local Network Debugging on 127.0.0.1:5555, or enter the Android 11+ Wireless debugging port if Network Debugging is unavailable.",
+      };
+    }
+    case "wireless_connect_self": {
+      const params = typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
+      if (params.get("fireOs") === "1") {
+        return {
+          ok: false,
+          message:
+            "Local loopback ADB (127.0.0.1) is blocked by Amazon Fire OS. Connect to this Fire TV over your local network from the phone or desktop app instead.",
+        };
+      }
+      const port = Number(args.port ?? 5555);
+      activeSerial = `127.0.0.1:${port}`;
+      return { ok: true, message: `Connected to 127.0.0.1:${port}`, host: "127.0.0.1" };
+    }
+    case "install_companion_apk":
+      return {
+        ok: true,
+        installed: true,
+        launched: args.launchAfter !== false,
+        package_id: "com.atvoptimizer.mobile",
+        sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        message:
+          args.launchAfter !== false
+            ? "Installed and opened ATV Optimizer on this TV."
+            : "Installed ATV Optimizer on this TV.",
+        hint: null,
+        launch_message: args.launchAfter !== false ? "Opened ATV Optimizer on this TV." : null,
+      };
     case "list_backups":
       return backups;
     case "backup_apk":

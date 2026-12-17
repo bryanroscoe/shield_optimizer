@@ -99,7 +99,9 @@ pub fn clean_sideload_staging_at_startup(data_dir: &std::path::Path) -> usize {
         .flatten()
         .filter(|entry| {
             entry.file_name().to_str().is_some_and(|name| {
-                (name.starts_with("launcher-") || name.starts_with("installed-verify-"))
+                (name.starts_with("launcher-")
+                    || name.starts_with("installed-verify-")
+                    || name.starts_with("companion-"))
                     && name.ends_with(".apk")
             })
         })
@@ -190,6 +192,148 @@ pub async fn install_verified_launcher_apk_impl(
     // `staged` is deleted when it drops here.
     drop(staged);
     result
+}
+
+/// `install_companion_apk` — one-tap "Install companion on this TV" push on desktop.
+/// Stages a private bounded copy of the picked APK (TOCTOU-safe), verifies its
+/// full-file SHA-256 (when provided) and confirms `AndroidManifest.xml` declares
+/// `com.atvoptimizer.mobile`, installs via the existing `adb install -r` pipeline,
+/// and optionally launches the companion on the TV.
+#[tauri::command]
+pub async fn install_companion_apk(
+    state: State<'_, AppState>,
+    serial: String,
+    apk_path: String,
+    expected_sha256: Option<String>,
+    launch_after: Option<bool>,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    install_companion_apk_impl(
+        state.inner(),
+        &serial,
+        &apk_path,
+        expected_sha256.as_deref(),
+        launch_after.unwrap_or(true),
+    )
+    .await
+}
+
+pub async fn install_companion_apk_impl(
+    state: &AppState,
+    serial: &str,
+    apk_path: &str,
+    expected_sha256: Option<&str>,
+    launch_after: bool,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    use atv_optimizer_core::commands::tv_companion::{
+        launch_companion_on_tv_impl, verify_companion_apk_file, CompanionInstallResult,
+    };
+    use atv_optimizer_core::engine::tv_companion::{COMPANION_PACKAGE_ID, MAX_COMPANION_APK_BYTES};
+    use std::io::Read;
+
+    let refused = |message: String| {
+        Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: COMPANION_PACKAGE_ID.into(),
+            sha256: None,
+            message,
+            hint: None,
+            launch_message: None,
+        })
+    };
+
+    let source = PathBuf::from(apk_path);
+    if !source.is_file() {
+        return refused("Companion APK file does not exist. Nothing was installed.".into());
+    }
+
+    let staging_dir = state.data_dir.join("sideload-staging");
+    let expected = expected_sha256.map(str::to_string);
+    let staged = tokio::task::spawn_blocking(move || {
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the companion APK: {e}. Nothing was installed."))?;
+        let source_len = picked
+            .metadata()
+            .map_err(|e| format!("Couldn't read companion APK metadata: {e}. Nothing was installed."))?
+            .len();
+        if source_len > MAX_COMPANION_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB companion APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut staged = tempfile::Builder::new()
+            .prefix("companion-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut limited = (&mut picked).take(MAX_COMPANION_APK_BYTES + 1);
+        let copied = std::io::copy(&mut limited, staged.as_file_mut())
+            .map_err(|e| format!("Couldn't copy the companion APK: {e}. Nothing was installed."))?;
+        if copied > MAX_COMPANION_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB companion APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        staged
+            .as_file_mut()
+            .sync_all()
+            .map_err(|e| format!("Couldn't copy the companion APK: {e}. Nothing was installed."))?;
+        let verified = verify_companion_apk_file(staged.path(), expected.as_deref())?;
+        Ok::<_, String>((staged, verified))
+    })
+    .await
+    .map_err(|e| format!("Companion APK verification failed: {e}"))?;
+
+    let (staged, verified) = match staged {
+        Ok(pair) => pair,
+        Err(reason) => return refused(reason),
+    };
+
+    let staged_path = staged.path().to_string_lossy().into_owned();
+    let install_res = install_apk_impl(state, serial, &staged_path, Some(true)).await?;
+    drop(staged);
+
+    if !install_res.ok {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: verified.package_id,
+            sha256: Some(verified.sha256),
+            message: install_res.message,
+            hint: install_res.hint,
+            launch_message: None,
+        });
+    }
+
+    let (launched, launch_message) = if launch_after {
+        match launch_companion_on_tv_impl(state, serial).await {
+            Ok(res) => (res.ok, Some(res.message)),
+            Err(err) => (false, Some(err)),
+        }
+    } else {
+        (false, None)
+    };
+
+    Ok(CompanionInstallResult {
+        ok: true,
+        installed: true,
+        launched,
+        package_id: verified.package_id,
+        sha256: Some(verified.sha256),
+        message: if launched {
+            "Installed and opened ATV Optimizer on this TV.".into()
+        } else {
+            "Installed ATV Optimizer on this TV.".into()
+        },
+        hint: None,
+        launch_message,
+    })
 }
 
 /// Real `adb install` exits 1 on `Failure [INSTALL_FAILED_*]`, and both

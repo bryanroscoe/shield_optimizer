@@ -103,6 +103,42 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("testLab", flag == "true"))
   }
 
+  // Runtime UI_MODE_TYPE_TELEVISION + local Fire OS evidence for 10-foot TV UI
+  // and local self-ADB policy evaluation.
+  @Command
+  fun runtimeFormFactor(invoke: Invoke) {
+    val pm = activity.packageManager
+    val uiMode = activity.resources.configuration.uiMode
+    val hasLeanback = try {
+      pm.hasSystemFeature("android.software.leanback")
+    } catch (_: Throwable) {
+      false
+    }
+    val hasAmazonLauncher: Boolean? = try {
+      pm.getPackageInfo(DeviceFormFactor.AMAZON_LAUNCHER_PACKAGE, 0)
+      true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+      false
+    } catch (_: Throwable) {
+      null
+    }
+    val snapshot = DeviceFormFactor.classify(
+      uiMode = uiMode,
+      hasLeanback = hasLeanback,
+      model = android.os.Build.MODEL,
+      hasAmazonLauncher = hasAmazonLauncher,
+      androidSdk = android.os.Build.VERSION.SDK_INT,
+    )
+    val out = JSObject()
+      .put("isTelevision", snapshot.isTelevision)
+      .put("hasLeanback", snapshot.hasLeanback)
+      .put("fireOsEvidence", snapshot.fireOsEvidence)
+    if (snapshot.androidSdk != null) {
+      out.put("androidSdk", snapshot.androidSdk)
+    }
+    invoke.resolve(out)
+  }
+
   @Command
   fun remoteVolumeKeys(invoke: Invoke) {
     val args = invoke.parseArgs(RemoteVolumeKeysArgs::class.java)

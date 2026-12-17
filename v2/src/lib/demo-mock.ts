@@ -2035,6 +2035,39 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return { hits: [], unsearched: [] };
     case "list_apks_in_folder":
       return [];
+    case "companion_status": {
+      const fireOs = args.serial === fireTvDevice.serial ? "fire_os" : "not_fire_os";
+      return {
+        package_id: "com.atvoptimizer.mobile",
+        installed: false,
+        enabled: false,
+        version_name: null,
+        version_code: null,
+        fire_os: fireOs,
+        self_adb_supported: fireOs !== "fire_os",
+        can_launch: false,
+        summary:
+          fireOs === "fire_os"
+            ? "Not installed on this Fire TV. You can still push the TV companion APK for on-TV viewing, while Fire OS package changes stay over LAN ADB from your phone or computer."
+            : "Not installed on this TV yet. Push the tv-sideload companion APK to run ATV Optimizer directly on the TV.",
+      };
+    }
+    case "launch_companion_on_tv":
+      return { ok: true, message: "Opened ATV Optimizer on this TV." };
+    case "install_companion_apk":
+      return {
+        ok: true,
+        installed: true,
+        launched: args.launchAfter !== false,
+        package_id: "com.atvoptimizer.mobile",
+        sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        message:
+          args.launchAfter !== false
+            ? "Installed and opened ATV Optimizer on this TV."
+            : "Installed ATV Optimizer on this TV.",
+        hint: null,
+        launch_message: args.launchAfter !== false ? "Opened ATV Optimizer on this TV." : null,
+      };
     case "preview_apply": {
       // Mirrors the engine: the launcher is a change only when the snapshot's
       // differs from the one holding Home now (Projectivy, per current_launcher

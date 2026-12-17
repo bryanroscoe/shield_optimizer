@@ -89,14 +89,20 @@ pub const CLOCK_SKEW_MS: i64 = 24 * 60 * 60 * 1000;
 #[serde(rename_all = "snake_case")]
 pub enum Distribution {
     Play,
+    TvSideload,
     Sideload,
 }
 
 impl Distribution {
     pub fn from_flag(flag: Option<&str>) -> Self {
-        match flag.map(str::trim) {
-            Some(value) if value.eq_ignore_ascii_case("play") => Distribution::Play,
-            _ => Distribution::Sideload,
+        match atv_optimizer_core::engine::tv_companion::CompanionDistribution::from_flag(flag) {
+            atv_optimizer_core::engine::tv_companion::CompanionDistribution::Play => Self::Play,
+            atv_optimizer_core::engine::tv_companion::CompanionDistribution::TvSideload => {
+                Self::TvSideload
+            }
+            atv_optimizer_core::engine::tv_companion::CompanionDistribution::Sideload => {
+                Self::Sideload
+            }
         }
     }
 
@@ -104,9 +110,23 @@ impl Distribution {
         Self::from_flag(option_env!("ATVOPT_DISTRIBUTION"))
     }
 
+    pub fn to_companion_distribution(
+        self,
+    ) -> atv_optimizer_core::engine::tv_companion::CompanionDistribution {
+        match self {
+            Self::Play => atv_optimizer_core::engine::tv_companion::CompanionDistribution::Play,
+            Self::TvSideload => {
+                atv_optimizer_core::engine::tv_companion::CompanionDistribution::TvSideload
+            }
+            Self::Sideload => {
+                atv_optimizer_core::engine::tv_companion::CompanionDistribution::Sideload
+            }
+        }
+    }
+
     /// Offline license keys are a sideload/dev unlock only.
     pub fn allows_license_keys(self) -> bool {
-        self == Distribution::Sideload
+        self != Distribution::Play
     }
 }
 
@@ -1117,11 +1137,20 @@ mod tests {
         assert_eq!(Distribution::from_flag(Some("play")), Distribution::Play);
         assert_eq!(Distribution::from_flag(Some(" PLAY ")), Distribution::Play);
         assert_eq!(
+            Distribution::from_flag(Some("tv-sideload")),
+            Distribution::TvSideload
+        );
+        assert_eq!(
+            Distribution::from_flag(Some("tv_sideload")),
+            Distribution::TvSideload
+        );
+        assert_eq!(
             Distribution::from_flag(Some("sideload")),
             Distribution::Sideload
         );
         assert_eq!(Distribution::from_flag(None), Distribution::Sideload);
         assert!(!Distribution::Play.allows_license_keys());
+        assert!(Distribution::TvSideload.allows_license_keys());
         assert!(Distribution::Sideload.allows_license_keys());
     }
 

@@ -6,7 +6,12 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api } from "$lib/api";
   import sideloadCatalog from "$lib/sideload-catalog.json";
-  import type { ApkInspection, DiscoveredApk } from "$lib/types";
+  import type {
+    ApkInspection,
+    CompanionInstallResult,
+    CompanionReadiness,
+    DiscoveredApk,
+  } from "$lib/types";
 
   let { serial, deviceLabel = "" }: { serial: string; deviceLabel?: string } = $props();
 
@@ -42,6 +47,98 @@
   /// file is before anything reaches the device.
   let staged = $state<ApkInspection | null>(null);
   let staging = $state(false);
+
+  // On-TV companion APK status, SHA-256 verification, and one-tap push/launch.
+  let companionStatus = $state<CompanionReadiness | null>(null);
+  let companionLoading = $state(false);
+  let companionBusy = $state<"idle" | "installing" | "launching">("idle");
+  let companionSha256 = $state("");
+  let companionResult = $state<CompanionInstallResult | null>(null);
+  let companionNotice = $state("");
+  let companionNoticeOk = $state(false);
+  let companionRequest = 0;
+
+  async function refreshCompanionStatus() {
+    if (!serial) {
+      companionStatus = null;
+      return;
+    }
+    const req = ++companionRequest;
+    const targetSerial = serial;
+    companionLoading = true;
+    try {
+      const status = await api.companionStatus(targetSerial);
+      if (!destroyed && req === companionRequest && serial === targetSerial) {
+        companionStatus = status;
+      }
+    } catch {
+      if (!destroyed && req === companionRequest) companionStatus = null;
+    } finally {
+      if (!destroyed && req === companionRequest) companionLoading = false;
+    }
+  }
+
+  $effect(() => {
+    void serial;
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeOk = false;
+    void refreshCompanionStatus();
+  });
+
+  async function pickAndInstallCompanionApk() {
+    if (companionBusy !== "idle" || sideloadBusy !== null) return;
+    const selected = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "ATV Optimizer TV Companion APK", extensions: ["apk"] }],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    const targetSerial = serial;
+    companionBusy = "installing";
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeOk = false;
+    try {
+      const expected = companionSha256.trim() || undefined;
+      const res = await api.installCompanionApk(targetSerial, selected, expected, true);
+      if (!destroyed && serial === targetSerial) {
+        companionResult = res;
+        companionNotice = res.message;
+        companionNoticeOk = res.ok;
+        if (res.installed) await refreshCompanionStatus();
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeOk = false;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
+
+  async function launchCompanionOnTv() {
+    if (companionBusy !== "idle" || !serial) return;
+    const targetSerial = serial;
+    companionBusy = "launching";
+    companionNotice = "";
+    companionNoticeOk = false;
+    try {
+      const res = await api.launchCompanionOnTv(targetSerial);
+      if (!destroyed && serial === targetSerial) {
+        companionNotice = res.message;
+        companionNoticeOk = res.ok;
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeOk = false;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
 
   async function stageApk(path: string) {
     staging = true;
@@ -441,6 +538,86 @@
     </div>
   {/if}
 
+  <section class="companion-panel" aria-label="On-TV Companion APK">
+    <div class="companion-head">
+      <div class="companion-title-block">
+        <div class="companion-title-row">
+          <Icon name="tv" size={18} />
+          <strong>On-TV Companion APK</strong>
+          {#if companionStatus?.installed}
+            <span class="tag installed">
+              INSTALLED{companionStatus.version_name ? ` · v${companionStatus.version_name}` : ""}
+            </span>
+          {/if}
+        </div>
+        <p class="muted small companion-summary">
+          {#if companionLoading}
+            Checking companion status on {deviceLabel || serial}…
+          {:else if companionStatus}
+            {companionStatus.summary}
+          {:else}
+            Push the non-Play tv-sideload APK directly to this TV with SHA-256 verification.
+          {/if}
+        </p>
+      </div>
+      <div class="companion-actions">
+        <button
+          class="primary"
+          onclick={pickAndInstallCompanionApk}
+          disabled={companionBusy !== "idle" || sideloadBusy !== null}
+        >
+          <Icon name="download" size={16} />
+          {companionBusy === "installing"
+            ? "Verifying & installing…"
+            : companionStatus?.installed
+              ? "Update companion on this TV…"
+              : "Install companion on this TV…"}
+        </button>
+        {#if companionStatus?.can_launch}
+          <button
+            onclick={launchCompanionOnTv}
+            disabled={companionBusy !== "idle" || sideloadBusy !== null}
+          >
+            <Icon name="play_arrow" size={16} />
+            {companionBusy === "launching" ? "Opening…" : "Open on TV"}
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    <div class="companion-sha-row">
+      <label class="muted small" for="companion-sha256">Expected SHA-256 (optional)</label>
+      <input
+        id="companion-sha256"
+        type="text"
+        class="mono companion-sha-input"
+        placeholder="64-character hex checksum"
+        bind:value={companionSha256}
+        disabled={companionBusy !== "idle"}
+      />
+    </div>
+
+    <HelpDetails label="About the TV companion">
+      <p class="muted small">
+        Select the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
+        the desktop app confirms the package id is <code>com.atvoptimizer.mobile</code> and verifies
+        its full-file SHA-256 when a checksum is provided. Stock Android TV, Google TV, and NVIDIA
+        SHIELD support local on-TV loopback ADB (<code>127.0.0.1:5555</code>); Fire OS blocks
+        loopback ADB, so Fire TV changes stay over LAN ADB from this computer.
+      </p>
+    </HelpDetails>
+
+    {#if companionResult?.sha256}
+      <p class="muted small mono companion-sha-out">Verified SHA-256: {companionResult.sha256}</p>
+    {/if}
+    {#if companionNotice}
+      <div class="install-result" class:ok={companionNoticeOk} class:bad={!companionNoticeOk} role="status">
+        <span><Icon name={companionNoticeOk ? "check" : "close"} size={16} /> {companionNotice}</span>
+        {#if companionResult?.hint}<span class="muted small"> — {companionResult.hint}</span>{/if}
+      </div>
+    {/if}
+  </section>
+
     </div>
 
     <!-- The board gives the catalog a permanent rail rather than a disclosure.
@@ -802,5 +979,58 @@
   .catalog-list li button {
     white-space: nowrap;
     flex-shrink: 0;
+  }
+  .companion-panel {
+    margin-top: 1rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .companion-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .companion-title-block {
+    flex: 1 1 16rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .companion-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .companion-summary {
+    margin: 0;
+  }
+  .companion-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .companion-sha-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .companion-sha-input {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 0.8rem;
+  }
+  .companion-sha-out {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 </style>

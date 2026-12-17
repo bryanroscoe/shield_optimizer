@@ -25,6 +25,7 @@ pub mod snapshot;
 pub mod state;
 pub mod telemetry;
 pub mod tuning;
+pub mod tv_companion;
 mod verification;
 pub mod wake;
 

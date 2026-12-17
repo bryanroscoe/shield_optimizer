@@ -52,7 +52,16 @@ val releaseSigningReady = releaseKeystore != null &&
     releaseKeyPassword != null
 
 val allowUnsignedRelease = System.getenv("ATVOPT_ALLOW_UNSIGNED_RELEASE") == "1"
-val playDistribution = System.getenv("ATVOPT_DISTRIBUTION")?.trim().equals("play", ignoreCase = true)
+val distributionEnv = System.getenv("ATVOPT_DISTRIBUTION")?.trim().orEmpty()
+val playDistribution = distributionEnv.equals("play", ignoreCase = true)
+val tvSideloadDistribution =
+    distributionEnv.equals("tv-sideload", ignoreCase = true) ||
+        distributionEnv.equals("tv_sideload", ignoreCase = true)
+val resolvedDistribution = when {
+    playDistribution -> "play"
+    tvSideloadDistribution -> "tv-sideload"
+    else -> "sideload"
+}
 
 gradle.taskGraph.whenReady {
     val releaseTasks = allTasks.filter { task ->
@@ -92,6 +101,17 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        buildConfigField("String", "ATVOPT_DISTRIBUTION", "\"$resolvedDistribution\"")
+    }
+    sourceSets {
+        getByName("main") {
+            // Only the dedicated non-Play tv-sideload APK merges the Leanback TV manifest
+            // and 320x180 banner. Google Play builds stay on src/main/AndroidManifest.xml.
+            if (tvSideloadDistribution) {
+                manifest.srcFile("src/tvSideload/AndroidManifest.xml")
+                res.srcDir("src/tvSideload/res")
+            }
+        }
     }
     signingConfigs {
         if (releaseSigningReady) {

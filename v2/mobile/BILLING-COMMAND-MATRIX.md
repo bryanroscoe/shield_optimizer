@@ -152,6 +152,11 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `remote2_forget` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
 | `remote2_verify_adb_link` | Free | `src-tauri/src/remote2_commands.rs` | `src/lib/remote2.svelte.ts` |
 | `remote2_take_launch_target` | Free | `src-tauri/src/remote2_commands.rs` | `src/App.svelte` |
+| `tv_runtime_info` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/tvMode.svelte.ts` |
+| `wireless_connect_self` | Free | `src-tauri/src/wireless_commands.rs` | `src/lib/session.svelte.ts` |
+| `install_companion_apk` | Free | `src-tauri/src/import_commands.rs` | `src/screens/Sideload.svelte` |
+| `companion_status` | Free | `../crates/core/src/commands/tv_companion.rs` | `src/screens/Sideload.svelte` |
+| `launch_companion_on_tv` | Free | `../crates/core/src/commands/tv_companion.rs` | `src/screens/Sideload.svelte` |
 | `plugin:opener|open_url` | Free | `src/lib/api.ts (scoped opener plugin)` | `src/components/AppReportSheet.svelte`, `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/screens/Catalog.svelte`, `src/screens/Launcher.svelte`, `src/screens/More.svelte`, `src/screens/Optimize.svelte`, `src/screens/Sideload.svelte` |
 
 ## UI and recovery findings

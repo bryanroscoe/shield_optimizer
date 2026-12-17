@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
     apps, devices, diagnostics, fire_os, health, input, launcher, license, loader, logcat,
-    mac_address, optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning, wake,
-    AppState, FreeDisableStatus,
+    mac_address, optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning,
+    tv_companion, wake, AppState, FreeDisableStatus,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -368,8 +368,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             wireless_commands::wireless_discover,
             wireless_commands::phone_network,
+            wireless_commands::tv_runtime_info,
             wireless_commands::wireless_pair,
             wireless_commands::wireless_connect,
+            wireless_commands::wireless_connect_self,
             wireless_commands::wireless_cancel_connect,
             wireless_commands::wireless_disconnect,
             wireless_commands::wireless_status,
@@ -492,6 +494,9 @@ pub fn run() {
             import_commands::inspect_imported_apks,
             import_commands::install_imported_apks,
             import_commands::install_verified_launcher_apk,
+            import_commands::install_companion_apk,
+            tv_companion::companion_status,
+            tv_companion::launch_companion_on_tv,
             telemetry::telemetry_settings,
             telemetry::set_telemetry_enabled,
             telemetry::dismiss_telemetry_notice,

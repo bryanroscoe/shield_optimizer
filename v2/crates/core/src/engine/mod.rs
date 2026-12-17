@@ -33,6 +33,7 @@ pub mod support;
 pub mod telemetry;
 pub mod telemetry_diag;
 pub mod tuning;
+pub mod tv_companion;
 pub mod types;
 
 pub use app_lists::{AppList, AppListBundle};
@@ -82,6 +83,13 @@ pub use snapshot::{
     SnapshotDriftReport, SnapshotError, SnapshotRestoreSelection, SCHEMA_VERSION,
 };
 pub use support::{classify_support, parse_support_rules, SupportInfo, SupportRules, SupportTier};
+pub use tv_companion::{
+    companion_launch_shell_command, evaluate_self_adb, format_sha256_hex, is_loopback_host,
+    normalize_sha256_hex, parse_companion_readiness, validate_companion_package,
+    verify_companion_sha256, CompanionDistribution, CompanionReadiness, CompanionVerifyError,
+    SelfAdbMode, SelfAdbPolicyInput, SelfAdbRefusalCode, SelfAdbVerdict, COMPANION_MAIN_ACTIVITY,
+    COMPANION_PACKAGE_ID, MAX_COMPANION_APK_BYTES, SELF_ADB_DEFAULT_PORT, SELF_ADB_HOST,
+};
 pub use types::{
     ActionMethod, AppCategory, AppEntry, Device, DeviceProperties, DeviceStatus, InstallSource,
     OptimizeAction, OptimizeMode, OptimizePlanItem, RiskTier, SkipReason,

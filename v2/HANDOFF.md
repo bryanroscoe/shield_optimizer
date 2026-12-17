@@ -361,8 +361,19 @@ of being labeled "ADB not found".
   (`v2/shared/usage.ts`).
 - **Android TV Remote v2, mDNS & Wake-on-LAN (2026-12, mobile)** — mobile adds
   `v2/crates/atv-remote2` for no-ADB Remote-only setup/control (`mobile/HANDOFF.md`), mDNS
-  rediscovery on verified `ro.serialno`, and offline Wake-on-LAN (`wake_device`). Research notes
-  for an optional companion TV APK live in [`docs/TV-COMPANION-RESEARCH.md`](../docs/TV-COMPANION-RESEARCH.md).
+  rediscovery on verified `ro.serialno`, and offline Wake-on-LAN (`wake_device`).
+- **On-TV Companion APK Phase 1 (#490, untested on physical TV hardware)** — pure engine rules
+  live in `crates/core/src/engine/tv_companion.rs` (zero I/O) and shared commands in
+  `crates/core/src/commands/tv_companion.rs` (`companion_status`, `launch_companion_on_tv`,
+  `verify_companion_apk_file`). Desktop `SideloadTab.svelte` (`install_companion_apk` with TOCTOU-safe
+  staging, full-file SHA-256 verification, and `com.atvoptimizer.mobile` manifest check) and mobile
+  `Sideload.svelte` offer one-tap companion install and launch on a connected TV. Android
+  `ATVOPT_DISTRIBUTION=tv-sideload` merges `src/tvSideload/AndroidManifest.xml` (optional Leanback,
+  `LEANBACK_LAUNCHER`, 320×180 `tv_banner.png`) while leaving `ATVOPT_DISTRIBUTION=play` untouched.
+  Mobile detects `UI_MODE_TYPE_TELEVISION` (`DeviceFormFactor.kt` + `tv_runtime_info`), activates
+  the 10-foot landscape D-pad UI (`tvMode.svelte.ts` + `TvNavRail.svelte`), and wires local self-ADB
+  (`wireless_connect_self` on `127.0.0.1:5555` / Wireless Debugging port; explicitly refused on Fire
+  OS). Architecture notes: [`docs/TV-COMPANION-RESEARCH.md`](../docs/TV-COMPANION-RESEARCH.md).
 
 ## Roadmap
 

@@ -161,6 +161,71 @@ class Session {
     return api.wirelessPair(host, port, code);
   }
 
+  /// Connect an on-TV companion session to this TV's local `adbd` (`127.0.0.1:5555`
+  /// or an Android 11+ Wireless Debugging port). Backend refuses Fire OS loopback.
+  async connectSelf(
+    port = 5555,
+    onAttempt?: (generation: number) => void,
+  ): Promise<ConnectResult> {
+    if (this.applyInProgress) {
+      return { ok: false, message: "Stop the current operation before switching TVs." };
+    }
+    const generation = this.nextGeneration();
+    this.liveness = "connecting";
+    this.identityNote = "";
+    onAttempt?.(generation);
+    const previousSerial = this.serial;
+    const previousId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
+    let replaced = false;
+    try {
+      const result = await api.wirelessConnectSelf(generation, port);
+      if (generation !== this.connectionGeneration) {
+        return { ok: false, message: "Connection attempt canceled." };
+      }
+      if (!result.ok) {
+        await this.restoreCurrentLiveness(generation);
+        return result;
+      }
+      replaced = true;
+      const connected = result.host || "127.0.0.1";
+      const found = await this.deviceAtEndpoint(connected, port);
+      if (generation !== this.connectionGeneration) {
+        return { ok: false, message: "Connection attempt canceled." };
+      }
+      this.connectedDevice = null;
+      this.clearDeviceData();
+      this.host = connected;
+      this.connectPort = port;
+      this.connectedDevice = found;
+      this.liveness = this.connectedDevice ? "live" : "lost";
+      let mismatch = false;
+      if (this.connectedDevice) {
+        this.setReconnectFailure("");
+        this.recoveryAttempted = false;
+        mismatch = this.rememberCurrentDevice();
+        setAutoConnect(true);
+      }
+      this.settleDevice(previousSerial, previousId, mismatch);
+      return this.connectedDevice
+        ? result
+        : { ok: false, message: "Local adbd disconnected before the TV profile could be loaded." };
+    } catch (error) {
+      if (generation === this.connectionGeneration) {
+        if (replaced) {
+          this.connectedDevice = null;
+          this.clearDeviceData();
+          this.host = "127.0.0.1";
+          this.connectPort = port;
+          this.liveness = "lost";
+          this.deviceEpoch += 1;
+        } else {
+          await this.restoreCurrentLiveness(generation);
+        }
+      }
+      throw error;
+    }
+  }
+
   /// Connect and, on success, resolve the real device via list_devices and go
   /// live. Returns the raw ConnectResult so the caller can surface errors.
   /// `onAttempt` receives this attempt's generation, the only value

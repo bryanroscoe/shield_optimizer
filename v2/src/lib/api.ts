@@ -48,6 +48,9 @@ import type {
   HealthReport,
   InstallApkResult,
   InstallResult,
+  CompanionInstallResult,
+  CompanionLaunchResult,
+  CompanionReadiness,
   LocalNetworkAccess,
   LauncherStatus,
   MediaCapabilities,
@@ -390,6 +393,22 @@ export const api = {
     invoke<import("$lib/types").ApkInspection>("inspect_apk", { serial, path }),
   listApksInFolder: (folder: string) =>
     invoke<DiscoveredApk[]>("list_apks_in_folder", { folder }),
+  companionStatus: (serial: string) =>
+    invoke<CompanionReadiness>("companion_status", { serial }),
+  launchCompanionOnTv: (serial: string) =>
+    invoke<CompanionLaunchResult>("launch_companion_on_tv", { serial }),
+  installCompanionApk: (
+    serial: string,
+    apkPath: string,
+    expectedSha256?: string,
+    launchAfter = true,
+  ) =>
+    invoke<CompanionInstallResult>("install_companion_apk", {
+      serial,
+      apkPath,
+      ...(expectedSha256 ? { expectedSha256 } : {}),
+      launchAfter,
+    }),
 
   listSnapshots: () => invoke<SnapshotFile[]>("list_snapshots"),
   saveSnapshot: (serial: string, deviceName: string, label: string | null = null) =>

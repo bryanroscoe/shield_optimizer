@@ -21,7 +21,7 @@ use adb::SubprocessAdb;
 use atv_optimizer_core::adb::{AdbDriver, AdbError, AdbOutput, AdbResult, Leases};
 use atv_optimizer_core::commands::{
     apps, devices, fire_os, health, input, launcher, loader, logcat, mac_address, optimize, reboot,
-    recovery, screenshot, shell, snapshot, telemetry, tuning,
+    recovery, screenshot, shell, snapshot, telemetry, tuning, tv_companion,
 };
 use atv_optimizer_core::engine::telemetry::AppKind;
 use atv_optimizer_core::license::Entitlement;
@@ -337,6 +337,9 @@ pub fn invoke_handler<R: tauri::Runtime>(
         input::find_remote,
         sideload::install_apk,
         sideload::install_verified_launcher_apk,
+        sideload::install_companion_apk,
+        tv_companion::companion_status,
+        tv_companion::launch_companion_on_tv,
         sideload::list_apks_in_folder,
         sideload::inspect_apk,
         backup::backup_apk,
