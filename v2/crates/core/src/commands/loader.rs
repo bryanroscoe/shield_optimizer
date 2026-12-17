@@ -1489,4 +1489,118 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn reported_apps_501_537_are_safe_optional_reviews_with_primary_sources() {
+        use crate::engine::{ActionMethod, AppCategory, RiskTier};
+        let lists = load_embedded_app_lists().unwrap();
+        let fixture: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/reviewed-optimize-packages.json"
+        ))
+        .unwrap();
+        let reports: Vec<_> = fixture
+            .iter()
+            .filter(|e| {
+                e["issue"]
+                    .as_u64()
+                    .is_some_and(|n| (501..=537).contains(&n))
+            })
+            .collect();
+        assert_eq!(reports.len(), 36);
+
+        let mut issue_numbers: Vec<u64> = reports
+            .iter()
+            .map(|r| r["issue"].as_u64().unwrap())
+            .collect();
+        issue_numbers.sort_unstable();
+        let expected_issues: Vec<u64> = (501..=537).filter(|&n| n != 521).collect();
+        assert_eq!(issue_numbers, expected_issues);
+
+        let mut unique_packages = std::collections::HashSet::new();
+        for report in &reports {
+            let package = report["package"].as_str().unwrap();
+            assert!(
+                unique_packages.insert(package),
+                "duplicate package {package} in fixture"
+            );
+        }
+        assert_eq!(unique_packages.len(), 36);
+
+        // #521 (DISH Anywhere) is deliberately held pending accessibility-service scope verification.
+        assert!(lists.find("com.sm.SlingGuide.Dish").is_none());
+
+        let names = load_known_names();
+        assert!(!names.contains_key("org.fdroid.fdroid"));
+        assert!(!names.contains_key("org.pbskids.video"));
+
+        for report in reports {
+            let package = report["package"].as_str().unwrap();
+            let entry = lists
+                .common
+                .iter()
+                .find(|e| e.package == package)
+                .unwrap_or_else(|| panic!("{package} missing from common.json"));
+            assert_eq!(entry.name, report["name"].as_str().unwrap(), "{package}");
+            assert_eq!(entry.risk, RiskTier::Safe, "{package}");
+            assert_eq!(entry.method, ActionMethod::Disable, "{package}");
+            assert!(
+                entry.review && !entry.default_optimize && !entry.default_restore,
+                "{package}"
+            );
+            assert_eq!(
+                entry.reviewed_at.as_deref(),
+                Some("2026-12-16"),
+                "{package}"
+            );
+            assert!(entry.sources.len() >= 3, "{package} sources");
+            assert_eq!(
+                entry.sources[0],
+                report["source_url"].as_str().unwrap(),
+                "{package}"
+            );
+            assert!(
+                entry.optimize_description.starts_with("Disabling stops"),
+                "{package}"
+            );
+            assert!(
+                entry.restore_description.contains("if still installed"),
+                "{package}"
+            );
+            assert!(!entry.defunct, "{package}");
+            if matches!(package, "com.aurora.store" | "org.fdroid.fdroid") {
+                assert!(!entry.play_store, "{package} is not on Google Play");
+                assert_eq!(entry.category, AppCategory::Utilities, "{package}");
+            } else {
+                assert!(entry.play_store, "{package} is on Google Play");
+            }
+            if matches!(package, "com.nordvpn.android" | "de.blinkt.openvpn") {
+                assert!(
+                    entry.optimize_description.contains("always-on VPN"),
+                    "{package} must warn about always-on VPN"
+                );
+            }
+            if package == "com.philo.philo.google" {
+                assert!(entry.optimize_description.contains("TalkBack"));
+                assert!(entry.optimize_description.contains("accessibility"));
+            }
+            if package == "com.gotv.nflgamecenter.us.lite" {
+                assert!(entry.optimize_description.contains("NFL Network"));
+                assert!(!entry.optimize_description.contains("live local"));
+            }
+            if matches!(
+                package,
+                "com.roku.web.trc" | "com.weathergroup.twc" | "com.zumobi.msnbc"
+            ) {
+                assert!(
+                    entry.optimize_description.contains("does not cancel"),
+                    "{package} must carry subscription non-cancellation notice"
+                );
+            }
+        }
+
+        // Sibling entries already in the catalog keep their distinct identities.
+        assert!(lists.find("com.philo.philo").is_some());
+        assert!(lists.find("deezer.android.tv").is_some());
+        assert!(lists.find("com.weathergroup.localnow").is_some());
+    }
 }

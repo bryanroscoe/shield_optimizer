@@ -22,6 +22,7 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop and Android: **Reviewed catalog additions for 36 user-reported apps (#501–#520, #522–#537; #521 held pending accessibility-service scope review).** Added 34 Google Play streaming/utility apps and 2 sideloaded third-party stores (`org.fdroid.fdroid`, `com.aurora.store`, `play_store: false`) as optional Safe Disable-if-unused suggestions (`review: true`, default Keep) in `common.json`, promoted `org.fdroid.fdroid` and `org.pbskids.video` from `known-names.json`, and updated demo/app-report fixtures accordingly.
 - Desktop and Android: **Performance & memory tuning in Tweaks (Beta, opt-in).** Turn it on in **Settings › Experimental** (desktop) or **More › Settings** (Android) to reveal live-verified controls for real background process caps (`device_config activity_manager max_cached_processes`), app compaction (`use_compaction`), independent slow service restarts and background CPU limits (`activity_manager_constants` key composition), and fewer background wake-ups (using the Android-version-appropriate backends — `global.alarm_manager_constants` and `global.job_scheduler_constants` on Android 10–11, or `device_config alarm_manager` and `jobscheduler` on Android 12+ — verified against `dumpsys alarm` and `dumpsys jobscheduler`), with Android version detection and Phenotype caveats.
 
 ### Per-app background restriction and boot/background discovery
