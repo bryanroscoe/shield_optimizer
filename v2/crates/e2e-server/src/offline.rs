@@ -124,6 +124,7 @@ pub fn allowed(command: &str) -> bool {
             | "list_snapshots"
             | "save_snapshot"
             | "preview_apply"
+            | "check_snapshot_drift"
             | "apply_snapshot"
             | "delete_snapshot"
             | "snapshot_dir_path"

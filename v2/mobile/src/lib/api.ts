@@ -74,7 +74,9 @@ import type {
   SetHomeAnyResult,
   SetLauncherResult,
   SnapshotApplyPlan,
+  SnapshotDriftReport,
   SnapshotFile,
+  SnapshotRestoreSelection,
   TweaksState,
   WirelessStatus,
   WriteResult,
@@ -487,8 +489,17 @@ export const api = {
     call<SnapshotFile>("save_snapshot", { serial, deviceName, label }),
   previewApply: (serial: string, snapshotPath: string) =>
     call<SnapshotApplyPlan>("preview_apply", { serial, snapshotPath }),
-  applySnapshot: (serial: string, snapshotPath: string) =>
-    call<ApplyResult>("apply_snapshot", { serial, snapshotPath }),
+  checkSnapshotDrift: (serial: string, snapshotPath: string) =>
+    call<SnapshotDriftReport>("check_snapshot_drift", { serial, snapshotPath }),
+  applySnapshot: (
+    serial: string,
+    snapshotPath: string,
+    selection?: SnapshotRestoreSelection,
+  ) =>
+    call<ApplyResult>(
+      "apply_snapshot",
+      selection ? { serial, snapshotPath, selection } : { serial, snapshotPath },
+    ),
   deleteSnapshot: (snapshotPath: string) =>
     call<void>("delete_snapshot", { snapshotPath }),
   snapshotDirPath: () => call<string>("snapshot_dir_path"),

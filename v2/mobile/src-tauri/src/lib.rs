@@ -474,6 +474,7 @@ pub fn run() {
             snapshot::save_snapshot,
             snapshot::apply_snapshot,
             snapshot::preview_apply,
+            snapshot::check_snapshot_drift,
             file_commands::list_remote_dir,
             file_commands::pull_file,
             file_commands::backup_apk,

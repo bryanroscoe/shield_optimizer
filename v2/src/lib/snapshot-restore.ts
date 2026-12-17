@@ -2,7 +2,92 @@
 // describe a restore's skipped Home app and kept packages the same way. The
 // mobile counterpart is `mobile/src/lib/snapshotPreview.ts`.
 
-import type { ApplyResult, KeptPackage, SnapshotApplyPlan } from "$lib/types";
+import type {
+  ApplyResult,
+  DriftItem,
+  DriftItemKind,
+  KeptPackage,
+  SnapshotApplyPlan,
+  SnapshotDriftReport,
+  SnapshotRestoreSelection,
+} from "$lib/types";
+
+export interface RestoreSelectionDraft {
+  packages: Set<string>;
+  launcher: boolean;
+  writes: Set<string>;
+  deletes: Set<string>;
+}
+
+/// Default editable-preview state: every actionable row starts selected.
+export function initialRestoreSelection(plan: SnapshotApplyPlan): RestoreSelectionDraft {
+  return {
+    packages: new Set(plan.packages_to_disable),
+    launcher: plan.launcher_to_set !== null,
+    writes: new Set(Object.keys(plan.settings_to_write)),
+    deletes: new Set(plan.settings_to_delete),
+  };
+}
+
+export function countTotalActions(plan: SnapshotApplyPlan): number {
+  return (
+    plan.packages_to_disable.length +
+    (plan.launcher_to_set ? 1 : 0) +
+    Object.keys(plan.settings_to_write).length +
+    plan.settings_to_delete.length
+  );
+}
+
+export function countSelectedActions(
+  plan: SnapshotApplyPlan,
+  draft: RestoreSelectionDraft,
+): number {
+  let n = 0;
+  for (const pkg of plan.packages_to_disable) {
+    if (draft.packages.has(pkg)) n++;
+  }
+  if (plan.launcher_to_set && draft.launcher) n++;
+  for (const k of Object.keys(plan.settings_to_write)) {
+    if (draft.writes.has(k)) n++;
+  }
+  for (const k of plan.settings_to_delete) {
+    if (draft.deletes.has(k)) n++;
+  }
+  return n;
+}
+
+export function toRestoreSelection(
+  plan: SnapshotApplyPlan,
+  draft: RestoreSelectionDraft,
+): SnapshotRestoreSelection {
+  return {
+    packages_to_disable: plan.packages_to_disable.filter((pkg) => draft.packages.has(pkg)),
+    apply_launcher: Boolean(plan.launcher_to_set && draft.launcher),
+    settings_to_write: Object.keys(plan.settings_to_write).filter((k) => draft.writes.has(k)),
+    settings_to_delete: plan.settings_to_delete.filter((k) => draft.deletes.has(k)),
+  };
+}
+
+export function driftContextLine(report: SnapshotDriftReport): string {
+  const parts: string[] = [];
+  if (report.device_name.trim()) parts.push(report.device_name.trim());
+  if (report.android_version.trim()) parts.push(`Android ${report.android_version.trim()}`);
+  if (report.update_context?.trim()) parts.push(report.update_context.trim());
+  return parts.join(" · ");
+}
+
+export function driftKindTag(kind: DriftItemKind): string {
+  if (kind === "app") return "APP";
+  if (kind === "setting") return "SETTING";
+  return "HOME";
+}
+
+export function driftItemSummary(item: DriftItem): string {
+  if (item.kind === "app") {
+    return `${item.label} ${item.change} · ${item.expected} → ${item.actual}`;
+  }
+  return `${item.label} · ${item.expected} → ${item.actual}`;
+}
 
 /// Why the restore leaves the snapshot's Home app alone, or null when it sets
 /// Home or Home already matches.
