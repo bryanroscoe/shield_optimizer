@@ -43,7 +43,7 @@
             item.run();
           }}
         >
-          <span class="msr">{item.icon}</span>{item.label}{#if item.pro}<span class="pro-badge">PRO</span>{/if}
+          <span class="msr">{item.icon}</span>{item.label}{#if item.pro}<span class="pro-badge">PRO</span>{:else if item.free}<span class="free-badge">1 FREE</span>{/if}
         </button>
       {/each}
     </div>
@@ -135,6 +135,15 @@
     font-weight: 700;
     background: var(--accent);
     color: var(--accent-ink);
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+  .free-badge {
+    margin-left: -6px;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--teal);
+    background: color-mix(in srgb, var(--teal) 14%, transparent);
     padding: 2px 5px;
     border-radius: 5px;
   }

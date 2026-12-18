@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedDialSession } from "$lib/saved-dial.svelte";
   import { onMount, tick } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "$lib/components/Icon.svelte";
@@ -10,14 +11,22 @@
   import { useAppShell } from "$lib/app-shell";
   import { setBreadcrumbsEnabled } from "$lib/breadcrumbs";
   import { loadReports, reports, setReportsEnabled } from "$lib/reports.svelte";
-  import { chooseAutoUpdate, loadUiPrefs, uiPrefs } from "$lib/ui-prefs.svelte";
+  import {
+    chooseAutoUpdate,
+    choosePerformanceTuning,
+    chooseScreenView,
+    loadUiPrefs,
+    uiPrefs,
+  } from "$lib/ui-prefs.svelte";
   import {
     QUIT_ADB_TIP,
     refreshStopOnQuit,
     stopOnQuit,
     toggleStopOnQuit,
   } from "$lib/stop-adb-on-quit.svelte";
-  import type { AdbEngine, AdbEngineStatus, AdbStatus } from "$lib/types";
+  import type { AdbEngine, AdbEngineStatus, AdbStatus, ScanNetworks } from "$lib/types";
+  import { getScanNetwork, setScanNetwork } from "$lib/prefs";
+  import { optionForSaved, scanNetworkOptions } from "$lib/scan-networks";
   import {
     formatSupportId,
     NOTICE_TEXT,
@@ -55,7 +64,7 @@
         if (copied === id) copied = "";
       }, 2000);
     } catch (e) {
-      copyError = `Couldn't reach the clipboard (${e}). Your support ID is ${id}.`;
+      copyError = `Couldn't reach the clipboard (${e}). Your Support ID is ${id}.`;
     }
   }
 
@@ -126,7 +135,7 @@
     if (restartBusy) return;
     if (
       !(await confirmAction(
-        "Restart the shared ADB server? This disconnects other tools using ADB. Current network connections will be retried.",
+        "Restart the shared ADB server? This disconnects other tools using ADB on this computer. Current network connections will be retried.",
       ))
       || restartBusy
     )
@@ -136,6 +145,8 @@
     try {
       const r = await api.restartAdb();
       restartMessage = r.message;
+      // The restart dropped every connection: Devices dials saved TVs again.
+      if (r.server_ready) savedDialSession.redialDue = true;
       await loadAdb();
     } catch (e) {
       restartMessage = String(e);
@@ -161,6 +172,34 @@
   const engineLocked = $derived(engine?.source === "env");
   const engineFellBack = $derived(!!engine?.active && engine.selected !== engine.active);
 
+  let scanNetworks = $state<ScanNetworks | null>(null);
+  let scanNetworksError = $state("");
+  let scanNetwork = $state<string | null>(getScanNetwork());
+  const scanNetworkChoices = $derived(scanNetworkOptions(scanNetworks?.networks ?? []));
+  /// A saved choice the computer isn't on right now still shows, so the
+  /// select never claims a different value than the one Scan LAN uses.
+  const savedNetworkMissing = $derived(
+    !!scanNetwork && !!scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork) === null,
+  );
+  const scanNetworkValue = $derived(
+    (scanNetworks && optionForSaved(scanNetworks.networks, scanNetwork)) ?? scanNetwork ?? "",
+  );
+
+  async function loadScanNetworks() {
+    try {
+      scanNetworks = await api.listScanNetworks();
+      scanNetworksError = "";
+    } catch (e) {
+      scanNetworksError = String(e);
+    }
+  }
+
+  function chooseScanNetwork(e: Event) {
+    const value = (e.currentTarget as HTMLSelectElement).value;
+    scanNetwork = value || null;
+    setScanNetwork(scanNetwork);
+  }
+
   async function loadEngine() {
     try {
       engine = await api.adbEngine();
@@ -184,6 +223,7 @@
     try {
       engine = await api.setAdbEngine(next);
       if (engine.active !== before && engine.active) {
+        savedDialSession.redialDue = true;
         engineMessage = `Now using ${engineLabel(engine.active)}. Connect TVs again from Devices if they don't appear.`;
       }
     } catch (e) {
@@ -252,6 +292,7 @@
     void loadReports();
     void loadAdb();
     void loadEngine();
+    void loadScanNetworks();
     void loadLogs();
     void refreshStopOnQuit();
   });
@@ -342,7 +383,7 @@
     <div class="row">
       <div class="row-text">
         <HelpTip label="Send logs to developer">
-          Sends this app's recent logs once, after you confirm. Works with reports on or off.
+          Sends this app's recent logs once, after you confirm, even if anonymous reports are off.
         </HelpTip>
       </div>
       <div class="row-control">
@@ -356,8 +397,8 @@
         <p id="send-title" class="send-title">Send logs to the developer?</p>
         <p class="row-help">
           This uploads a diagnostics bundle and this app's recent logs, with addresses, serial
-          numbers, names and file paths removed, labeled with your support ID. Nothing is sent
-          until you press Send logs.
+          numbers, names and file paths removed, labeled with your Support ID. Nothing is sent
+          until you click Send logs.
         </p>
         <div class="send-actions">
           <button onclick={() => (sendStage = "idle")} disabled={sendStage === "sending"}>
@@ -375,7 +416,7 @@
         <span>
           Sent {kilobytes(sent.bytes)}.
           {#if sent.shortId}
-            Quote support ID <code class="support-id small-id">{sent.shortId}</code> when you report
+            Quote Support ID <code class="support-id small-id">{sent.shortId}</code> when you report
             the problem.
           {/if}
         </span>
@@ -412,7 +453,7 @@
     <div class="row">
       <div class="row-text">
         <HelpTip label="Auto-update" forId="auto-update">
-          Downloads and installs updates on launch. When off, you can review release notes before updating.
+          Downloads and installs updates automatically on launch.
         </HelpTip>
       </div>
       <div class="row-control">
@@ -486,8 +527,8 @@
       <div class="row-text">
         <HelpTip label="ADB engine">
           <p>
-            Built-in connects to TVs directly, with no adb server or download. It works over the
-            network only, so USB devices need platform-tools.
+            Built-in connects to TVs directly, with no ADB server or download. It works over the
+            network only, so USB devices need Google platform-tools.
           </p>
           <p>
             Built-in uses this computer's platform-tools key when there is one, so TVs that already
@@ -495,10 +536,10 @@
             debugging.
           </p>
           <p>
-            Google platform-tools uses the adb server shared with other tools on this computer, such
+            Google platform-tools uses the ADB server shared with other tools on this computer, such
             as Android Studio and scrcpy.
           </p>
-          <p>Switching closes the current engine's connections. Connect TVs again from Devices.</p>
+          <p>Switching disconnects TVs connected with the current engine. Reconnect them from Devices.</p>
         </HelpTip>
         {#if !engine}
           <p class="row-note" role="status">
@@ -572,26 +613,81 @@
     {/if}
     <div class="row">
       <div class="row-text">
+        <HelpTip label="Scan LAN networks" forId="scan-network">
+          <p>
+            All networks checks port 5555 on up to four of this computer's network adapters. VPN,
+            virtual machine, bridge and container adapters are left out, but you can choose one
+            here.
+          </p>
+          <p>
+            Choose one network if your TVs are always on it, or if a scan reaches a network you
+            don't want checked. TVs that announce themselves are found on any network either way.
+          </p>
+          <p>To set the network for one launch, set <code>ATV_OPTIMIZER_SUBNET</code>, for example <code>192.168.1</code>.</p>
+        </HelpTip>
+        {#if scanNetworks?.overridden}
+          <p class="row-note" data-scan-network-locked>Set by ATV_OPTIMIZER_SUBNET for this launch.</p>
+        {:else if scanNetworksError}
+          <p class="row-note" role="status">
+            Couldn't list networks.
+            <button class="inline-link" onclick={loadScanNetworks}>Check again</button>
+          </p>
+        {:else if savedNetworkMissing}
+          <p class="row-note" role="status">Not connected now. Scan LAN checks every network.</p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_local_lan"}
+          <p class="row-note" role="status" data-scan-network-skipped>
+            Your default route leaves the local network (a VPN?), so All networks checks none.
+          </p>
+        {:else if !scanNetwork && scanNetworks?.skipped === "not_detected"}
+          <p class="row-note" role="status" data-scan-network-skipped>No local network found.</p>
+        {/if}
+      </div>
+      <div class="row-control">
+        <select
+          id="scan-network"
+          value={scanNetworkValue}
+          disabled={!scanNetworks || scanNetworks.overridden}
+          onchange={chooseScanNetwork}
+        >
+          <option value="">All networks</option>
+          {#each scanNetworkChoices.filter((choice) => choice.automatic) as choice (choice.value)}
+            <option value={choice.value}>{choice.label}</option>
+          {/each}
+          {#if scanNetworkChoices.some((choice) => !choice.automatic)}
+            <optgroup label="Not in All networks">
+              {#each scanNetworkChoices.filter((choice) => !choice.automatic) as choice (choice.value)}
+                <option value={choice.value}>{choice.label}</option>
+              {/each}
+            </optgroup>
+          {/if}
+          {#if savedNetworkMissing && scanNetwork}
+            <option value={scanNetwork}>{scanNetwork}.0/24</option>
+          {/if}
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
         <HelpTip label="ADB">
           {#if nativeAdb}
-            Native Rust ADB is built into this app. Connection recovery is on Devices.
+            Built-in ADB is included with this app. Manage connections on Devices.
           {:else}
             <p>The app can download Google's official platform-tools into its own folder.</p>
-            <p>To use a different adb, set <code>ATV_OPTIMIZER_ADB</code> to its full path and relaunch.</p>
+            <p>To use a different ADB, set <code>ATV_OPTIMIZER_ADB</code> to its full path and relaunch.</p>
           {/if}
         </HelpTip>
         <p class="row-help">
           {#if adbError}
-            Couldn't check adb: {adbError}
+            Couldn't check ADB: {adbError}
           {:else if !adb}
             Checking…
           {:else if nativeAdb}
-            Native Rust ADB · direct connection{adb.available ? "" : " unavailable"}
+            Built-in · direct connection{adb.available ? "" : " unavailable"}
             {#if !adb.available && adb.last_probe}<span>{adb.last_probe}</span>{/if}
           {:else if adb.available}
             Using <span class="mono path">{adb.path ?? "adb from PATH"}</span>
           {:else if adb.failure !== "missing_binary"}
-            ADB could not respond: {adb.last_probe ?? "The availability check failed."}
+            ADB couldn't respond: {adb.last_probe ?? "The availability check failed."}
           {:else}
             Not found{adb.path ? ` at ${adb.path}` : ""}.
           {/if}
@@ -613,10 +709,10 @@
       <div class="row-text">
         <HelpTip label="Restart ADB">
           {#if nativeAdb}
-            Native ADB has no shared server. Use the TV's Forget or Try again action on Devices.
+            Built-in has no shared server. Use the TV's Forget or Try again action on Devices.
           {:else}
-            Stops and starts the shared adb server, then retries network connections. Other tools
-            using adb are disconnected too.
+            Stops and starts the shared ADB server, then retries network connections. Other tools
+            using ADB are disconnected too.
           {/if}
         </HelpTip>
         {#if restartMessage}
@@ -632,7 +728,7 @@
     </div>
     <div class="row">
       <div class="row-text">
-        <HelpTip label="Stop ADB when quitting" forId="stop-adb-on-quit">{nativeAdb ? "Native connections close when the app quits. This preference applies when using platform-tools." : QUIT_ADB_TIP}</HelpTip>
+        <HelpTip label="Stop ADB when quitting" forId="stop-adb-on-quit">{nativeAdb ? "Built-in connections close when the app quits. This preference applies to Google platform-tools." : QUIT_ADB_TIP}</HelpTip>
         {#if stopOnQuit.setting === null && stopOnQuit.pending > 0}
           <p class="row-note">Checking…</p>
         {/if}
@@ -690,6 +786,54 @@
     {#if logsError}
       <p class="row-note">{logsError}</p>
     {/if}
+  </section>
+
+  <section class="card" id="experimental" aria-labelledby="experimental-title">
+    <h2 id="experimental-title"><Icon name="science" size={18} /> Experimental</h2>
+    <div class="row">
+      <div class="row-text">
+        <HelpTip label="Screen view on the Remote tab" forId="screen-view">
+          Shows a picture of the TV screen on the Remote tab, refreshed about once a second, so
+          you can see what the remote buttons do. Like the remote, it needs the TV on the same
+          network as this computer. Streaming apps that protect their video show black. The TV keeps capturing its screen
+          while the Remote tab is open, which can slow it down a little.
+        </HelpTip>
+      </div>
+      <div class="row-control">
+        <input
+          id="screen-view"
+          type="checkbox"
+          checked={uiPrefs.screenView}
+          onchange={(e) => chooseScreenView((e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <HelpTip label="Performance & memory tuning on the Tweaks tab" forId="performance-tuning">
+          <p>
+            Turns on Beta memory and background-process controls on the Tweaks tab
+            (<code>device_config</code> background process cap and app compaction, plus
+            <code>activity_manager_constants</code>, <code>alarm_manager_constants</code>,
+            and <code>jobscheduler</code> limits).
+          </p>
+          <p>
+            Every change verifies live readback from the TV and includes a Reset action.
+            <code>device_config</code> requires Android 10 or newer, and on some Google TV
+            builds Google Play Services Phenotype sync may periodically reset
+            <code>device_config</code> overrides back to defaults.
+          </p>
+        </HelpTip>
+      </div>
+      <div class="row-control">
+        <input
+          id="performance-tuning"
+          type="checkbox"
+          checked={uiPrefs.performanceTuning}
+          onchange={(e) => choosePerformanceTuning((e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+    </div>
   </section>
 
   <section class="card" id="about" aria-labelledby="about-title">
@@ -791,6 +935,15 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
+  }
+  #scan-network {
+    max-width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .row-control:has(#scan-network) {
+    min-width: 0;
+    max-width: 100%;
   }
   .row-control input[type="checkbox"] {
     width: 1.1rem;

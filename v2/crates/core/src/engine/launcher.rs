@@ -7,6 +7,23 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// Fire OS launcher configuration from `launchers.json`.
+///
+/// Fire OS keeps Amazon's stock launcher enabled and ships without the Play
+/// Store, so supported launchers are sideloaded from an official APK verified
+/// against pinned signing certificate SHA-256 digests and switched on via the
+/// launcher's own accessibility service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FireOsLauncherConfig {
+    /// Exact `package/component` name of the launcher's accessibility service.
+    pub accessibility_service: String,
+    /// Lowercase hex SHA-256 digests of trusted APK signing certificates.
+    pub apk_signer_sha256: Vec<String>,
+    /// Official developer release page opened in the user's browser (the app
+    /// never downloads APKs itself).
+    pub release_url: String,
+}
+
 /// One supported launcher.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherEntry {
@@ -27,6 +44,11 @@ pub struct LauncherEntry {
     /// they take the Home button back (#122). Stock entries only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disable_with: Vec<String>,
+    /// Fire OS sideload + accessibility-service configuration, when this
+    /// launcher supports switching on Fire TV without disabling Amazon's
+    /// stock launcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_os: Option<FireOsLauncherConfig>,
 }
 
 /// The launcher catalog, as loaded from `launchers.json`.
@@ -77,6 +99,14 @@ impl LauncherCatalog {
     /// True when `pkg` appears in either catalog list.
     pub fn contains(&self, pkg: &str) -> bool {
         self.is_stock(pkg) || self.custom.iter().any(|e| e.package == pkg)
+    }
+
+    /// Look up a custom launcher's Fire OS configuration, if any.
+    pub fn fire_os_config(&self, pkg: &str) -> Option<&FireOsLauncherConfig> {
+        self.custom
+            .iter()
+            .find(|e| e.package == pkg)
+            .and_then(|e| e.fire_os.as_ref())
     }
 }
 
@@ -179,6 +209,7 @@ pub fn launcher_rows(
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: Vec::new(),
+                fire_os: None,
             },
             installed: true,
             enabled: !is_disabled(pkg),
@@ -213,9 +244,11 @@ pub fn paired_transient_holders(
 
 /// True when disabling `target` would leave the device without a single
 /// enabled HOME handler the user can actually land on. Safe fallbacks
-/// (Settings) don't count — they're a recovery hatch, not a launcher — and
-/// neither do transient holders (Setup Wraith): with only it left, Home lands
-/// on the setup wizard or a black screen, not a home screen.
+/// (Settings), AOSP's setup provisioner (`com.android.provision`), transient
+/// holders (Setup Wraith), and vendor factory-test screens (`factorytest` /
+/// `factory_test` / `factorymode`, e.g. `com.duokan.factorytest`) don't count
+/// as a usable launcher — with only those left, Home lands on a setup wizard,
+/// factory test, or black screen, not a home screen.
 pub fn is_last_enabled_home_handler(
     target: &str,
     enabled_handler_pkgs: &[String],
@@ -224,13 +257,23 @@ pub fn is_last_enabled_home_handler(
     let target_is_enabled = enabled_handler_pkgs.iter().any(|h| h == target);
     let remaining = enabled_handler_pkgs
         .iter()
-        .filter(|h| {
-            h.as_str() != target
-                && !safe_home_handlers().contains(&h.as_str())
-                && !catalog.is_transient_home_holder(h)
-        })
+        .filter(|h| h.as_str() != target && !is_non_launcher_home_handler(h, catalog))
         .count();
     target_is_enabled && remaining == 0
+}
+
+/// Non-launcher HOME claimants that must never count as a remaining usable
+/// launcher when checking whether a Home app can be disabled.
+pub fn is_non_launcher_home_handler(package: &str, catalog: &LauncherCatalog) -> bool {
+    safe_home_handlers().contains(&package)
+        || package == "com.android.provision"
+        || catalog.is_transient_home_holder(package)
+        || is_factory_home_package(package)
+}
+
+fn is_factory_home_package(package: &str) -> bool {
+    let lower = package.to_ascii_lowercase();
+    lower.contains("factorytest") || lower.contains("factory_test") || lower.contains("factorymode")
 }
 
 /// Why a bulk disable (a snapshot restore) leaves a Home app on.
@@ -251,7 +294,7 @@ impl HomeKeepReason {
         match self {
             Self::OnlyHomeApp => "only Home app",
             Self::HomeAppsUnreadable => "Home apps unreadable",
-            Self::PairedStockKept => "its stock launcher stays on",
+            Self::PairedStockKept => "its stock launcher stays enabled",
         }
     }
 }
@@ -341,13 +384,31 @@ pub fn plan_home_safe_disables(
     current_home: Option<&str>,
     catalog: &LauncherCatalog,
 ) -> (Vec<String>, Vec<(String, HomeKeepReason)>) {
+    plan_home_safe_disables_holding(pkgs, enabled_handlers, current_home, catalog, &[])
+}
+
+/// [`plan_home_safe_disables`] when `held` stays on for another reason (the
+/// protected list, a role the TV reports). Held packages are not in `pkgs`,
+/// so they stay in the simulated Home list, and a held stock launcher keeps
+/// its paired setup helper on as a kept one would.
+pub fn plan_home_safe_disables_holding(
+    pkgs: &[String],
+    enabled_handlers: Option<&[String]>,
+    current_home: Option<&str>,
+    catalog: &LauncherCatalog,
+    held: &[String],
+) -> (Vec<String>, Vec<(String, HomeKeepReason)>) {
     let mut remaining = enabled_handlers
         .filter(|h| !h.is_empty())
         .map(<[String]>::to_vec);
     let mut run = Vec::new();
     let mut kept: Vec<(String, HomeKeepReason)> = Vec::new();
     for pkg in order_for_home_safety(pkgs, enabled_handlers, current_home, catalog) {
-        let kept_names: Vec<String> = kept.iter().map(|(p, _)| p.clone()).collect();
+        let kept_names: Vec<String> = held
+            .iter()
+            .cloned()
+            .chain(kept.iter().map(|(p, _)| p.clone()))
+            .collect();
         match home_keep_reason(
             &pkg,
             remaining.as_deref(),
@@ -451,7 +512,279 @@ pub fn pick_current_home(
 
 /// HOME-capable packages that we must NEVER disable — fallback safety net.
 pub fn safe_home_handlers() -> &'static [&'static str] {
-    &["com.android.tv.settings", "com.android.settings"]
+    &[
+        "com.android.tv.settings",
+        "com.android.settings",
+        "com.amazon.tv.settings.v2",
+        "com.amazon.tv.settings",
+    ]
+}
+
+/// Validate an Android `package/component` name (for example an accessibility
+/// service in `settings secure enabled_accessibility_services`).
+pub fn is_valid_component_name(component: &str) -> bool {
+    let Some((pkg, class)) = component.split_once('/') else {
+        return false;
+    };
+    if !is_valid_package_name(pkg) || class.is_empty() || class.contains('/') {
+        return false;
+    }
+    let class_body = class.strip_prefix('.').unwrap_or(class);
+    if class_body.is_empty() {
+        return false;
+    }
+    class_body.split('.').all(|seg| {
+        !seg.is_empty()
+            && seg
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+    })
+}
+
+/// Expand shorthand `pkg/.Class` to `pkg/pkg.Class` for comparison.
+/// Returns `None` if `component` is not a valid Android component name.
+pub fn normalize_component_name(component: &str) -> Option<String> {
+    if !is_valid_component_name(component) {
+        return None;
+    }
+    let (pkg, class) = component.split_once('/')?;
+    if let Some(suffix) = class.strip_prefix('.') {
+        Some(format!("{pkg}/{pkg}.{suffix}"))
+    } else {
+        Some(component.to_string())
+    }
+}
+
+/// True when two Android component strings refer to the same component
+/// (matching both full `pkg/pkg.Class` and shorthand `pkg/.Class` forms).
+pub fn components_match(a: &str, b: &str) -> bool {
+    match (normalize_component_name(a), normalize_component_name(b)) {
+        (Some(na), Some(nb)) => na == nb,
+        _ => false,
+    }
+}
+
+/// Parse `settings get secure enabled_accessibility_services`.
+///
+/// Empty output and `"null"` mean no services are enabled (`Some(vec![])`).
+/// Unexpected output containing anything other than valid colon-separated
+/// `package/component` names returns `None` so callers refuse to clobber
+/// unreadable settings.
+pub fn parse_accessibility_services(raw: &str) -> Option<Vec<String>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in trimmed.split(':') {
+        let entry = entry.trim();
+        if entry.is_empty() || entry == "null" {
+            continue;
+        }
+        if !is_valid_component_name(entry) {
+            return None;
+        }
+        if !out
+            .iter()
+            .any(|existing: &String| components_match(existing, entry))
+        {
+            out.push(entry.to_string());
+        }
+    }
+    Some(out)
+}
+
+/// Parse `settings get secure accessibility_enabled`.
+///
+/// Returns `Some(true)` for `"1"`, `Some(false)` for `"0"` / `"null"` / empty,
+/// and `None` when the output cannot be trusted as a boolean setting.
+pub fn parse_accessibility_enabled(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "1" => Some(true),
+        "0" | "null" | "" => Some(false),
+        _ => None,
+    }
+}
+
+/// Append `component` to `existing` without removing or reordering other
+/// accessibility services. No-op when an equivalent component is already
+/// present.
+pub fn add_accessibility_service(existing: &[String], component: &str) -> Vec<String> {
+    let mut out = existing.to_vec();
+    if !out.iter().any(|s| components_match(s, component)) {
+        out.push(component.to_string());
+    }
+    out
+}
+
+/// Remove only `component` (in either full or shorthand form) from `existing`,
+/// leaving every other service untouched in its original order.
+pub fn remove_accessibility_service(existing: &[String], component: &str) -> Vec<String> {
+    existing
+        .iter()
+        .filter(|s| !components_match(s, component))
+        .cloned()
+        .collect()
+}
+
+/// Format an accessibility service list for `settings put secure
+/// enabled_accessibility_services`.
+pub fn format_accessibility_services(services: &[String]) -> String {
+    services.join(":")
+}
+
+/// Whether undo should turn `accessibility_enabled` back to `0`.
+///
+/// Only true when *we* flipped `accessibility_enabled` from off to on AND no
+/// other accessibility services remain in `enabled_accessibility_services`.
+pub fn should_restore_accessibility_disabled(
+    we_enabled_accessibility: bool,
+    remaining_services: &[String],
+) -> bool {
+    we_enabled_accessibility && remaining_services.is_empty()
+}
+
+/// System accessibility features (`settings secure` keys, with a readable
+/// name) that rely on `accessibility_enabled`. Undo leaves
+/// `accessibility_enabled` on while any of them is on or unreadable.
+pub const SYSTEM_ACCESSIBILITY_FEATURES: &[(&str, &str)] = &[
+    (
+        "accessibility_display_magnification_enabled",
+        "magnification",
+    ),
+    (
+        "accessibility_display_daltonizer_enabled",
+        "color correction",
+    ),
+    ("accessibility_display_inversion_enabled", "color inversion"),
+    ("high_text_contrast_enabled", "high-contrast text"),
+    ("accessibility_captioning_enabled", "captions"),
+    (
+        "accessibility_shortcut_enabled",
+        "the accessibility shortcut",
+    ),
+];
+
+/// What the system accessibility features reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemAccessibilityUse {
+    /// Every feature read back as off (`0` or unset).
+    NoneOn,
+    /// These features read back as on.
+    On(Vec<&'static str>),
+    /// These features couldn't be read, so nothing is claimed about them.
+    Unreadable(Vec<&'static str>),
+}
+
+/// Secure setting naming the accessibility shortcut's target service.
+/// When `accessibility_shortcut_enabled` is unset (`null`), AOSP's
+/// `AccessibilityShortcutController` treats the shortcut as enabled whenever
+/// a target service is configured here.
+pub const ACCESSIBILITY_SHORTCUT_TARGET_KEY: &str = "accessibility_shortcut_target_service";
+
+/// Pure: classify `readings`, aligned with [`SYSTEM_ACCESSIBILITY_FEATURES`]
+/// (`None` = the read failed), together with `shortcut_target` (the reading of
+/// [`ACCESSIBILITY_SHORTCUT_TARGET_KEY`]).
+///
+/// For the five off-by-default features, `"1"` is on, `"0"` or `"null"` is
+/// off, and anything else (including empty output) is unreadable. For
+/// `accessibility_shortcut_enabled`, `"0"` is off, `"1"` is on, and `"null"`
+/// (unset, which AOSP defaults to on) is off only when `shortcut_target` reads
+/// `"null"` (no target service configured); a configured target counts as on
+/// and a failed/empty target read counts as unreadable. A feature that is on
+/// wins over one that is unreadable.
+pub fn system_accessibility_use(
+    readings: &[Option<&str>],
+    shortcut_target: Option<&str>,
+) -> SystemAccessibilityUse {
+    let mut on = Vec::new();
+    let mut unreadable = Vec::new();
+    for (i, (key, name)) in SYSTEM_ACCESSIBILITY_FEATURES.iter().enumerate() {
+        let reading = readings.get(i).copied().flatten().map(str::trim);
+        if *key == "accessibility_shortcut_enabled" {
+            match reading {
+                Some("1") => on.push(*name),
+                Some("0") => {}
+                Some("null") => match shortcut_target.map(str::trim) {
+                    Some("null") => {}
+                    Some(t) if !t.is_empty() => on.push(*name),
+                    _ => unreadable.push(*name),
+                },
+                _ => unreadable.push(*name),
+            }
+        } else {
+            match reading {
+                Some("1") => on.push(*name),
+                Some("0") | Some("null") => {}
+                _ => unreadable.push(*name),
+            }
+        }
+    }
+    if !on.is_empty() {
+        SystemAccessibilityUse::On(on)
+    } else if !unreadable.is_empty() {
+        SystemAccessibilityUse::Unreadable(unreadable)
+    } else {
+        SystemAccessibilityUse::NoneOn
+    }
+}
+
+/// Catalog custom launchers whose pinned Fire OS accessibility component is
+/// currently registered in `enabled_services`, regardless of
+/// `accessibility_enabled` or whether the package is still installed/enabled.
+///
+/// Used so the UI always keeps free Turn off reachable for registered-but-
+/// inactive or residual (post-uninstall / disabled) registrations.
+pub fn registered_fire_os_launchers(
+    catalog: &LauncherCatalog,
+    enabled_services: &[String],
+) -> Vec<String> {
+    catalog
+        .custom
+        .iter()
+        .filter(|entry| {
+            entry.fire_os.as_ref().is_some_and(|fire_os| {
+                enabled_services
+                    .iter()
+                    .any(|s| components_match(s, &fire_os.accessibility_service))
+            })
+        })
+        .map(|entry| entry.package.clone())
+        .collect()
+}
+
+/// The catalog custom launcher currently active via Fire OS accessibility
+/// service, if any. Requires `accessibility_enabled == Some(true)`, the
+/// launcher package to be installed and enabled (not in `disabled_pkgs`), and
+/// its exact configured component to be present in `enabled_services`.
+pub fn active_fire_os_launcher(
+    catalog: &LauncherCatalog,
+    installed_pkgs: &[String],
+    disabled_pkgs: &[String],
+    enabled_services: &[String],
+    accessibility_enabled: Option<bool>,
+) -> Option<String> {
+    if accessibility_enabled != Some(true) {
+        return None;
+    }
+    catalog
+        .custom
+        .iter()
+        .find(|entry| {
+            let Some(fire_os) = entry.fire_os.as_ref() else {
+                return false;
+            };
+            installed_pkgs.iter().any(|p| p == &entry.package)
+                && !disabled_pkgs.iter().any(|p| p == &entry.package)
+                && enabled_services
+                    .iter()
+                    .any(|s| components_match(s, &fire_os.accessibility_service))
+        })
+        .map(|entry| entry.package.clone())
 }
 
 /// Validate a user-supplied custom launcher package name (Setup-Launcher's
@@ -489,6 +822,7 @@ mod tests {
             source_url: source_url.map(str::to_string),
             other_sources: Vec::new(),
             disable_with: Vec::new(),
+            fire_os: None,
         };
         LauncherCatalog {
             custom: vec![
@@ -669,6 +1003,28 @@ mod tests {
             &with_wraith,
             &catalog()
         ));
+
+        // Provision wizard and vendor factory-test screens (e.g. Xiaomi's
+        // com.duokan.factorytest) don't count as usable remaining launchers.
+        let with_non_launchers = pkgs(&[
+            "com.google.android.tvlauncher",
+            "com.android.provision",
+            "com.duokan.factorytest",
+            "com.vendor.Factory_Test",
+            "com.vendor.factorymode",
+            "com.android.tv.settings",
+        ]);
+        assert!(is_last_enabled_home_handler(
+            "com.google.android.tvlauncher",
+            &with_non_launchers,
+            &catalog()
+        ));
+        // Disabling a factory-test package itself is fine while a real launcher stays.
+        assert!(!is_last_enabled_home_handler(
+            "com.duokan.factorytest",
+            &with_non_launchers,
+            &catalog()
+        ));
     }
 
     const WRAITH: &str = "com.google.android.tungsten.setupwraith";
@@ -826,6 +1182,7 @@ mod tests {
             source_url: None,
             other_sources: Vec::new(),
             disable_with: vec![WRAITH.to_string()],
+            fire_os: None,
         });
         cat
     }
@@ -1042,5 +1399,208 @@ mod tests {
                 invalid
             );
         }
+    }
+
+    const PROJECTIVY_SVC: &str =
+        "com.spocky.projengmenu/com.spocky.projengmenu.services.ProjectivyAccessibilityService";
+    const PROJECTIVY_SVC_SHORT: &str =
+        "com.spocky.projengmenu/.services.ProjectivyAccessibilityService";
+    const TALKBACK_SVC: &str =
+        "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService";
+
+    #[test]
+    fn component_name_validation_and_normalization() {
+        assert!(is_valid_component_name(PROJECTIVY_SVC));
+        assert!(is_valid_component_name(PROJECTIVY_SVC_SHORT));
+        assert!(components_match(PROJECTIVY_SVC, PROJECTIVY_SVC_SHORT));
+        assert!(!components_match(PROJECTIVY_SVC, TALKBACK_SVC));
+
+        for bad in [
+            "",
+            "com.spocky.projengmenu",
+            "com.spocky.projengmenu/",
+            "com.spocky.projengmenu/.",
+            "com.spocky.projengmenu/a/b",
+            "not valid/com.example.Svc",
+            "com.example.app/com.example.Svc; rm -rf /",
+        ] {
+            assert!(!is_valid_component_name(bad), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parse_accessibility_services_handles_null_empty_valid_and_garbage() {
+        assert_eq!(parse_accessibility_services(""), Some(Vec::new()));
+        assert_eq!(parse_accessibility_services("null\n"), Some(Vec::new()));
+        assert_eq!(
+            parse_accessibility_services(&format!("{TALKBACK_SVC}:{PROJECTIVY_SVC}\n")),
+            Some(vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC.to_string()])
+        );
+        // Shorthand duplicate collapses to the first spelling.
+        assert_eq!(
+            parse_accessibility_services(&format!("{PROJECTIVY_SVC}:{PROJECTIVY_SVC_SHORT}")),
+            Some(vec![PROJECTIVY_SVC.to_string()])
+        );
+        // Unexpected shell/settings error text returns None so callers never clobber.
+        assert_eq!(
+            parse_accessibility_services("SecurityException: Permission denial"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_accessibility_enabled_is_strict() {
+        assert_eq!(parse_accessibility_enabled("1\n"), Some(true));
+        assert_eq!(parse_accessibility_enabled("0"), Some(false));
+        assert_eq!(parse_accessibility_enabled("null"), Some(false));
+        assert_eq!(parse_accessibility_enabled(""), Some(false));
+        assert_eq!(parse_accessibility_enabled("error"), None);
+    }
+
+    #[test]
+    fn add_and_remove_accessibility_service_preserve_other_services() {
+        let initial = vec![TALKBACK_SVC.to_string()];
+        let added = add_accessibility_service(&initial, PROJECTIVY_SVC);
+        assert_eq!(
+            added,
+            vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC.to_string()]
+        );
+        // Adding again is idempotent, including shorthand match.
+        assert_eq!(
+            add_accessibility_service(&added, PROJECTIVY_SVC_SHORT),
+            added
+        );
+        // Removing removes only Projectivy and preserves TalkBack.
+        let removed = remove_accessibility_service(&added, PROJECTIVY_SVC);
+        assert_eq!(removed, initial);
+        // Removing also matches when Android stored shorthand form.
+        let with_short = vec![TALKBACK_SVC.to_string(), PROJECTIVY_SVC_SHORT.to_string()];
+        assert_eq!(
+            remove_accessibility_service(&with_short, PROJECTIVY_SVC),
+            initial
+        );
+    }
+
+    #[test]
+    fn restore_accessibility_disabled_only_when_we_enabled_and_list_empty() {
+        assert!(should_restore_accessibility_disabled(true, &[]));
+        assert!(!should_restore_accessibility_disabled(false, &[]));
+        assert!(!should_restore_accessibility_disabled(
+            true,
+            &[TALKBACK_SVC.to_string()]
+        ));
+    }
+
+    #[test]
+    fn system_accessibility_features_block_turning_accessibility_off() {
+        let off = vec![
+            Some("0"),
+            Some("null"),
+            Some("0"),
+            Some("null"),
+            Some("0"),
+            Some("0"),
+        ];
+        assert_eq!(
+            system_accessibility_use(&off, Some("null")),
+            SystemAccessibilityUse::NoneOn
+        );
+
+        // Unset accessibility_shortcut_enabled ("null") defaults to on in AOSP:
+        // safe only when shortcut_target is also "null"; a configured target
+        // counts as On, and an unreadable target counts as Unreadable.
+        let mut unset_shortcut = off.clone();
+        unset_shortcut[5] = Some("null");
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, Some("null")),
+            SystemAccessibilityUse::NoneOn
+        );
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, Some(TALKBACK_SVC)),
+            SystemAccessibilityUse::On(vec!["the accessibility shortcut"])
+        );
+        assert_eq!(
+            system_accessibility_use(&unset_shortcut, None),
+            SystemAccessibilityUse::Unreadable(vec!["the accessibility shortcut"])
+        );
+
+        let mut magnified = off.clone();
+        magnified[0] = Some("1\n");
+        assert_eq!(
+            system_accessibility_use(&magnified, Some("null")),
+            SystemAccessibilityUse::On(vec!["magnification"])
+        );
+
+        let mut unread = off.clone();
+        unread[5] = None;
+        unread[3] = Some("");
+        assert_eq!(
+            system_accessibility_use(&unread, Some("null")),
+            SystemAccessibilityUse::Unreadable(vec![
+                "high-contrast text",
+                "the accessibility shortcut"
+            ])
+        );
+
+        // On wins over unreadable; a short reading list counts the rest as unreadable.
+        let mut mixed = unread.clone();
+        mixed[4] = Some("1");
+        assert_eq!(
+            system_accessibility_use(&mixed, Some("null")),
+            SystemAccessibilityUse::On(vec!["captions"])
+        );
+        assert_eq!(
+            system_accessibility_use(&[], None),
+            SystemAccessibilityUse::Unreadable(
+                SYSTEM_ACCESSIBILITY_FEATURES
+                    .iter()
+                    .map(|(_, n)| *n)
+                    .collect()
+            )
+        );
+    }
+
+    #[test]
+    fn active_and_registered_fire_os_launcher_distinguish_enabled_disabled_and_inactive() {
+        let mut cat = catalog();
+        cat.custom[0].fire_os = Some(FireOsLauncherConfig {
+            accessibility_service: PROJECTIVY_SVC.to_string(),
+            apk_signer_sha256: vec!["0".repeat(64)],
+            release_url: "https://example.invalid/releases".to_string(),
+        });
+        let installed = pkgs(&["com.spocky.projengmenu"]);
+        let services = vec![PROJECTIVY_SVC_SHORT.to_string()];
+
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &[], &services, Some(true)).as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+        assert_eq!(
+            registered_fire_os_launchers(&cat, &services),
+            vec!["com.spocky.projengmenu".to_string()]
+        );
+        // Disabled package -> not active, but still reported as registered so undo works.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &installed, &services, Some(true)),
+            None
+        );
+        // accessibility_enabled=0 or unknown -> not active, still registered.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &[], &services, Some(false)),
+            None
+        );
+        assert_eq!(
+            active_fire_os_launcher(&cat, &installed, &[], &services, None),
+            None
+        );
+        // Not installed -> not active, but registered_fire_os_launchers still exposes cleanup.
+        assert_eq!(
+            active_fire_os_launcher(&cat, &[], &[], &services, Some(true)),
+            None
+        );
+        assert_eq!(
+            registered_fire_os_launchers(&cat, &services),
+            vec!["com.spocky.projengmenu".to_string()]
+        );
     }
 }

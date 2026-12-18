@@ -1,8 +1,10 @@
 <script lang="ts">
   import HelpDetails from "$lib/components/HelpDetails.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  import BrandSetupHelp from "$lib/components/BrandSetupHelp.svelte";
   import ApprovalDialog, { type ApprovalPhase } from "$lib/components/ApprovalDialog.svelte";
   import { goto } from "$app/navigation";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { tip } from "$lib/tip";
   import { onSupportTiersUpdated } from "$lib/support-updates";
   import { api } from "$lib/api";
@@ -23,12 +25,13 @@
   } from "$lib/local-network.svelte";
   import LocalNetworkNotice from "$lib/components/LocalNetworkNotice.svelte";
   import { instanceSerial } from "$lib/mdns";
+  import { connectKey, explicitConnectPort } from "$lib/connect-address";
   import { deviceTypeLabel } from "$lib/types";
   import { nativeScanRows, type DeviceRow } from "$lib/native-scan-rows";
   import { buildNativeDiscoveryRows, discoveryAddressUsable } from "$lib/native-discovery-rows";
   import NativeConnectionChoices from "$lib/components/NativeConnectionChoices.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { getOpenNonTvIds, setOpenNonTv, idKey } from "$lib/prefs";
+  import { getOpenNonTvIds, getScanNetwork, setOpenNonTv, idKey } from "$lib/prefs";
   import {
     QUIT_ADB_TIP,
     stopOnQuit,
@@ -39,6 +42,28 @@
   import ErrorNotice from "$lib/components/ErrorNotice.svelte";
   import SupportBadge from "$lib/components/SupportBadge.svelte";
   import SupportBanner from "$lib/components/SupportBanner.svelte";
+  import {
+    hostOfAddress,
+    lastConnectedLabel,
+    dialSavedAddress,
+    liveDeviceFor,
+    loadSaved,
+    mergeStoredMacs,
+    normalizeAddress,
+    observeConnected,
+    recordMac,
+    saveDevice,
+    savedAddressOf,
+    savedStatus,
+    sortedSaved,
+    unsaveDevice,
+    writeSaved,
+    type SavedDevice,
+    type SavedStatus,
+    type SavedStore,
+    type WakeFirst,
+  } from "$lib/saved-devices";
+  import { savedDialSession, savedDialWork } from "$lib/saved-dial.svelte";
 
   let devices = $state<Device[]>([]);
   let nativeConnections = $state<ScanConnectionProgress>({ pending: [], failed: [] });
@@ -75,6 +100,52 @@
   const listedEndpoints = $derived(visibleDevices.filter(d => d.status === "device" || d.status === "unauthorized").map(d => d.serial));
   let loading = $state(true);
   let error = $state<string | null>(null);
+
+  /// Saved devices (#411): rendered from storage at once, then dialled.
+  /// Before the launch dial every saved row starts out "connecting", since
+  /// launch dials them all.
+  const initialSaved = loadSaved();
+  let savedStore = $state<SavedStore>(initialSaved);
+  const savedDial = savedDialSession.dial;
+  if (!savedDialSession.launched) {
+    for (const d of initialSaved.devices) savedDial[d.hardwareId] = "connecting";
+  }
+  const savedRows = $derived(sortedSaved(savedStore).map((saved) => ({
+    saved,
+    live: liveDeviceFor(saved, visibleDevices),
+    status: savedStatus(saved, visibleDevices, savedDial[saved.hardwareId]),
+  })));
+  const savedIds = $derived(new Set(savedStore.devices.map((d) => d.hardwareId)));
+  /// Connected saved devices are shown in the Saved section, not again below.
+  const foundDevices = $derived(visibleDevices.filter((d) => !savedRows.some((r) => r.live?.serial === d.serial)));
+  /// How long launch (or Connect) waits for a saved address to answer.
+  const SAVED_DIAL_MS = 8000;
+  /// Connect on a saved row with a MAC wakes it first, then keeps dialling
+  /// while it boots, until it's unsaved or listed (perhaps at a new address).
+  /// Never used by the launch or restart redials.
+  function wakeFirstFor(saved: SavedDevice): WakeFirst {
+    return {
+      wake: api.wakeDevice,
+      connect: api.connectDeviceQuietly,
+      report: api.reportConnect,
+      // Storage, not this screen's copy: the dial outlives the screen.
+      keepGoing: () =>
+        loadSaved().devices.some((d) => d.hardwareId === saved.hardwareId) && !liveDeviceFor(saved, devices),
+      wakeMs: 2000,
+      retryMs: 3000,
+      waitMs: 30_000,
+    };
+  }
+
+  /// Connect on a saved row. While a dial is under way the button stays
+  /// focusable (`aria-disabled`), so keyboard focus isn't dropped, and a
+  /// press does nothing.
+  function connectSaved(saved: SavedDevice, busy: boolean) {
+    if (busy) return;
+    void dialSaved(saved, wakeFirstFor(saved));
+  }
+  /// Hardware ids whose MAC has been asked for this session.
+  const macRead = savedDialWork.macRead;
 
   let connectAddress = $state("");
   let connectBusy = $state(false);
@@ -204,7 +275,7 @@
         devices = [];
         scanMessage = "";
         scanDetails = [];
-        if (!adbMissing) error = status.last_probe ?? "The selected ADB backend is unavailable.";
+        if (!adbMissing) error = status.last_probe ?? "The selected ADB engine isn't available.";
         return;
       }
       adbMissing = false;
@@ -264,13 +335,6 @@
     connectError = { raw: explained.raw, summary: explained.summary, localNetwork: explained.localNetwork };
   }
 
-  /// The adb transport key `adb connect <address>` registers: a bare host
-  /// gets the backend's `:5555` default.
-  function connectKey(address: string): string {
-    const a = address.trim();
-    return /:\d+$/.test(a) ? a : `${a}:5555`;
-  }
-
   async function connect() {
     const address = connectAddress.trim();
     if (directUnavailable || connectBusy || scanBusy || restartBusy || !address || nativePairNeedsPort) return;
@@ -278,15 +342,23 @@
     connectMessage = adbBackend === "direct" ? "Connecting…" : "";
     connectDetail = "";
     connectError = null;
+    // Typed by the user: no longer just an answer to a saved-device dial.
+    const key = normalizeAddress(connectKey(address));
+    if (key) savedDialWork.dialledFor.delete(key);
     try {
       const r = await api.connectDevice(address);
+      // The backend tidies harmless typos (`192.168.1.8.`); the row is listed
+      // under the address it actually dialled.
+      const target = r.target ?? connectKey(address);
+      const dialled = normalizeAddress(target);
+      if (dialled) savedDialWork.dialledFor.delete(dialled);
       if (r.ok) {
         connectMessage = r.message.trim();
         connectAddress = "";
         failedConnectAddress = "";
         pairNextStep = false;
         await refresh();
-        await announceConnected(connectKey(address));
+        await announceConnected(target);
       } else {
         failedConnectAddress = address;
         await showConnectFailure(address, r.message);
@@ -342,13 +414,6 @@
   let pairNextStep = $state(false);
   const nativePairNeedsPort = $derived(adbBackend !== "subprocess" && pairNextStep && !explicitConnectPort(connectAddress.trim()));
 
-  function explicitConnectPort(address: string): boolean {
-    const port = address.startsWith("[")
-      ? /^\[[^\]]+\]:(\d+)$/.exec(address)?.[1]
-      : /^[^:\s]+:(\d+)$/.exec(address)?.[1];
-    return port !== undefined && Number(port) > 0 && Number(port) <= 65535;
-  }
-
   /// The host part of a pairing address, without its port. The connect port
   /// is a different one, so only the host carries over.
   function pairedHost(address: string): string {
@@ -373,7 +438,7 @@
     if (adbBackend === "direct") monitorNativeConnections();
     scanMessage = "Scanning local network…";
     try {
-      const r = await api.scanNetwork();
+      const r = await api.scanNetwork(getScanNetwork());
       if (disposed) return;
       scanMessage = r.message;
       scanDetails = r.details ?? [];
@@ -697,7 +762,7 @@
       if (token !== pairWaitToken) return;
       if (probe.state === "unidentified") {
         fallBackToManual(
-          "Paired. Close the pairing dialog on your phone/TV. The app couldn't tell which advertised device this is, so it won't connect by itself.",
+          "Paired. Close the pairing dialog on your phone/TV. The app couldn't tell which device on the network this is, so it won't connect by itself.",
         );
         return;
       }
@@ -737,7 +802,7 @@
       }
       if (probe.state === "ambiguous") {
         fallBackToManual(
-          `It advertises more than one connect port (${probe.addresses.join(", ")}). Use the one on its main Wireless debugging screen.`,
+          `It announced more than one connection port (${probe.addresses.join(", ")}). Use the one on its main Wireless debugging screen.`,
         );
         return;
       }
@@ -749,11 +814,11 @@
           const explained = explainAdbFailure("connect", lastFailure.address, lastFailure.message, status, adbBackend !== "direct");
           pairLocalNetwork = explained.localNetwork;
           fallBackToManual(
-            `It advertised ${lastFailure.address}, but connecting kept failing. ${explained.summary ?? ""}`.trim(),
+            `It announced ${lastFailure.address}, but connecting kept failing. ${explained.summary ?? ""}`.trim(),
             explained.raw,
           );
         } else {
-          fallBackToManual(`No connect port appeared within ${PAIR_CONNECT_WAIT_S} seconds.`);
+          fallBackToManual(`No connection port appeared within ${PAIR_CONNECT_WAIT_S} seconds.`);
         }
         return;
       }
@@ -827,7 +892,7 @@
       ? failedConnectAddress : "";
     const retryPrompt = retryAddress ? ` Then retry Add by IP for ${retryAddress} once.` : "";
     if (restartBusy) return;
-    if (!(await confirmAction(`Restart the shared ADB server? This disconnects other tools using ADB. Current network connections will be retried.${retryPrompt}`)) || restartBusy) return;
+    if (!(await confirmAction(`Restart the shared ADB server? This disconnects other tools using ADB on this computer. Current network connections will be retried.${retryPrompt}`)) || restartBusy) return;
     restartBusy = true;
     restartMessage = "";
     try {
@@ -836,6 +901,8 @@
       await freshLocalNetworkStatus(r.message);
       await refresh();
       restartBusy = false;
+      // A restart drops every connection: dial the saved TVs again.
+      if (r.server_ready) void dialSavedDevices();
       if (r.server_ready && retryAddress && connectAddress.trim() === retryAddress) await connect();
     } catch (e) {
       restartMessage = String(e);
@@ -1205,7 +1272,7 @@
       connectMessage = r.message;
       await refresh();
     } catch (e) {
-      connectMessage = `Could not reconnect to ${d.name}: ${e}`;
+      connectMessage = `Couldn't reconnect to ${d.name}: ${e}`;
     } finally {
       repromptBusy = null;
     }
@@ -1232,11 +1299,13 @@
       // Forget ends a request for this TV too.
       if (approvals[d.serial]) await endApproval(d.serial);
       const r = await api.forgetDevice(d.serial);
+      const forgottenId = idKey(d.properties?.serial_number);
+      if (forgottenId) delete savedDial[forgottenId];
       await refresh();
       if (!r.ok || r.still_advertised) connectMessage = r.message;
       if (r.ok && r.still_advertised) void watchReattach(d);
     } catch (e) {
-      connectMessage = `Could not disconnect ${d.serial}: ${e}`;
+      connectMessage = `Couldn't disconnect ${d.serial}: ${e}`;
     } finally {
       forgetBusy = null;
     }
@@ -1270,14 +1339,141 @@
     }
   }
 
-  // Best-effort discovery on boot: if no ready device shows up after the
-  // initial refresh and adb is available, kick off a scan so users with
-  // already-paired devices don't have to click anything.
+  /// Persist a change. A MAC that a closed Devices screen wrote meanwhile is
+  /// merged in first, so this write never drops it.
+  function storeSaved(next: SavedStore) {
+    if (next === savedStore) return;
+    next = mergeStoredMacs(next, loadSaved());
+    savedStore = next;
+    writeSaved(next);
+  }
+
+  /// Every connected network device with a verified hardware id is saved
+  /// (unless the user unsaved it, or it answered only a dial for another
+  /// saved device), and a saved one's record follows it to a new address.
+  /// Runs whenever the list is re-read.
+  $effect(() => {
+    const list = devices;
+    untrack(() => {
+      let next = mergeStoredMacs(savedStore, loadSaved());
+      for (const d of list) next = observeConnected(next, d, new Date(), savedDialWork.dialledFor);
+      storeSaved(next);
+      for (const saved of savedStore.devices) {
+        const live = liveDeviceFor(saved, list);
+        if (!live) continue;
+        if (savedDial[saved.hardwareId] && !savedDialSession.pending[saved.hardwareId]) delete savedDial[saved.hardwareId];
+        if (!saved.mac) void readMac(saved, live);
+      }
+    });
+  });
+
+  /// A saved dial that succeeded after the screen that started it closed:
+  /// this screen re-reads the list so the TV shows up.
+  let landedSeen = savedDialSession.landed;
+  $effect(() => {
+    const landed = savedDialSession.landed;
+    untrack(() => {
+      if (landed === landedSeen) return;
+      landedSeen = landed;
+      if (!disposed) void refresh();
+    });
+  });
+
+  /// The MAC address of the interface a saved device is reached on, for a
+  /// later Wake-on-LAN. Once per session; a failed read is simply no MAC.
+  /// Written to storage straight away, so it survives this screen closing.
+  async function readMac(saved: SavedDevice, live: Device) {
+    if (macRead.has(saved.hardwareId)) return;
+    macRead.add(saved.hardwareId);
+    try {
+      const read = await api.deviceMacAddress(live.serial, hostOfAddress(savedAddressOf(live) ?? saved.address));
+      writeSaved(recordMac(loadSaved(), saved.hardwareId, read));
+      if (!disposed) storeSaved(recordMac(savedStore, saved.hardwareId, read));
+    } catch {
+      /* no MAC this time */
+    }
+  }
+
+  /// Dial a saved device's last address. The row goes Online only once a
+  /// device reporting its hardware id is listed; anything else ends as
+  /// "Didn't answer" or, when another device answers there, says so. The
+  /// dial's state lives in the session, so it lands correctly even if this
+  /// screen closes first.
+  function dialSaved(saved: SavedDevice, wakeFirst?: WakeFirst): Promise<void> {
+    if (directUnavailable || adbMissing) return Promise.resolve();
+    savedDialWork.dialledFor.set(saved.address, saved.hardwareId);
+    return dialSavedAddress(savedDialSession, saved, api.connectDevice, SAVED_DIAL_MS, wakeFirst);
+  }
+
+  /// Launch and restart redials: never a wake packet, so opening the app
+  /// doesn't switch on every TV in the house.
+  async function dialSavedDevices() {
+    const waiting = savedStore.devices.filter((saved) => !liveDeviceFor(saved, devices));
+    for (const saved of savedStore.devices) {
+      if (!waiting.includes(saved) && !savedDialSession.pending[saved.hardwareId]) delete savedDial[saved.hardwareId];
+    }
+    await Promise.all(waiting.map((saved) => dialSaved(saved)));
+  }
+
+  function canSave(d: Device): boolean {
+    return d.status === "device" && !!idKey(d.properties?.serial_number) && !!savedAddressOf(d);
+  }
+
+  /// After a bookmark: the row's bookmark wherever it moved, else the first
+  /// saved row's, else the first row, else the Devices heading.
+  async function focusBookmark(id: string) {
+    await tick();
+    const target =
+      document.querySelector<HTMLElement>(`[data-bookmark="${CSS.escape(id)}"]`) ??
+      document.querySelector<HTMLElement>(".device-section [data-bookmark]") ??
+      document.querySelector<HTMLElement>("ul.device-list a.device-row, ul.device-list button") ??
+      document.getElementById("devices-heading");
+    target?.focus();
+  }
+
+  /// The bookmark on a connected row.
+  function toggleSaved(d: Device) {
+    const id = idKey(d.properties?.serial_number);
+    if (!id) return;
+    if (savedIds.has(id)) {
+      storeSaved(unsaveDevice(savedStore, id));
+    } else {
+      const next = saveDevice(savedStore, d);
+      if (!next) return;
+      storeSaved(next);
+    }
+    void focusBookmark(id);
+  }
+
+  /// The bookmark on a saved row that isn't connected: the row goes away.
+  function unsaveRecord(saved: SavedDevice) {
+    storeSaved(unsaveDevice(savedStore, saved.hardwareId));
+    if (!savedDialSession.pending[saved.hardwareId]) delete savedDial[saved.hardwareId];
+    void focusBookmark(saved.hardwareId);
+  }
+
+  // Best-effort discovery on boot: saved devices are dialled at their last
+  // address and, if no ready device shows up after the initial refresh and
+  // adb is available, a scan runs alongside so users with already-paired
+  // devices don't have to click anything.
   async function bootDiscovery() {
     await refresh();
-    if (disposed || adbMissing || directUnavailable) return;
-    if (devices.some((d) => d.status === "device")) return;
-    await scan();
+    const redial = !savedDialSession.launched || savedDialSession.redialDue;
+    if (disposed) return;
+    savedDialSession.launched = true;
+    if (adbMissing || directUnavailable || error) {
+      for (const id of Object.keys(savedDial)) if (!savedDialSession.pending[id]) delete savedDial[id];
+      return;
+    }
+    savedDialSession.redialDue = false;
+    // Launch (or a restarted ADB) dials every saved address once; coming
+    // back to this screen later leaves them to Connect.
+    const dialing = redial ? dialSavedDevices() : Promise.resolve();
+    if (devices.some((d) => d.status === "device")) {
+      await dialing;
+      return;
+    }
+    await Promise.all([dialing, scan()]);
   }
 
   onMount(() => {
@@ -1302,7 +1498,7 @@
 
 <section class="header-row">
   <div class="header-title">
-    <h1>Devices</h1>
+    <h1 id="devices-heading" tabindex="-1">Devices</h1>
     <p class="muted small mono header-sub">
       {#if adbMissing}
         adb not found
@@ -1319,7 +1515,7 @@
         {sortedDevices.length} connected · {devices.filter((d) => d.status === "device").length} ready
       {/if}
     </p>
-    <p class="muted small" data-testid="adb-backend">{adbBackend === "direct" ? "Native Rust ADB · direct connection" : adbBackend === "subprocess" ? "Platform-tools ADB · host server" : "Checking ADB driver…"}</p>
+    <p class="muted small" data-testid="adb-backend">{adbBackend === "direct" ? "Built-in · direct connection" : adbBackend === "subprocess" ? "Google platform-tools · shared server" : "Checking ADB engine…"}</p>
   </div>
   <div class="header-actions">
     <button onclick={scan} disabled={scanBusy || adbMissing || directUnavailable || (adbBackend !== "subprocess" && (connectBusy || pairBusy))} title="Scan the local network for ADB-listening devices">
@@ -1370,7 +1566,7 @@
     {pairOpen ? "Cancel Pair" : "Pair PIN"}
   </button>
   {#if adbBackend === "subprocess"}
-  <button onclick={restartAdb} disabled={restartBusy || connectBusy || adbMissing} title="adb kill-server then start-server">
+  <button onclick={restartAdb} disabled={restartBusy || connectBusy || adbMissing} title="Restart the shared ADB server">
     {restartBusy ? "Restarting…" : "Restart ADB"}
   </button>
   <label class="quit-toggle" data-tip={QUIT_ADB_TIP} data-tip-wrap>
@@ -1492,10 +1688,7 @@
       {/if}
     </ol>
     <HelpDetails label="Help with pairing">
-      <p>
-        Developer options is under Settings → System on Google TV and phones, and under
-        Settings → Device Preferences on older Android TV and Shield.
-      </p>
+      <BrandSetupHelp />
       {#if adbBackend !== null}
         <p data-pair-fallback>
           If the TV doesn't appear, enter the IP:port from the main Wireless debugging screen and
@@ -1531,7 +1724,7 @@
         <div class="pair-progress-row">
           <span class="spinner" aria-hidden="true"></span>
           <span class="muted small">
-            Waiting for the device to advertise its connect port… {pairElapsed}s of {PAIR_CONNECT_WAIT_S}s
+            Waiting for the device's connection port… {pairElapsed}s of {PAIR_CONNECT_WAIT_S}s
           </span>
           <button class="row-action" onclick={() => cancelPairWait(true)}>Cancel</button>
         </div>
@@ -1593,9 +1786,8 @@
   <div class="install-pane">
     <h2>ADB not found on this system</h2>
     <p>
-      ATV Optimizer needs Android's <code>adb</code> binary to talk to your TV.
-      We can download Google's official platform-tools and install them locally —
-      no system-wide changes, just a self-contained copy under your app-data folder.
+      ATV Optimizer needs Android's <code>adb</code> tool to talk to your TV. It can
+      download Google platform-tools into its own data folder, with no system-wide changes.
     </p>
     <p class="muted small">
       Already have <code>adb</code> installed? Set <code>ATV_OPTIMIZER_ADB</code> to its full path and relaunch.
@@ -1608,271 +1800,387 @@
     {/if}
   </div>
 {:else if error}
-  <div class="error" role="alert">{directUnavailable ? "Rust ADB unavailable" : "Failed to list devices"}: {error}</div>
-{:else if (loading || scanBusy || (adbBackend === "direct" && nativeConnections.pending.length > 0)) && visibleDevices.length === 0}
-  <div class="muted">{scanBusy ? "Scanning for devices…" : loading ? "Looking for devices…" : "Connecting to discovered addresses…"}</div>
-{:else if visibleDevices.length === 0}
-  <div class="empty">
-    <h2>No devices connected.</h2>
-  </div>
+  <div class="error" role="alert">{directUnavailable ? "Built-in ADB unavailable" : "Failed to list devices"}: {error}</div>
 {:else}
-  <ul class="device-list">
-    {#each visibleDevices as d (d.serial)}
-      {@const href = deviceHref(d)}
-      {@const tvNote = openedAnyway(d)
-        ? "Reported it is not an Android TV; you chose to open it anyway"
-        : isUnconfirmedTv(d)
-          ? "Didn't report itself as an Android TV; tools may not apply"
-          : null}
-      {@const tvNoteId = `tv-note-${d.serial}`}
-      <li>
-        {#if href}
-          <a
-            class="device-row clickable"
-            class:flash={flashSerial === d.serial}
-            href={href}
-            data-serial={d.serial}
-            aria-describedby={tvNote ? tvNoteId : undefined}
-            oncontextmenu={(e) => openContextMenu(e, deviceMenu(d))}
-          >
-            {#if tvNote}<span id={tvNoteId} hidden>{tvNote}</span>{/if}
-            <span class="device-icon" aria-hidden="true">
-              <Icon name={d.connection === "network" ? "cast_connected" : "tv"} size={20} />
-            </span>
-            <div class="device-main">
-              <div class="device-name">
-                <span>{d.name}</span>
-                <!-- Whether it is reachable belongs with the name, not at the
-                     far edge: it qualifies the device. -->
-                <span class="device-status online">
-                  <span class="status-dot" aria-hidden="true"></span> Online
-                </span>
-                <!-- Inside the row's link, so not a control of its own: the
-                     explanation opens with the link's keyboard focus and is
-                     the link's accessible description. -->
-                {#if openedAnyway(d)}
-                  <span class="status-tag not-a-tv" data-tip={tvNote}>NOT A TV</span>
-                {:else if isUnconfirmedTv(d)}
-                  <span class="status-tag unconfirmed" data-tip={tvNote}>UNCONFIRMED TV</span>
-                {/if}
-                {#if d.properties && d.support?.tier !== "fully_supported"}
-                  <SupportBadge support={d.support} />
-                {/if}
-              </div>
-              <div class="device-meta muted mono">
-                {d.serial} · {deviceTypeLabel(d.device_type)}
-                {#if d.model}· {d.model}{/if}
-                · {d.connection === "network" ? "network" : "usb"}
-              </div>
-              {#if d.properties && d.support?.tier !== "fully_supported"}
-                {#if d.support?.tier === "not_supported"}
-                  <SupportBanner support={d.support} />
-                {:else}
-                  <SupportBadge support={d.support} mode="line" />
-                {/if}
-              {/if}
-            </div>
-            <!-- Row actions. They live inside the link, so each one has to
-                 stop the click reaching it — otherwise Forget would navigate
-                 to the device it just disconnected. -->
-            <span class="row-actions">
-              {#if justConnected === d.serial}
-                <button class="row-action primary" onclick={(e) => rowAction(e, () => goto(toolsHref(d)))}>
-                  Open
-                </button>
-              {/if}
-              {#if isUnconfirmedTv(d)}
-                <button
-                  class="row-action"
-                  onclick={(e) => rowAction(e, () => copyDiagnostics(d))}
-                  disabled={diagnosticsBusy === d.serial}
-                  data-tip="Copies what this device reported — paste it into a bug report"
-                >
-                  {diagnosticsBusy === d.serial
-                    ? "Copying…"
-                    : diagnosticsCopied === d.serial
-                      ? "Copied"
-                      : "Copy diagnostics"}
-                </button>
-              {/if}
-              {#if d.connection === "network"}
-                <button
-                  class="row-action forget-btn"
-                  onclick={(e) => rowAction(e, () => forgetDevice(d))}
-                  disabled={forgetBusy === d.serial}
-                  data-tip="Disconnects every connection to this device · the device is untouched"
-                  data-tip-align="end"
-                >
-                  {forgetBusy === d.serial ? "Forgetting…" : "Forget"}
-                </button>
-              {/if}
-            </span>
-            <!-- A chevron says "this opens" without pretending to be
-                 separately clickable. -->
-            <span class="device-go" aria-hidden="true"><Icon name="chevron_right" size={28} /></span>
-          </a>
-        {:else}
-          <!-- The right-click menu only repeats this row's own buttons, which
-               are the keyboard route to the same actions. -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="device-row not-clickable"
-            class:discovered={!!d.discoveryState}
-            class:unapproved={isUnapproved(d)}
-            class:flash={flashSerial === d.serial}
-            data-serial={d.serial}
-            oncontextmenu={(e) => openContextMenu(e, deviceMenu(d))}
-          >
-            <span class="device-icon" aria-hidden="true">
-              <Icon name={d.status === "offline" && !d.discoveryState ? "tv_off" : d.connection === "network" ? "cast" : "tv"} size={20} />
-            </span>
-            <div class="device-main">
-              <div class="device-name">
-                <span>{d.name}</span>
-                {#if isUnapproved(d)}
-                  <span class="status-tag unauthorized">{isAwaitingApproval(d) ? "WAITING FOR ALLOW" : "NOT ALLOWED YET"}</span>
-                {:else if d.discoveryState === "connecting"}
-                  <span class="status-tag">CONNECTING…</span>
-                {:else if d.discoveryState === "failed"}
-                  <span class="status-tag offline">CONNECTION FAILED</span>
-                {:else if d.status === "offline"}
-                  <span class="status-tag offline">OFFLINE</span>
-                {/if}
-                {#if isNotATv(d)}
-                  <span class="status-tag not-a-tv">NOT AN ANDROID TV</span>
-                {:else if isUnconfirmedTv(d)}
-                  <span
-                    class="status-tag unconfirmed"
-                    use:tip={"Didn't report itself as an Android TV; tools may not apply"}
-                  >UNCONFIRMED TV</span>
-                {/if}
-              </div>
-              {#if !isUnapproved(d)}
-              <div class="device-meta muted mono">
-                {deviceTypeLabel(d.device_type)}
-                {#if d.model}· {d.model}{/if}
-                · {d.serial}
-              </div>
-              {:else if d.name !== d.serial}
-              <div class="device-meta muted mono">{d.serial}</div>
-              {/if}
-              {#if isUnapproved(d)}
-                <span class="sr-only" role="status">
-                  {isAwaitingApproval(d) ? `${d.name}: waiting for Allow.` : unseenResult(d) ? `${d.name}: ${unseenResult(d)}` : ""}
-                </span>
-                <p class="approval-line" class:approval-result={!!unseenResult(d) && approvals[d.serial]?.phase === "error"} data-approval-line>
-                  {#if isAwaitingApproval(d)}
-                    Waiting for you to choose Allow on it.
-                  {:else if unseenResult(d)}
-                    {unseenResult(d)}
-                  {:else if adbBackend !== "direct" && freshPrompt[d.serial]}
-                    Hasn't allowed this computer yet; it's probably asking now.
-                  {:else}
-                    Hasn't allowed this computer yet.
-                  {/if}
-                </p>
-              {/if}
-              {#if d.discoveryState === "connecting"}
-                <p class="muted small">Found on the network. Connecting…</p>
-              {:else if d.discoveryState === "failed"}
-                <p class="small">{d.discoveryError}</p>
-              {/if}
-              {#if justConnected === d.serial && isNotATv(d) && d.status === "device"}
-                <p class="small just-connected-note">
-                  Connected. It reported it isn't an Android TV, so it doesn't open by default; use
-                  Open anyway to try the tools.
-                </p>
-              {/if}
-              {#if confirmOpenSerial === d.serial}
-                <div class="open-anyway-confirm" role="group" aria-label="Open anyway">
-                  <p class="small">
-                    This device reported that it is not an Android TV. The tools are built for
-                    Android TV, so some of them may not apply here.
-                  </p>
-                  <div class="open-anyway-actions">
-                    <button class="primary" onclick={() => confirmOpenAnyway(d)}>Open tools</button>
-                    <button onclick={() => (confirmOpenSerial = null)}>Cancel</button>
-                  </div>
-                </div>
-              {/if}
-            </div>
-            <!-- A row the app will not open is exactly the row someone needs
-                 to report, so the bundle is one click away from it. "Forget"
-                 is `adb disconnect`: only for network transports, because
-                 there is nothing to disconnect on USB. It removes the row,
-                 not the device — adding the address back brings it straight
-                 home. -->
-            <span class="row-actions">
-              {#if isNotATv(d) && d.status === "device"}
-                <button
-                  class="row-action"
-                  class:primary={justConnected === d.serial}
-                  onclick={() => (confirmOpenSerial = d.serial)}
-                  disabled={confirmOpenSerial === d.serial}
-                  data-tip="Open the tools on this device even though it is not an Android TV"
-                >
-                  Open anyway
-                </button>
-              {/if}
-              {#if requestOpen(d)}
-                <button
-                  class="row-action"
-                  onclick={() => showApproval(d)}
-                  aria-label={`Show the approval request for ${d.name}`}
-                  data-approval-action
-                >
-                  Show request
-                </button>
-              {:else if isUnapproved(d)}
-                <button
-                  class="row-action primary"
-                  onclick={() => startApproval(d)}
-                  aria-label={`Request approval from ${d.name}`}
-                  data-approval-action
-                >
-                  Request approval
-                </button>
-              {/if}
-              {#if canRetryConnection(d)}
-                <button
-                  class="row-action primary"
-                  onclick={() => repromptDevice(d)}
-                  disabled={repromptBusy === d.serial}
-                  data-tip="Reconnects only this address and retries authorization. Check the device for a debugging prompt."
-                >
-                  {repromptBusy === d.serial ? "Connecting…" : "Try again"}
-                </button>
-              {/if}
-              <button
-                class="row-action"
-                onclick={() => copyDiagnostics(d)}
-                disabled={diagnosticsBusy === d.serial}
-                data-tip="Copies what this device reported — paste it into a bug report"
-              >
-                {diagnosticsBusy === d.serial
-                  ? "Copying…"
-                  : diagnosticsCopied === d.serial
-                    ? "Copied"
-                    : "Copy diagnostics"}
-              </button>
-              {#if d.connection === "network"}
-                <button
-                  class="row-action forget-btn"
-                  onclick={() => forgetDevice(d)}
-                  disabled={forgetBusy === d.serial}
-                  data-tip="Disconnects every connection to this device · the device is untouched"
-                  data-tip-align="end"
-                >
-                  {forgetBusy === d.serial ? "Forgetting…" : "Forget"}
-                </button>
-              {/if}
-            </span>
-          </div>
-        {/if}
-      </li>
-    {/each}
-  </ul>
+  {#if savedRows.length > 0}
+    <section class="device-section" aria-labelledby="saved-devices-heading">
+      <div class="section-head">
+        <HelpTip label="Saved" headingId="saved-devices-heading">
+          <p>Network devices that connect and report their hardware ID are saved here automatically. The bookmark unsaves one, and it stays unsaved until you save it again.</p>
+          <p>At launch the app connects to each saved address directly, so a device that a network scan misses still appears.</p>
+          <p><strong>Didn't answer</strong>: it's asleep, off, or at a new address. Wake it, then choose Connect.</p>
+          <p>Connect also tries to wake a sleeping TV over the network when the app knows its MAC address. Many TVs ignore this while asleep.</p>
+          <p><strong>Different device</strong>: another device answers at that address now. It's listed under Other devices, never under this saved name, and isn't saved unless you save it.</p>
+          <p><strong>Can't confirm</strong>: something answers at that address but hasn't allowed this computer, so it can't say which device it is.</p>
+          <p>Forget disconnects a saved device; it stays saved.</p>
+        </HelpTip>
+      </div>
+      <ul class="device-list">
+        {#each savedRows as row (row.saved.hardwareId)}
+          {#if row.live}
+            {@render liveRow(row.live)}
+          {:else}
+            {@render savedRow(row.saved, row.status)}
+          {/if}
+        {/each}
+      </ul>
+    </section>
+    <h2 class="found-heading" id="found-devices-heading" tabindex="-1">Other devices</h2>
+  {/if}
+  {#if (loading || scanBusy || (adbBackend === "direct" && nativeConnections.pending.length > 0)) && foundDevices.length === 0}
+    <div class="muted">{scanBusy ? "Scanning for devices…" : loading ? "Looking for devices…" : "Connecting to discovered addresses…"}</div>
+  {:else if foundDevices.length === 0}
+    {#if savedRows.some((r) => r.live)}
+      <p class="muted found-empty">No other devices found.</p>
+    {:else}
+      <div class="empty">
+        <h2>No devices connected.</h2>
+      </div>
+    {/if}
+  {:else}
+    <ul class="device-list">
+      {#each foundDevices as d (d.serial)}
+        {@render liveRow(d)}
+      {/each}
+    </ul>
+  {/if}
 {/if}
+
+{#snippet bookmark(d: DeviceRow, inLink: boolean)}
+  {@const id = idKey(d.properties?.serial_number)}
+  {@const isSaved = !!id && savedIds.has(id)}
+  {#if id && (isSaved || canSave(d))}
+    <button
+      class="row-action bookmark-btn"
+      class:saved={isSaved}
+      data-bookmark={id}
+      aria-label={isSaved ? `Unsave ${d.name}` : `Save ${d.name}`}
+      data-tip={isSaved ? "Saved · reconnects at launch" : "Save, to reconnect at launch"}
+      data-tip-align="end"
+      onclick={(e) => (inLink ? rowAction(e, () => toggleSaved(d)) : toggleSaved(d))}
+    >
+      <Icon name="bookmark" size={18} fill={isSaved} />
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet savedRow(saved: SavedDevice, status: SavedStatus)}
+  {@const dialBusy = status === "connecting" || status === "waking" || !!savedDialSession.pending[saved.hardwareId]}
+  <li>
+    <div
+      class="device-row not-clickable saved-offline"
+      class:waiting={status !== "connecting" && status !== "waking"}
+      data-saved-id={saved.hardwareId}
+    >
+      <span class="device-icon" aria-hidden="true">
+        <Icon name={status === "connecting" || status === "waking" ? "cast" : "tv_off"} size={20} />
+      </span>
+      <div class="device-main">
+        <div class="device-name">
+          <span>{saved.name}</span>
+          <span class="saved-status" role="status">
+          {#if status === "waking"}
+            <span class="device-status connecting"><span class="spinner" aria-hidden="true"></span> Waking…</span>
+          {:else if status === "connecting"}
+            <span class="device-status connecting"><span class="spinner" aria-hidden="true"></span> Connecting…</span>
+          {:else if status === "no_answer"}
+            <span class="device-status"><span class="status-dot" aria-hidden="true"></span> Didn't answer</span>
+          {:else if status === "different_device"}
+            <span class="device-status different"><Icon name="warning" size={14} /> Different device</span>
+          {:else if status === "unverified"}
+            <span class="device-status"><span class="status-dot" aria-hidden="true"></span> Can't confirm</span>
+          {:else}
+            <span class="device-status"><span class="status-dot" aria-hidden="true"></span> Not connected</span>
+          {/if}
+          </span>
+        </div>
+        <div class="device-meta muted mono">
+          {saved.address} · {deviceTypeLabel(saved.deviceType)}
+          {#if saved.model}· {saved.model}{/if}
+          {#if lastConnectedLabel(saved.lastConnected)}· last connected {lastConnectedLabel(saved.lastConnected)}{/if}
+        </div>
+      </div>
+      <span class="row-actions">
+        <button
+          class="row-action bookmark-btn saved"
+          data-bookmark={saved.hardwareId}
+          aria-label={`Unsave ${saved.name}`}
+          data-tip="Saved · reconnects at launch"
+          data-tip-align="end"
+          onclick={() => unsaveRecord(saved)}
+        >
+          <Icon name="bookmark" size={18} fill />
+        </button>
+        <button
+          class="row-action primary"
+          onclick={() => connectSaved(saved, dialBusy)}
+          disabled={directUnavailable || adbMissing}
+          aria-disabled={dialBusy ? "true" : undefined}
+          aria-label={status === "waking" ? `Waking ${saved.name}` : status === "connecting" ? `Connecting to ${saved.name}` : `Connect to ${saved.name}`}
+        >
+          {status === "waking" ? "Waking…" : status === "connecting" ? "Connecting…" : "Connect"}
+        </button>
+      </span>
+    </div>
+  </li>
+{/snippet}
+
+{#snippet liveRow(d: DeviceRow)}
+  {@const href = deviceHref(d)}
+  {@const tvNote = openedAnyway(d)
+    ? "Reported it is not an Android TV; you chose to open it anyway"
+    : isUnconfirmedTv(d)
+      ? "Didn't report itself as an Android TV; tools may not apply"
+      : null}
+  {@const tvNoteId = `tv-note-${d.serial}`}
+  <li>
+    {#if href}
+      <a
+        class="device-row clickable"
+        class:flash={flashSerial === d.serial}
+        href={href}
+        data-serial={d.serial}
+        aria-describedby={tvNote ? tvNoteId : undefined}
+        oncontextmenu={(e) => openContextMenu(e, deviceMenu(d))}
+      >
+        {#if tvNote}<span id={tvNoteId} hidden>{tvNote}</span>{/if}
+        <span class="device-icon" aria-hidden="true">
+          <Icon name={d.connection === "network" ? "cast_connected" : "tv"} size={20} />
+        </span>
+        <div class="device-main">
+          <div class="device-name">
+            <span>{d.name}</span>
+            <!-- Whether it is reachable belongs with the name, not at the
+                 far edge: it qualifies the device. -->
+            <span class="device-status online">
+              <span class="status-dot" aria-hidden="true"></span> Online
+            </span>
+            <!-- Inside the row's link, so not a control of its own: the
+                 explanation opens with the link's keyboard focus and is
+                 the link's accessible description. -->
+            {#if openedAnyway(d)}
+              <span class="status-tag not-a-tv" data-tip={tvNote}>NOT A TV</span>
+            {:else if isUnconfirmedTv(d)}
+              <span class="status-tag unconfirmed" data-tip={tvNote}>UNCONFIRMED TV</span>
+            {/if}
+            {#if d.properties && d.support?.tier !== "fully_supported"}
+              <SupportBadge support={d.support} />
+            {/if}
+          </div>
+          <div class="device-meta muted mono">
+            {d.serial} · {deviceTypeLabel(d.device_type)}
+            {#if d.model}· {d.model}{/if}
+            · {d.connection === "network" ? "network" : "usb"}
+          </div>
+          {#if d.properties && d.support?.tier !== "fully_supported"}
+            {#if d.support?.tier === "not_supported"}
+              <SupportBanner support={d.support} />
+            {:else}
+              <SupportBadge support={d.support} mode="line" />
+            {/if}
+          {/if}
+        </div>
+        <!-- Row actions. They live inside the link, so each one has to
+             stop the click reaching it — otherwise Forget would navigate
+             to the device it just disconnected. -->
+        <span class="row-actions">
+          {@render bookmark(d, true)}
+          {#if justConnected === d.serial}
+            <button class="row-action primary" onclick={(e) => rowAction(e, () => goto(toolsHref(d)))}>
+              Open
+            </button>
+          {/if}
+          {#if isUnconfirmedTv(d)}
+            <button
+              class="row-action"
+              onclick={(e) => rowAction(e, () => copyDiagnostics(d))}
+              disabled={diagnosticsBusy === d.serial}
+              data-tip="Copy what this device reported, for a bug report"
+            >
+              {diagnosticsBusy === d.serial
+                ? "Copying…"
+                : diagnosticsCopied === d.serial
+                  ? "Copied"
+                  : "Copy diagnostics"}
+            </button>
+          {/if}
+          {#if d.connection === "network"}
+            <button
+              class="row-action forget-btn"
+              onclick={(e) => rowAction(e, () => forgetDevice(d))}
+              disabled={forgetBusy === d.serial}
+              data-tip="Disconnects every connection to this device · the device is untouched"
+              data-tip-align="end"
+            >
+              {forgetBusy === d.serial ? "Forgetting…" : "Forget"}
+            </button>
+          {/if}
+        </span>
+        <!-- A chevron says "this opens" without pretending to be
+             separately clickable. -->
+        <span class="device-go" aria-hidden="true"><Icon name="chevron_right" size={28} /></span>
+      </a>
+    {:else}
+      <!-- The right-click menu only repeats this row's own buttons, which
+           are the keyboard route to the same actions. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="device-row not-clickable"
+        class:discovered={!!d.discoveryState}
+        class:unapproved={isUnapproved(d)}
+        class:flash={flashSerial === d.serial}
+        data-serial={d.serial}
+        oncontextmenu={(e) => openContextMenu(e, deviceMenu(d))}
+      >
+        <span class="device-icon" aria-hidden="true">
+          <Icon name={d.status === "offline" && !d.discoveryState ? "tv_off" : d.connection === "network" ? "cast" : "tv"} size={20} />
+        </span>
+        <div class="device-main">
+          <div class="device-name">
+            <span>{d.name}</span>
+            {#if isUnapproved(d)}
+              <span class="status-tag unauthorized">{isAwaitingApproval(d) ? "WAITING FOR ALLOW" : "NOT ALLOWED YET"}</span>
+            {:else if d.discoveryState === "connecting"}
+              <span class="status-tag">CONNECTING…</span>
+            {:else if d.discoveryState === "failed"}
+              <span class="status-tag offline">CONNECTION FAILED</span>
+            {:else if d.status === "offline"}
+              <span class="status-tag offline">OFFLINE</span>
+            {/if}
+            {#if isNotATv(d)}
+              <span class="status-tag not-a-tv">NOT AN ANDROID TV</span>
+            {:else if isUnconfirmedTv(d)}
+              <span
+                class="status-tag unconfirmed"
+                use:tip={"Didn't report itself as an Android TV; tools may not apply"}
+              >UNCONFIRMED TV</span>
+            {/if}
+          </div>
+          {#if !isUnapproved(d)}
+          <div class="device-meta muted mono">
+            {deviceTypeLabel(d.device_type)}
+            {#if d.model}· {d.model}{/if}
+            · {d.serial}
+          </div>
+          {:else if d.name !== d.serial}
+          <div class="device-meta muted mono">{d.serial}</div>
+          {/if}
+          {#if isUnapproved(d)}
+            <span class="sr-only" role="status">
+              {isAwaitingApproval(d) ? `${d.name}: waiting for Allow.` : unseenResult(d) ? `${d.name}: ${unseenResult(d)}` : ""}
+            </span>
+            <p class="approval-line" class:approval-result={!!unseenResult(d) && approvals[d.serial]?.phase === "error"} data-approval-line>
+              {#if isAwaitingApproval(d)}
+                Waiting for you to choose Allow on it.
+              {:else if unseenResult(d)}
+                {unseenResult(d)}
+              {:else if adbBackend !== "direct" && freshPrompt[d.serial]}
+                Hasn't allowed this computer yet; it's probably asking now.
+              {:else}
+                Hasn't allowed this computer yet.
+              {/if}
+            </p>
+          {/if}
+          {#if d.discoveryState === "connecting"}
+            <p class="muted small">Found on the network. Connecting…</p>
+          {:else if d.discoveryState === "failed"}
+            <p class="small">{d.discoveryError}</p>
+          {/if}
+          {#if justConnected === d.serial && isNotATv(d) && d.status === "device"}
+            <p class="small just-connected-note">
+              Connected, but this device reported it isn't an Android TV, so it doesn't open
+              by default. Use Open anyway if you still want to try the tools.
+            </p>
+          {/if}
+          {#if confirmOpenSerial === d.serial}
+            <div class="open-anyway-confirm" role="group" aria-label="Open anyway">
+              <p class="small">
+                This device reported that it is not an Android TV. The tools are built for
+                Android TV, so some of them may not apply here.
+              </p>
+              <div class="open-anyway-actions">
+                <button class="primary" onclick={() => confirmOpenAnyway(d)}>Open tools</button>
+                <button onclick={() => (confirmOpenSerial = null)}>Cancel</button>
+              </div>
+            </div>
+          {/if}
+        </div>
+        <!-- A row the app will not open is exactly the row someone needs
+             to report, so the bundle is one click away from it. "Forget"
+             is `adb disconnect`: only for network transports, because
+             there is nothing to disconnect on USB. It removes the row,
+             not the device — adding the address back brings it straight
+             home. -->
+        <span class="row-actions">
+          {@render bookmark(d, false)}
+          {#if isNotATv(d) && d.status === "device"}
+            <button
+              class="row-action"
+              class:primary={justConnected === d.serial}
+              onclick={() => (confirmOpenSerial = d.serial)}
+              disabled={confirmOpenSerial === d.serial}
+              data-tip="Open the tools on this device even though it is not an Android TV"
+            >
+              Open anyway
+            </button>
+          {/if}
+          {#if requestOpen(d)}
+            <button
+              class="row-action"
+              onclick={() => showApproval(d)}
+              aria-label={`Show the approval request for ${d.name}`}
+              data-approval-action
+            >
+              Show request
+            </button>
+          {:else if isUnapproved(d)}
+            <button
+              class="row-action primary"
+              onclick={() => startApproval(d)}
+              aria-label={`Request approval from ${d.name}`}
+              data-approval-action
+            >
+              Request approval
+            </button>
+          {/if}
+          {#if canRetryConnection(d)}
+            <button
+              class="row-action primary"
+              onclick={() => repromptDevice(d)}
+              disabled={repromptBusy === d.serial}
+              data-tip="Reconnects only this address and retries authorization. Check the device for a debugging prompt."
+            >
+              {repromptBusy === d.serial ? "Connecting…" : "Try again"}
+            </button>
+          {/if}
+          <button
+            class="row-action"
+            onclick={() => copyDiagnostics(d)}
+            disabled={diagnosticsBusy === d.serial}
+            data-tip="Copy what this device reported, for a bug report"
+          >
+            {diagnosticsBusy === d.serial
+              ? "Copying…"
+              : diagnosticsCopied === d.serial
+                ? "Copied"
+                : "Copy diagnostics"}
+          </button>
+          {#if d.connection === "network"}
+            <button
+              class="row-action forget-btn"
+              onclick={() => forgetDevice(d)}
+              disabled={forgetBusy === d.serial}
+              data-tip="Disconnects every connection to this device · the device is untouched"
+              data-tip-align="end"
+            >
+              {forgetBusy === d.serial ? "Forgetting…" : "Forget"}
+            </button>
+          {/if}
+        </span>
+      </div>
+    {/if}
+  </li>
+{/snippet}
 
 {#if dialogState}
   <ApprovalDialog
@@ -1932,8 +2240,8 @@
                 → Local Network. If it already is, turn it off and on again (every entry, if it's listed
                 more than once), then scan again.
               {:else}
-                On a Mac, after an update, macOS can cut off an ADB server the earlier version left
-                running, and Restart ADB replaces it. If that doesn't help, check that ATV Optimizer is on
+                On a Mac, after an update, macOS can block the ADB server left over from the previous
+                version, and Restart ADB replaces it. If that doesn't help, check that ATV Optimizer is on
                 in <button class="inline-link" onclick={openLocalNetworkSettings}>Privacy &amp; Security</button>
                 → Local Network. If it already is, turn it off and on again (every entry, if it's listed
                 more than once), then Restart ADB.
@@ -1941,6 +2249,8 @@
             </li>
           {/if}
         </ul>
+        <p class="brand-setup-intro"><strong>Turning on debugging</strong></p>
+        <BrandSetupHelp />
       </div>
     </div>
   </HelpDetails>
@@ -1996,6 +2306,58 @@
     list-style: none;
     padding: 0;
     margin: 0;
+  }
+  .section-head {
+    margin: 0 0 0.6rem;
+  }
+  .found-heading {
+    margin: 1.2rem 0 0.6rem;
+    font-size: 0.92rem;
+    font-weight: 550;
+  }
+  .found-heading:focus,
+  #devices-heading:focus {
+    outline: none;
+  }
+  .saved-status {
+    display: inline-flex;
+    align-items: center;
+  }
+  .found-empty {
+    margin: 0;
+    font-size: 0.85rem;
+  }
+  /* A saved device that isn't connected: present, but plainly not live. */
+  .device-row.saved-offline {
+    flex-wrap: wrap;
+    background: transparent;
+  }
+  .device-row.saved-offline.waiting {
+    border-style: dashed;
+  }
+  .saved-offline.waiting .device-icon,
+  .saved-offline.waiting .device-name > span:first-child {
+    opacity: 0.7;
+  }
+  .saved-offline .device-main {
+    flex: 1 1 18rem;
+  }
+  .device-status.connecting .spinner {
+    width: 0.7rem;
+    height: 0.7rem;
+  }
+  .device-status.different {
+    color: var(--warn);
+  }
+  .bookmark-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem 0.45rem;
+    color: var(--fg-muted);
+  }
+  .bookmark-btn.saved {
+    color: var(--accent);
   }
   .device-row.unapproved {
     flex-wrap: wrap;
@@ -2186,6 +2548,9 @@
   }
   .connection-checklist li + li {
     margin-top: 0.25rem;
+  }
+  .brand-setup-intro {
+    margin: 0.8rem 0 0;
   }
   .local-network-action {
     margin-top: 0.4rem;

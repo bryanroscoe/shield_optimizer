@@ -40,6 +40,7 @@ pub fn generate_identity_pem() -> Result<Vec<u8>, String> {
 
 mod bound_service;
 mod bounded_shell;
+mod lanes;
 mod limited_writer;
 mod streamed_install;
 mod upload;
@@ -52,6 +53,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod auth_audit;
+use atv_optimizer_core::engine::telemetry_diag::{AuthDiag, AuthOrigin};
+
+struct ConnectContext {
+    auth: ConnectAuth,
+    budget: Duration,
+    expected_id: Option<String>,
+    origin: AuthOrigin,
+}
+
 pub use adb_client::tcp::PreferredKeys;
 use adb_client::tcp::{ADBTcpDevice, PairingError, PeerInfo};
 use adb_client::{RebootType, RustADBError, ShellExit};
@@ -60,7 +71,7 @@ use atv_optimizer_core::adb::{
     is_reportable_instance_name, AdbByteStream, AdbDriver, AdbError, AdbOutput, AdbResult, Lease,
     Leases,
 };
-use atv_optimizer_core::commands::devices::normalize_connect_address;
+use atv_optimizer_core::commands::devices::{join_host_port, normalize_connect_address};
 use serde::Serialize;
 
 const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,9 +132,29 @@ const LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long [`WirelessAdb::status`] waits for a command that owns the
 /// connection before reporting the TV by that command instead of its probe.
 const STATUS_BUSY_WAIT: Duration = Duration::from_secs(1);
-/// Total bound on an upload over its dedicated connection.
+/// Total bound on an upload over its dedicated connection, before the
+/// allowance for its size ([`push_deadline`]).
 const PUSH_DEADLINE: Duration = Duration::from_secs(15 * 60);
+/// The slowest transfer rate a large upload is still given time for. A stalled
+/// socket fails sooner on its read and write timeouts; this only stops a big video on
+/// slow Wi-Fi from running out of time partway.
+const PUSH_FLOOR_BYTES_PER_SEC: u64 = 1024 * 1024;
+
+/// The total bound on uploading `size` bytes: [`PUSH_DEADLINE`] plus one
+/// second per MiB, so a 2 GiB file gets 49 minutes and a 10 GiB one about 3 hours.
+fn push_deadline(size: u64) -> Duration {
+    PUSH_DEADLINE + Duration::from_secs(size / PUSH_FLOOR_BYTES_PER_SEC)
+}
 const POST_ERROR_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+/// How many commands the apps let run on one TV beside the one on its main
+/// connection, each over an extra connection (see the `lanes` module), as
+/// platform-tools runs `adb shell`s side by side. Screens load several
+/// readings at once, and one of them (`dumpsys meminfo`) takes seconds.
+pub const PARALLEL_COMMANDS: usize = 3;
+
+/// A command whose deadline passed before it reached a connection.
+pub(crate) const QUEUED_DEADLINE: &str =
+    "Native command deadline reached while queued; no command was started.";
 /// Every error that evicts the live connection starts with this so the
 /// frontend can flip its liveness state without parsing transport details.
 pub const CONNECTION_LOST_PREFIX: &str = "Connection to the TV was lost";
@@ -142,6 +173,7 @@ struct ConnectionRequests {
     awaiting_authorization: bool,
     canceled: bool,
     control: Option<adb_client::tcp::BoundedShellControl>,
+    in_flight_serial: Option<String>,
 }
 
 impl ConnectionRequests {
@@ -155,6 +187,7 @@ impl ConnectionRequests {
         self.latest = request_id;
         self.awaiting_authorization = false;
         self.canceled = false;
+        self.in_flight_serial = None;
         Ok(())
     }
 
@@ -180,9 +213,64 @@ impl Drop for ConnectionAttempt {
             requests.control = None;
             requests.awaiting_authorization = false;
             requests.canceled = !self.complete;
+            requests.in_flight_serial = None;
         }
         self.control.cancel();
     }
+}
+
+struct FinishAttemptOnDrop {
+    attempt: Option<auth_audit::Attempt>,
+    operation: Option<Arc<Lease>>,
+}
+
+impl FinishAttemptOnDrop {
+    fn new(attempt: Option<auth_audit::Attempt>, operation: Arc<Lease>) -> Self {
+        Self {
+            attempt,
+            operation: Some(operation),
+        }
+    }
+
+    fn take(&mut self) -> Self {
+        Self {
+            attempt: self.attempt.take(),
+            operation: self.operation.take(),
+        }
+    }
+
+    fn finish(&mut self, connected: bool, canceled: bool, mismatch: Option<bool>) {
+        let _operation = self.operation.take();
+        if let Some(attempt) = self.attempt.take() {
+            attempt.finish(connected, canceled, mismatch);
+        }
+    }
+}
+
+impl Drop for FinishAttemptOnDrop {
+    fn drop(&mut self) {
+        let Some(attempt) = self.attempt.take() else {
+            return;
+        };
+        let operation = self.operation.take();
+        // Aborting or unwinding an async connect must not block a Tokio worker
+        // on audit file/RSA I/O, and must retain the operation lease until done.
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                let _operation = operation;
+                attempt.finish(false, true, None);
+            });
+        } else {
+            let _operation = operation;
+            attempt.finish(false, true, None);
+        }
+    }
+}
+
+struct PreparedConnection {
+    device: ADBTcpDevice,
+    hardware_id: Option<String>,
+    observation: FinishAttemptOnDrop,
 }
 
 struct AuthorizationObservation {
@@ -254,6 +342,74 @@ fn lock_within<T>(mutex: &Mutex<T>, wait: Duration) -> Option<std::sync::MutexGu
     }
 }
 
+/// Run a controlled command on the main connection held by `guard`,
+/// evicting it when the command shows the socket is no longer usable.
+fn run_on_main<T, F>(
+    mut guard: std::sync::MutexGuard<'_, Option<Connection>>,
+    identity: &Mutex<Option<Identity>>,
+    lanes: &lanes::Lanes,
+    serial: &str,
+    control: &adb_client::tcp::BoundedShellControl,
+    run: F,
+) -> AdbResult<T>
+where
+    F: FnOnce(&mut ADBTcpDevice, adb_client::tcp::BoundedShellControl) -> Result<T, RustADBError>,
+{
+    control.remaining()?;
+    let active = guard
+        .as_mut()
+        .ok_or_else(|| AdbError::Transport("Not connected to a device.".into()))?;
+    validate_requested_serial(&active.serial, serial).map_err(AdbError::Transport)?;
+    let error = match run(&mut active.device, control.clone()) {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
+    };
+    // Nothing reached the socket under this deadline, so the
+    // connection is as healthy as before the request.
+    if !control.was_registered() {
+        return Err(AdbError::Transport(request_error_message(&error)));
+    }
+    // As in `on_device`: an answer from the TV (a sync FAIL, a shell
+    // stream without an exit status) keeps it connected. Lost framing,
+    // a dead socket, or one the deadline or a cancel shut down (which
+    // the probe sees) is evicted so the next request reconnects.
+    if is_fatal_transport_error(&error) || !probe_alive(&mut active.device) {
+        *guard = None;
+        *lock_recovering(identity) = None;
+        lanes.clear();
+        tracing::warn!(error = %error, "wireless transport error — cleared connection");
+        Err(AdbError::Transport(format!(
+            "{CONNECTION_LOST_PREFIX}: {error}. The command's outcome is unknown; check the TV before retrying."
+        )))
+    } else {
+        Err(AdbError::Transport(request_error_message(&error)))
+    }
+}
+
+/// `getprop ro.serialno` on `device`: its verified hardware id, or `None`
+/// when the TV reported none, failed the query, or answered with something
+/// that is not one.
+fn query_hardware_id(
+    device: &mut ADBTcpDevice,
+    budget: Duration,
+) -> Result<Option<String>, RustADBError> {
+    let mut bytes = Vec::new();
+    let mut output = limited_writer::LimitedWriter::new(&mut bytes, 256);
+    let status = device.shell_command_with_timeout(
+        &"getprop ro.serialno",
+        Some(&mut output),
+        None,
+        budget,
+    )?;
+    if matches!(status, ShellExit::Code(code) if code != 0) {
+        return Ok(None);
+    }
+    let Ok(text) = limited_writer::bounded_text(&bytes, 256) else {
+        return Ok(None);
+    };
+    Ok(atv_optimizer_core::commands::devices::verified_hardware_id(&text).map(str::to_owned))
+}
+
 fn validate_requested_serial(active: &str, requested: &str) -> Result<(), String> {
     if active == requested {
         Ok(())
@@ -283,9 +439,10 @@ pub struct WirelessAdb {
     /// Offered before `key_path`; none unless [`Self::with_preferred_keys`].
     preferred_keys: PreferredKeys,
     /// How the dedicated connections opened beside the main one (downloads,
-    /// installs, bounded shells, bound services) authenticate. The Android
-    /// app keeps [`ConnectAuth::OfferPublicKey`].
+    /// installs, bounded shells, bound services) authenticate. Both apps
+    /// use signatures only by default.
     dedicated_auth: ConnectAuth,
+    auth_audit: Option<Arc<auth_audit::Audit>>,
     operations: Arc<Leases>,
     allow_key_creation: bool,
     /// `adb_client` is blocking and `ADBTcpDevice` is not shareable across
@@ -294,10 +451,10 @@ pub struct WirelessAdb {
     conn: Arc<Mutex<Option<Connection>>>,
     /// Identity of `conn`, readable without waiting on the device mutex.
     identity: Arc<Mutex<Option<Identity>>>,
-    /// Serializes connect/disconnect transitions so a slow connect cannot
-    /// resurrect a connection after the user has explicitly disconnected.
-    lifecycle: tokio::sync::Mutex<()>,
     requests: Arc<Mutex<ConnectionRequests>>,
+    /// Extra connections for commands that find `conn` busy; none unless
+    /// [`Self::with_parallel_commands`].
+    lanes: Arc<lanes::Lanes>,
 }
 
 impl WirelessAdb {
@@ -323,12 +480,35 @@ impl WirelessAdb {
             operations,
             key_path,
             preferred_keys: PreferredKeys::none(),
-            dedicated_auth: ConnectAuth::OfferPublicKey,
+            dedicated_auth: ConnectAuth::SignaturesOnly,
+            auth_audit: None,
             conn: Arc::new(Mutex::new(None)),
             identity: Arc::new(Mutex::new(None)),
-            lifecycle: tokio::sync::Mutex::new(()),
             requests: Arc::new(Mutex::new(ConnectionRequests::default())),
+            lanes: Arc::new(lanes::Lanes::new(0)),
         }
+    }
+
+    /// Opt-in bounded local continuity history and fixed diagnostic observations.
+    /// Digests stay in the app-private file, never in the callback or logs.
+    #[must_use]
+    pub fn with_auth_diagnostics(
+        mut self,
+        history: PathBuf,
+        sink: impl Fn(AuthDiag) + Send + Sync + 'static,
+    ) -> Self {
+        self.auth_audit = Some(auth_audit::Audit::new(history, sink));
+        self
+    }
+
+    /// Let up to `extra` commands run beside the one on the main connection,
+    /// each on a connection of its own (see the `lanes` module). Connecting
+    /// then also reads the TV's hardware id, which every extra connection
+    /// must report. Without this, commands to one TV run one at a time.
+    #[must_use]
+    pub fn with_parallel_commands(mut self, extra: usize) -> Self {
+        self.lanes = Arc::new(lanes::Lanes::new(extra));
+        self
     }
 
     /// Offer `keys` before this driver's own key on every connection, as
@@ -351,7 +531,8 @@ impl WirelessAdb {
     /// (downloads, installs, bounded shells, Remote and screen services)
     /// this way. With [`ConnectAuth::SignaturesOnly`] a TV that no longer
     /// allows the keys fails them with [`NO_LONGER_ALLOWED`] and shows
-    /// nothing. The default offers the public key, as the main connect does.
+    /// nothing. This is the default; only explicit connection requests should
+    /// offer a key for approval.
     #[must_use]
     pub fn with_dedicated_connections(mut self, auth: ConnectAuth) -> Self {
         self.dedicated_auth = auth;
@@ -376,6 +557,7 @@ impl WirelessAdb {
             .map_err(|_| "Direct ADB socket is busy.".to_string())?;
         *conn = None;
         *lock_recovering(&self.identity) = None;
+        self.lanes.clear();
         Ok(())
     }
 
@@ -415,6 +597,7 @@ impl WirelessAdb {
     {
         let conn = self.conn.clone();
         let identity = self.identity.clone();
+        let lanes = self.lanes.clone();
         let requested_serial = serial.to_string();
         let operation = self.work()?;
         tokio::task::spawn_blocking(move || {
@@ -442,6 +625,7 @@ impl WirelessAdb {
             if fatal {
                 *guard = None;
                 *lock_recovering(&identity) = None;
+                lanes.clear();
                 tracing::warn!(error = %error, "wireless transport error — cleared connection");
                 Err(format!("{CONNECTION_LOST_PREFIX}: {error}"))
             } else {
@@ -467,45 +651,101 @@ impl WirelessAdb {
             + Send
             + 'static,
     {
+        self.run_controlled(serial, budget, false, run).await
+    }
+
+    /// [`Self::on_device_controlled`], except that a command finding the
+    /// main connection busy runs on an extra connection when one can be had
+    /// (see the `lanes` module), and waits for the main one otherwise.
+    async fn on_any_connection<T, F>(&self, serial: &str, budget: Duration, run: F) -> AdbResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(
+                &mut ADBTcpDevice,
+                adb_client::tcp::BoundedShellControl,
+            ) -> Result<T, RustADBError>
+            + Send
+            + 'static,
+    {
+        self.run_controlled(serial, budget, true, run).await
+    }
+
+    async fn run_controlled<T, F>(
+        &self,
+        serial: &str,
+        budget: Duration,
+        parallel: bool,
+        run: F,
+    ) -> AdbResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(
+                &mut ADBTcpDevice,
+                adb_client::tcp::BoundedShellControl,
+            ) -> Result<T, RustADBError>
+            + Send
+            + 'static,
+    {
         let deadline = tokio::time::Instant::now() + budget;
         let control = adb_client::tcp::BoundedShellControl::new(budget)?;
         let _cancel = crate::bounded_shell::CancelOnDrop(control.clone());
         let operation = self.work().map_err(AdbError::Transport)?;
         let conn = self.conn.clone();
         let identity = self.identity.clone();
+        let lanes = self.lanes.clone();
+        let parallel = parallel && lanes.enabled();
+        let audit = self.auth_audit.clone();
+        let key = self.key_path.clone();
+        let preferred = self.preferred_keys.clone();
         let serial = serial.to_owned();
         let observed = control.clone();
+        let on_lane = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ran_on_lane = on_lane.clone();
         let worker = tokio::task::spawn_blocking(move || {
             let _operation = operation;
-            let mut guard = lock_recovering(&conn);
-            control.remaining()?;
-            let active = guard
-                .as_mut()
-                .ok_or_else(|| AdbError::Transport("Not connected to a device.".into()))?;
-            validate_requested_serial(&active.serial, &serial).map_err(AdbError::Transport)?;
-            let error = match run(&mut active.device, control.clone()) {
-                Ok(value) => return Ok(value),
-                Err(error) => error,
-            };
-            // Nothing reached the socket under this deadline, so the
-            // connection is as healthy as before the request.
-            if !control.was_registered() {
-                return Err(AdbError::Transport(request_error_message(&error)));
+            if parallel {
+                // Take whichever connection is free first: the main one, an
+                // extra one, or (with every one busy) the next to be freed.
+                loop {
+                    match conn.try_lock() {
+                        Ok(guard) => {
+                            let result =
+                                run_on_main(guard, &identity, &lanes, &serial, &control, run);
+                            lanes.main_released();
+                            return result;
+                        }
+                        Err(std::sync::TryLockError::Poisoned(error)) => {
+                            let guard = error.into_inner();
+                            let result =
+                                run_on_main(guard, &identity, &lanes, &serial, &control, run);
+                            lanes.main_released();
+                            return result;
+                        }
+                        Err(std::sync::TryLockError::WouldBlock) => {}
+                    }
+                    let Ok(remaining) = control.remaining() else {
+                        return Err(AdbError::Transport(QUEUED_DEADLINE.into()));
+                    };
+                    match lanes.acquire(
+                        &identity,
+                        &serial,
+                        &key,
+                        &preferred,
+                        remaining,
+                        audit.as_ref(),
+                    ) {
+                        lanes::Acquired::Lane(request_id, device) => {
+                            return lanes.run(request_id, *device, &control, &on_lane, run);
+                        }
+                        lanes::Acquired::Busy => lanes.wait_for_free(remaining),
+                        lanes::Acquired::Unavailable => break,
+                    }
+                }
             }
-            // As in `on_device`: an answer from the TV (a sync FAIL, a shell
-            // stream without an exit status) keeps it connected. Lost framing,
-            // a dead socket, or one the deadline or a cancel shut down (which
-            // the probe sees) is evicted so the next request reconnects.
-            if is_fatal_transport_error(&error) || !probe_alive(&mut active.device) {
-                *guard = None;
-                *lock_recovering(&identity) = None;
-                tracing::warn!(error = %error, "wireless transport error — cleared connection");
-                Err(AdbError::Transport(format!(
-                    "{CONNECTION_LOST_PREFIX}: {error}. The command's outcome is unknown; check the TV before retrying."
-                )))
-            } else {
-                Err(AdbError::Transport(request_error_message(&error)))
-            }
+            let guard = lock_recovering(&conn);
+            let result = run_on_main(guard, &identity, &lanes, &serial, &control, run);
+            lanes.main_released();
+            result
         });
         match tokio::time::timeout_at(deadline, worker).await {
             Ok(result) => result.map_err(|error| AdbError::Uncertain {
@@ -519,13 +759,14 @@ impl WirelessAdb {
                     // The cancel shuts the socket down; the worker evicts it.
                     Err(AdbError::Uncertain {
                         operation: "native command",
-                        detail: format!("{CONNECTION_LOST_PREFIX} at the total deadline after the command started; verify the outcome before retrying"),
+                        detail: if ran_on_lane.load(std::sync::atomic::Ordering::Acquire) {
+                            "the total deadline was reached after the command started; verify the outcome before retrying".into()
+                        } else {
+                            format!("{CONNECTION_LOST_PREFIX} at the total deadline after the command started; verify the outcome before retrying")
+                        },
                     })
                 } else {
-                    Err(AdbError::Transport(
-                        "Native command deadline reached while queued; no command was started."
-                            .into(),
-                    ))
+                    Err(AdbError::Transport(QUEUED_DEADLINE.into()))
                 }
             }
         }
@@ -564,9 +805,12 @@ impl WirelessAdb {
         port: u16,
         code: &str,
     ) -> Result<Paired, String> {
-        let addr: SocketAddr = format!("{host}:{port}")
+        // The same checks and tidying as connecting: a MAC typed as the host
+        // gets its hint, and `192.168.1.8.` pairs with `192.168.1.8`.
+        let target = normalize_connect_address(&join_host_port(host, port))?;
+        let addr: SocketAddr = target
             .parse()
-            .map_err(|e| format!("invalid pairing address {host}:{port}: {e}"))?;
+            .map_err(|e| format!("invalid pairing address {target}: {e}"))?;
         let code = normalize_pairing_code(code)?;
         let key_path = self.key_path.clone();
         let preferred = self.preferred_keys.clone();
@@ -577,7 +821,7 @@ impl WirelessAdb {
         let operation = self.work()?;
         tokio::task::spawn_blocking(move || -> Result<Paired, String> {
             let _operation = operation;
-            ensure_adb_key(&key_path, allow_key_creation)?;
+            let _ = ensure_adb_key(&key_path, allow_key_creation)?;
             match adb_client::tcp::pair_with_keys(addr, &code, &key_path, &preferred) {
                 Ok(outcome) => {
                     let instance = peer_instance_name(&outcome.peer_info);
@@ -620,6 +864,7 @@ impl WirelessAdb {
         let conn = self.conn.clone();
         let identity = self.identity.clone();
         let requests = self.requests.clone();
+        let lanes = self.lanes.clone();
         let operation = self.work()?;
         tokio::task::spawn_blocking(move || {
             let _operation = operation;
@@ -632,6 +877,7 @@ impl WirelessAdb {
             {
                 *guard = None;
                 *lock_recovering(&identity) = None;
+                lanes.clear();
             }
         })
         .await
@@ -669,8 +915,18 @@ impl WirelessAdb {
         auth: ConnectAuth,
         budget: Duration,
     ) -> Result<String, ConnectFailure> {
-        self.connect_checked(host, port, request_id, auth, budget, None)
-            .await
+        self.connect_checked(
+            host,
+            port,
+            request_id,
+            ConnectContext {
+                auth,
+                budget,
+                expected_id: None,
+                origin: AuthOrigin::Connect,
+            },
+        )
+        .await
     }
 
     pub async fn connect_saved(
@@ -680,14 +936,33 @@ impl WirelessAdb {
         request_id: u64,
         expected_id: Option<&str>,
     ) -> Result<String, ConnectFailure> {
-        let expected_id = expected_id.map(str::to_owned);
+        let origin = if expected_id.is_some() {
+            AuthOrigin::SavedConnect
+        } else {
+            AuthOrigin::Connect
+        };
+        self.connect_saved_with_origin(host, port, request_id, expected_id, origin)
+            .await
+    }
+
+    pub async fn connect_saved_with_origin(
+        &self,
+        host: &str,
+        port: u16,
+        request_id: u64,
+        expected_id: Option<&str>,
+        origin: AuthOrigin,
+    ) -> Result<String, ConnectFailure> {
         self.connect_checked(
             host,
             port,
             request_id,
-            ConnectAuth::OfferPublicKey,
-            AUTHORIZATION_TIMEOUT,
-            expected_id,
+            ConnectContext {
+                auth: ConnectAuth::OfferPublicKey,
+                budget: AUTHORIZATION_TIMEOUT,
+                expected_id: expected_id.map(str::to_owned),
+                origin,
+            },
         )
         .await
     }
@@ -697,30 +972,46 @@ impl WirelessAdb {
         host: &str,
         port: u16,
         request_id: u64,
-        auth: ConnectAuth,
-        budget: Duration,
-        expected_id: Option<String>,
+        context: ConnectContext,
     ) -> Result<String, ConnectFailure> {
-        let _lifecycle = self.lifecycle.lock().await;
+        let ConnectContext {
+            auth,
+            budget,
+            expected_id,
+            origin,
+        } = context;
+        // Phase A (setup, unlocked): validate request_id, normalize target,
+        // and install cancellation control + in-flight serial before any I/O.
         lock_recovering(&self.requests)
             .check(request_id)
             .map_err(ConnectFailure::Failed)?;
-        normalize_connect_address(&format!("{host}:{port}")).map_err(ConnectFailure::Failed)?;
-        let addr: SocketAddr = format!("{host}:{port}").parse().map_err(|e| {
-            ConnectFailure::Failed(format!("invalid device address {host}:{port}: {e}"))
-        })?;
+        // Connect to the tidied address (`192.168.1.8.` typed on the phone is
+        // `192.168.1.8`), and name the transport by it.
+        let target = normalize_connect_address(&join_host_port(host, port))
+            .map_err(ConnectFailure::Failed)?;
+        let tidied_host = target
+            .rsplit_once(':')
+            .map_or(host, |(tidied, _)| tidied)
+            .to_string();
+        let host = tidied_host.as_str();
+        let addr: SocketAddr = target
+            .parse()
+            .map_err(|e| ConnectFailure::Failed(format!("invalid device address {target}: {e}")))?;
         let key_path = self.key_path.clone();
         let preferred = self.preferred_keys.clone();
         let allow_key_creation = self.allow_key_creation;
         let conn = self.conn.clone();
         let identity = self.identity.clone();
         let requests = self.requests.clone();
+        let lanes = self.lanes.clone();
         let host_owned = host.to_string();
+        let audit = self.auth_audit.clone();
         let serial = format!("{host}:{port}");
 
         let operation = self.work().map_err(ConnectFailure::Failed)?;
         let control = adb_client::tcp::BoundedShellControl::new(budget)
             .map_err(|error| ConnectFailure::Failed(format!("Connection deadline: {error}")))?;
+        let prepared;
         let mut attempt = ConnectionAttempt {
             requests: requests.clone(),
             request_id,
@@ -731,121 +1022,217 @@ impl WirelessAdb {
             let mut requests = lock_recovering(&requests);
             requests.check(request_id).map_err(ConnectFailure::Failed)?;
             requests.control = Some(control.clone());
+            requests.in_flight_serial = Some(serial.clone());
         }
-        let result = tokio::task::spawn_blocking(move || -> Result<String, ConnectFailure> {
-            let _operation = operation;
-            control
-                .remaining()
-                .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-            ensure_adb_key(&key_path, allow_key_creation).map_err(ConnectFailure::Failed)?;
-            let device = match auth {
-                ConnectAuth::OfferPublicKey => {
-                    // Offering the public key is what shows the TV's "Allow
-                    // debugging?" prompt; the persisted key is remembered after.
-                    let observation = AuthorizationObservation {
-                        requests: requests.clone(),
-                        request_id,
-                        offered: std::sync::atomic::AtomicBool::new(false),
-                    };
-                    let device = ADBTcpDevice::new_with_keys_control_and_auth_observer(
-                        addr,
-                        &key_path,
-                        &preferred,
-                        !allow_key_creation,
-                        control.clone(),
-                        &|| observation.public_key_sent(),
-                    );
-                    let offered = observation.offered();
-                    drop(observation);
-                    device.map_err(|error| (error, offered))
-                }
-                ConnectAuth::SignaturesOnly => ADBTcpDevice::new_with_keys_and_control_signing_only(
-                    addr,
-                    &key_path,
-                    &preferred,
-                    !allow_key_creation,
-                    control.clone(),
-                )
-                .map_err(|error| (error, false)),
-            };
-            let mut device = device.map_err(|(error, offered)| {
-                if matches!(error, RustADBError::KeyNotAllowed) {
-                    tracing::info!(serial = %serial, "wireless connect: the TV has not allowed these keys yet");
-                    ConnectFailure::NotAllowed
-                } else if offered {
-                    tracing::info!(serial = %serial, error = %error, "wireless connect ended without approval");
-                    ConnectFailure::NotApproved(connect_error_message(&error))
-                } else {
-                    tracing::warn!(serial = %serial, error = %error, "wireless connect failed");
-                    ConnectFailure::Failed(match auth {
-                        ConnectAuth::OfferPublicKey => connect_error_message(&error),
-                        ConnectAuth::SignaturesOnly => quiet_connect_error_message(&error),
-                    })
-                }
-            })?;
-            if let Some(expected_id) = expected_id {
-                // The old socket remains published until the candidate proves
-                // its identity. A queued command must never reach a replacement TV.
-                let failure = ConnectFailure::IdentityMismatch { changed: false };
-                let mut bytes = Vec::new();
-                let mut output = limited_writer::LimitedWriter::new(&mut bytes, 256);
-                let budget = control.remaining()
-                    .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-                let status = device.shell_command_with_timeout(
-                    &"getprop ro.serialno", Some(&mut output), None, budget,
-                ).map_err(|error| ConnectFailure::Failed(connect_error_message(&error)))?;
-                let text = limited_writer::bounded_text(&bytes, 256).map_err(|_| failure.clone())?;
-                let actual_id = atv_optimizer_core::commands::devices::verified_hardware_id(&text);
-                if matches!(status, ShellExit::Code(code) if code != 0) || actual_id.is_none() {
-                    return Err(failure);
-                }
-                if actual_id != Some(expected_id.as_str()) {
-                    return Err(ConnectFailure::IdentityMismatch { changed: true });
-                }
-            }
-            if !preferred.is_empty() {
-                tracing::debug!(
-                    serial = %serial,
-                    accepted_key = ?device.accepted_key(),
-                    preferred_keys = preferred.len(),
-                    "wireless connect authenticated"
+
+        // Phase B (handshake + optional hardware id probe, unlocked): runs off
+        // `conn` so a stalled approval wait cannot block disconnect or newer connects.
+        let requests_phase_b = requests.clone();
+        let lanes_phase_b = lanes.clone();
+        let control_phase_b = control.clone();
+        let serial_phase_b = serial.clone();
+        prepared = tokio::task::spawn_blocking(
+            move || -> Result<PreparedConnection, ConnectFailure> {
+                let mut observation = FinishAttemptOnDrop::new(
+                    audit.map(|audit| audit.start(origin, expected_id.as_deref())),
+                    operation,
                 );
-            }
-            // A previous command may still own the connection mutex. Keep this
-            // wait inside the handshake budget without interrupting that command.
-            let mut guard = loop {
-                control
-                    .remaining()
-                    .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
-                match conn.try_lock() {
-                    Ok(guard) => break guard,
-                    Err(std::sync::TryLockError::Poisoned(error)) => break error.into_inner(),
-                    Err(std::sync::TryLockError::WouldBlock) => {
-                        std::thread::sleep(Duration::from_millis(10));
+                let outcome = (|| {
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    control_phase_b
+                        .remaining()
+                        .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                    let key_provision = ensure_adb_key(&key_path, allow_key_creation)
+                        .map_err(ConnectFailure::Failed)?;
+                    if let Some(attempt) = observation.attempt.as_mut() {
+                        attempt.key_ready(&key_path, key_provision == KeyProvision::Created);
                     }
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    let device = match auth {
+                        ConnectAuth::OfferPublicKey => {
+                            // Offering the public key is what shows the TV's "Allow
+                            // debugging?" prompt; the persisted key is remembered after.
+                            let authorization = AuthorizationObservation {
+                                requests: requests_phase_b.clone(),
+                                request_id,
+                                offered: std::sync::atomic::AtomicBool::new(false),
+                            };
+                            let device = ADBTcpDevice::new_with_keys_control_and_auth_observer(
+                                addr,
+                                &key_path,
+                                &preferred,
+                                !allow_key_creation,
+                                control_phase_b.clone(),
+                                &|| {
+                                    authorization.public_key_sent();
+                                    if let Some(attempt) = &observation.attempt {
+                                        attempt.offer();
+                                    }
+                                },
+                            );
+                            let offered = authorization.offered();
+                            drop(authorization);
+                            device.map_err(|error| (error, offered))
+                        }
+                        ConnectAuth::SignaturesOnly => {
+                            ADBTcpDevice::new_with_keys_and_control_signing_only(
+                                addr,
+                                &key_path,
+                                &preferred,
+                                !allow_key_creation,
+                                control_phase_b.clone(),
+                            )
+                            .map_err(|error| (error, false))
+                        }
+                    };
+                    let mut device = device.map_err(|(error, offered)| {
+                        if let Some(attempt) = &observation.attempt {
+                            attempt.auth_error(&error);
+                        }
+                        if matches!(error, RustADBError::KeyNotAllowed) {
+                            tracing::info!(serial = %serial_phase_b, "wireless connect: the TV has not allowed these keys yet");
+                            ConnectFailure::NotAllowed
+                        } else if offered {
+                            tracing::info!(serial = %serial_phase_b, error = %error, "wireless connect ended without approval");
+                            ConnectFailure::NotApproved(connect_error_message(&error))
+                        } else {
+                            tracing::warn!(serial = %serial_phase_b, error = %error, "wireless connect failed");
+                            ConnectFailure::Failed(match auth {
+                                ConnectAuth::OfferPublicKey => connect_error_message(&error),
+                                ConnectAuth::SignaturesOnly => quiet_connect_error_message(&error),
+                            })
+                        }
+                    })?;
+                    if let Some(attempt) = &observation.attempt {
+                        attempt.authenticated(device.accepted_key());
+                    }
+                    let hardware_id = if let Some(expected_id) = expected_id {
+                        // The old socket remains published until the candidate proves
+                        // its identity. A queued command must never reach a replacement TV.
+                        let budget = control_phase_b
+                            .remaining()
+                            .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                        let actual_id = query_hardware_id(&mut device, budget)
+                            .map_err(|error| ConnectFailure::Failed(connect_error_message(&error)))?
+                            .ok_or(ConnectFailure::IdentityMismatch { changed: false })?;
+                        if actual_id != expected_id {
+                            return Err(ConnectFailure::IdentityMismatch { changed: true });
+                        }
+                        Some(actual_id)
+                    } else if lanes_phase_b.enabled() {
+                        // Extra connections must prove they reach this same TV. One
+                        // that reports no id only keeps its commands one at a time.
+                        let budget = control_phase_b
+                            .remaining()
+                            .map_err(|error| ConnectFailure::Failed(error.to_string()))?
+                            .min(LIVENESS_PROBE_TIMEOUT);
+                        match query_hardware_id(&mut device, budget) {
+                            Ok(id) => id,
+                            Err(error) if is_fatal_transport_error(&error) => {
+                                return Err(ConnectFailure::Failed(connect_error_message(&error)));
+                            }
+                            Err(_) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if !preferred.is_empty() {
+                        tracing::debug!(
+                            serial = %serial_phase_b,
+                            accepted_key = ?device.accepted_key(),
+                            preferred_keys = preferred.len(),
+                            "wireless connect authenticated"
+                        );
+                    }
+                    if let (Some(attempt), Some(hardware)) =
+                        (observation.attempt.as_mut(), &hardware_id)
+                    {
+                        attempt.verified(hardware);
+                    }
+                    lock_recovering(&requests_phase_b)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    Ok(PreparedConnection {
+                        device,
+                        hardware_id,
+                        observation: observation.take(),
+                    })
+                })();
+                if let Err(ref error) = outcome {
+                    let canceled = lock_recovering(&requests_phase_b).check(request_id).is_err();
+                    let mismatch = match error {
+                        ConnectFailure::IdentityMismatch { changed } => Some(*changed),
+                        _ => None,
+                    };
+                    observation.finish(false, canceled, mismatch);
                 }
-            };
-            // Cancellation and publication share this short lock. No socket
-            // I/O holds it, so a pending handshake can be invalidated promptly.
-            let requests = lock_recovering(&requests);
-            requests.check(request_id).map_err(ConnectFailure::Failed)?;
-            device
-                .finish_connection()
-                .map_err(|e| ConnectFailure::Failed(connect_error_message(&e)))?;
-            // Replacing the handle drops the previous device, which closes
-            // its socket. Publish the identity only once the swap is done.
-            *guard = Some(Connection {
-                device,
-                serial: serial.clone(),
-                request_id,
-            });
-            *lock_recovering(&identity) = Some(Identity {
-                request_id,
-                serial: serial.clone(),
-                host: host_owned,
-                port,
-            });
-            Ok(format!("Connected to {serial}."))
+                outcome
+            },
+        )
+        .await
+        .map_err(|e| ConnectFailure::Failed(format!("wireless-adb task failed: {e}")))??;
+
+        // Phase C (publication): serialize with `conn` and `requests` (strict lock
+        // order `conn -> requests -> identity`) so disconnect cancels before swap.
+        let result = tokio::task::spawn_blocking(move || -> Result<String, ConnectFailure> {
+            let PreparedConnection {
+                mut device,
+                hardware_id,
+                mut observation,
+            } = prepared;
+            let outcome = (|| -> Result<String, ConnectFailure> {
+                // A previous command may still own the connection mutex. Keep this
+                // wait inside the handshake budget without interrupting that command.
+                let mut guard = loop {
+                    lock_recovering(&requests)
+                        .check(request_id)
+                        .map_err(ConnectFailure::Failed)?;
+                    control
+                        .remaining()
+                        .map_err(|error| ConnectFailure::Failed(error.to_string()))?;
+                    match conn.try_lock() {
+                        Ok(guard) => break guard,
+                        Err(std::sync::TryLockError::Poisoned(error)) => break error.into_inner(),
+                        Err(std::sync::TryLockError::WouldBlock) => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                    }
+                };
+                // Cancellation and publication share this short lock. No socket
+                // I/O holds it, so a pending handshake can be invalidated promptly.
+                let requests = lock_recovering(&requests);
+                requests.check(request_id).map_err(ConnectFailure::Failed)?;
+                device
+                    .finish_connection()
+                    .map_err(|e| ConnectFailure::Failed(connect_error_message(&e)))?;
+                // Replacing the handle drops the previous device, which closes
+                // its socket. Publish the identity only once the swap is done.
+                *guard = Some(Connection {
+                    device,
+                    serial: serial.clone(),
+                    request_id,
+                });
+                lanes.bind(hardware_id.map(|hardware_id| lanes::Owner {
+                    request_id,
+                    address: addr,
+                    hardware_id,
+                }));
+                *lock_recovering(&identity) = Some(Identity {
+                    request_id,
+                    serial: serial.clone(),
+                    host: host_owned,
+                    port,
+                });
+                Ok(format!("Connected to {serial}."))
+            })();
+            let canceled =
+                outcome.is_err() && lock_recovering(&requests).check(request_id).is_err();
+            observation.finish(outcome.is_ok(), canceled, None);
+            outcome
         })
         .await
         .map_err(|e| ConnectFailure::Failed(format!("wireless-adb task failed: {e}")))?;
@@ -868,25 +1255,71 @@ impl WirelessAdb {
         requested_serial: Option<&str>,
         request_id: Option<u64>,
     ) -> Result<String, String> {
-        let _lifecycle = self.lifecycle.lock().await;
+        let operation = self.work()?;
+        let mut canceled_in_flight = false;
+        if request_id.is_none() {
+            let mut requests = lock_recovering(&self.requests);
+            let matches_in_flight = match requested_serial {
+                None => requests.in_flight_serial.is_some() || requests.control.is_some(),
+                Some(expected) => requests.in_flight_serial.as_deref() == Some(expected),
+            };
+            if matches_in_flight {
+                if let Some(control) = requests.control.take() {
+                    control.cancel();
+                }
+                requests.in_flight_serial = None;
+                requests.awaiting_authorization = false;
+                requests.canceled = true;
+                canceled_in_flight = true;
+            }
+            if let Some(expected) = requested_serial {
+                // Phase C checks `requests` and publishes `identity` together under
+                // `requests`, so after canceling an in-flight connect for `expected`,
+                // `expected` can only be published if it already owns `identity`.
+                let published_matches = lock_recovering(&self.identity)
+                    .as_ref()
+                    .is_some_and(|active| active.serial == expected);
+                if canceled_in_flight && !published_matches {
+                    return Ok("Disconnected.".to_string());
+                }
+            }
+        }
         // Dropping the device closes its socket; do it on a blocking thread.
         let conn = self.conn.clone();
         let identity = self.identity.clone();
         let requests = self.requests.clone();
+        let lanes = self.lanes.clone();
         let requested_serial = requested_serial.map(str::to_string);
-        let operation = self.work()?;
         tokio::task::spawn_blocking(move || -> Result<(), String> {
             let _operation = operation;
             let mut guard = lock_recovering(&conn);
-            let requests = lock_recovering(&requests);
+            let mut requests = lock_recovering(&requests);
             if let Some(request_id) = request_id {
                 requests.check(request_id)?;
             }
+            if request_id.is_none()
+                && (requested_serial.is_none()
+                    || requests.in_flight_serial.as_deref() == requested_serial.as_deref())
+            {
+                if let Some(control) = requests.control.take() {
+                    control.cancel();
+                }
+                requests.in_flight_serial = None;
+                requests.awaiting_authorization = false;
+                requests.canceled = true;
+                canceled_in_flight = true;
+            }
             if let (Some(expected), Some(active)) = (requested_serial.as_deref(), guard.as_ref()) {
-                validate_requested_serial(&active.serial, expected)?;
+                if active.serial != expected {
+                    if canceled_in_flight {
+                        return Ok(());
+                    }
+                    validate_requested_serial(&active.serial, expected)?;
+                }
             }
             *guard = None;
             *lock_recovering(&identity) = None;
+            lanes.clear();
             Ok(())
         })
         .await
@@ -946,11 +1379,12 @@ impl WirelessAdb {
     /// free meanwhile, so the device list and other commands keep working,
     /// and a failed upload never evicts it.
     async fn push_impl(&self, serial: &str, local: &Path, remote: &str) -> AdbResult<()> {
-        let deadline = tokio::time::Instant::now() + PUSH_DEADLINE;
         // A local storage error must not reach a healthy TV connection, so
         // the file is opened before any TV work.
         let mut file = std::fs::File::open(local)
             .map_err(|e| AdbError::Transport(format!("open {}: {e}", local.display())))?;
+        let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let deadline = tokio::time::Instant::now() + push_deadline(size);
         let Some((active, host, port)) = self.info() else {
             return Err(AdbError::Transport("Not connected to a device.".into()));
         };
@@ -969,6 +1403,7 @@ impl WirelessAdb {
         let remote = remote.to_owned();
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         let sending = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let started = sending.clone();
         let upload = crate::bounded_shell::run_worker(operation, control, move |control| {
@@ -978,7 +1413,13 @@ impl WirelessAdb {
             .map_err(|error| {
                 AdbError::Transport(format!(
                     "Could not start the upload: {}",
-                    dedicated_error(&error)
+                    audit_dedicated_error(
+                        audit.as_ref(),
+                        AuthOrigin::Transfer,
+                        &key,
+                        &expected,
+                        &error
+                    )
                 ))
             })?;
             let probe = adb_client::tcp::BoundedShellControl::new(
@@ -1059,12 +1500,21 @@ impl AdbDriver for WirelessAdb {
         let local = local.to_path_buf();
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         let download = crate::bounded_shell::run_worker(operation, control, move |control| {
             control.remaining()?;
             let mut device = ADBTcpDevice::new_with_required_keys_and_control(
                 address, &key, &preferred, &control,
             )
-            .map_err(|error| AdbError::Transport(dedicated_error(&error)))?;
+            .map_err(|error| {
+                AdbError::Transport(audit_dedicated_error(
+                    audit.as_ref(),
+                    AuthOrigin::Transfer,
+                    &key,
+                    &expected,
+                    &error,
+                ))
+            })?;
             let probe = adb_client::tcp::BoundedShellControl::new(
                 control.remaining()?.min(Duration::from_secs(5)),
             )?;
@@ -1210,7 +1660,7 @@ impl AdbDriver for WirelessAdb {
         let command = command.to_string();
         let timeout = shell_timeout_for(&command);
         let (stdout, stderr, code) = self
-            .on_device_controlled(serial, timeout, move |dev, control| {
+            .on_any_connection(serial, timeout, move |dev, control| {
                 let mut out: Vec<u8> = Vec::new();
                 let mut err: Vec<u8> = Vec::new();
                 let mut bounded_out =
@@ -1252,7 +1702,7 @@ impl AdbDriver for WirelessAdb {
                 });
             }
         };
-        self.on_device_controlled(serial, SHELL_INACTIVITY_TIMEOUT, |dev, control| {
+        self.on_any_connection(serial, SHELL_INACTIVITY_TIMEOUT, |dev, control| {
             // Binary-safe either way: shell v2 when negotiated (stderr kept
             // apart, exit status), else `exec:`, which never runs under the
             // pty that would rewrite the PNG's line endings. The unbounded
@@ -1349,10 +1799,23 @@ pub type SharedWirelessAdb = Arc<WirelessAdb>;
 
 /// Why a dedicated connection failed when the TV refused every key and no
 /// public key may be offered on it.
-pub const NO_LONGER_ALLOWED: &str = "This TV no longer allows this computer. In Devices, use Request approval on its row, then tick \u{201c}Always allow from this computer\u{201d} on the TV and choose Allow.";
+pub const NO_LONGER_ALLOWED: &str = "This TV no longer allows this app. Request approval again, then tick \u{201c}Always allow from this computer\u{201d} on the TV and choose Allow.";
 
 /// The message for a dedicated connection's failure: [`NO_LONGER_ALLOWED`]
 /// when the TV refused every key, otherwise the error itself.
+pub(crate) fn audit_dedicated_error(
+    audit: Option<&Arc<auth_audit::Audit>>,
+    origin: AuthOrigin,
+    key: &Path,
+    expected: &str,
+    error: &RustADBError,
+) -> String {
+    if let Some(audit) = audit {
+        audit.auxiliary_failure(origin, key, expected, error);
+    }
+    dedicated_error(error)
+}
+
 pub(crate) fn dedicated_error(error: &RustADBError) -> String {
     if matches!(error, RustADBError::KeyNotAllowed) {
         NO_LONGER_ALLOWED.to_string()
@@ -1622,12 +2085,18 @@ fn pair_error_message(error: &PairingError) -> String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyProvision {
+    Existing,
+    Created,
+}
+
 /// Generate a persistent 2048-bit RSA ADB identity (PKCS#8 PEM) at `path` if it
 /// does not already exist. adb_client reads this key for both the RSA AUTH
 /// handshake (legacy `:5555`) and the TLS client cert (Android-11), and its TLS
 /// upgrade path requires the file to be present on disk — so we create it up
 /// front rather than letting adb_client generate an ephemeral in-memory key.
-fn ensure_adb_key(path: &Path, allow_creation: bool) -> Result<(), String> {
+fn ensure_adb_key(path: &Path, allow_creation: bool) -> Result<KeyProvision, String> {
     ensure_adb_key_with(path, allow_creation, generate_identity_pem)
 }
 
@@ -1635,13 +2104,13 @@ fn ensure_adb_key_with(
     path: &Path,
     allow_creation: bool,
     generate: impl FnOnce() -> Result<Vec<u8>, String>,
-) -> Result<(), String> {
+) -> Result<KeyProvision, String> {
     static KEY_INITIALIZATION: Mutex<()> = Mutex::new(());
     let _initialization = lock_recovering(&KEY_INITIALIZATION);
     // Only a definite "not there" may create a key: a new key de-authorizes
     // every TV that trusted the old one, so a transient error must not.
     match path.try_exists() {
-        Ok(true) => return check_existing_key(path),
+        Ok(true) => return check_existing_key(path).map(|()| KeyProvision::Existing),
         Ok(false) => {}
         Err(e) => {
             return Err(format!(
@@ -1675,7 +2144,7 @@ fn ensure_adb_key_with(
         Ok(_) => {}
         // Another caller published one first; use it.
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return check_existing_key(path)
+            return check_existing_key(path).map(|()| KeyProvision::Existing);
         }
         Err(e) => return Err(format!("write ADB key: {}", e.error)),
     }
@@ -1684,7 +2153,7 @@ fn ensure_adb_key_with(
         let _ = dir.sync_all();
     }
     tracing::info!(path = %path.display(), "generated persistent ADB RSA key");
-    Ok(())
+    Ok(KeyProvision::Created)
 }
 
 /// Starts every error about a key file that exists but cannot be used, as
@@ -1755,6 +2224,15 @@ impl WirelessStatus {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upload_time_grows_with_the_file() {
+        use super::{push_deadline, PUSH_DEADLINE};
+        use std::time::Duration;
+        assert_eq!(push_deadline(0), PUSH_DEADLINE);
+        assert_eq!(push_deadline(2 << 30), Duration::from_secs(49 * 60 + 8));
+        assert!(push_deadline(10 << 30) > Duration::from_secs(3 * 60 * 60));
+    }
+
     #[test]
     fn authorization_observation_tracks_only_the_current_live_handshake() {
         use super::{AuthorizationObservation, Leases, WirelessAdb};
@@ -1878,7 +2356,7 @@ mod tests {
     #[test]
     fn a_dedicated_connection_the_tv_no_longer_allows_says_how_to_fix_it() {
         let message = super::dedicated_error(&RustADBError::KeyNotAllowed);
-        assert!(message.contains("no longer allows this computer"));
+        assert!(message.contains("no longer allows this app"));
         assert!(message.contains("Request approval"));
         assert!(message.contains("Always allow from this computer"));
         assert_eq!(
@@ -2183,7 +2661,10 @@ mod lifecycle_tests {
         let existing = temp.path().join("existing-key");
         let pem = std::fs::read(crate::connection_tests::fixture_key().path()).unwrap();
         std::fs::write(&existing, &pem).unwrap();
-        ensure_adb_key(&existing, false).unwrap();
+        assert_eq!(
+            ensure_adb_key(&existing, false).unwrap(),
+            KeyProvision::Existing
+        );
         assert_eq!(std::fs::read(existing).unwrap(), pem);
     }
 
@@ -2211,7 +2692,10 @@ mod lifecycle_tests {
         let key = temp.path().join("keys").join("adb_key");
         // The test key, so the suite does no slow debug-build RSA generation.
         let fixture = std::fs::read(crate::connection_tests::fixture_key().path()).unwrap();
-        ensure_adb_key_with(&key, true, || Ok(fixture.clone())).unwrap();
+        assert_eq!(
+            ensure_adb_key_with(&key, true, || Ok(fixture.clone())).unwrap(),
+            KeyProvision::Created
+        );
         assert_eq!(std::fs::read(&key).unwrap(), fixture);
         let names: Vec<_> = std::fs::read_dir(key.parent().unwrap())
             .unwrap()
@@ -2224,10 +2708,13 @@ mod lifecycle_tests {
             let mode = std::fs::metadata(&key).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0, "{mode:o}");
         }
-        ensure_adb_key_with(&key, true, || {
-            panic!("an existing key is never regenerated")
-        })
-        .unwrap();
+        assert_eq!(
+            ensure_adb_key_with(&key, true, || {
+                panic!("an existing key is never regenerated")
+            })
+            .unwrap(),
+            KeyProvision::Existing
+        );
         assert_eq!(std::fs::read(&key).unwrap(), fixture);
     }
 

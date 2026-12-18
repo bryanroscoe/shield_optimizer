@@ -72,6 +72,10 @@
   --warn-surface: color-mix(in srgb, var(--warn) 12%, transparent);
   --warn-surface-2: color-mix(in srgb, var(--warn) 18%, transparent);
   --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
+  --high-risk: #fb923c;
+  --high-risk-surface: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  --high-risk-surface-2: color-mix(in srgb, var(--high-risk) 20%, transparent);
+  --high-risk-border: color-mix(in srgb, var(--high-risk) 34%, transparent);
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
@@ -124,6 +128,10 @@
   --warn-surface: color-mix(in srgb, var(--warn) 12%, transparent);
   --warn-surface-2: color-mix(in srgb, var(--warn) 18%, transparent);
   --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
+  --high-risk: #c2410c;
+  --high-risk-surface: color-mix(in srgb, var(--high-risk) 12%, transparent);
+  --high-risk-surface-2: color-mix(in srgb, var(--high-risk) 18%, transparent);
+  --high-risk-border: color-mix(in srgb, var(--high-risk) 30%, transparent);
   --scrim: rgba(15, 20, 28, 0.35);
   --shadow-modal: 0 50px 100px -30px rgba(15, 20, 28, 0.28);
 }
@@ -209,7 +217,7 @@ button.primary {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-strong-hover);
 }
 /* There was no disabled rule at all, so a disabled button looked exactly like
@@ -385,6 +393,11 @@ textarea:focus-visible {
   color: var(--warn);
   background: var(--warn-surface-2);
   border-color: var(--warn-border);
+}
+.safety-tier--high-risk {
+  color: var(--high-risk);
+  background: var(--high-risk-surface-2);
+  border-color: var(--high-risk-border);
 }
 .safety-tier--protected {
   color: var(--danger-text);

@@ -4,7 +4,7 @@
   import { normalizeHardwareId } from "../lib/identity";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import type { FileEntry, FindResult, ImportedFile, PulledFile, UploadConflict } from "../lib/types";
+  import type { FileEntry, FindResult, ImportedFile, PulledFile, StorageVolume, UploadConflict } from "../lib/types";
   import {
     NO_MATCHES_MESSAGE,
     appFilesCatalog,
@@ -13,6 +13,7 @@
     canUploadToTv,
     fileConnectionMatches,
     parentDir,
+    storageRootOf,
     summarizeFind,
     unsearchedMessage,
     type AppFilesEntry,
@@ -20,7 +21,6 @@
   } from "../lib/appFiles";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import ExportActions from "../components/ExportActions.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import Toast from "../components/Toast.svelte";
 
   let { back }: { back: () => void } = $props();
@@ -37,6 +37,11 @@
   let loading = $state(true);
   let error = $state("");
   let entries = $state<FileEntry[]>([]);
+  // USB drives and SD cards the TV has mounted as portable storage.
+  let volumes = $state<StorageVolume[]>([]);
+  let volumeGeneration = 0;
+  const currentRoot = $derived(storageRootOf(path));
+  const loadedVolume = $derived(volumes.find((v) => v.path === storageRootOf(loadedPath)));
   let loadGeneration = 0;
   let watchedSerial = session.serial;
   let watchedGeneration = session.generation;
@@ -127,7 +132,33 @@
     }
   }
 
-  onMount(() => load(ROOT));
+  async function loadVolumes() {
+    const serial = session.serial;
+    const connection = { serial, generation: session.generation };
+    const generation = ++volumeGeneration;
+    if (!serial || !session.isConnected) {
+      volumes = [];
+      return;
+    }
+    try {
+      const rows = await api.listStorageVolumes(serial);
+      if (generation !== volumeGeneration || !current(connection)) return;
+      volumes = Array.isArray(rows) ? rows : [];
+    } catch {
+      // No drive list just means no drive picker; /sdcard still works.
+      if (generation === volumeGeneration && current(connection)) volumes = [];
+    }
+  }
+
+  function volumeLabel(v: StorageVolume): string {
+    const name = volumes.length > 1 ? `USB drive ${v.uuid}` : "USB drive";
+    return v.read_only ? `${name} (read-only)` : name;
+  }
+
+  onMount(() => {
+    void load(ROOT);
+    void loadVolumes();
+  });
 
   // A TV switch invalidates everything on this screen: the listing, the
   // breadcrumb and the pulled-this-session markers all belonged to the old TV.
@@ -156,7 +187,9 @@
     uploadStatus = "";
     uploaded = [];
     uploadProblems = [];
+    volumes = [];
     void load(ROOT);
+    void loadVolumes();
   });
 
   function releaseImport(batch: string | null) {
@@ -170,7 +203,7 @@
     if (uploading || busyName || deleting || !session.isConnected || !canUploadToTv(dir)) return;
     const expectedHardwareId = normalizeHardwareId(session.connectedDevice?.properties?.serial_number);
     if (!expectedHardwareId) {
-      showToast("The upload needs a verified TV hardware identity. Reconnect to the TV and try again.", "error");
+      showToast("Can't upload until this TV's hardware ID is verified. Reconnect to the TV and try again.", "error");
       return;
     }
     const target = { serial: session.serial, generation: session.generation, expectedHardwareId };
@@ -181,7 +214,7 @@
     try {
       const pick = await api.importPick("upload");
       if (pick.status === "canceled") {
-        if (current(target)) showToast("No files picked. Nothing was uploaded.", "info");
+        if (current(target)) showToast("No files selected. Nothing was uploaded.", "info");
         return;
       }
       batch = pick.batch;
@@ -431,7 +464,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Files</h3>
     <span style="width:44px"></span>
@@ -531,6 +563,31 @@
     {/if}
   </div>
 
+  {#if volumes.length > 0}
+    <div class="storage-picker" role="group" aria-label="Storage">
+      <button
+        class="storage-chip"
+        class:active={currentRoot === ROOT}
+        aria-pressed={currentRoot === ROOT}
+        disabled={uploading}
+        onclick={() => goTo(ROOT)}
+      >
+        <span class="msr" aria-hidden="true">tv</span>TV storage
+      </button>
+      {#each volumes as v (v.path)}
+        <button
+          class="storage-chip"
+          class:active={currentRoot === v.path}
+          aria-pressed={currentRoot === v.path}
+          disabled={uploading}
+          onclick={() => goTo(v.path)}
+        >
+          <span class="msr" aria-hidden="true">usb</span>{volumeLabel(v)}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <!-- Breadcrumb -->
   <div class="crumbs mono">
     <button class="crumb" class:active={segments.length === 0} onclick={() => goTo("/")}>
@@ -544,7 +601,7 @@
     {/each}
   </div>
 
-  {#if canUploadToTv(loadedPath) && !error}
+  {#if canUploadToTv(loadedPath) && !loadedVolume?.read_only && !error}
     <div class="upload-bar">
       <button
         class="ghost small"
@@ -563,7 +620,12 @@
     </div>
   {:else if error}
     <p class="error">{error}</p>
-    <button class="primary" onclick={() => load(path)}>Retry</button>
+    <button
+      class="primary"
+      onclick={() => {
+        void load(path);
+        void loadVolumes();
+      }}>Retry</button>
     <div class="spacer"></div>
   {:else}
     {#if entries.length === 0}
@@ -629,29 +691,32 @@
     <div class="callout accent">
       <span class="msr" aria-hidden="true">info</span>
       <span class="callout-text">
-        Copies from the TV go to ATV Optimizer's private storage on this phone,
-        not the phone's public Downloads.
+        Files copied from the TV go to ATV Optimizer's private storage on this phone,
+        not to Downloads.
       </span>
     </div>
     <HelpSheet title="About file transfers">
       <p>
-        Tap a file to copy it. Files transfer over your LAN, with no cloud round-trip. Copied this
-        session lists the copies made since you opened Files. Items under /sdcard can be deleted
-        from the TV with the bin icon.
+        Tap a file to copy it. Files move over your local network and never go through the cloud.
+        Copied this session lists the copies made since you opened Files. Items on the TV's storage
+        or a USB drive can be deleted with the trash icon.
       </p>
       <p>
-        To get a copy out of the app, use the save or share button on its row in Copied this
-        session. Save a copy opens Android's file picker, and the copy goes only
-        where you choose. Share opens Android's share sheet and lets the app you pick read a copy;
-        Android doesn't tell ATV Optimizer whether that app finished. Nothing leaves the phone
-        unless you choose one of them.
+        To get a copy out of the app, use Save a copy or Share on its row in Copied this session.
+        Save a copy opens Android's file picker, and the copy goes only where you choose. Share
+        lets the app you pick read a copy; Android doesn't tell ATV Optimizer whether that app
+        finished. Nothing leaves the phone unless you choose one of them.
       </p>
       <p>
-        Upload to this folder opens Android's file picker, for up to 32 files and 2 GiB at a time.
-        The files you pick are copied into this app, sent to the TV folder you're in under
-        /sdcard, and the app's copies are deleted afterwards. If a file with the same name is
-        already there, you're asked before it's replaced; a folder is never replaced. ATV
-        Optimizer doesn't keep access to the picked files.
+        Upload to this folder sends up to 32 files (64 GiB) at a time to the folder you're in, on
+        the TV's storage or a USB drive plugged into it. Picked files are copied into this app, sent to the TV, then deleted from the app, and
+        ATV Optimizer doesn't keep access to them. If a file with the same name is already there,
+        you're asked before it's replaced; a folder is never replaced.
+      </p>
+      <p>
+        Keep this screen open until a large upload finishes. A large video needs that much free
+        space on this phone while it's copied, and about twice its size free on the TV or drive
+        while the upload finishes. FAT32 drives can't hold files of 4 GB or more.
       </p>
     </HelpSheet>
 
@@ -823,6 +888,38 @@
     flex: none;
   }
 
+  .storage-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .storage-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .storage-chip .msr {
+    font-size: 18px;
+  }
+  .storage-chip.active {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+    font-weight: 600;
+  }
   .crumbs {
     display: flex;
     align-items: center;

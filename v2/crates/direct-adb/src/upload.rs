@@ -57,6 +57,7 @@ impl WirelessAdb {
         let operation = self.work().map_err(AdbError::Transport)?;
         let conn = self.conn.clone();
         let identity = self.identity.clone();
+        let lanes = self.lanes.clone();
         let serial = serial.to_owned();
         crate::bounded_shell::run_worker(operation, control, move |control| {
             let mut guard = lock_within(&conn, control.remaining()?).ok_or_else(|| {
@@ -76,6 +77,7 @@ impl WirelessAdb {
                     if is_fatal_transport_error(&error) {
                         *guard = None;
                         *lock_recovering(&identity) = None;
+                        lanes.clear();
                     }
                     return Err(AdbError::Transport(format!("Upload hardware identity query failed: {error}")));
                 }
@@ -104,7 +106,14 @@ impl WirelessAdb {
                     )
                 })?
                 .to_owned();
-        let deadline = tokio::time::Instant::now() + PUSH_DEADLINE;
+        // A new file is copied into place on the TV after the transfer, so it gets the
+        // size allowance twice.
+        let budgeted = if overwrite {
+            expected_size
+        } else {
+            expected_size.saturating_mul(2)
+        };
+        let deadline = tokio::time::Instant::now() + push_deadline(budgeted);
         // Capture the generation at admission, before waiting for the selected socket.
         // The same address can now refer to a different connection (and hardware).
         let (active, host, port, generation) = lock_recovering(&self.identity)
@@ -134,13 +143,22 @@ impl WirelessAdb {
         )?;
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         let local = local.to_owned();
         let target = target.to_owned();
         crate::bounded_shell::run_worker(operation, control, move |control| {
             let mut device = ADBTcpDevice::new_with_required_keys_and_control(
                 address, &key, &preferred, &control,
             )
-            .map_err(|error| AdbError::Transport(dedicated_error(&error)))?;
+            .map_err(|error| {
+                AdbError::Transport(crate::audit_dedicated_error(
+                    audit.as_ref(),
+                    crate::AuthOrigin::Transfer,
+                    &key,
+                    &expected,
+                    &error,
+                ))
+            })?;
             let probe = BoundedShellControl::new(control.remaining()?.min(Duration::from_secs(5)))?;
             device
                 .verify_hardware_binding_bounded(&expected, probe)

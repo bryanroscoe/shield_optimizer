@@ -4,6 +4,7 @@
   import HelpDetails from "$lib/components/HelpDetails.svelte";
   import { getShellBookmarks, setShellBookmarks, type ShellBookmark } from "$lib/prefs";
   import type { ShellRunResult } from "$lib/types";
+  import { SHELL_PRESETS as PRESETS, shellOutputLines, shellOutputText, shellStopNotice } from "../../../shared/shell";
   import { onDestroy, tick } from "svelte";
 
   let { serial, active = true, acknowledged = false, onacknowledge, onexecuted }: {
@@ -44,7 +45,7 @@
 
   async function copyOutput() {
     if (!result || result.blocked) return;
-    const text = [result.stdout, result.stderr].filter((p) => p.trim()).join("\n");
+    const text = shellOutputText(result);
     try {
       await navigator.clipboard.writeText(text);
       outputCopied = true;
@@ -60,27 +61,7 @@
   }
 
   /// Line counts for the output footer the board carries under the pane.
-  const outLines = $derived(
-    result && !result.blocked
-      ? (result.stdout.trim() ? result.stdout.trimEnd().split("\n").length : 0) +
-        (result.stderr.trim() ? result.stderr.trimEnd().split("\n").length : 0)
-      : 0,
-  );
-
-  const PRESETS: ShellBookmark[] = [
-    { label: "All packages", command: "pm list packages --user 0" },
-    { label: "All packages with paths", command: "pm list packages -f --user 0" },
-    { label: "System packages", command: "pm list packages -s --user 0" },
-    { label: "Enabled packages", command: "pm list packages -e --user 0" },
-    { label: "Disabled packages", command: "pm list packages -d --user 0" },
-    { label: "Third-party packages", command: "pm list packages -3 --user 0" },
-    { label: "Uninstall a package", command: "pm uninstall --user 0 PACKAGE_NAME" },
-    { label: "Current launcher", command: "cmd shortcut get-default-launcher" },
-    { label: "Device properties", command: "getprop | grep ro.product" },
-    { label: "Display state", command: "dumpsys display | grep -E 'mBaseDisplayInfo|modeId'" },
-    { label: "Running processes", command: "ps -A -o NAME,PID,RSS --sort=-RSS | head -20" },
-    { label: "Uptime", command: "uptime" },
-  ];
+  const outLines = $derived(result ? shellOutputLines(result) : 0);
 
   async function run() {
     const trimmed = command.trim();
@@ -183,19 +164,13 @@
   /// this rides on a wrapper that does.
   const runBlockedReason = $derived(
     !acknowledged
-      ? "Tick the acknowledgement above"
+      ? "Check the acknowledgment box above"
       : !command.trim()
         ? "Type a command first"
         : undefined,
   );
 
-  const runHint = $derived(
-    !acknowledged
-      ? "Run is disabled until you tick the box above."
-      : !command.trim()
-        ? "Run is disabled until you type a command."
-        : null,
-  );
+  const runHint = $derived(!acknowledged ? "Check the box above to enable Run." : null);
 
   // Ctrl/Cmd+Enter runs, so a multi-line command can still be submitted from
   // the keyboard without the Enter key being unusable for newlines.
@@ -234,7 +209,7 @@
           onchange={(e) => onacknowledge?.((e.currentTarget as HTMLInputElement).checked)}
         />
         I understand these risks and want to enable expert shell on this TV.
-        Remembered for this TV until you untick it.
+        Remembered for this TV until you uncheck it.
       </label>
       <HelpDetails label="Shell limits">
         <p>
@@ -242,8 +217,8 @@
           it.
         </p>
         <p>
-          Output is limited to 256 KiB per stream and each run to 30 seconds. Stopping local ADB
-          does not guarantee work on the TV has stopped.
+          Commands time out after 30 seconds, and output is capped at 256 KiB per stream.
+          Stopping a run here doesn't guarantee it stopped on the TV.
         </p>
       </HelpDetails>
     </div>
@@ -284,8 +259,8 @@
         {#if result.blocked}
           <p class="blocked">{result.blocked_reason}</p>
         {:else}
-          {#if result.termination !== "completed"}
-            <p class="blocked">{result.termination === "timeout" ? "Stopped after 30 seconds." : "Stopped at the output limit."} Partial output is shown below. The command may already have changed the device.</p>
+          {#if shellStopNotice(result)}
+            <p class="blocked">{shellStopNotice(result)}</p>
           {/if}
           <div class="shell-pane">
             {#if result.stdout.trim()}

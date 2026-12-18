@@ -7,8 +7,8 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    batch_command, instance_serial, pair_output_guid, parse_device_list, parse_mdns_services,
-    split_batch, AdbDriver, MdnsService, MDNS_SERVICE_CONNECT,
+    instance_serial, pair_output_guid, parse_device_list, parse_mdns_services, split_batch,
+    AdbDriver, MdnsService, MDNS_SERVICE_CONNECT,
 };
 use crate::engine::cast_name::serial_lookup_target;
 use crate::engine::telemetry_diag::{device_diag, lacks_details, Diag, DiagReason};
@@ -73,8 +73,9 @@ async fn list_transports(state: &AppState, named_only: Option<&str>) -> Result<T
         // For non-authorized devices we can't query properties — we still
         // surface them, an unauthorized one named by the TV at that address
         // when it says, else by the serial.
+        // Unauthorized and offline transports are states the device list
+        // already shows; they aren't reported.
         if e.status != DeviceStatus::Device {
-            report_no_details(state, &e.serial, Some(e.status), e.connection, None, None);
             let name = (e.status == DeviceStatus::Unauthorized)
                 .then(|| serial_lookup_target(&e.serial))
                 .flatten()
@@ -223,9 +224,10 @@ async fn unqueried_names(
     cast_names.names(&hosts).await
 }
 
-/// Report a listed device that told us nothing usable: unauthorized,
-/// offline, a `getprop` that failed, or blank make and model. Once per
-/// transport and state per session; the serial only keys that in memory.
+/// Report a connected device that told us nothing usable: a `getprop` that
+/// failed, or blank make and model. Unauthorized and offline transports are
+/// expected states, not reported. Once per transport and state per session;
+/// the serial only keys that in memory.
 fn report_no_details(
     state: &AppState,
     serial: &str,
@@ -234,7 +236,7 @@ fn report_no_details(
     props: Option<&DeviceProperties>,
     error: Option<&str>,
 ) {
-    if !state.telemetry.is_active() {
+    if status != Some(DeviceStatus::Device) || !state.telemetry.is_active() {
         return;
     }
     let device = device_diag(status, connection, props, error);
@@ -265,11 +267,7 @@ fn hardware_id(device: &Device) -> Option<&str> {
 
 /// Accepts only hardware identity evidence used by transport deduplication.
 pub fn verified_hardware_id(raw: &str) -> Option<&str> {
-    let id = raw.trim();
-    if id.is_empty() || id.eq_ignore_ascii_case("unknown") {
-        return None;
-    }
-    Some(id)
+    crate::engine::verified_hardware_id(raw)
 }
 
 /// Collapse rows that are the same physical device reached two ways.
@@ -370,13 +368,26 @@ fn resolve_profile(transports: &[Device], devices: Vec<Device>, serial: &str) ->
 pub async fn connect_device(
     state: State<'_, AppState>,
     address: String,
-) -> Result<ConnectResult, String> {
+) -> Result<AddressConnectResult, String> {
     let result = connect_device_impl(state.inner(), &address).await;
     match &result {
         Ok(r) => tracing::info!(%address, ok = r.ok, "connect finished"),
         Err(e) => tracing::info!(%address, ok = false, error = %e, "connect finished"),
     }
-    result
+    result.map(|result| AddressConnectResult {
+        result,
+        target: normalize_connect_address(&address).ok(),
+    })
+}
+
+/// `connect_device`'s answer plus the address it dialled, after harmless
+/// typos were tidied (`192.168.1.8.` is `192.168.1.8:5555`): the TV's row is
+/// listed under that, not under what was typed.
+#[derive(Serialize)]
+pub struct AddressConnectResult {
+    #[serde(flatten)]
+    pub result: ConnectResult,
+    pub target: Option<String>,
 }
 
 /// What Add by IP says when the built-in engine reached a TV that has not
@@ -509,17 +520,37 @@ pub async fn disconnect_device(
     state: State<'_, AppState>,
     serial: String,
 ) -> Result<ConnectResult, String> {
+    disconnect_device_impl(state.inner(), &serial).await
+}
+
+pub async fn disconnect_device_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<ConnectResult, String> {
     // A live remote-input session holds an open socket + forward to this
     // device — tear it down before dropping the connection.
-    state.drop_remote_session(&serial).await;
+    state.drop_remote_session(serial).await;
     let adb = state.adb_snapshot().await;
-    let out = match adb.raw(&["disconnect", &serial]).await {
+    // adb's answer when the TV already went away: what was asked for is true.
+    let already_gone = ConnectResult {
+        ok: true,
+        message: "Already disconnected.".to_string(),
+    };
+    let out = match adb.raw(&["disconnect", serial]).await {
         Ok(out) => out,
+        Err(e) if no_such_device(&e.to_string(), serial) => {
+            tracing::info!(%serial, ok = true, "disconnect finished: already gone");
+            return Ok(already_gone);
+        }
         Err(e) => {
             tracing::info!(%serial, ok = false, error = %e, "disconnect finished");
             return Err(format!("adb disconnect: {e}"));
         }
     };
+    if no_such_device(&out.combined(), serial) {
+        tracing::info!(%serial, ok = true, "disconnect finished: already gone");
+        return Ok(already_gone);
+    }
     tracing::info!(%serial, ok = out.success(), "disconnect finished");
     Ok(ConnectResult {
         ok: out.success(),
@@ -528,6 +559,17 @@ pub async fn disconnect_device(
         } else {
             out.stdout
         },
+    })
+}
+
+/// adb's "no such device '<serial>'" about exactly this serial. adb rewrites
+/// a serial it doesn't read as an address (a USB `ABC123` becomes
+/// `ABC123:5555`), so a quote naming anything else is a real failure.
+fn no_such_device(text: &str, serial: &str) -> bool {
+    text.lines().any(|line| {
+        line.split_once("no such device '")
+            .and_then(|(_, rest)| rest.rsplit_once('\''))
+            .is_some_and(|(quoted, _)| quoted == serial)
     })
 }
 
@@ -656,7 +698,7 @@ pub async fn forget_device_impl(state: &AppState, serial: &str) -> Result<Forget
 }
 
 pub const READVERTISE_MESSAGE: &str = "Disconnected, but the device is still advertising \
-    Wireless debugging, so adb will reconnect it by itself within a few seconds. To keep it off \
+    Wireless debugging, so ADB will reconnect it by itself within a few seconds. To keep it off \
     this list, turn off Wireless debugging on the device, or remove this computer under Wireless \
     debugging \u{2192} Paired devices there.";
 
@@ -763,7 +805,7 @@ pub async fn reprompt_device_impl(
         return Ok(RepromptResult {
             ok: true,
             status: "none".into(),
-            message: "Reconnecting. adb re-attaches it within a few seconds and the TV asks \
+            message: "Reconnecting. ADB reconnects it within a few seconds and the device asks \
                       again then."
                 .into(),
         });
@@ -1339,11 +1381,26 @@ pub fn validate_pairing_pin(pin: &str) -> Result<(), String> {
 }
 
 fn normalize_pairing_address(address: &str) -> Result<String, String> {
-    if !address.trim().contains(':') {
+    let address = address.trim();
+    if is_mac_address(address) {
+        return Err(MAC_ADDRESS_HINT.to_string());
+    }
+    let bracketed_port = address.ends_with(']') && !address.starts_with('[');
+    // An IPv6 address carries colons without a port: only `]:port` has one.
+    let has_port = if address.starts_with('[') || address.matches(':').count() > 1 {
+        address.contains("]:")
+    } else {
+        address.contains(':')
+    };
+    if !has_port && !bracketed_port {
         return Err("pairing address must include the port shown on the TV".to_string());
     }
     normalize_connect_address(address)
 }
+
+const MAC_ADDRESS_HINT: &str =
+    "That's the TV's MAC (hardware) address. Enter its IP address, shown in the TV's Network \
+     settings.";
 
 /// Validate and normalize an endpoint for `adb connect` / `adb pair`.
 ///
@@ -1352,7 +1409,9 @@ fn normalize_pairing_address(address: &str) -> Result<String, String> {
 ///   right for legacy network debugging and wrong for Android 11+. Discovery
 ///   supplies the real port, so this default is a last resort for hand-typed
 ///   input rather than something the app relies on.
-/// - `[IPv6]:port` — bracketed, as adb and every URL parser expect.
+/// - `[IPv6]:port` — bracketed, as adb and every URL parser expect. A bare
+///   or bracketed IPv6 address without a port defaults to 5555 too. A zone
+///   (`%17`) is accepted only on a link-local fe80:: address.
 /// - `adb-XXXX-YYYY._adb-tls-connect._tcp[:port]` — an mDNS service name.
 ///   The daemon resolves these itself; rejecting them would stop a user
 ///   pasting what discovery has just shown them (GitHub #88).
@@ -1363,6 +1422,23 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
     if address.is_empty() {
         return Err("address is empty".to_string());
     }
+    if is_mac_address(address) {
+        return Err(MAC_ADDRESS_HINT.to_string());
+    }
+    // `192.168.1.8[5555]`: the port typed in brackets instead of after a colon.
+    let bracket_port;
+    let address = match address.strip_suffix(']').and_then(|a| a.rsplit_once('[')) {
+        Some((host, port))
+            if !host.is_empty()
+                && !host.starts_with('[')
+                && !port.is_empty()
+                && port.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            bracket_port = format!("{host}:{port}");
+            bracket_port.as_str()
+        }
+        _ => address,
+    };
 
     // A bracketed IPv6 literal carries colons of its own, so the port is what
     // follows the closing bracket, not the first colon.
@@ -1375,13 +1451,23 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
             },
             None => return Err(format!("unterminated IPv6 address: {address}")),
         }
+    } else if is_bare_ipv6(address) {
+        // A bare IPv6 literal: every colon is its own, so there is no port to
+        // split off. A port needs brackets: `[fd00::1]:5555`.
+        (format!("[{address}]"), "5555")
     } else {
         match address.rsplit_once(':') {
             Some((h, p)) => (h.to_string(), p),
             None => (address.to_string(), "5555"),
         }
     };
+    let host = drop_needless_ipv6_zone(host);
 
+    // The phone sends `host:port`, so a MAC typed as the host arrives here.
+    if is_mac_address(&host) {
+        return Err(MAC_ADDRESS_HINT.to_string());
+    }
+    let host = tidy_ipv4_typos(host);
     if host.is_empty() {
         return Err("address is missing a host".to_string());
     }
@@ -1397,6 +1483,74 @@ pub fn normalize_connect_address(address: &str) -> Result<String, String> {
         Ok(_) => Ok(format!("{host}:{port}")),
         Err(_) => Err(format!("invalid port: {port}")),
     }
+}
+
+/// `host:port` for [`normalize_connect_address`]. A bare IPv6 host is
+/// bracketed, zone and all: `fd00::1` and 5555 joined plainly would read as
+/// the address `fd00::1:5555`.
+pub fn join_host_port(host: &str, port: u16) -> String {
+    let host = host.trim();
+    if is_bare_ipv6(host) {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// An unbracketed IPv6 literal, with or without a zone (`fe80::1%17`).
+fn is_bare_ipv6(text: &str) -> bool {
+    crate::adb::split_ipv6_zone(text).is_some()
+}
+
+/// A zone (`%17`, `%en0`) names the interface, which only a link-local
+/// fe80:: address needs; on any other address Windows refuses the connect
+/// (os error 10049). Earlier builds saved such zones, so drop it quietly
+/// rather than refuse a saved TV.
+fn drop_needless_ipv6_zone(host: String) -> String {
+    let Some(inner) = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    else {
+        return host;
+    };
+    match crate::adb::split_ipv6_zone(inner) {
+        Some((ip, Some(_))) if !crate::adb::is_ipv6_link_local(&ip) => {
+            tracing::debug!(%ip, "dropped the zone from an IPv6 address that is not link-local");
+            format!("[{ip}]")
+        }
+        _ => host,
+    }
+}
+
+/// Six two-character groups joined by `:` or `-`: a MAC address, often typed
+/// where the IP belongs. The letter O counts as a zero, a common mix-up.
+fn is_mac_address(text: &str) -> bool {
+    let groups: Vec<&str> = text.split([':', '-']).collect();
+    groups.len() == 6
+        && (text.contains(':') != text.contains('-'))
+        && groups.iter().all(|g| {
+            g.len() == 2
+                && g.chars()
+                    .all(|c| c.is_ascii_hexdigit() || c == 'o' || c == 'O')
+        })
+}
+
+/// Harmless IPv4 typos: trailing dots (`192.168.1.8.`) and a doubled dot
+/// (`192..168.1.8`), the latter only when exactly four valid octets remain.
+/// Anything else is left for the checks below to reject.
+fn tidy_ipv4_typos(host: String) -> String {
+    let trimmed = host.trim_end_matches('.');
+    if !trimmed.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return trimmed.to_string();
+    }
+    if trimmed.contains("..") {
+        let octets: Vec<&str> = trimmed.split('.').filter(|o| !o.is_empty()).collect();
+        if octets.len() == 4 && octets.iter().all(|o| o.parse::<u8>().is_ok()) {
+            return octets.join(".");
+        }
+        return host;
+    }
+    trimmed.to_string()
 }
 
 fn is_ipv4(host: &str) -> bool {
@@ -1434,13 +1588,22 @@ fn is_mdns_instance(host: &str) -> bool {
 /// later index — so a device would silently report its model as its Android
 /// version. Sections cannot drift, and a read that produces nothing degrades
 /// to an empty value instead of corrupting its neighbours.
-async fn harvest_properties(adb: &dyn AdbDriver, serial: &str) -> Result<DeviceProperties, String> {
-    let cmd = property_batch_command();
-
-    let out = adb
-        .shell(serial, &cmd)
-        .await
-        .map_err(|e| format!("device profile: {e}"))?;
+pub(crate) async fn harvest_properties(
+    adb: &dyn AdbDriver,
+    serial: &str,
+) -> Result<DeviceProperties, String> {
+    // The last read is `pm has-feature`, which exits 1 to say "no": an answer,
+    // not a failure. `shell_batch` ends each call in `true`, so a TV that
+    // answered every question isn't refused by the driver's nonzero-exit check.
+    let mut read = crate::adb::shell_batch(adb, serial, &PROPERTY_READS).await;
+    // adb's "error: closed": the transport dropped the call, usually as the
+    // TV wakes or the adb server reconnects. Ask once more before the row is
+    // left without details.
+    if matches!(&read, Err(e) if transport_closed(&e.to_string())) {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        read = crate::adb::shell_batch(adb, serial, &PROPERTY_READS).await;
+    }
+    let out = read.map_err(|e| format!("device profile: {e}"))?;
     // Sections that did not print degrade to empty values on their own, so
     // the only real failure is a shell that produced nothing at all.
     if out.stdout.trim().is_empty() {
@@ -1456,6 +1619,12 @@ async fn harvest_properties(adb: &dyn AdbDriver, serial: &str) -> Result<DeviceP
     )))
 }
 
+/// adb's report that the server or device dropped the connection mid-call.
+fn transport_closed(error: &str) -> bool {
+    error.lines().any(|line| line.trim() == "error: closed")
+        || error.trim_end().ends_with("error: closed")
+}
+
 /// This device's type from one property read, without profiling every
 /// connected device the way `device_profile_impl` does.
 pub(crate) async fn device_type_for(
@@ -1467,18 +1636,8 @@ pub(crate) async fn device_type_for(
         .map(|props| detect_device_type(&props))
 }
 
-/// A batch reports only its LAST command's exit code, and the last read is
-/// `pm has-feature`, which exits 1 to say "no" — an answer, not a failure. The
-/// desktop driver turns any nonzero exit into an error before stdout is
-/// looked at, so without it a phone that answered every question would be
-/// refused. The trailing `true` makes the batch's status say only that the
-/// shell ran.
-fn property_batch_command() -> String {
-    format!("{}; true", batch_command(&PROPERTY_READS))
-}
-
 /// The property reads, in the order `properties_from_sections` consumes them.
-pub(crate) const PROPERTY_READS: [&str; 13] = [
+pub(crate) const PROPERTY_READS: [&str; 14] = [
     "settings get global device_name",
     "getprop ro.product.brand",
     "getprop ro.product.model",
@@ -1496,6 +1655,10 @@ pub(crate) const PROPERTY_READS: [&str; 13] = [
     // shell) is no answer at all.
     "pm has-feature android.software.leanback",
     "getprop ro.product.name",
+    // Fire OS publishes its own version here (e.g. "Fire OS 8.1.8.5 (...)"),
+    // whereas ro.build.version.release only carries the underlying Android API
+    // release ("11"). Empty on standard Android TV builds.
+    "getprop ro.build.version.name",
 ];
 
 /// Pure: map batched sections onto `DeviceProperties`. Split out so the
@@ -1534,6 +1697,7 @@ fn properties_from_sections(sections: &[String]) -> DeviceProperties {
         serial_number: get(10),
         leanback: parse_bool_answer(&get(11)),
         product: get(12),
+        build_version_name: get(13),
     }
 }
 
@@ -1562,7 +1726,7 @@ fn quote_device_name(name: &str) -> Result<String, String> {
     }
     if name.len() > MAX_DEVICE_NAME_LEN {
         return Err(format!(
-            "Device name too long ({} > {MAX_DEVICE_NAME_LEN} chars).",
+            "Device name is too long ({} characters; maximum is {MAX_DEVICE_NAME_LEN}).",
             name.len()
         ));
     }
@@ -1589,7 +1753,13 @@ pub async fn rename_device(
 
     let quoted = match quote_device_name(&name) {
         Ok(q) => q,
-        Err(message) => return Ok(ActionResult { ok: false, message }),
+        Err(message) => {
+            return Ok(ActionResult {
+                ok: false,
+                message,
+                partial: false,
+            })
+        }
     };
 
     let adb = state.adb_snapshot().await;
@@ -1604,6 +1774,7 @@ pub async fn rename_device(
         return Ok(ActionResult {
             ok: false,
             message: out.combined().trim().to_string(),
+            partial: false,
         });
     }
 
@@ -1621,11 +1792,13 @@ pub async fn rename_device(
                 "Renamed to \"{current}\". Cast / Google Home may take a while (or a reboot) \
                  to show the new name."
             ),
+            partial: false,
         })
     } else {
         Ok(ActionResult {
             ok: false,
             message: format!("Device still reports device_name = {current:?} after the write."),
+            partial: false,
         })
     }
 }
@@ -1976,6 +2149,8 @@ mod tests {
         // `value11` is neither `true` nor `false`, so the leanback answer is
         // absent rather than negative — the field is still fed by section 11.
         assert_eq!(props.leanback, None);
+        assert_eq!(props.product, "value12");
+        assert_eq!(props.build_version_name, "value13");
         let yes = vec!["true".to_string(); PROPERTY_READS.len()];
         assert_eq!(properties_from_sections(&yes).leanback, Some(true));
     }
@@ -1986,9 +2161,11 @@ mod tests {
         // Stand-ins that behave like the real reads: `pm has-feature` prints
         // `false` and exits 1. The real driver rejects any nonzero status, so
         // the batch as a whole must not carry that 1.
+        let calls = crate::adb::batch_commands(&PROPERTY_READS);
+        assert_eq!(calls.len(), 1, "the profile stays one round trip");
         let script = format!(
             "settings() {{ echo x; }}; getprop() {{ echo x; }}; pm() {{ echo false; return 1; }}; {}",
-            property_batch_command()
+            calls[0]
         );
         let out = std::process::Command::new("sh")
             .arg("-c")
@@ -2032,6 +2209,36 @@ mod tests {
         assert_eq!(props.brand, "google");
         assert_eq!(props.model, "Pixel 8");
         assert_eq!(props.serial_number, "58040DLCH005YV");
+    }
+
+    #[tokio::test]
+    async fn a_closed_transport_is_asked_once_more() {
+        let props = batched_props(&["", "NVIDIA", "SHIELD Android TV"]);
+        let mock = MockAdb::default().on_shell_results(
+            "settings get global device_name",
+            &[Err("error: closed"), Ok(props.as_str())],
+        );
+        let log = mock.shell_log();
+        let read = harvest_properties(&mock, "192.168.1.5:5555").await.unwrap();
+        assert_eq!(read.model, "SHIELD Android TV");
+        assert_eq!(log.lock().unwrap().len(), 2);
+
+        // Closed twice: the error stands (the row stays, without details).
+        let mock =
+            MockAdb::default().on_shell_err("settings get global device_name", "error: closed");
+        let log = mock.shell_log();
+        let err = harvest_properties(&mock, "192.168.1.5:5555")
+            .await
+            .unwrap_err();
+        assert!(err.contains("error: closed"), "{err}");
+        assert_eq!(log.lock().unwrap().len(), 2);
+
+        // Any other failure is not retried.
+        let mock = MockAdb::default()
+            .on_shell_err("settings get global device_name", "error: device offline");
+        let log = mock.shell_log();
+        assert!(harvest_properties(&mock, "192.168.1.5:5555").await.is_err());
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -2579,6 +2786,114 @@ mod tests {
     }
 
     #[test]
+    fn add_by_ip_accepts_ipv6_with_or_without_brackets_and_port() {
+        for (typed, expected) in [
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:41541",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:41541",
+            ),
+            ("2001:db8::7", "[2001:db8::7]:5555"),
+            (" [2001:db8::7]:5555 ", "[2001:db8::7]:5555"),
+            (
+                "fe80::1309:97cb:80f6:19b7%17",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            (
+                "[fe80::1309:97cb:80f6:19b7%17]",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            (
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+                "[fe80::1309:97cb:80f6:19b7%17]:5555",
+            ),
+            ("fe80::1", "[fe80::1]:5555"),
+        ] {
+            assert_eq!(
+                normalize_connect_address(typed).as_deref(),
+                Ok(expected),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_zone_on_an_address_that_is_not_link_local_is_dropped() {
+        // 2.6.0 could save a zoned ULA address; its redial must still work.
+        for (typed, expected) in [
+            (
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710%17]:5555",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            (
+                "fdbc:b438:15c8:4921:5d54:fed3:357c:710%19",
+                "[fdbc:b438:15c8:4921:5d54:fed3:357c:710]:5555",
+            ),
+            ("[2001:db8::7%en0]", "[2001:db8::7]:5555"),
+            ("[fe80::1%en0]:41541", "[fe80::1%en0]:41541"),
+        ] {
+            assert_eq!(
+                normalize_connect_address(typed).as_deref(),
+                Ok(expected),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_and_port_join_into_the_address_that_was_meant() {
+        for (host, expected) in [
+            ("fd00::1", "[fd00::1]:5555"),
+            (" fe80::1%17 ", "[fe80::1%17]:5555"),
+            ("[fd00::1]", "[fd00::1]:5555"),
+            ("192.168.1.8", "192.168.1.8:5555"),
+        ] {
+            let joined = join_host_port(host, 5555);
+            assert_eq!(joined, expected, "{host}");
+            assert_eq!(
+                normalize_connect_address(&joined).as_deref(),
+                Ok(expected),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_zone_must_be_an_interface_name_or_number() {
+        for typed in [
+            "[fe80::1%]:5555",
+            "fe80::1%17:5555",
+            "[fe80::1%17:5555]:5555",
+            "[fe80::1%e n0]:5555",
+            "fe80::1%/x",
+        ] {
+            assert!(normalize_connect_address(typed).is_err(), "{typed}");
+        }
+        assert!(!crate::adb::is_network_endpoint("[fe80::1%17:5555]:5555"));
+        assert!(crate::adb::is_network_endpoint("[fe80::1%en0.5_a-b]:5555"));
+        assert!(normalize_connect_address("fdbc::zz").is_err());
+        assert!(normalize_connect_address("[fdbc::1]:0").is_err());
+    }
+
+    #[test]
+    fn pairing_an_ipv6_address_still_needs_the_port_from_the_tv() {
+        for typed in ["fd00::1", "[fd00::1]", "fe80::1%17"] {
+            assert!(normalize_pairing_address(typed).is_err(), "{typed}");
+        }
+        assert_eq!(
+            normalize_pairing_address("[fd00::1]:37000").as_deref(),
+            Ok("[fd00::1]:37000")
+        );
+    }
+
+    #[test]
     fn normalize_accepts_a_scoped_ipv6_endpoint_from_discovery() {
         // #128: mDNS can report a link-local host with its scope, and
         // endpoint() brackets it as-is. Rejecting it here would make the
@@ -2985,6 +3300,108 @@ mod tests {
         assert!(normalize_connect_address("192.168.1").is_err());
         assert!(normalize_connect_address("192.168.1.1.1").is_err());
         assert!(normalize_connect_address("999.999.999.999").is_err());
+    }
+
+    #[test]
+    fn a_mac_address_gets_its_own_hint() {
+        for mac in [
+            "a4:5e:60:c1:22:9b",
+            "A4-5E-60-C1-22-9B",
+            "00:O4:4b:aa:bb:cc",
+            " 00:04:4B:AA:BB:CC ",
+        ] {
+            let err = normalize_connect_address(mac).unwrap_err();
+            assert!(err.contains("MAC (hardware) address"), "{mac}: {err}");
+        }
+        // The phone app sends the host with its port.
+        for with_port in ["a4:5e:60:c1:22:9b:5555", "A4-5E-60-C1-22-9B:41541"] {
+            let err = normalize_connect_address(with_port).unwrap_err();
+            assert!(err.contains("MAC (hardware) address"), "{with_port}: {err}");
+        }
+        // Pairing checks for a MAC before asking for a port.
+        let err = normalize_pairing_address("A4-5E-60-C1-22-9B").unwrap_err();
+        assert!(err.contains("MAC (hardware) address"), "{err}");
+        assert_eq!(
+            normalize_pairing_address("192.168.1.8[37199]").unwrap(),
+            "192.168.1.8:37199"
+        );
+        // Not MACs: wrong group count, mixed separators, non-hex letters.
+        for other in ["a4:5e:60:c1:22", "a4:5e-60:c1:22:9b", "zz:5e:60:c1:22:9b"] {
+            let err = normalize_connect_address(other).unwrap_err();
+            assert!(!err.contains("MAC"), "{other}: {err}");
+        }
+    }
+
+    #[test]
+    fn harmless_typos_are_tidied() {
+        for (typed, wanted) in [
+            ("192.168.1.8.", "192.168.1.8:5555"),
+            ("192.168.1.8..", "192.168.1.8:5555"),
+            ("192.168.1.8.:5556", "192.168.1.8:5556"),
+            ("192..168.1.8", "192.168.1.8:5555"),
+            ("192.168..1.8:5556", "192.168.1.8:5556"),
+            ("192.168.1.8[5555]", "192.168.1.8:5555"),
+            ("192.168.1.8[41541]", "192.168.1.8:41541"),
+            ("[fe80::1]:41541", "[fe80::1]:41541"),
+        ] {
+            assert_eq!(normalize_connect_address(typed).unwrap(), wanted, "{typed}");
+        }
+    }
+
+    #[test]
+    fn typos_that_change_the_address_are_still_rejected() {
+        for bad in [
+            // Collapsing would leave three or five octets.
+            "192..168.1",
+            "192.168..1.8.9",
+            "192..168.1.300",
+            ".",
+            "192.168.1.8[]",
+            "192.168.1.8[port]",
+            "192.168.1.8[0]",
+            "[5555]",
+            "192.168.1.8[5555",
+        ] {
+            assert!(
+                normalize_connect_address(bad).is_err(),
+                "{bad} should be rejected"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn disconnecting_a_tv_that_is_already_gone_succeeds() {
+        for mock in [
+            MockAdb::default()
+                .on_raw_err("disconnect", "error: no such device '192.168.42.9:5555'"),
+            MockAdb::default().on_raw("disconnect", "error: no such device '192.168.42.9:5555'"),
+        ] {
+            let state = state_with(mock);
+            let r = disconnect_device_impl(&state, "192.168.42.9:5555")
+                .await
+                .unwrap();
+            assert!(r.ok);
+            assert_eq!(r.message, "Already disconnected.");
+        }
+        let state = state_with(MockAdb::default().on_raw_err("disconnect", "error: closed"));
+        assert!(disconnect_device_impl(&state, "192.168.42.9:5555")
+            .await
+            .is_err());
+
+        // A USB serial: adb quotes its own rewrite, so this is not "gone".
+        let state = state_with(
+            MockAdb::default().on_raw_err("disconnect", "error: no such device 'ABC123:5555'"),
+        );
+        let err = disconnect_device_impl(&state, "ABC123")
+            .await
+            .err()
+            .expect("a real failure, not already gone");
+        assert!(err.contains("no such device"), "{err}");
+        let state = state_with(
+            MockAdb::default().on_raw("disconnect", "error: no such device 'ABC123:5555'"),
+        );
+        let r = disconnect_device_impl(&state, "ABC123").await.unwrap();
+        assert_ne!(r.message, "Already disconnected.");
     }
 
     #[test]

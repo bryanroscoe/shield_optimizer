@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ATV Optimizer",
-  "version": "2.5.0",
+  "version": "2.6.1",
   "identifier": "com.atvoptimizer.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -16,7 +16,8 @@
         "width": 1100,
         "height": 760,
         "minWidth": 720,
-        "minHeight": 480
+        "minHeight": 480,
+        "center": true
       }
     ],
     "security": {
@@ -57,7 +58,7 @@
     },
     "windows": {
       "wix": {
-        "version": "2.5.999",
+        "version": "2.6.1999",
         "upgradeCode": "b9668541-670d-52c8-bca7-a006d95aa610"
       },
       "nsis": {

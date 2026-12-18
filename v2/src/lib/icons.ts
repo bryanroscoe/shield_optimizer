@@ -45,6 +45,7 @@ export const ICONS = [
 
   // Device and hardware
   "tv",
+  "usb",
   "cast",
   "cast_connected",
   "tv_off",
@@ -82,6 +83,7 @@ export const ICONS = [
   "play_circle",
   "settings_remote",
   "settings",
+  "science",
 
   // Remote control
   "keyboard_arrow_up",
@@ -90,16 +92,19 @@ export const ICONS = [
   "keyboard_arrow_right",
   "play_pause",
   "play_arrow",
+  "pause",
   "fast_forward",
   "fast_rewind",
   "keyboard_command_key",
 
   // Actions
+  "bookmark",
   "save",
   "delete",
   "content_copy",
   "content_paste",
   "swap_horiz",
+  "compare_arrows",
   "restore",
   "local_cafe",
 ] as const;

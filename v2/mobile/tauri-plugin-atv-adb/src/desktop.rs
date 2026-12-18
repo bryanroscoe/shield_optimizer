@@ -16,8 +16,35 @@ pub fn init<R: Runtime, C: serde::de::DeserializeOwned>(
 pub struct Adb<R: Runtime>(std::marker::PhantomData<fn() -> R>);
 
 impl<R: Runtime> Adb<R> {
+    pub fn remote_volume_keys(&self, _enabled: bool, _owner: String) -> Result<()> {
+        Ok(())
+    }
+
+    /// Test Lab devices are Android phones; a host build is never one.
+    pub fn is_test_lab(&self) -> bool {
+        false
+    }
+
+    /// Host builds are not Android TVs.
+    pub fn runtime_form_factor(&self) -> RuntimeFormFactor {
+        RuntimeFormFactor::default()
+    }
+
+    /// A host build has no phone network to describe.
+    pub fn phone_network(&self) -> Result<PhoneNetwork> {
+        Ok(PhoneNetwork::unknown())
+    }
+
     pub fn discover(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         Ok(Vec::new())
+    }
+
+    pub fn discover_remote(&self, _timeout_ms: u64) -> Result<Vec<DiscoveredRemoteTv>> {
+        Ok(Vec::new())
+    }
+
+    pub fn take_launch_target(&self) -> Result<Option<LaunchTarget>> {
+        Ok(None)
     }
 
     /// Saving to a document needs Android's picker; host builds have none.

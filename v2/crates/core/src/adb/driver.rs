@@ -56,6 +56,11 @@ pub enum AdbError {
     Timeout { seconds: u64 },
     #[error("adb process failed (exit code {code:?}): {stderr}")]
     NonZeroExit { code: Option<i32>, stderr: String },
+    #[error(
+        "adb was stopped by signal {signal} before it finished. On a Mac, macOS may have \
+         blocked it: switch to Settings › ADB › ADB engine › Built-in."
+    )]
+    KilledBySignal { signal: i32 },
     #[error("device {serial} is in state '{state}', not 'device'")]
     DeviceNotReady { serial: String, state: String },
     #[error("transport error: {0}")]
@@ -123,7 +128,16 @@ impl AdbOutput {
     /// this instead of checking `stdout` alone or trusting the exit code.
     pub fn shell_reported_failure(&self) -> bool {
         let combined = self.combined();
-        combined.contains("Failure") || combined.contains("Error") || combined.contains("Exception")
+        if combined.contains("Failure")
+            || combined.contains("Error")
+            || combined.contains("Exception")
+            || combined.contains("Security exception")
+        {
+            return true;
+        }
+        let lower = combined.to_ascii_lowercase();
+        lower.contains("cannot disable a protected package")
+            || lower.contains("cannot enable a protected package")
     }
 }
 
@@ -274,6 +288,10 @@ pub trait AdbDriver: Send + Sync {
     async fn scan_connection_progress(&self) -> ScanConnectionProgress {
         ScanConnectionProgress::default()
     }
+
+    /// Drop the record of a scan attempt at `address` that finished with an
+    /// error. A pending attempt, a request and any connection are untouched.
+    async fn forget_failed_scan_connect(&self, _address: &str) {}
 
     /// Ask the TV at `address` to allow this computer, which shows its "Allow
     /// debugging?" prompt. Only this offers the public key; every other

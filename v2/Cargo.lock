@@ -378,6 +378,8 @@ dependencies = [
  "atv-optimizer-core",
  "rsa",
  "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tracing",
@@ -385,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "atv-optimizer"
-version = "2.5.0"
+version = "2.6.1"
 dependencies = [
  "async-trait",
  "atv-direct-adb",
@@ -410,6 +412,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tauri-plugin-window-state",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -422,18 +425,22 @@ dependencies = [
 
 [[package]]
 name = "atv-optimizer-core"
-version = "2.5.0"
+version = "2.6.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",
+ "flate2",
+ "if-addrs",
  "pretty_assertions",
  "quick-xml",
  "regex",
  "reqwest 0.12.28",
+ "rsa",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tempfile",
  "thiserror 1.0.69",
@@ -444,14 +451,16 @@ dependencies = [
 
 [[package]]
 name = "atv-optimizer-mobile"
-version = "0.1.5"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "atv-direct-adb",
  "atv-optimizer-core",
+ "atv-remote2",
  "base64 0.22.1",
  "chrono",
  "dirs 5.0.1",
+ "glob",
  "rsa",
  "serde",
  "serde_json",
@@ -467,6 +476,26 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "atv-remote2"
+version = "0.1.0"
+dependencies = [
+ "atv-remote2",
+ "hex",
+ "quick-protobuf",
+ "rcgen",
+ "rsa",
+ "rustls",
+ "rustls-pki-types",
+ "sha2",
+ "socket2",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "x509-parser",
 ]
 
 [[package]]
@@ -4056,6 +4085,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.6.4",
+ "sha2",
  "signature",
  "spki",
  "subtle",
@@ -5129,6 +5159,21 @@ dependencies = [
  "url",
  "windows-sys 0.60.2",
  "zip 4.6.1",
+]
+
+[[package]]
+name = "tauri-plugin-window-state"
+version = "2.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73736611e14142408d15353e21e3cca2f12a3cfb523ad0ce85999b6d2ef1a704"
+dependencies = [
+ "bitflags 2.11.1",
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

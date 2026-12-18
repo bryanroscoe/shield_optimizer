@@ -16,6 +16,8 @@ try {
   await server.listen();
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, colorScheme: 'dark', ...(evidence ? { recordVideo: { dir: `${evidence}/raw` } } : {}) });
+  // These count connect calls; the demo's saved devices would add launch dials.
+  await context.addInitScript(() => localStorage.setItem('shieldopt.demo.noSavedDevices', '1'));
   await context.addInitScript(() => {
     let bridge;
     Object.assign(window, { calls: [], progress: { pending: [], failed: [] }, ready: false, secondReady: false, offlineRoute: false, offlineKinds: false, available: true, holdStatus: false, activeReads: 0, peakReads: 0 });
@@ -124,7 +126,7 @@ try {
   await request.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
-  await dialog.getByText('tick Always allow from this computer', { exact: false }).waitFor();
+  await dialog.getByText('check Always allow from this computer', { exact: false }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.requested), ['[fd00:1234:5678:9012:abcd:ef01:2345:6789%14]:5555']);
   await dialog.locator('summary', { hasText: 'Not seeing the prompt?' }).click();
   assert.match(await dialog.innerText(), /Allow debugging\?/);

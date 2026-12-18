@@ -231,9 +231,9 @@ test("snapshot preview: recorded absent apps remain unchanged, without guessing 
   assert.deepEqual(unchanged.map(r => r.item), ["com.new", "com.missing", "com.disabled"]);
   for (const row of unchanged) {
     assert.equal(row.now, "—");
-    assert.match(row.result, /unchanged because saved-TV hardware identity is unverified/);
+    assert.match(row.result, /^Skipped: recorded absent, and this TV's hardware ID isn't verified against the snapshot$/);
   }
-  assert.match(snap.previewSummary(plan({ packages_absent_skipped: ["com.new"] })), /1 recorded absent; unchanged/);
+  assert.match(snap.previewSummary(plan({ packages_absent_skipped: ["com.new"] })), /1 recorded absent \(skipped\)/);
 });
 
 test("Health: review apps suggest Disable for every install source", () => {
@@ -263,7 +263,7 @@ test("Optimize never pre-selects a review row, whatever its install source", () 
 test("snapshot preview summary matches desktop's wording", () => {
   assert.equal(
     snap.previewSummary(plan({ packages_to_disable: ["a"], settings_to_write: { k: "v" }, launcher_to_set: "h" })),
-    "1 to disable · 0 already disabled · 0 not on device · 1 setting to write · 0 to reset · Home app",
+    "1 to disable · 0 already disabled · 0 not installed · 1 setting to change · 0 to reset · Home app",
   );
 });
 
@@ -285,4 +285,69 @@ test("a row's description is dropped only when the shown reason already says it"
   assert.equal(rows.rowPurpose(sentence, "Review whether you use this app."), sentence);
   assert.equal(rows.rowPurpose("", "anything"), "");
   assert.equal(rows.rowPurpose(undefined, "anything"), "");
+});
+
+test("groupOptionalCatalogItems separates Safe categories from Caution/High risk and excludes CleanYourTV", () => {
+  const mk = (pkg, category, listed) => ({
+    entry: entry({ package: pkg, name: pkg, category, ...(listed ? { listed_by: { profile: "p", tv: "TV", url: "https://x" } } : {}) }),
+    action: { kind: "disable" },
+    memory_mb: null,
+  });
+  const s = mk("com.stream", "streaming");
+  const u = mk("com.tool", "utilities");
+  const c = mk("com.caut", "tv_features");
+  const h = mk("com.high", "tv_features");
+  const l = mk("com.cytv", "other", true);
+  const verdicts = {
+    "com.stream": { kind: "safe", reason: "ok", source: "reviewed_catalog" },
+    "com.tool": { kind: "safe", reason: "ok", source: "reviewed_catalog" },
+    "com.caut": { kind: "caution", reason: "caut", source: "reviewed_catalog" },
+    "com.high": { kind: "high_risk", reason: "high", source: "reviewed_catalog" },
+    "com.cytv": { kind: "unknown", reason: "?", source: "no_record" },
+  };
+  // Pass high_risk before caution to verify TV features sorts Caution before High risk.
+  const groups = rows.groupOptionalCatalogItems([h, l, u, c, s], (p) => verdicts[p]);
+  assert.deepEqual(groups.map((g) => g.key), ["streaming", "utilities", "tv_features"]);
+  assert.equal(groups[0].defaultCollapsed, false);
+  assert.equal(groups[2].defaultCollapsed, true);
+  assert.deepEqual(groups[2].items.map((i) => i.entry.package), ["com.caut", "com.high"]);
+});
+
+test("matchesOptionalFilters disables noRecentUse until usageReady is true", () => {
+  const it = item({ kind: "disable" }, { package: "com.used", name: "Used App" });
+  const verdict = { kind: "safe", reason: "ok", source: "reviewed_catalog" };
+  const used = { last_used: `${new Date().toISOString().slice(0, 10)} 10:00:00`, launch_count: 5 };
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: false,
+      verdict,
+      usage: used,
+    }),
+    true,
+  );
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: true,
+      verdict,
+      usage: used,
+    }),
+    false,
+  );
+  assert.equal(
+    rows.matchesOptionalFilters(it, {
+      query: "",
+      riskFilter: "all",
+      noRecentUse: true,
+      usageReady: true,
+      verdict,
+      usage: undefined,
+    }),
+    true,
+  );
 });

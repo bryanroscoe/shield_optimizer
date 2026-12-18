@@ -5,22 +5,39 @@
 //! `pm uninstall --user 0` (semi-reversible via `cmd package install-existing`
 //! or Play Store).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    checked_batch_command, parse_checked_batch, parse_disabled_packages_output,
-    parse_diskstats_package_sizes, parse_installed_packages_output, parse_permission_granted,
-    parse_pm_path_apks, parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats,
+    parse_checked_batch, parse_checked_batch_raw, parse_current_webview_package,
+    parse_default_input_method, parse_disabled_packages_output, parse_diskstats_package_sizes,
+    parse_installed_packages_output, parse_permission_granted, parse_pm_path_apks,
+    parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats, shell_checked_batch,
     AppStorage, AppUsage,
 };
-use crate::engine::{
-    classify_safety, classify_with_sources, is_last_enabled_home_handler, is_valid_package_name,
-    CatalogVerdict, DeviceType, Safety,
+use crate::engine::background::{
+    check_boot_receivers_error, check_procstats_error, classify_restriction_state,
+    is_appop_unsupported_output, is_valid_appop_package, parse_appop_mode, parse_boot_receivers,
+    parse_procstats_recent, restriction_refusal_reason, target_ops_for_mode,
+    verify_restriction_readback, AppOpMode, BackgroundOpStatus, BackgroundRestrictionMode,
+    BackgroundRestrictionResult, BackgroundRestrictionState, RecentBackgroundApp,
+    STRICT_BACKGROUND_OPS,
 };
-use crate::license::Feature;
+use crate::engine::maintenance::{
+    check_scoped_system_update_uninstall_support, find_reclaimable_system_updates,
+    has_data_app_path, kb_to_mb_1dp, mb_delta, parse_df_data_available_kb,
+    parse_foreground_packages, parse_mem_available_kb, parse_system_packages_with_paths,
+    select_trimmable_processes,
+};
+use crate::engine::telemetry_diag::{DISK_STATS_EMPTY, MEMINFO_EMPTY, USAGE_STATS_EMPTY};
+use crate::engine::{
+    active_role_reason, classify_safety, classify_with_sources, eligible_for_free_disable,
+    is_last_enabled_home_handler, is_valid_package_name, ActiveRoles, CatalogVerdict, DeviceType,
+    Safety,
+};
+use crate::license::{Entitlement, Feature};
 
 use super::AppState;
 
@@ -36,6 +53,7 @@ fn reject_invalid_package(package: &str) -> Option<ActionResult> {
     Some(ActionResult {
         ok: false,
         message: format!("Refusing to act on invalid package name: {package:?}"),
+        partial: false,
     })
 }
 
@@ -114,9 +132,8 @@ pub async fn package_states_impl(
 ) -> Result<HashMap<String, PackageState>, String> {
     let adb = state.adb_snapshot().await;
     // Match the user targeted by typed disable and uninstall actions.
-    let cmd = checked_batch_command(&[super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES]);
-    let out = adb
-        .shell(serial, &cmd)
+    let cmd = [super::LIST_PACKAGES, super::LIST_DISABLED_PACKAGES];
+    let out = shell_checked_batch(&*adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 2, &[0, 1])?;
@@ -164,11 +181,7 @@ pub async fn user_installed_packages_impl(
     serial: &str,
 ) -> Result<Vec<String>, String> {
     let adb = state.adb_snapshot().await;
-    let out = adb
-        .shell(
-            serial,
-            &checked_batch_command(&[super::LIST_THIRD_PARTY_PACKAGES]),
-        )
+    let out = shell_checked_batch(&*adb, serial, &[super::LIST_THIRD_PARTY_PACKAGES])
         .await
         .map_err(|e| format!("pm list packages -3: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 1, &[0])
@@ -264,15 +277,18 @@ async fn list_packages_impl(
 
     // Third-party classification is optional; installed and disabled state
     // must both be known before exposing app actions.
-    let cmd = checked_batch_command(&[
+    let cmd = [
         super::LIST_PACKAGES,
         super::LIST_THIRD_PARTY_PACKAGES,
         super::LIST_DISABLED_PACKAGES,
-    ]);
-    let batched = timeout(Duration::from_secs(15), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "pm list packages timed out".to_string())?
-        .map_err(|e| format!("pm list packages: {e}"))?;
+    ];
+    let batched = timeout(
+        Duration::from_secs(15),
+        shell_checked_batch(&*adb, serial, &cmd),
+    )
+    .await
+    .map_err(|_| "pm list packages timed out".to_string())?
+    .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&batched.stdout, 3, &[0, 2])?;
 
     let all_pkgs = parse_installed_packages_output(&sections[0]);
@@ -367,7 +383,7 @@ pub async fn app_memory_map_impl(
     // A running device always has processes. An empty table is a failed read,
     // and returning it as Ok would read as "no app is running".
     if map.is_empty() {
-        return Err("dumpsys meminfo reported no processes".to_string());
+        return Err(MEMINFO_EMPTY.to_string());
     }
     Ok(map)
 }
@@ -410,7 +426,7 @@ pub async fn app_usage_map_impl(
     // The launcher and system UI alone always leave rows. No rows at all is an
     // unreadable report, which must not read as "no app was ever used".
     if map.is_empty() {
-        return Err("dumpsys usagestats reported no usage rows".to_string());
+        return Err(USAGE_STATS_EMPTY.to_string());
     }
     Ok(map)
 }
@@ -443,8 +459,7 @@ pub async fn app_storage_map_impl(
     .await
     .map_err(|_| "dumpsys diskstats timed out".to_string())?
     .map_err(|e| format!("dumpsys diskstats: {e}"))?;
-    parse_diskstats_package_sizes(&out.stdout)
-        .ok_or_else(|| "dumpsys diskstats reported no per-app sizes".to_string())
+    parse_diskstats_package_sizes(&out.stdout).ok_or_else(|| DISK_STATS_EMPTY.to_string())
 }
 
 /// `app_apk_size` — fallback for one package diskstats has no row for: the
@@ -494,6 +509,10 @@ pub struct ActionResult {
     /// `pm` stdout/stderr — surfaced to the UI so the user can see the actual
     /// error message when something fails (e.g. "Failure [DELETE_FAILED_…]").
     pub message: String,
+    /// `ok` is false, yet part of the change landed (stock off, its setup
+    /// helper left on). The UI words it as a warning, not a failure.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 /// `disable_package` — `pm disable-user --user 0 <pkg>`. Reversible.
@@ -523,17 +542,55 @@ pub(crate) async fn disable_package_impl(
         return Ok(ActionResult {
             ok: false,
             message: format!("Refusing to disable {package}: {reason}"),
+            partial: false,
         });
     }
     // The launcher screen refuses to disable the last enabled HOME handler,
     // and this is the path the app list and the optimize wizard use, so the
     // same guard applies here. A third-party launcher is only Caution to the
     // safety rules, so nothing else stops it.
-    state.require_pro(Feature::CuratedDebloat)?;
+    //
+    // Free users get a tightly scoped trial allowance (when configured by the
+    // host app): disabling a reviewed `Safe` non-launcher package, serialized
+    // across concurrent calls and counted only after the TV confirms success.
+    let mut using_free_disable = false;
+    let _free_guard = if state.entitlement() == Entitlement::Free {
+        let launchers = super::loader::launchers();
+        let is_launcher =
+            launchers.contains(package) || launchers.is_transient_home_holder(package);
+        let verdict = safety_for(state, package);
+        if !eligible_for_free_disable(&verdict, is_launcher) {
+            return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+        }
+        let guard = state.lock_free_disable().await;
+        if state.entitlement() == Entitlement::Free {
+            if state.free_disable_status().remaining == 0 {
+                return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+            }
+            using_free_disable = true;
+            Some(guard)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let roles = match guard_active_roles(state, serial, package, "disable").await {
+        Ok(roles) => roles,
+        Err(refusal) => return Ok(refusal),
+    };
     let handlers = match guard_last_home_handler(state, serial, package, "disable").await {
         Ok(handlers) => handlers,
         Err(refusal) => return Ok(refusal),
     };
+    // Even an unlisted Home handler on the TV cannot use the Free trial disable.
+    if using_free_disable
+        && handlers
+            .as_deref()
+            .is_some_and(|list| list.iter().any(|h| h == package))
+    {
+        return Err(format!("LOCKED:{}", Feature::CuratedDebloat.code()));
+    }
     // A stock launcher with a paired setup helper (Google TV's Setup Wraith):
     // the Home apps read before disabling it let the helper follow (#157).
     let pairs_helper = !super::loader::launchers()
@@ -545,8 +602,12 @@ pub(crate) async fn disable_package_impl(
         serial,
         &format!("pm disable-user --user 0 {package}"),
     )
-    .await;
+    .await
+    .map(with_refusal_hint);
     if !pairs_helper {
+        if using_free_disable && matches!(&outcome, Ok(r) if r.ok) {
+            state.record_free_disable_used();
+        }
         return outcome;
     }
     // An errored or failure-marked disable may still have landed (the
@@ -568,10 +629,12 @@ pub(crate) async fn disable_package_impl(
         Ok(r) if landed => ActionResult {
             ok: true,
             message: r.message,
+            partial: false,
         },
         Err(_) if landed => ActionResult {
             ok: true,
             message: format!("{package} was disabled (the device's reply was lost)."),
+            partial: false,
         },
         other => return other,
     };
@@ -584,34 +647,100 @@ pub(crate) async fn disable_package_impl(
             serial,
             package,
             inventory.as_deref(),
+            &roles,
             &mut diagnostics,
         )
         .await
         {
             Outcome::Untouched => {}
             Outcome::Disabled { target } => result.message.push_str(&format!(
-                " Google TV's setup helper (Setup Wraith) was turned off too, so {target} keeps the Home button."
+                " Google TV's setup helper (Setup Wraith) was disabled too, so {target} keeps the Home button."
             )),
+            // Not-ok for the same reason as `LeftOn`: stock is off, and the
+            // helper left on can take the Home button back.
+            Outcome::Held { held } => {
+                result.ok = false;
+                result.partial = true;
+                result.message = format!(
+                    "{package} was disabled, but {}",
+                    crate::commands::launcher::held_helpers_note(&held)
+                );
+            }
             Outcome::RolledBack { reason } => {
                 result.ok = false;
                 result.message = format!(
-                    "Couldn't turn off Google TV's setup helper after disabling {package}: {reason}."
+                    "Couldn't disable Google TV's setup helper after disabling {package}: {reason}."
                 );
             }
             // Reported as not-ok so every caller shows it: a success toast
             // would hide that the helper can still take the Home button.
-            Outcome::LeftOn => {
+            Outcome::LeftOn { protected } => {
                 result.ok = false;
+                result.partial = true;
                 result.message = format!(
-                    "{package} was disabled, but Google TV's setup helper (Setup Wraith) is still \
-                     on and can take the Home button. Set another launcher as Home, then use Turn \
-                     it off on the Launcher tab."
+                    "{package} was disabled, but {}",
+                    crate::commands::launcher::left_on_note(&protected)
                 );
             }
         }
         tracing::info!(serial, package, diagnostics = ?diagnostics, "stock disable: paired helper");
     }
     Ok(result)
+}
+
+/// Who holds the keyboard and WebView roles now, in one round trip. Each
+/// role stands alone: one that failed to read, or that the TV didn't name,
+/// is unknown, which refuses nothing (see [`ActiveRoles`]), while the other
+/// still counts.
+pub(crate) async fn read_active_roles(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+) -> ActiveRoles {
+    let cmd = [
+        "settings --user 0 get secure default_input_method",
+        "dumpsys webviewupdate",
+    ];
+    let Ok(out) = shell_checked_batch(adb, serial, &cmd).await else {
+        return ActiveRoles::default();
+    };
+    // No required sections: a failed subcommand reads as an empty section,
+    // so its role is unknown and the other role is kept.
+    let Ok(sections) = parse_checked_batch(&out.stdout, 2, &[]) else {
+        return ActiveRoles::default();
+    };
+    ActiveRoles {
+        keyboard: parse_default_input_method(&sections[0]),
+        webview: parse_current_webview_package(&sections[1]),
+    }
+}
+
+/// A fresh role read for one action, taken right before its write. Never
+/// cached across actions: the user can pick another keyboard or WebView on
+/// the TV between two of them.
+pub(crate) async fn fresh_active_roles(state: &AppState, serial: &str) -> ActiveRoles {
+    let adb = state.adb_snapshot().await;
+    read_active_roles(&*adb, serial).await
+}
+
+/// `Err(refusal)` when `package` is the keyboard or WebView the device
+/// reports in use, `Ok` with the roles read otherwise. Read close to the
+/// change: the role can move between the list being shown and the button
+/// being pressed.
+async fn guard_active_roles(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    verb: &str,
+) -> Result<ActiveRoles, ActionResult> {
+    let roles = fresh_active_roles(state, serial).await;
+    match active_role_reason(package, &roles) {
+        Some(reason) => Err(ActionResult {
+            ok: false,
+            message: format!("Refusing to {verb} {package}: {reason}"),
+            partial: false,
+        }),
+        None => Ok(roles),
+    }
 }
 
 /// `Err(refusal)` when disabling or uninstalling `package` would leave the
@@ -639,6 +768,7 @@ async fn guard_last_home_handler(
                     "Refusing to {verb} {package}: it's the only enabled launcher left on this \
                      device. Enable another launcher first."
                 ),
+                partial: false,
             });
         }
         return Ok(Some(handlers));
@@ -657,6 +787,7 @@ async fn guard_last_home_handler(
                 "Refusing to {verb} {package}: this TV's Home apps couldn't be read, so it can't \
                  be proven another launcher stays enabled. Nothing was changed."
             ),
+            partial: false,
         });
     }
     Ok(None)
@@ -681,7 +812,7 @@ pub async fn enable_package_impl(
     if let Some(rejection) = reject_invalid_package(package) {
         return Ok(rejection);
     }
-    let mut result = run(state, serial, &format!("pm enable {package}")).await?;
+    let mut result = with_refusal_hint(run(state, serial, &format!("pm enable {package}")).await?);
     // App List and Optimize Restore bring a disabled stock launcher back
     // through here, so its paired setup helper (Setup Wraith) follows (#158).
     if result.ok
@@ -704,15 +835,98 @@ pub async fn enable_package_impl(
     Ok(result)
 }
 
-/// `trim_caches` — ask the package manager to clear app caches device-wide.
-/// The huge byte count means "free everything trimmable"; caches rebuild on
-/// next app launch, so no confirmation ceremony is needed.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrimCachesResult {
+    pub ok: bool,
+    pub message: String,
+    pub fstrim_ok: bool,
+    pub before_available_mb: Option<f64>,
+    pub after_available_mb: Option<f64>,
+    pub freed_mb: Option<f64>,
+}
+
+/// `trim_caches` — ask the package manager to clear app caches device-wide,
+/// run best-effort `sm fstrim`, and measure `/data` space freed.
 #[tauri::command]
 pub async fn trim_caches(
     state: State<'_, AppState>,
     serial: String,
-) -> Result<ActionResult, String> {
-    run(&state, &serial, "pm trim-caches 999999999999").await
+) -> Result<TrimCachesResult, String> {
+    trim_caches_impl(state.inner(), &serial).await
+}
+
+pub async fn trim_caches_impl(state: &AppState, serial: &str) -> Result<TrimCachesResult, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let first = timeout(
+        Duration::from_secs(20),
+        shell_checked_batch(
+            &*adb,
+            serial,
+            &["df -k /data", "pm trim-caches 999999999999 2>&1"],
+        ),
+    )
+    .await
+    .map_err(|_| "Clearing app caches timed out after 20 seconds.".to_string())?
+    .map_err(|e| format!("pm trim-caches: {e}"))?;
+
+    let sections = parse_checked_batch_raw(&first.stdout, 2)?;
+    let before_kb = (sections[0].0 == 0)
+        .then(|| parse_df_data_available_kb(&sections[0].1))
+        .flatten();
+    let trim_out = &sections[1].1;
+    let trim_failed = sections[1].0 != 0
+        || trim_out.contains("Failure")
+        || trim_out.contains("Error")
+        || trim_out.contains("Exception");
+    if trim_failed {
+        let detail = if trim_out.trim().is_empty() {
+            format!("exit status {}", sections[1].0)
+        } else {
+            trim_out.trim().to_string()
+        };
+        return Ok(TrimCachesResult {
+            ok: false,
+            message: format!("Command failed: {detail}"),
+            fstrim_ok: false,
+            before_available_mb: before_kb.map(kb_to_mb_1dp),
+            after_available_mb: None,
+            freed_mb: None,
+        });
+    }
+
+    let fstrim_ok = match timeout(Duration::from_secs(15), adb.shell(serial, "sm fstrim")).await {
+        Ok(Ok(out)) => out.success() && !out.shell_reported_failure(),
+        _ => false,
+    };
+
+    let after_kb = match timeout(Duration::from_secs(10), adb.shell(serial, "df -k /data")).await {
+        Ok(Ok(out)) if out.success() => parse_df_data_available_kb(&out.stdout),
+        _ => None,
+    };
+
+    let (before_available_mb, after_available_mb, freed_mb) = mb_delta(before_kb, after_kb);
+    let mut message = match freed_mb {
+        Some(delta) if delta > 0.0 => format!("App caches cleared ({delta:.1} MB freed on /data)"),
+        Some(_) => "App caches cleared (no measurable /data change)".to_string(),
+        None => "App caches cleared".to_string(),
+    };
+    if fstrim_ok {
+        message.push_str("; fstrim completed.");
+    } else {
+        message.push('.');
+    }
+
+    Ok(TrimCachesResult {
+        ok: true,
+        message,
+        fstrim_ok,
+        before_available_mb,
+        after_available_mb,
+        freed_mb,
+    })
 }
 
 /// `force_stop` — `am force-stop <pkg>`. Kills the app's processes; it
@@ -728,6 +942,590 @@ pub async fn force_stop(
         return Ok(rejection);
     }
     run(&state, &serial, &format!("am force-stop {package}")).await
+}
+
+/// `clear_app_data` — `pm clear --user 0 <pkg>`, strictly restricted to
+/// confirmed non-system, non-protected apps.
+#[tauri::command]
+pub async fn clear_app_data(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+) -> Result<ActionResult, String> {
+    clear_app_data_impl(state.inner(), &serial, &package).await
+}
+
+pub async fn clear_app_data_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+) -> Result<ActionResult, String> {
+    if let Some(rejection) = reject_invalid_package(package) {
+        return Ok(rejection);
+    }
+    if let Safety::NeverDisable { reason, .. } = classify_safety(package) {
+        return Ok(ActionResult {
+            ok: false,
+            message: format!("Refusing to clear data for {package}: {reason}"),
+            partial: false,
+        });
+    }
+
+    let adb = state.adb_snapshot().await;
+    let third_party_out = shell_checked_batch(&*adb, serial, &[super::LIST_THIRD_PARTY_PACKAGES])
+        .await
+        .and_then(|out| {
+            parse_checked_batch(&out.stdout, 1, &[0]).map_err(crate::adb::AdbError::Transport)
+        });
+    let Ok(sections) = third_party_out else {
+        return Ok(ActionResult {
+            ok: false,
+            message: format!(
+                "Refusing to clear data for {package}: couldn't verify whether it is a non-system app."
+            ),
+            partial: false,
+        });
+    };
+    let third_party: HashSet<String> = parse_installed_packages_output(&sections[0])
+        .into_iter()
+        .collect();
+    if !third_party.contains(package) {
+        return Ok(ActionResult {
+            ok: false,
+            message: format!(
+                "Refusing to clear data for {package}: Clear Data is only allowed for non-system apps."
+            ),
+            partial: false,
+        });
+    }
+
+    let mut result = run(state, serial, &format!("pm clear --user 0 {package}")).await?;
+    if result.ok && result.message.trim().eq_ignore_ascii_case("failed") {
+        result.ok = false;
+        result.message = format!("pm clear failed for {package}.");
+    }
+    Ok(result)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TrimMemoryResult {
+    pub ok: bool,
+    pub trimmed_count: u32,
+    pub trimmed_processes: Vec<String>,
+    pub before_available_mb: Option<f64>,
+    pub after_available_mb: Option<f64>,
+    pub delta_mb: Option<f64>,
+    pub message: String,
+}
+
+const TRIM_MEMORY_READS: [&str; 4] = [
+    "cat /proc/meminfo",
+    "dumpsys meminfo",
+    super::LIST_THIRD_PARTY_PACKAGES,
+    "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|ResumedActivity' | head -n 5",
+];
+
+/// `trim_memory` — ask non-foreground, non-system background app processes to
+/// release memory (`am send-trim-memory <proc> COMPLETE`) and report `MemAvailable` delta.
+#[tauri::command]
+pub async fn trim_memory(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<TrimMemoryResult, String> {
+    trim_memory_impl(state.inner(), &serial).await
+}
+
+pub async fn trim_memory_impl(state: &AppState, serial: &str) -> Result<TrimMemoryResult, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    timeout(Duration::from_secs(35), trim_memory_inner(state, serial))
+        .await
+        .map_err(|_| "Trimming background RAM timed out after 35 seconds.".to_string())?
+}
+
+async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryResult, String> {
+    let adb = state.adb_snapshot().await;
+    let first = shell_checked_batch(&*adb, serial, &TRIM_MEMORY_READS)
+        .await
+        .map_err(|e| format!("trim memory read: {e}"))?;
+    let sections = parse_checked_batch_raw(&first.stdout, TRIM_MEMORY_READS.len())?;
+
+    if sections[1].0 != 0 {
+        return Err(format!(
+            "dumpsys meminfo failed (exit {}). Retry the trim.",
+            sections[1].0
+        ));
+    }
+    if sections[2].0 != 0 {
+        return Err(format!(
+            "pm list packages -3 failed (exit {}). Retry the trim.",
+            sections[2].0
+        ));
+    }
+
+    let before_kb = (sections[0].0 == 0)
+        .then(|| parse_mem_available_kb(&sections[0].1))
+        .flatten();
+    let third_party: HashSet<String> = parse_installed_packages_output(&sections[2].1)
+        .into_iter()
+        .collect();
+    let foreground = parse_foreground_packages(&sections[3].1);
+    let targets = select_trimmable_processes(&sections[1].1, &third_party, &foreground);
+
+    if targets.is_empty() {
+        let before_mb = before_kb.map(kb_to_mb_1dp);
+        return Ok(TrimMemoryResult {
+            ok: true,
+            trimmed_count: 0,
+            trimmed_processes: Vec::new(),
+            before_available_mb: before_mb,
+            after_available_mb: before_mb,
+            delta_mb: Some(0.0),
+            message: "No background non-system app processes needed trimming.".to_string(),
+        });
+    }
+
+    let mut cmds: Vec<String> = targets
+        .iter()
+        .map(|proc_name| format!("am send-trim-memory {proc_name} COMPLETE 2>&1"))
+        .collect();
+    cmds.push("sleep 1".to_string());
+    cmds.push("cat /proc/meminfo".to_string());
+    let refs: Vec<&str> = cmds.iter().map(String::as_str).collect();
+
+    let second = shell_checked_batch(&*adb, serial, &refs)
+        .await
+        .map_err(|e| format!("am send-trim-memory: {e}"))?;
+    let trim_sections = parse_checked_batch_raw(&second.stdout, refs.len())?;
+
+    let mut trimmed_processes = Vec::new();
+    for (idx, proc_name) in targets.iter().enumerate() {
+        let (status, body) = &trim_sections[idx];
+        if *status == 0
+            && !body.contains("Error")
+            && !body.contains("Exception")
+            && !body.contains("Failure")
+        {
+            trimmed_processes.push(proc_name.clone());
+        }
+    }
+
+    let after_kb = trim_sections
+        .last()
+        .filter(|(status, _)| *status == 0)
+        .and_then(|(_, body)| parse_mem_available_kb(body));
+    let (before_available_mb, after_available_mb, delta_mb) = mb_delta(before_kb, after_kb);
+    let trimmed_count = trimmed_processes.len() as u32;
+    let ok = trimmed_count > 0;
+    let delta_note = match delta_mb {
+        Some(d) if d > 0.0 => format!(" ({d:.1} MB more MemAvailable)"),
+        Some(d) if d < 0.0 => format!(" ({d:.1} MB MemAvailable change)"),
+        Some(_) => " (MemAvailable unchanged)".to_string(),
+        None => String::new(),
+    };
+    let message = if ok {
+        format!("Trimmed {trimmed_count} background process(es){delta_note}.")
+    } else {
+        "Couldn't trim any background processes.".to_string()
+    };
+
+    Ok(TrimMemoryResult {
+        ok,
+        trimmed_count,
+        trimmed_processes,
+        before_available_mb,
+        after_available_mb,
+        delta_mb,
+        message,
+    })
+}
+
+const LIST_SYSTEM_PACKAGES_PATHS: &str = "pm list packages -f -s --user 0";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DisabledSystemUpdate {
+    pub package: String,
+    pub name: Option<String>,
+    pub apk_path: String,
+    pub app_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReclaimPackageOutcome {
+    pub package: String,
+    pub ok: bool,
+    pub data_app_removed: bool,
+    pub remained_disabled: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReclaimUpdatesResult {
+    pub ok: bool,
+    pub reclaimed_count: u32,
+    pub failed_count: u32,
+    pub before_available_mb: Option<f64>,
+    pub after_available_mb: Option<f64>,
+    pub reclaimed_mb: Option<f64>,
+    pub packages: Vec<ReclaimPackageOutcome>,
+    pub message: String,
+}
+
+fn friendly_package_name(state: &AppState, pkg: &str) -> Option<String> {
+    if let Some(known) = state.known_names.get(pkg) {
+        return Some(known.name.clone());
+    }
+    state
+        .app_lists
+        .common
+        .iter()
+        .chain(state.app_lists.shield.iter())
+        .chain(state.app_lists.googletv.iter())
+        .find(|entry| entry.package == pkg)
+        .map(|entry| entry.name.clone())
+}
+
+/// `list_disabled_system_updates` — identify disabled preinstalled apps that
+/// still carry downloaded updates under `/data/app/`.
+#[tauri::command]
+pub async fn list_disabled_system_updates(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<Vec<DisabledSystemUpdate>, String> {
+    list_disabled_system_updates_impl(state.inner(), &serial).await
+}
+
+pub async fn list_disabled_system_updates_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<Vec<DisabledSystemUpdate>, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let cmd = [
+        LIST_SYSTEM_PACKAGES_PATHS,
+        super::LIST_DISABLED_PACKAGES,
+        "dumpsys diskstats",
+    ];
+    let out = timeout(
+        Duration::from_secs(20),
+        shell_checked_batch(&*adb, serial, &cmd),
+    )
+    .await
+    .map_err(|_| "Scanning disabled system updates timed out.".to_string())?
+    .map_err(|e| format!("list disabled system updates: {e}"))?;
+
+    let sections = parse_checked_batch(&out.stdout, 3, &[0, 1])?;
+    let system_paths = parse_system_packages_with_paths(&sections[0]);
+    let disabled: HashSet<String> = parse_disabled_packages_output(&sections[1])
+        .into_iter()
+        .collect();
+    let reclaimable = find_reclaimable_system_updates(&system_paths, &disabled);
+    let diskstats = parse_diskstats_package_sizes(&sections[2]);
+
+    Ok(reclaimable
+        .into_iter()
+        .map(|(package, apk_path)| {
+            let app_bytes = diskstats
+                .as_ref()
+                .and_then(|map| map.get(&package))
+                .and_then(|s| s.app_bytes);
+            let name = friendly_package_name(state, &package);
+            DisabledSystemUpdate {
+                package,
+                name,
+                apk_path,
+                app_bytes,
+            }
+        })
+        .collect())
+}
+
+/// `reclaim_disabled_system_updates` — uninstall `/data/app/` updates for
+/// disabled non-protected system apps and immediately re-disable each package
+/// (`uninstall-system-updates` silently re-enables on Android), verifying both
+/// `/data/app/` removal and disabled state per package.
+#[tauri::command]
+pub async fn reclaim_disabled_system_updates(
+    state: State<'_, AppState>,
+    serial: String,
+    packages: Option<Vec<String>>,
+) -> Result<ReclaimUpdatesResult, String> {
+    reclaim_disabled_system_updates_impl(state.inner(), &serial, packages).await
+}
+
+pub async fn reclaim_disabled_system_updates_impl(
+    state: &AppState,
+    serial: &str,
+    packages: Option<Vec<String>>,
+) -> Result<ReclaimUpdatesResult, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    timeout(
+        Duration::from_secs(60),
+        reclaim_disabled_system_updates_inner(state, serial, packages),
+    )
+    .await
+    .map_err(|_| "Reclaiming disabled system updates timed out after 60 seconds.".to_string())?
+}
+
+async fn reclaim_disabled_system_updates_inner(
+    state: &AppState,
+    serial: &str,
+    packages: Option<Vec<String>>,
+) -> Result<ReclaimUpdatesResult, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let reads = [
+        "df -k /data",
+        LIST_SYSTEM_PACKAGES_PATHS,
+        super::LIST_DISABLED_PACKAGES,
+        "getprop ro.build.version.sdk",
+        "pm help 2>&1 | grep uninstall-system-updates",
+    ];
+    let out = shell_checked_batch(&*adb, serial, &reads)
+        .await
+        .map_err(|e| format!("reclaim updates scan: {e}"))?;
+    let sections = parse_checked_batch_raw(&out.stdout, 5)?;
+    let before_kb = (sections[0].0 == 0)
+        .then(|| parse_df_data_available_kb(&sections[0].1))
+        .flatten();
+    if sections[1].0 != 0 || sections[2].0 != 0 {
+        return Err("Failed to read system or disabled package list.".to_string());
+    }
+    let sdk_raw = if sections[3].0 == 0 {
+        sections[3].1.as_str()
+    } else {
+        ""
+    };
+    if let Err(reason) = check_scoped_system_update_uninstall_support(sdk_raw, &sections[4].1) {
+        let before_mb = before_kb.map(kb_to_mb_1dp);
+        return Ok(ReclaimUpdatesResult {
+            ok: false,
+            reclaimed_count: 0,
+            failed_count: 0,
+            before_available_mb: before_mb,
+            after_available_mb: before_mb,
+            reclaimed_mb: Some(0.0),
+            packages: Vec::new(),
+            message: reason,
+        });
+    }
+    let system_paths = parse_system_packages_with_paths(&sections[1].1);
+    let disabled: HashSet<String> = parse_disabled_packages_output(&sections[2].1)
+        .into_iter()
+        .collect();
+    let eligible: BTreeMap<String, String> =
+        find_reclaimable_system_updates(&system_paths, &disabled)
+            .into_iter()
+            .collect();
+    let roles = fresh_active_roles(state, serial).await;
+
+    let mut outcomes: Vec<ReclaimPackageOutcome> = Vec::new();
+    let mut targets: Vec<String> = Vec::new();
+    let mut seen_req = HashSet::new();
+
+    match packages {
+        Some(req) => {
+            for pkg in req {
+                if !seen_req.insert(pkg.clone()) {
+                    continue;
+                }
+                if !is_valid_package_name(&pkg) {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg.clone(),
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: format!("Refusing invalid package name: {pkg:?}"),
+                    });
+                    continue;
+                }
+                if let Safety::NeverDisable { reason, .. } = classify_safety(&pkg) {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg.clone(),
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: format!("Refusing {pkg}: {reason}"),
+                    });
+                    continue;
+                }
+                if let Some(reason) = active_role_reason(&pkg, &roles) {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg.clone(),
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: format!("Refusing {pkg}: {reason}"),
+                    });
+                    continue;
+                }
+                if !eligible.contains_key(&pkg) {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg.clone(),
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: format!(
+                            "{pkg} is not a disabled system app with an update under /data/app/."
+                        ),
+                    });
+                    continue;
+                }
+                targets.push(pkg);
+            }
+        }
+        None => {
+            for pkg in eligible.keys() {
+                if let Some(reason) = active_role_reason(pkg, &roles) {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg.clone(),
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: format!("Refusing {pkg}: {reason}"),
+                    });
+                    continue;
+                }
+                targets.push(pkg.clone());
+            }
+        }
+    }
+
+    if targets.is_empty() && outcomes.is_empty() {
+        let before_mb = before_kb.map(kb_to_mb_1dp);
+        return Ok(ReclaimUpdatesResult {
+            ok: true,
+            reclaimed_count: 0,
+            failed_count: 0,
+            before_available_mb: before_mb,
+            after_available_mb: before_mb,
+            reclaimed_mb: Some(0.0),
+            packages: outcomes,
+            message: "No disabled system app updates found on /data.".to_string(),
+        });
+    }
+
+    for pkg in targets {
+        // Atomic batch: immediately re-disable after uninstall-system-updates
+        // because Android silently re-enables the base system package.
+        let cmds = [
+            format!("pm uninstall-system-updates {pkg} 2>&1"),
+            format!("pm disable-user --user 0 {pkg} 2>&1"),
+            format!("pm path {pkg} 2>&1"),
+            format!("pm list packages -d --user 0 {pkg} 2>&1"),
+        ];
+        let refs: Vec<&str> = cmds.iter().map(String::as_str).collect();
+        match shell_checked_batch(&*adb, serial, &refs).await {
+            Ok(res) => match parse_checked_batch_raw(&res.stdout, 4) {
+                Ok(sec) => {
+                    let data_app_removed = has_data_app_path(&sec[2].1) == Some(false);
+                    let remained_disabled = parse_disabled_packages_output(&sec[3].1)
+                        .iter()
+                        .any(|p| p == &pkg);
+                    let ok = data_app_removed && remained_disabled;
+                    let message = match (data_app_removed, remained_disabled) {
+                        (true, true) => "Update removed; app remains disabled.".to_string(),
+                        (true, false) => {
+                            let detail = sec[1].1.trim();
+                            if detail.is_empty() {
+                                "Update removed, but re-disabling failed — check App List so it stays off."
+                                    .to_string()
+                            } else {
+                                format!(
+                                    "Update removed, but re-disabling failed ({detail}) — check App List so it stays off."
+                                )
+                            }
+                        }
+                        (false, true) => {
+                            let detail = sec[0].1.trim();
+                            if detail.is_empty() {
+                                "Update still present under /data/app/; app remains disabled."
+                                    .to_string()
+                            } else {
+                                format!("{detail} (app remains disabled)")
+                            }
+                        }
+                        (false, false) => {
+                            let detail = sec[0].1.trim();
+                            if detail.is_empty() {
+                                "Could not remove update or verify disabled state.".to_string()
+                            } else {
+                                detail.to_string()
+                            }
+                        }
+                    };
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg,
+                        ok,
+                        data_app_removed,
+                        remained_disabled,
+                        message,
+                    });
+                }
+                Err(e) => {
+                    outcomes.push(ReclaimPackageOutcome {
+                        package: pkg,
+                        ok: false,
+                        data_app_removed: false,
+                        remained_disabled: false,
+                        message: e,
+                    });
+                }
+            },
+            Err(e) => {
+                outcomes.push(ReclaimPackageOutcome {
+                    package: pkg,
+                    ok: false,
+                    data_app_removed: false,
+                    remained_disabled: false,
+                    message: e.to_string(),
+                });
+            }
+        }
+    }
+
+    let after_kb = match timeout(Duration::from_secs(10), adb.shell(serial, "df -k /data")).await {
+        Ok(Ok(out)) if out.success() => parse_df_data_available_kb(&out.stdout),
+        _ => None,
+    };
+    let (before_available_mb, after_available_mb, reclaimed_mb) = mb_delta(before_kb, after_kb);
+    let reclaimed_count = outcomes.iter().filter(|p| p.ok).count() as u32;
+    let failed_count = outcomes.iter().filter(|p| !p.ok).count() as u32;
+    let ok = failed_count == 0;
+    let freed_note = match reclaimed_mb {
+        Some(d) if d > 0.0 => format!(" ({d:.1} MB freed on /data)"),
+        _ => String::new(),
+    };
+    let message = if failed_count == 0 {
+        format!("Reclaimed updates for {reclaimed_count} disabled app(s){freed_note}.")
+    } else if reclaimed_count > 0 {
+        format!(
+            "Reclaimed {reclaimed_count} update(s){freed_note}; {failed_count} failed or refused."
+        )
+    } else {
+        outcomes
+            .first()
+            .map(|o| o.message.clone())
+            .unwrap_or_else(|| "Failed to reclaim disabled system updates.".to_string())
+    };
+
+    Ok(ReclaimUpdatesResult {
+        ok,
+        reclaimed_count,
+        failed_count,
+        before_available_mb,
+        after_available_mb,
+        reclaimed_mb,
+        packages: outcomes,
+        message,
+    })
 }
 
 /// Permission names share the package-name character set; reuse the setting-key
@@ -805,6 +1603,7 @@ pub async fn set_app_permission_impl(
         return Ok(ActionResult {
             ok: false,
             message: format!("Refusing: invalid package/permission ({package:?}, {permission:?})"),
+            partial: false,
         });
     }
     state.require_pro(Feature::AppPermissionWrite)?;
@@ -837,12 +1636,14 @@ pub async fn set_app_op_impl(
         return Ok(ActionResult {
             ok: false,
             message: format!("Refusing: invalid package ({package:?})"),
+            partial: false,
         });
     }
     if !op.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || op.is_empty() {
         return Ok(ActionResult {
             ok: false,
             message: format!("Refusing: invalid op ({op:?})"),
+            partial: false,
         });
     }
     state.require_pro(Feature::AppPermissionWrite)?;
@@ -898,15 +1699,377 @@ pub async fn get_app_op_impl(
     }
 }
 
+fn is_adb_transport_nonzero(stderr: &str) -> bool {
+    let trimmed = stderr.trim();
+    trimmed.starts_with("error:")
+        || trimmed.starts_with("adb: error:")
+        || trimmed.contains("protocol fault")
+        || trimmed.contains("device offline")
+        || trimmed.contains("device still authorizing")
+        || trimmed.contains("unauthorized")
+}
+
+async fn run_device_shell(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    cmd: &str,
+    timeout_secs: u64,
+) -> Result<crate::adb::AdbOutput, String> {
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(timeout_secs),
+        adb.shell(serial, cmd),
+    )
+    .await
+    .map_err(|_| format!("{cmd}: adb command timed out after {timeout_secs}s"))?;
+
+    match res {
+        Ok(out) => Ok(out),
+        Err(crate::adb::AdbError::NonZeroExit { code, stderr })
+            if !is_adb_transport_nonzero(&stderr) =>
+        {
+            Ok(crate::adb::AdbOutput {
+                stdout: String::new(),
+                stderr,
+                exit_code: code,
+            })
+        }
+        Err(e) => Err(format!("{cmd}: {e}")),
+    }
+}
+
+fn is_global_appop_abort(stdout: &str, stderr: &str) -> bool {
+    let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+    lower.contains("unknown package")
+        || lower.contains("securityexception")
+        || lower.contains("permission denial")
+        || lower.contains("can't find service: appops")
+        || lower.contains("cmd: can't find service")
+        || lower.contains("unknown command")
+        || lower.contains("no shell command implementation")
+}
+
+async fn read_background_state(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    package: &str,
+) -> Result<BackgroundRestrictionState, String> {
+    let mut ops = Vec::with_capacity(STRICT_BACKGROUND_OPS.len());
+    for (idx, op) in STRICT_BACKGROUND_OPS.iter().enumerate() {
+        let out = run_device_shell(
+            adb,
+            serial,
+            &format!("cmd appops get --user 0 {package} {op}"),
+            10,
+        )
+        .await?;
+        let mode = parse_appop_mode(op, &out.stdout, &out.stderr, out.exit_code);
+        let global_abort = idx == 0 && is_global_appop_abort(&out.stdout, &out.stderr);
+        ops.push(BackgroundOpStatus {
+            op: (*op).to_string(),
+            mode,
+        });
+        if global_abort {
+            for rem in &STRICT_BACKGROUND_OPS[idx + 1..] {
+                ops.push(BackgroundOpStatus {
+                    op: (*rem).to_string(),
+                    mode,
+                });
+            }
+            break;
+        }
+    }
+    Ok(classify_restriction_state(package, ops))
+}
+
+/// `app_background_state` — read the background-restriction appops state
+/// (`RUN_ANY_IN_BACKGROUND`, `RUN_IN_BACKGROUND`, `WAKE_LOCK`, `START_FOREGROUND`)
+/// for `package` via `cmd appops get`.
+#[tauri::command]
+pub async fn app_background_state(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+) -> Result<BackgroundRestrictionState, String> {
+    app_background_state_impl(state.inner(), &serial, &package).await
+}
+
+pub(crate) async fn app_background_state_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+) -> Result<BackgroundRestrictionState, String> {
+    if !is_valid_appop_package(package) {
+        return Err(format!(
+            "Refusing to query invalid package name: {package:?}"
+        ));
+    }
+    let adb = state.adb_snapshot().await;
+    read_background_state(&*adb, serial, package).await
+}
+
+/// `set_app_background_restriction` — apply `keep_asleep`, `strict`, or `reset`
+/// via `cmd appops set` (plus `am kill` on `strict`), gated by `engine::safety`
+/// for restrictions and mandatory `cmd appops get` readback verification.
+#[tauri::command]
+pub async fn set_app_background_restriction(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    mode: BackgroundRestrictionMode,
+) -> Result<BackgroundRestrictionResult, String> {
+    set_app_background_restriction_impl(state.inner(), &serial, &package, mode).await
+}
+
+enum AppopWriteOutcome {
+    Unsupported,
+    Ok,
+    Failed { global_abort: bool },
+}
+
+async fn apply_single_appop_set(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    package: &str,
+    op: &str,
+    op_value: &str,
+    write_unsupported: &mut Vec<String>,
+    write_errors: &mut Vec<(String, String)>,
+) -> Result<AppopWriteOutcome, String> {
+    let out = run_device_shell(
+        adb,
+        serial,
+        &format!("cmd appops set --user 0 {package} {op} {op_value}"),
+        10,
+    )
+    .await?;
+
+    if is_appop_unsupported_output(&out.stdout, &out.stderr) {
+        write_unsupported.push(op.to_string());
+        return Ok(AppopWriteOutcome::Unsupported);
+    }
+
+    let combined = out.combined();
+    let trimmed = combined.trim();
+    if out.exit_code.is_some_and(|c| c != 0) || out.shell_reported_failure() {
+        let msg = if trimmed.is_empty() {
+            "non-zero exit".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        write_errors.push((op.to_string(), msg));
+        return Ok(AppopWriteOutcome::Failed {
+            global_abort: is_global_appop_abort(&out.stdout, &out.stderr),
+        });
+    }
+
+    Ok(AppopWriteOutcome::Ok)
+}
+
+pub(crate) async fn set_app_background_restriction_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    mode: BackgroundRestrictionMode,
+) -> Result<BackgroundRestrictionResult, String> {
+    if !is_valid_appop_package(package) {
+        return Ok(BackgroundRestrictionResult {
+            ok: false,
+            partial: false,
+            message: format!("Refusing to act on invalid package name: {package:?}"),
+            state: None,
+            unsupported_ops: vec![],
+        });
+    }
+
+    if mode != BackgroundRestrictionMode::Reset {
+        if let Some(reason) = restriction_refusal_reason(package, &ActiveRoles::default()) {
+            return Ok(BackgroundRestrictionResult {
+                ok: false,
+                partial: false,
+                message: format!("Refusing to restrict {package}: {reason}"),
+                state: None,
+                unsupported_ops: vec![],
+            });
+        }
+    }
+
+    state.require_pro(Feature::AppPermissionWrite)?;
+
+    if mode != BackgroundRestrictionMode::Reset {
+        let roles = fresh_active_roles(state, serial).await;
+        if let Some(reason) = restriction_refusal_reason(package, &roles) {
+            return Ok(BackgroundRestrictionResult {
+                ok: false,
+                partial: false,
+                message: format!("Refusing to restrict {package}: {reason}"),
+                state: None,
+                unsupported_ops: vec![],
+            });
+        }
+    }
+
+    let adb = state.adb_snapshot().await;
+    let (target_ops, op_value) = target_ops_for_mode(mode);
+    let mut write_unsupported: Vec<String> = Vec::new();
+    let mut write_errors: Vec<(String, String)> = Vec::new();
+    let mut any_set_attempted = false;
+
+    for (idx, op) in target_ops.iter().enumerate() {
+        match apply_single_appop_set(
+            &*adb,
+            serial,
+            package,
+            op,
+            op_value,
+            &mut write_unsupported,
+            &mut write_errors,
+        )
+        .await?
+        {
+            AppopWriteOutcome::Unsupported => {
+                // Do not mutate secondary ops when Android lacks RUN_ANY_IN_BACKGROUND (API < 28).
+                if mode != BackgroundRestrictionMode::Reset && *op == "RUN_ANY_IN_BACKGROUND" {
+                    break;
+                }
+            }
+            AppopWriteOutcome::Failed { global_abort } => {
+                any_set_attempted = true;
+                if idx == 0 && global_abort {
+                    break;
+                }
+            }
+            AppopWriteOutcome::Ok => {
+                any_set_attempted = true;
+            }
+        }
+    }
+
+    if any_set_attempted {
+        // Persist in-memory appops settings across reboots; unsupported on some older ROMs.
+        let _ = run_device_shell(&*adb, serial, "cmd appops write-settings", 5).await;
+    }
+
+    let mut after_state = read_background_state(&*adb, serial, package).await?;
+    if mode == BackgroundRestrictionMode::KeepAsleep {
+        let run_any_ignored = after_state
+            .ops
+            .iter()
+            .any(|o| o.op == "RUN_ANY_IN_BACKGROUND" && o.mode == AppOpMode::Ignore);
+        let secondary_restricted: Vec<String> = if run_any_ignored {
+            after_state
+                .ops
+                .iter()
+                .filter(|o| {
+                    o.op != "RUN_ANY_IN_BACKGROUND"
+                        && matches!(o.mode, AppOpMode::Ignore | AppOpMode::Deny)
+                })
+                .map(|o| o.op.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !secondary_restricted.is_empty() {
+            for op in &secondary_restricted {
+                let _ = apply_single_appop_set(
+                    &*adb,
+                    serial,
+                    package,
+                    op,
+                    "default",
+                    &mut write_unsupported,
+                    &mut write_errors,
+                )
+                .await?;
+            }
+            let _ = run_device_shell(&*adb, serial, "cmd appops write-settings", 5).await;
+            after_state = read_background_state(&*adb, serial, package).await?;
+        }
+    }
+
+    let (mut ok, mut partial, unsupported_ops, mut message) =
+        verify_restriction_readback(mode, &after_state, &write_unsupported, &write_errors);
+
+    if mode == BackgroundRestrictionMode::Strict && (ok || partial) {
+        let kill_out =
+            run_device_shell(&*adb, serial, &format!("am kill --user 0 {package}"), 10).await?;
+        if kill_out.exit_code.is_some_and(|c| c != 0) || kill_out.shell_reported_failure() {
+            ok = false;
+            partial = true;
+            let detail = super::verification::failure_text(&kill_out);
+            message.push_str(&format!(
+                " Background restrictions applied, but am kill failed: {detail}."
+            ));
+        } else if ok && unsupported_ops.is_empty() {
+            message = format!(
+                "Applied strict background block for {package} and stopped background processes."
+            );
+        }
+    }
+
+    Ok(BackgroundRestrictionResult {
+        ok,
+        partial,
+        message,
+        state: Some(after_state),
+        unsupported_ops,
+    })
+}
+
+/// `boot_packages` — read packages declaring `BOOT_COMPLETED` receivers via
+/// `cmd package query-receivers --user 0 --components -a android.intent.action.BOOT_COMPLETED`.
+#[tauri::command]
+pub async fn boot_packages(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<Vec<String>, String> {
+    boot_packages_impl(state.inner(), &serial).await
+}
+
+pub(crate) async fn boot_packages_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<Vec<String>, String> {
+    let adb = state.adb_snapshot().await;
+    let out = run_device_shell(
+        &*adb,
+        serial,
+        "cmd package query-receivers --user 0 --components -a android.intent.action.BOOT_COMPLETED",
+        15,
+    )
+    .await?;
+    check_boot_receivers_error(&out.stdout, &out.stderr, out.exit_code)?;
+    Ok(parse_boot_receivers(&out.stdout))
+}
+
+/// `recent_background_packages` — summarize packages with recent background
+/// process activity from `dumpsys procstats --hours 3`.
+#[tauri::command]
+pub async fn recent_background_packages(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<Vec<RecentBackgroundApp>, String> {
+    recent_background_packages_impl(state.inner(), &serial).await
+}
+
+pub(crate) async fn recent_background_packages_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<Vec<RecentBackgroundApp>, String> {
+    let adb = state.adb_snapshot().await;
+    let out = run_device_shell(&*adb, serial, "dumpsys procstats --hours 3", 15).await?;
+    check_procstats_error(&out.stdout, &out.stderr, out.exit_code)?;
+    Ok(parse_procstats_recent(&out.stdout))
+}
+
 /// Decode a `pm uninstall` failure into a user-readable hint. Mirrors v1's
 /// `Get-UninstallErrorReason` (§16.6). Returns `None` when nothing matches
 /// so the caller can fall back to the raw output.
 pub fn decode_uninstall_error(stdout: &str) -> Option<&'static str> {
+    if let Some(hint) = decode_pm_refusal(stdout) {
+        return Some(hint);
+    }
     if stdout.contains("Broken pipe") {
         return Some("Protected system app — cannot be removed. Try Disable instead.");
-    }
-    if stdout.contains("not installed for") {
-        return Some("App not installed for this user.");
     }
     if stdout.contains("DELETE_FAILED_INTERNAL_ERROR") {
         return Some("Internal error — the app may be running. Reboot the device and retry.");
@@ -915,10 +2078,53 @@ pub fn decode_uninstall_error(stdout: &str) -> Option<&'static str> {
         return Some("Blocked by device policy manager (work profile / admin).");
     }
     if stdout.contains("DELETE_FAILED_OWNER_BLOCKED") {
-        return Some("Blocked — package is owned by another user or profile.");
+        return Some("Blocked — app is owned by another user or profile.");
     }
     None
 }
+
+/// Refusals a TV's own firmware or package manager gives to `pm uninstall`,
+/// `pm disable-user` and `pm enable`, in plain words. `None` for anything else.
+pub fn decode_pm_refusal(output: &str) -> Option<&'static str> {
+    // Some vendor builds (TCL, Xiaomi) protect their own apps this way.
+    if output.contains("is a core application") {
+        return Some("This TV's firmware marks this app as a core app and refuses to remove it.");
+    }
+    if output.contains("This command is illegal") {
+        return Some("This TV's firmware refuses this change for this app.");
+    }
+    // Fire OS marks system apps (such as Amazon's launcher or OTA updater)
+    // as protected packages and refuses `pm disable-user` / `pm enable`.
+    let lower = output.to_ascii_lowercase();
+    if lower.contains("cannot disable a protected package")
+        || lower.contains("cannot enable a protected package")
+    {
+        return Some(
+            "This TV's firmware marks this app as a protected package and refuses to change it.",
+        );
+    }
+    // Android lets ADB re-enable only what a user disabled. A package the
+    // system or the TV maker disabled stays off.
+    if output.contains("Shell cannot change component state") {
+        return Some(
+            "Android doesn't let ADB re-enable this app: it was turned off by the TV's system, not by a user.",
+        );
+    }
+    None
+}
+
+/// A failed result with [`decode_pm_refusal`]'s explanation appended.
+fn with_refusal_hint(mut result: ActionResult) -> ActionResult {
+    if !result.ok {
+        if let Some(hint) = decode_pm_refusal(&result.message) {
+            result.message = format!("{}\n→ {hint}", result.message.trim());
+        }
+    }
+    result
+}
+
+/// `cmd` couldn't reach the package manager service; a moment later it can.
+const PACKAGE_SERVICE_FAILED: &str = "Failure calling service package";
 
 /// `uninstall_package` — `pm uninstall --user 0 <pkg>`. Semi-reversible via
 /// `cmd package install-existing` (if the APK is still on /system) or the
@@ -947,15 +2153,28 @@ pub(crate) async fn uninstall_package_impl(
         return Ok(ActionResult {
             ok: false,
             message: format!("Refusing to uninstall {package}: {reason}"),
+            partial: false,
         });
     }
     // Uninstalling the only enabled launcher strands the TV without a Home
     // screen exactly as disabling it does.
     state.require_pro(Feature::CuratedDebloat)?;
+    if let Err(refusal) = guard_active_roles(state, serial, package, "uninstall").await {
+        return Ok(refusal);
+    }
     if let Err(refusal) = guard_last_home_handler(state, serial, package, "uninstall").await {
         return Ok(refusal);
     }
     let mut result = run(state, serial, &format!("pm uninstall --user 0 {package}")).await?;
+    // Already gone for user 0: what was asked for is true, so the app list
+    // marks it removed instead of showing an error.
+    if !result.ok && result.message.contains("not installed for") {
+        return Ok(ActionResult {
+            ok: true,
+            message: format!("{package} was already removed for this user."),
+            partial: false,
+        });
+    }
     if !result.ok {
         if let Some(hint) = decode_uninstall_error(&result.message) {
             result.message = format!("{}\n→ {hint}", result.message.trim());
@@ -1014,12 +2233,89 @@ pub async fn open_play_store(
     .await
 }
 
+/// A nonzero exit whose text is the TV's own answer (`pm` / `cmd` print
+/// `Failure [...]`, an Exception or a vendor `Warning!`), rather than adb
+/// failing to reach it ("error: closed", a lost connection).
+fn device_reply(text: &str) -> bool {
+    let text = text.trim();
+    !text.starts_with("error:")
+        && (text.contains("Failure")
+            || text.contains("Exception")
+            || text.contains("Security exception")
+            || text.contains("Warning!")
+            || text.starts_with("Error")
+            || decode_pm_refusal(text).is_some())
+}
+
+/// The TV's system, not one app, is in trouble: `system_server` died
+/// (DeadObject/DeadSystem) or the package service still can't be reached.
+fn system_unhealthy(text: &str) -> bool {
+    text.contains("DeadObjectException")
+        || text.contains("DeadSystemException")
+        || text.contains(PACKAGE_SERVICE_FAILED)
+        || text.contains("Can't find service: package")
+}
+
+fn unhealthy_hint(cmd: &str, detail: &str) -> &'static str {
+    if !detail.contains(PACKAGE_SERVICE_FAILED) {
+        return "The TV's system stopped responding. Check the TV before changing more apps.";
+    }
+    // v1 read this Broken pipe as a protected app; it can be either.
+    if cmd.starts_with("pm uninstall") {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app: try Disable instead."
+    } else {
+        "The package manager stopped responding. If this keeps happening, the TV's firmware may \
+         protect this app."
+    }
+}
+
 async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, String> {
     let adb = state.adb_snapshot().await;
-    let out = adb
-        .shell(serial, cmd)
-        .await
-        .map_err(|e| format!("{cmd}: {e}"))?;
+    let mut reply = adb.shell(serial, cmd).await;
+    let transient = |reply: &crate::adb::AdbResult<crate::adb::AdbOutput>| match reply {
+        Ok(out) => out.combined().contains(PACKAGE_SERVICE_FAILED),
+        Err(crate::adb::AdbError::NonZeroExit { stderr, .. }) => {
+            stderr.contains(PACKAGE_SERVICE_FAILED)
+        }
+        Err(_) => false,
+    };
+    // The package service call failed before doing anything; one retry
+    // usually reaches it. `pm` writes are idempotent, so this is safe.
+    if transient(&reply) {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        reply = adb.shell(serial, cmd).await;
+    }
+    // With the shell protocol a `pm` failure is a nonzero exit; it is still
+    // the TV's answer, and reads like the same failure printed with exit 0.
+    // Optimize stops further removals only when a call fails outright, so a
+    // TV whose system is in trouble must stay an error, never a result.
+    let unhealthy = match &reply {
+        Ok(out) => system_unhealthy(&out.combined()),
+        Err(crate::adb::AdbError::NonZeroExit { stderr, .. }) => system_unhealthy(stderr),
+        Err(_) => false,
+    };
+    if unhealthy {
+        let detail = match &reply {
+            Ok(out) => super::verification::failure_text(out),
+            Err(e) => e.to_string(),
+        };
+        return Err(format!(
+            "{cmd}: {detail}\n→ {}",
+            unhealthy_hint(cmd, &detail)
+        ));
+    }
+    let out = match reply {
+        Ok(out) => out,
+        Err(crate::adb::AdbError::NonZeroExit { code, stderr }) if device_reply(&stderr) => {
+            crate::adb::AdbOutput {
+                stdout: String::new(),
+                stderr,
+                exit_code: code,
+            }
+        }
+        Err(e) => return Err(format!("{cmd}: {e}")),
+    };
     let ok = super::verification::succeeded(&out);
     let output = out.combined();
     let message = if ok {
@@ -1034,12 +2330,17 @@ async fn run(state: &AppState, serial: &str, cmd: &str) -> Result<ActionResult, 
             super::verification::failure_text(&out)
         )
     };
-    Ok(ActionResult { ok, message })
+    Ok(ActionResult {
+        ok,
+        message,
+        partial: false,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adb::checked_batch_command;
 
     #[tokio::test]
     async fn reinstall_targets_the_profile_shown_in_app_list() {
@@ -1116,9 +2417,9 @@ mod tests {
         assert!(
             matches!(
                 safety_for(&state, "com.google.android.tvlauncher"),
-                Safety::Caution { .. }
+                Safety::HighRisk { .. }
             ),
-            "the stock launcher must not read as Unknown"
+            "the stock launcher must read as HighRisk, not Unknown"
         );
         assert!(matches!(
             safety_for(&state, "com.android.systemui"),
@@ -1338,6 +2639,173 @@ mod tests {
         assert!(result.ok, "{}", result.message);
     }
 
+    fn roles_reply(keyboard: &str, webview: &str) -> String {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        format!("{keyboard}\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\n{webview}\n{BATCH_STATUS}0\n")
+    }
+
+    const WEBVIEW_DUMP: &str =
+        "Current WebView Update Service state\n  Current WebView package (name, version): (com.android.chrome, 120.0)\n";
+
+    #[tokio::test]
+    async fn the_selected_keyboard_and_webview_are_refused_at_mutation_time() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        for (package, needle) in [
+            ("com.example.keyboard", "keyboard in use"),
+            ("com.android.chrome", "WebView in use"),
+        ] {
+            let mock = MockAdb::default().on_shell(
+                "default_input_method",
+                &roles_reply("com.example.keyboard/.KeyboardService", WEBVIEW_DUMP),
+            );
+            let log = mock.shell_log();
+            let state = state_with(mock);
+            let disabled = disable_package_impl(&state, "serial", package)
+                .await
+                .unwrap();
+            let removed = uninstall_package_impl(&state, "serial", package)
+                .await
+                .unwrap();
+            assert!(
+                !disabled.ok && disabled.message.contains(needle),
+                "{}",
+                disabled.message
+            );
+            assert!(disabled.message.starts_with("Refusing to disable"));
+            assert!(
+                !removed.ok && removed.message.contains(needle),
+                "{}",
+                removed.message
+            );
+            assert!(removed.message.starts_with("Refusing to uninstall"));
+            let issued = log.lock().unwrap().clone();
+            assert!(
+                !issued
+                    .iter()
+                    .any(|c| c.contains("pm disable") || c.contains("pm uninstall")),
+                "{package} must not reach the device: {issued:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn active_roles_leave_other_packages_alone() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let mock = MockAdb::default().on_shell(
+            "default_input_method",
+            &roles_reply("com.example.keyboard/.KeyboardService", WEBVIEW_DUMP),
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let result = disable_package_impl(&state, "serial", "com.example.app")
+            .await
+            .unwrap();
+        assert!(result.ok, "{}", result.message);
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == "pm disable-user --user 0 com.example.app"));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_role_read_does_not_block_an_unlisted_package() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        // A failed read is unknown, like the Home guard's unreadable list for
+        // an unrelated app: the static lists still hold the stock keyboards
+        // and WebView packages.
+        let state = state_with(MockAdb::default().on_shell_err("default_input_method", "offline"));
+        let result = disable_package_impl(&state, "serial", "com.example.keyboard")
+            .await
+            .unwrap();
+        assert!(result.ok, "{}", result.message);
+        let state = state_with(MockAdb::default().on_shell_err("default_input_method", "offline"));
+        let result = disable_package_impl(&state, "serial", "com.google.android.webview")
+            .await
+            .unwrap();
+        assert!(
+            !result.ok,
+            "the static list still protects the stock WebView"
+        );
+    }
+
+    #[tokio::test]
+    async fn every_standalone_action_reads_the_roles_fresh() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        // The user switches to another keyboard on the TV between two
+        // actions: the second must see the new one, however soon it runs.
+        let before = roles_reply("com.example.keyboard_a/.Ime", WEBVIEW_DUMP);
+        let after = roles_reply("com.example.keyboard_b/.Ime", WEBVIEW_DUMP);
+        let mock = MockAdb::default().on_shell_seq("default_input_method", &[&before, &after]);
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let first = disable_package_impl(&state, "serial", "com.example.keyboard_b")
+            .await
+            .unwrap();
+        assert!(first.ok, "{}", first.message);
+        let second = uninstall_package_impl(&state, "serial", "com.example.keyboard_b")
+            .await
+            .unwrap();
+        assert!(!second.ok, "the new keyboard is refused");
+        assert!(
+            second.message.contains("keyboard in use"),
+            "{}",
+            second.message
+        );
+        let calls = log.lock().unwrap().clone();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| c.contains("default_input_method"))
+                .count(),
+            2,
+            "one read per action: {calls:?}"
+        );
+        assert!(!calls.iter().any(|c| c.contains("uninstall")), "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn a_partial_role_read_keeps_the_role_that_answered() {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        use crate::commands::test_support::{state_with, MockAdb};
+        // The keyboard subcommand failed; WebView answered.
+        let partial =
+            format!("\n{BATCH_STATUS}1\n{BATCH_SEPARATOR}\n{WEBVIEW_DUMP}\n{BATCH_STATUS}0\n");
+        let roles = read_active_roles(
+            &MockAdb::default().on_shell("default_input_method", &partial),
+            "serial",
+        )
+        .await;
+        assert_eq!(roles.keyboard, None, "the failed role is unknown");
+        assert_eq!(roles.webview.as_deref(), Some("com.android.chrome"));
+
+        let mock = MockAdb::default().on_shell("default_input_method", &partial);
+        let state = state_with(mock);
+        let refused = disable_package_impl(&state, "serial", "com.android.chrome")
+            .await
+            .unwrap();
+        assert!(!refused.ok);
+        assert!(
+            refused.message.contains("WebView in use"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[tokio::test]
+    async fn read_active_roles_parses_one_batched_read() {
+        use crate::commands::test_support::MockAdb;
+        let mock = MockAdb::default().on_shell(
+            "default_input_method",
+            &roles_reply("com.example.keyboard/.KeyboardService", WEBVIEW_DUMP),
+        );
+        let log = mock.shell_log();
+        let roles = read_active_roles(&mock, "serial").await;
+        assert_eq!(roles.keyboard.as_deref(), Some("com.example.keyboard"));
+        assert_eq!(roles.webview.as_deref(), Some("com.android.chrome"));
+        assert_eq!(log.lock().unwrap().len(), 1, "one round trip");
+    }
+
     #[tokio::test]
     async fn an_unreadable_handler_list_does_not_block_disabling() {
         use crate::commands::test_support::{state_with, MockAdb};
@@ -1398,7 +2866,7 @@ mod tests {
     #[tokio::test]
     async fn other_packages_exclude_only_this_devices_catalog() {
         use crate::commands::test_support::MockAdb;
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         use std::sync::Arc;
 
         fn entry(package: &str) -> AppEntry {
@@ -1407,10 +2875,12 @@ mod tests {
                 name: format!("{package} name"),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,
                 default_restore: false,
+                uninstall_recommended: false,
                 play_store: false,
                 defunct: false,
                 review: false,
@@ -1648,14 +3118,204 @@ mod tests {
     }
 
     #[test]
-    fn decodes_not_installed_for_user() {
-        let out = "Failure [not installed for 0]";
-        assert!(decode_uninstall_error(out).is_some());
-    }
-
-    #[test]
     fn unrecognized_returns_none() {
         assert!(decode_uninstall_error("Something totally weird").is_none());
+    }
+
+    const SIDELOAD: &str = "com.example.sideload";
+
+    #[tokio::test]
+    async fn uninstalling_an_app_already_removed_for_the_user_succeeds() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        // With the shell protocol `pm` exits 1 (an error from the driver);
+        // without it, exit 0 and the failure is in the text. Both mean the
+        // app is already gone for user 0.
+        for mock in [
+            MockAdb::default().on_shell_err("pm uninstall", "Failure [not installed for 0]"),
+            MockAdb::default().on_shell("pm uninstall", "Failure [not installed for 0]"),
+        ] {
+            let state = state_with(mock);
+            let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+                .await
+                .unwrap();
+            assert!(result.ok, "{}", result.message);
+            assert!(
+                result.message.contains("already removed"),
+                "{}",
+                result.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn firmware_refusals_are_failed_results_with_a_reason() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let core = format!(
+            "Warning! {SIDELOAD} is a core application in the system, it can not be uninstalled!"
+        );
+        let state = state_with(MockAdb::default().on_shell_err("pm uninstall", &core));
+        let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("core application"),
+            "{}",
+            result.message
+        );
+        assert!(result.message.contains("firmware"), "{}", result.message);
+
+        let state = state_with(
+            MockAdb::default().on_shell_err("pm disable-user", "Warning! This command is illegal!"),
+        );
+        let result = disable_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("firmware refuses"),
+            "{}",
+            result.message
+        );
+
+        let state = state_with(MockAdb::default().on_shell_err(
+            "pm enable",
+            "java.lang.SecurityException: Shell cannot change component state for null to 1",
+        ));
+        let result = enable_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(!result.ok);
+        assert!(
+            result.message.contains("turned off by the TV's system"),
+            "{}",
+            result.message
+        );
+
+        // Fire OS protected-package refusal on BOTH nonzero exit and legacy zero exit.
+        for exit_zero in [false, true] {
+            let refusal = "Security exception: Cannot disable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm disable-user", refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm disable-user", refusal)
+            };
+            let result = disable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
+            .await
+            .unwrap();
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+
+            let enable_refusal =
+                "Security exception: Cannot enable a protected package: com.amazon.device.software.ota";
+            let mock = if exit_zero {
+                MockAdb::default().on_shell("pm enable", enable_refusal)
+            } else {
+                MockAdb::default().on_shell_err("pm enable", enable_refusal)
+            };
+            let result = enable_package_impl(
+                &state_with(mock),
+                "serial",
+                "com.amazon.device.software.ota",
+            )
+            .await
+            .unwrap();
+            assert!(!result.ok, "exit_zero={exit_zero}: {}", result.message);
+            assert!(
+                result.message.contains("protected package"),
+                "exit_zero={exit_zero}: {}",
+                result.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_is_still_an_error_not_a_device_answer() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let state = state_with(MockAdb::default().on_shell_err("pm uninstall", "error: closed"));
+        let err = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("error: closed"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_package_service_is_retried_once() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        let mock = MockAdb::default().on_shell_seq(
+            "pm uninstall",
+            &[
+                "cmd: Failure calling service package: Broken pipe (32)",
+                "Success",
+            ],
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let result = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .unwrap();
+        assert!(result.ok, "{}", result.message);
+        let uninstalls = |log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| {
+            let issued = log.lock().unwrap();
+            issued.iter().filter(|c| c.contains("pm uninstall")).count()
+        };
+        assert_eq!(uninstalls(&log), 2);
+
+        // Still failing after the retry: an error, so Optimize stops removing
+        // more apps, that names both possible causes.
+        let mock = MockAdb::default().on_shell_err(
+            "pm uninstall",
+            "cmd: Failure calling service package: Broken pipe (32)",
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let err = uninstall_package_impl(&state, "serial", SIDELOAD)
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("Broken pipe"), "{err}");
+        assert!(err.contains("stopped responding"), "{err}");
+        assert!(err.contains("try Disable instead"), "{err}");
+        assert_eq!(uninstalls(&log), 2);
+    }
+
+    #[tokio::test]
+    async fn a_dying_system_stays_an_error_so_optimize_stops() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        for (verb, needle) in [
+            ("disable", "pm disable-user"),
+            ("uninstall", "pm uninstall"),
+        ] {
+            for text in [
+                "Exception occurred while executing 'disable-user':\nandroid.os.DeadObjectException",
+                "java.lang.RuntimeException: android.os.DeadSystemException",
+                "cmd: Failure calling service package: Broken pipe (32)",
+            ] {
+                // As a nonzero exit (shell protocol) and as exit 0 text.
+                for mock in [
+                    MockAdb::default().on_shell_err(needle, text),
+                    MockAdb::default().on_shell(needle, text),
+                ] {
+                    let state = state_with(mock);
+                    let outcome = if verb == "disable" {
+                        disable_package_impl(&state, "serial", SIDELOAD).await
+                    } else {
+                        uninstall_package_impl(&state, "serial", SIDELOAD).await
+                    };
+                    let err = outcome.err().expect("an error, not a result");
+                    assert!(err.contains("stopped responding"), "{verb}: {err}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -1710,7 +3370,7 @@ mod tests {
     #[tokio::test]
     async fn installed_view_includes_catalog_and_other_packages_without_changing_other_view() {
         use crate::commands::test_support::MockAdb;
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         use std::sync::Arc;
 
         fn entry(package: &str, name: &str) -> AppEntry {
@@ -1719,10 +3379,12 @@ mod tests {
                 name: name.to_string(),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,
                 default_restore: false,
+                uninstall_recommended: false,
                 play_store: false,
                 defunct: false,
                 review: false,
@@ -2191,5 +3853,888 @@ mod tests {
                 .unwrap();
             assert!(!result.ok);
         }
+    }
+
+    fn trial_catalog() -> crate::engine::AppListBundle {
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
+        let entry = |pkg: &str, risk: RiskTier| AppEntry {
+            package: pkg.into(),
+            name: pkg.into(),
+            method: ActionMethod::Disable,
+            risk,
+            category: AppCategory::Other,
+            optimize_description: "Reviewed test app.".into(),
+            restore_description: "Restore test app.".into(),
+            default_optimize: risk == RiskTier::Safe,
+            default_restore: false,
+            uninstall_recommended: false,
+            play_store: false,
+            defunct: false,
+            review: false,
+            reviewed_at: None,
+            sources: Vec::new(),
+            device_scope: Vec::new(),
+        };
+        AppListBundle {
+            common: vec![
+                entry("com.example.safe1", RiskTier::Safe),
+                entry("com.example.safe2", RiskTier::Safe),
+                entry("com.example.caution", RiskTier::Medium),
+                entry("com.example.high", RiskTier::High),
+            ],
+            shield: vec![],
+            googletv: vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn free_disable_defaults_to_disabled_and_fails_closed() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default();
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf());
+        assert_eq!(state.free_disable_status().remaining, 0);
+        assert_eq!(state.free_disable_status().limit, 0);
+
+        let err = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .err()
+            .expect("free disable without opt-in must fail closed");
+        assert_eq!(err, "LOCKED:curated_debloat");
+        assert!(log.lock().unwrap().is_empty(), "ADB must not be touched");
+    }
+
+    #[tokio::test]
+    async fn free_user_gets_one_safe_disable_only_counted_on_success_and_persisted() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default()
+            // Non-launcher apps: two other launchers stay enabled.
+            .on_shell(
+                "query-activities",
+                "  packageName=com.google.android.tvlauncher\n  packageName=com.spocky.projengmenu\n",
+            )
+            // First attempt on safe1 fails on the TV; second succeeds.
+            .on_shell_results(
+                "pm disable-user --user 0 com.example.safe1",
+                &[
+                    Ok("SecurityException: This command is illegal"),
+                    Ok("Package com.example.safe1 new state: disabled-user"),
+                ],
+            );
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_free_disable_limit(1);
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // Caution, HighRisk, Unknown, and Uninstall are never eligible for the free disable.
+        for pkg in [
+            "com.example.caution",
+            "com.example.high",
+            "com.example.unknown",
+        ] {
+            let err = disable_package_impl(&state, "TV", pkg)
+                .await
+                .err()
+                .expect("non-safe must stay Pro");
+            assert_eq!(err, "LOCKED:curated_debloat");
+        }
+        let uninstall_err = uninstall_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .err()
+            .expect("uninstall must stay Pro even for Safe apps");
+        assert_eq!(uninstall_err, "LOCKED:curated_debloat");
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // A TV refusal on a Safe app must NOT consume the free disable.
+        let refused = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .expect("TV refusal is an ActionResult, not LOCKED");
+        assert!(!refused.ok);
+        assert_eq!(state.free_disable_status().remaining, 1);
+
+        // Confirmed TV success consumes the 1 free disable and persists it.
+        let ok = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .expect("first safe disable succeeds");
+        assert!(ok.ok);
+        assert_eq!(state.free_disable_status().remaining, 0);
+
+        // A second Safe app now hits LOCKED without sending another pm disable-user.
+        let before = log.lock().unwrap().len();
+        let err = disable_package_impl(&state, "TV", "com.example.safe2")
+            .await
+            .err()
+            .expect("second disable must require Pro");
+        assert_eq!(err, "LOCKED:curated_debloat");
+        assert_eq!(log.lock().unwrap().len(), before);
+
+        // Reloading from disk keeps the allowance spent across restarts.
+        let reloaded = AppState::new(
+            Arc::new(MockAdb::default()),
+            trial_catalog(),
+            dir.path().to_path_buf(),
+        )
+        .with_free_disable_limit(1);
+        assert_eq!(reloaded.free_disable_status().remaining, 0);
+        assert_eq!(
+            disable_package_impl(&reloaded, "TV", "com.example.safe2")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+    }
+
+    #[tokio::test]
+    async fn free_disable_corrupt_marker_fails_closed() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("free_disable.json"), "{not-valid-json").unwrap();
+        let state = AppState::new(
+            Arc::new(MockAdb::default()),
+            trial_catalog(),
+            dir.path().to_path_buf(),
+        )
+        .with_free_disable_limit(1);
+        assert_eq!(state.free_disable_status().remaining, 0);
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+    }
+
+    #[tokio::test]
+    async fn free_disable_refuses_launchers_and_active_home_handlers() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        // Pretend the TV reports com.example.safe1 itself as a HOME handler
+        // alongside another launcher. Even though it is Safe in the catalog,
+        // an active Home handler must never use the Free disable.
+        let mock = MockAdb::default().on_shell(
+            "query-activities",
+            "  packageName=com.example.safe1\n  packageName=com.spocky.projengmenu\n",
+        );
+        let log = mock.shell_log();
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_free_disable_limit(1);
+
+        // Catalog launchers are rejected before ADB.
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.google.android.tvlauncher")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.spocky.projengmenu")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        // Active unlisted Home handler is rejected before pm disable-user and
+        // does not spend the free disable.
+        assert_eq!(
+            disable_package_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        // disable_launcher always requires Pro too.
+        assert_eq!(
+            crate::commands::launcher::disable_launcher_impl(&state, "TV", "com.example.safe1")
+                .await
+                .err()
+                .as_deref(),
+            Some("LOCKED:curated_debloat")
+        );
+        assert_eq!(state.free_disable_status().remaining, 1);
+        assert!(
+            !log.lock()
+                .unwrap()
+                .iter()
+                .any(|cmd| cmd.contains("pm disable-user")),
+            "no pm disable-user may run for a launcher or Home handler"
+        );
+    }
+
+    #[tokio::test]
+    async fn pro_disable_does_not_spend_free_disable_allowance() {
+        use crate::commands::test_support::MockAdb;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mock = MockAdb::default().on_shell(
+            "query-activities",
+            "  packageName=com.google.android.tvlauncher\n",
+        );
+        let state = AppState::new(Arc::new(mock), trial_catalog(), dir.path().to_path_buf())
+            .with_entitlement(Entitlement::Pro)
+            .with_free_disable_limit(1);
+
+        let res = disable_package_impl(&state, "TV", "com.example.safe1")
+            .await
+            .unwrap();
+        assert!(res.ok);
+        assert_eq!(state.free_disable_status().remaining, 1);
+    }
+
+    #[tokio::test]
+    async fn trim_caches_runs_fstrim_and_reports_freed_mb() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let df_before = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 7000000 3000000 70% /data\n";
+        let df_after = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 6897600 3102400 69% /data\n";
+        let mock = MockAdb::default()
+            .on_checked_reads(
+                &["df -k /data", "pm trim-caches 999999999999 2>&1"],
+                &[(df_before, 0), ("", 0)],
+            )
+            .on_shell("sm fstrim", "Trimming...")
+            .on_shell("df -k /data", df_after);
+        let state = state_with(mock);
+        let res = trim_caches_impl(&state, "serial").await.unwrap();
+        assert!(res.ok);
+        assert!(res.fstrim_ok);
+        assert_eq!(res.freed_mb, Some(100.0));
+        assert!(res.message.contains("100.0 MB"), "{}", res.message);
+        assert!(res.message.contains("fstrim"), "{}", res.message);
+    }
+
+    #[tokio::test]
+    async fn trim_caches_succeeds_even_when_fstrim_is_unsupported() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let df = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 7000000 3000000 70% /data\n";
+        let mock = MockAdb::default()
+            .on_checked_reads(
+                &["df -k /data", "pm trim-caches 999999999999 2>&1"],
+                &[(df, 0), ("", 0)],
+            )
+            .on_shell_err("sm fstrim", "Unknown command: fstrim")
+            .on_shell("df -k /data", df);
+        let state = state_with(mock);
+        let res = trim_caches_impl(&state, "serial").await.unwrap();
+        assert!(res.ok);
+        assert!(!res.fstrim_ok);
+    }
+
+    #[tokio::test]
+    async fn clear_app_data_refuses_protected_system_and_unverified_apps() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let state = state_with(MockAdb::default());
+        let prot = clear_app_data_impl(&state, "serial", "com.android.systemui")
+            .await
+            .unwrap();
+        assert!(!prot.ok);
+        assert!(prot.message.contains("Refusing"));
+
+        let mock = MockAdb::default().on_checked_reads(
+            &[crate::commands::LIST_THIRD_PARTY_PACKAGES],
+            &[("package:com.example.userapp\n", 0)],
+        );
+        let state = state_with(mock);
+        let sys = clear_app_data_impl(&state, "serial", "com.google.android.youtube.tv")
+            .await
+            .unwrap();
+        assert!(!sys.ok);
+        assert!(sys.message.contains("non-system"));
+
+        let mock_ok = MockAdb::default()
+            .on_checked_reads(
+                &[crate::commands::LIST_THIRD_PARTY_PACKAGES],
+                &[("package:com.example.userapp\n", 0)],
+            )
+            .on_shell("pm clear --user 0 com.example.userapp", "Success\n");
+        let log = mock_ok.shell_log();
+        let state = state_with(mock_ok);
+        let ok = clear_app_data_impl(&state, "serial", "com.example.userapp")
+            .await
+            .unwrap();
+        assert!(ok.ok, "{}", ok.message);
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == "pm clear --user 0 com.example.userapp"));
+    }
+
+    #[tokio::test]
+    async fn trim_memory_trims_only_non_foreground_third_party_processes() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let meminfo = "\
+Total PSS by OOM adjustment:\n\
+    100,000K: Foreground\n\
+        100,000K: com.example.fg (pid 101 state 12 oom 0 / activities)\n\
+    200,000K: Cached\n\
+        120,000K: com.example.bg (pid 102 state 19 oom 950)\n\
+         80,000K: com.android.vending (pid 103 state 19 oom 960)\n";
+        let mock = MockAdb::default()
+            .on_checked_reads(
+                &TRIM_MEMORY_READS,
+                &[
+                    ("MemAvailable:    1024000 kB\n", 0),
+                    (meminfo, 0),
+                    ("package:com.example.fg\npackage:com.example.bg\n", 0),
+                    (
+                        "mResumedActivity: ActivityRecord{1 u0 com.example.fg/.Main t1}\n",
+                        0,
+                    ),
+                ],
+            )
+            .on_checked_reads(
+                &[
+                    "am send-trim-memory com.example.bg COMPLETE 2>&1",
+                    "sleep 1",
+                    "cat /proc/meminfo",
+                ],
+                &[("", 0), ("", 0), ("MemAvailable:    1126400 kB\n", 0)],
+            );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = trim_memory_impl(&state, "serial").await.unwrap();
+        assert!(res.ok);
+        assert_eq!(res.trimmed_count, 1);
+        assert_eq!(res.trimmed_processes, vec!["com.example.bg"]);
+        assert_eq!(res.delta_mb, Some(100.0));
+        let calls = log.lock().unwrap();
+        assert!(calls.iter().all(|c| !c.contains("com.example.fg COMPLETE")));
+        assert!(calls
+            .iter()
+            .all(|c| !c.contains("com.android.vending COMPLETE")));
+    }
+
+    #[tokio::test]
+    async fn list_and_reclaim_disabled_system_updates_verifies_redisable_and_data_app_removal() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let sys_paths = "\
+package:/data/app/~~abc==/com.google.android.youtube.tv-1==/base.apk=com.google.android.youtube.tv\n\
+package:/data/app/~~def==/com.google.android.gms-2==/base.apk=com.google.android.gms\n\
+package:/system/app/Other/Other.apk=com.example.other\n";
+        let disabled = "package:com.google.android.youtube.tv\npackage:com.google.android.gms\npackage:com.example.other\n";
+        let mock_list = MockAdb::default().on_checked_reads(
+            &[
+                LIST_SYSTEM_PACKAGES_PATHS,
+                crate::commands::LIST_DISABLED_PACKAGES,
+                "dumpsys diskstats",
+            ],
+            &[(sys_paths, 0), (disabled, 0), ("", 1)],
+        );
+        let state = state_with(mock_list);
+        let listed = list_disabled_system_updates_impl(&state, "serial")
+            .await
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].package, "com.google.android.youtube.tv");
+
+        let df_before = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 7000000 3000000 70% /data\n";
+        let df_after = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 6836160 3163840 68% /data\n";
+        let mock_reclaim = MockAdb::default()
+            .on_checked_reads(
+                &[
+                    "df -k /data",
+                    LIST_SYSTEM_PACKAGES_PATHS,
+                    crate::commands::LIST_DISABLED_PACKAGES,
+                    "getprop ro.build.version.sdk",
+                    "pm help 2>&1 | grep uninstall-system-updates",
+                ],
+                &[
+                    (df_before, 0),
+                    (sys_paths, 0),
+                    (disabled, 0),
+                    ("30\n", 0),
+                    ("  uninstall-system-updates [<PACKAGE_NAME>]\n", 0),
+                ],
+            )
+            .on_checked_reads(
+                &[
+                    "settings --user 0 get secure default_input_method",
+                    "dumpsys webviewupdate",
+                ],
+                &[("", 0), ("", 0)],
+            )
+            .on_checked_reads(
+                &[
+                    "pm uninstall-system-updates com.google.android.youtube.tv 2>&1",
+                    "pm disable-user --user 0 com.google.android.youtube.tv 2>&1",
+                    "pm path com.google.android.youtube.tv 2>&1",
+                    "pm list packages -d --user 0 com.google.android.youtube.tv 2>&1",
+                ],
+                &[
+                    ("Success\n", 0),
+                    (
+                        "Package com.google.android.youtube.tv new state: disabled-user\n",
+                        0,
+                    ),
+                    ("package:/system/priv-app/YouTubeTV/YouTubeTV.apk\n", 0),
+                    ("package:com.google.android.youtube.tv\n", 0),
+                ],
+            )
+            .on_shell("df -k /data", df_after);
+        let state = state_with(mock_reclaim);
+        let res = reclaim_disabled_system_updates_impl(&state, "serial", None)
+            .await
+            .unwrap();
+        assert!(res.ok, "{}", res.message);
+        assert_eq!(res.reclaimed_count, 1);
+        assert_eq!(res.failed_count, 0);
+        assert_eq!(res.reclaimed_mb, Some(160.0));
+        assert!(res.packages[0].data_app_removed);
+        assert!(res.packages[0].remained_disabled);
+    }
+
+    #[tokio::test]
+    async fn reclaim_disabled_system_updates_refuses_android_9_and_unscoped_pm_help() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let sys_paths = "package:/data/app/YouTubeTV-1/base.apk=com.google.android.youtube.tv\n";
+        let disabled = "package:com.google.android.youtube.tv\n";
+        let df = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/dm-0 10000000 7000000 3000000 70% /data\n";
+
+        // 1. Android 9 (SDK 28): must refuse before issuing `pm uninstall-system-updates`.
+        let mock_pie = MockAdb::default().on_checked_reads(
+            &[
+                "df -k /data",
+                LIST_SYSTEM_PACKAGES_PATHS,
+                crate::commands::LIST_DISABLED_PACKAGES,
+                "getprop ro.build.version.sdk",
+                "pm help 2>&1 | grep uninstall-system-updates",
+            ],
+            &[
+                (df, 0),
+                (sys_paths, 0),
+                (disabled, 0),
+                ("28\n", 0),
+                ("  uninstall-system-updates\n", 0),
+            ],
+        );
+        let log_pie = mock_pie.shell_log();
+        let state_pie = state_with(mock_pie);
+        let res_pie = reclaim_disabled_system_updates_impl(&state_pie, "serial", None)
+            .await
+            .unwrap();
+        assert!(!res_pie.ok, "{}", res_pie.message);
+        assert!(res_pie.message.contains("SDK 28"), "{}", res_pie.message);
+        assert!(log_pie
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.contains("pm uninstall-system-updates")));
+
+        // 2. SDK 30 whose `pm help` omits a package parameter: must refuse too.
+        let mock_unscoped = MockAdb::default().on_checked_reads(
+            &[
+                "df -k /data",
+                LIST_SYSTEM_PACKAGES_PATHS,
+                crate::commands::LIST_DISABLED_PACKAGES,
+                "getprop ro.build.version.sdk",
+                "pm help 2>&1 | grep uninstall-system-updates",
+            ],
+            &[
+                (df, 0),
+                (sys_paths, 0),
+                (disabled, 0),
+                ("30\n", 0),
+                ("  uninstall-system-updates\n", 0),
+            ],
+        );
+        let log_unscoped = mock_unscoped.shell_log();
+        let state_unscoped = state_with(mock_unscoped);
+        let res_unscoped = reclaim_disabled_system_updates_impl(&state_unscoped, "serial", None)
+            .await
+            .unwrap();
+        assert!(!res_unscoped.ok, "{}", res_unscoped.message);
+        assert!(log_unscoped
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.contains("pm uninstall-system-updates")));
+    }
+
+    #[tokio::test]
+    async fn free_entitlement_blocks_background_restriction_before_adb() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::license::Entitlement;
+
+        let mock = MockAdb::default();
+        let log = mock.shell_log();
+        let state = state_with(mock).with_entitlement(Entitlement::Free);
+        let err = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, "LOCKED:app_permission_write");
+        assert!(log.lock().unwrap().is_empty(), "ADB must not be called");
+    }
+
+    #[tokio::test]
+    async fn protected_refusal_blocks_restrict_before_pro_and_allows_reset() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::license::Entitlement;
+
+        for pkg in ["android", "system", "com.android.systemui"] {
+            let mock = MockAdb::default();
+            let log = mock.shell_log();
+            let state = state_with(mock).with_entitlement(Entitlement::Free);
+            let res = set_app_background_restriction_impl(
+                &state,
+                "TV",
+                pkg,
+                BackgroundRestrictionMode::Strict,
+            )
+            .await
+            .unwrap();
+            assert!(!res.ok, "{pkg} must be refused");
+            assert!(res.message.starts_with("Refusing to restrict"));
+            assert!(
+                log.lock().unwrap().is_empty(),
+                "ADB must not be called for {pkg}"
+            );
+
+            let mock_pro = MockAdb::default().on_shell("cmd appops get", "No operations.\n");
+            let state_pro = state_with(mock_pro);
+            let reset = set_app_background_restriction_impl(
+                &state_pro,
+                "TV",
+                pkg,
+                BackgroundRestrictionMode::Reset,
+            )
+            .await
+            .unwrap();
+            assert!(
+                reset.ok,
+                "Reset must be allowed on protected {pkg}: {}",
+                reset.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn active_keyboard_role_refuses_background_restriction() {
+        use crate::adb::batch::{BATCH_SEPARATOR, BATCH_STATUS};
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let mock = MockAdb::default().on_shell(
+            "default_input_method",
+            &format!("com.example.ime/.ImeService\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\nCurrent WebView package (name, version): (com.google.android.webview, 1.0)\n{BATCH_STATUS}0\n"),
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.ime",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res
+            .message
+            .starts_with("Refusing to restrict com.example.ime"));
+        assert!(
+            !log.lock().unwrap().iter().any(|c| c.contains("appops set")),
+            "appops set must not run for active IME"
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_asleep_strict_and_reset_execute_expected_ops_and_verify_readback() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        // KeepAsleep: sets RUN_ANY_IN_BACKGROUND, no am kill, verifies readback.
+        let mock = MockAdb::default()
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
+                "RUN_ANY_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
+                "No operations.\n",
+            );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "KeepAsleep failed: {}", res.message);
+        assert_eq!(
+            res.state.unwrap().level,
+            BackgroundRestrictionLevel::KeepAsleep
+        );
+        let ran = log.lock().unwrap().clone();
+        assert!(ran.contains(
+            &"cmd appops set --user 0 com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()
+        ));
+        assert!(ran.contains(
+            &"cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND".to_string()
+        ));
+        assert!(ran.contains(&"cmd appops write-settings".to_string()));
+        assert!(!ran.iter().any(|c| c.starts_with("am kill")));
+        assert!(!ran.iter().any(|c| c.contains("RUN_IN_BACKGROUND default")));
+
+        // Strict: sets all 4 ops, calls am kill --user 0, handles one unsupported secondary op cleanly.
+        let mock = MockAdb::default()
+            .on_shell_err(
+                "cmd appops set --user 0 com.example.app START_FOREGROUND ignore",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
+                "RUN_ANY_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
+                "RUN_IN_BACKGROUND: ignore\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
+                "WAKE_LOCK: ignore\n",
+            )
+            .on_shell_err(
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(res.ok, "Strict block failed: {}", res.message);
+        assert_eq!(res.unsupported_ops, vec!["START_FOREGROUND"]);
+        assert_eq!(res.state.unwrap().level, BackgroundRestrictionLevel::Strict);
+        let ran = log.lock().unwrap().clone();
+        assert!(ran.contains(
+            &"cmd appops set --user 0 com.example.app RUN_ANY_IN_BACKGROUND ignore".to_string()
+        ));
+        assert!(ran.contains(&"am kill --user 0 com.example.app".to_string()));
+    }
+
+    #[tokio::test]
+    async fn silent_exit_zero_failure_caught_by_readback_and_android8_unsupported() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        // `set` exits 0, `get` still says allow -> must report ok = false.
+        let mock = MockAdb::default().on_shell("cmd appops get", "RUN_ANY_IN_BACKGROUND: allow\n");
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("readback stayed allow"));
+
+        // Android 8: RUN_ANY_IN_BACKGROUND unsupported on read & write.
+        let mock8 = MockAdb::default()
+            .on_shell_err(
+                "RUN_ANY_IN_BACKGROUND",
+                "Error: Unknown operation string: RUN_ANY_IN_BACKGROUND\n",
+            )
+            .on_shell_err(
+                "START_FOREGROUND",
+                "Error: Unknown operation string: START_FOREGROUND\n",
+            )
+            .on_shell("RUN_IN_BACKGROUND", "RUN_IN_BACKGROUND: allow\n")
+            .on_shell("WAKE_LOCK", "WAKE_LOCK: allow\n");
+        let log8 = mock8.shell_log();
+        let state8 = state_with(mock8);
+        let read8 = app_background_state_impl(&state8, "TV", "com.example.app")
+            .await
+            .unwrap();
+        assert!(!read8.supported);
+        assert_eq!(read8.level, BackgroundRestrictionLevel::Unsupported);
+
+        let write8 = set_app_background_restriction_impl(
+            &state8,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(!write8.ok);
+        assert!(!log8
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("RUN_IN_BACKGROUND ignore")));
+    }
+
+    #[tokio::test]
+    async fn boot_packages_and_recent_background_commands_parse_and_fail_honestly() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let mock = MockAdb::default()
+            .on_shell(
+                "query-receivers",
+                "com.plexapp.android/.BootReceiver\ncom.netflix.ninja/.Boot\n",
+            )
+            .on_shell(
+                "procstats",
+                "AGGREGATED OVER LAST 3 HOURS:\n  * com.plexapp.android / u0a10 / v1:\n      Bg: 14.0%\n",
+            );
+        let state = state_with(mock);
+        assert_eq!(
+            boot_packages_impl(&state, "TV").await.unwrap(),
+            vec!["com.netflix.ninja", "com.plexapp.android"]
+        );
+        let recent = recent_background_packages_impl(&state, "TV").await.unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].package, "com.plexapp.android");
+
+        // `No receivers found` is empty Ok, whereas command errors fail explicitly.
+        let mock_empty_boot = MockAdb::default()
+            .on_shell("query-receivers", "No receivers found\n")
+            .on_shell_err("procstats", "Can't find service: procstats\n");
+        let state_empty = state_with(mock_empty_boot);
+        assert!(boot_packages_impl(&state_empty, "TV")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(recent_background_packages_impl(&state_empty, "TV")
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn strict_to_keep_asleep_clears_secondary_ops_on_simulated_tv() {
+        use std::sync::Arc;
+
+        use crate::adb::sim::{fixtures_dir, load_profile, SimulatedAdb, TransportState};
+        use crate::engine::{AppListBundle, BackgroundRestrictionLevel};
+
+        let sim = SimulatedAdb::empty();
+        let serial = {
+            let mut w = sim.world();
+            let d = load_profile(&fixtures_dir().join("shield-tv-pro")).expect("profile loads");
+            let s = d.serial.clone();
+            w.add_device(d);
+            w.attach("192.0.2.10:5555", &s, TransportState::Device);
+            "192.0.2.10:5555".to_string()
+        };
+        let state = AppState::new(
+            Arc::new(sim),
+            AppListBundle::default(),
+            tempfile::tempdir().unwrap().keep(),
+        )
+        .with_entitlement(crate::license::Entitlement::Pro);
+
+        let strict = set_app_background_restriction_impl(
+            &state,
+            &serial,
+            "com.netflix.ninja",
+            BackgroundRestrictionMode::Strict,
+        )
+        .await
+        .unwrap();
+        assert!(strict.ok, "Strict block failed: {}", strict.message);
+        assert_eq!(
+            strict.state.unwrap().level,
+            BackgroundRestrictionLevel::Strict
+        );
+
+        let kept = set_app_background_restriction_impl(
+            &state,
+            &serial,
+            "com.netflix.ninja",
+            BackgroundRestrictionMode::KeepAsleep,
+        )
+        .await
+        .unwrap();
+        assert!(kept.ok, "Strict -> KeepAsleep failed: {}", kept.message);
+        let kept_state = kept.state.unwrap();
+        assert_eq!(kept_state.level, BackgroundRestrictionLevel::KeepAsleep);
+        for op in kept_state.ops {
+            if op.op == "RUN_ANY_IN_BACKGROUND" {
+                assert_eq!(op.mode, AppOpMode::Ignore);
+            } else {
+                assert_eq!(op.mode, AppOpMode::Default, "{} should reset", op.op);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn reset_reports_failure_when_uid_mode_keeps_restriction() {
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::engine::BackgroundRestrictionLevel;
+
+        let mock = MockAdb::default()
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_ANY_IN_BACKGROUND",
+                "Uid mode: RUN_ANY_IN_BACKGROUND: ignore\nRUN_ANY_IN_BACKGROUND: allow\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app RUN_IN_BACKGROUND",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app WAKE_LOCK",
+                "No operations.\n",
+            )
+            .on_shell(
+                "cmd appops get --user 0 com.example.app START_FOREGROUND",
+                "No operations.\n",
+            );
+        let state = state_with(mock);
+        let res = set_app_background_restriction_impl(
+            &state,
+            "TV",
+            "com.example.app",
+            BackgroundRestrictionMode::Reset,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok, "Reset must fail when Uid mode remains ignore");
+        assert!(res.partial);
+        assert_eq!(
+            res.state.unwrap().level,
+            BackgroundRestrictionLevel::KeepAsleep
+        );
     }
 }

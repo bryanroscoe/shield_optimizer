@@ -2,6 +2,9 @@
   import HelpSheet from "../components/HelpSheet.svelte";
   import { onMount } from "svelte";
   import { session } from "../lib/session.svelte";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
+  import { preferences } from "../lib/preferences.svelte";
+  import { formatTemperature } from "../lib/healthPresentation";
   import { api } from "../lib/api";
   import {
     forgetSavedDevice,
@@ -11,14 +14,17 @@
     savedDeviceKey,
     savedHostHasMultipleIdentities,
   } from "../lib/savedDevices";
+  import { normalizeHardwareId } from "../lib/identity";
+  import { remote2 } from "../lib/remote2.svelte";
+  import type { Remote2SavedTv } from "../lib/remote2Types";
   import { deviceTypeLabel } from "../lib/types";
   import type { Screen } from "../lib/router.svelte";
   import type { SavedDevice } from "../lib/types";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import SupportStatus from "../components/SupportStatus.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Toast from "../components/Toast.svelte";
+  import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
 
   let { navigate, back, onDisconnect }: {
     navigate: (screen: Screen) => void;
@@ -33,6 +39,10 @@
   let renaming = $state(false);
   let renameValue = $state("");
   let forgetTarget = $state<SavedDevice | null>(null);
+  let remoteForgetTarget = $state<Remote2SavedTv | null>(null);
+  let remoteRenameId = $state<string | null>(null);
+  let remoteRenameValue = $state("");
+  let linkingRemoteId = $state("");
 
   let toast = $state("");
   let toastType = $state<"success" | "error" | "info">("info");
@@ -49,10 +59,66 @@
   }
 
   onMount(() => {
+    void phoneNetwork.refresh();
     refreshSaved();
+    void remote2.load();
     session.loadHealth();
     session.checkLiveness();
   });
+
+  function linkedAdbName(tv: Remote2SavedTv): string | null {
+    const hw = normalizeHardwareId(tv.adbLink?.hardwareId);
+    if (!hw) return null;
+    const fromSaved = saved.find((d) => normalizeHardwareId(d.hardwareId) === hw);
+    if (fromSaved) return fromSaved.name;
+    if (normalizeHardwareId(session.connectedDevice?.properties?.serial_number) === hw) {
+      return session.deviceLabel;
+    }
+    return hw;
+  }
+
+  async function checkRemoteLink(tv: Remote2SavedTv) {
+    if (!session.serial || linkingRemoteId) return;
+    linkingRemoteId = tv.id;
+    try {
+      const res = await remote2.verifyAdbLink(tv.id, session.serial);
+      if (res.linked) {
+        showToast(`Verified: same TV as ${session.deviceLabel}.`, "success");
+      } else if (res.reason === "different-tv") {
+        showToast("That ADB TV answered with a different remote identity.", "error");
+      } else if (res.reason === "no-remote-service") {
+        showToast("No Remote v2 service answered from that TV.", "info");
+      } else {
+        showToast("Could not verify link right now.", "info");
+      }
+    } catch (e) {
+      showToast(String(e), "error");
+    } finally {
+      linkingRemoteId = "";
+    }
+  }
+
+  async function saveRemoteRename(tv: Remote2SavedTv) {
+    const name = remoteRenameValue.trim();
+    remoteRenameId = null;
+    if (!name) return;
+    try {
+      await remote2.rename(tv.id, name);
+      showToast(`Renamed to ${name}.`, "success");
+    } catch (e) {
+      showToast(String(e), "error");
+    }
+  }
+
+  async function doForgetRemote(tv: Remote2SavedTv) {
+    remoteForgetTarget = null;
+    try {
+      await remote2.forget(tv.id);
+      showToast(`Removed ${tv.name}.`, "info");
+    } catch (e) {
+      showToast(String(e), "error");
+    }
+  }
 
   // The shared health cache is the one source; a second per-device sweep here
   // would profile the connected TV twice before the card painted.
@@ -62,7 +128,7 @@
     health?.ram?.free_mb != null ? `${(health.ram.free_mb / 1024).toFixed(1)} GB free` : "—",
   );
   const temp = $derived(
-    health?.temperature_c != null ? `${Math.round(health.temperature_c)} °C` : "—",
+    health?.temperature_c != null ? formatTemperature(health.temperature_c, preferences.temperatureUnit, { whole: true }) : "—",
   );
   const storageUsed = $derived(
     health?.storage?.used_percent != null ? `${health.storage.used_percent}% used` : "—",
@@ -103,7 +169,7 @@
     connectingToken = token;
     connectErrorKey = "";
     try {
-      const r = await session.connectSaved(d);
+      const r = await session.connectSaved(d, undefined, { allowWake: true });
       if (r.ok) {
         // The global identity-note toast in App.svelte owns showing a
         // mismatch (it survives this navigate; a toast shown here would not,
@@ -133,7 +199,7 @@
     connectingToken = "current";
     connectFailure = null;
     try {
-      const r = await session.reconnect();
+      const r = await session.reconnect({ allowWake: true });
       if (!r.ok) {
         connectFailure = { title: "Couldn't reconnect", error: r.message || "Couldn't reconnect." };
       } else if (!session.identityNote) {
@@ -188,7 +254,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Devices</h3>
     <button class="iconbtn" onclick={() => navigate("addtv")} aria-label="Add a TV">
@@ -197,6 +262,7 @@
   </div>
 
   <div class="devices-content">
+    <CellularOnlyNotice />
     {#if connectFailure}
       <ErrorNotice
         error={connectFailure.error}
@@ -257,7 +323,7 @@
     {:else}
       <div class="callout accent">
         <span class="msr">cast</span>
-        <span class="callout-text">No TV connected. Pair one to get started.</span>
+        <span class="callout-text">No TV connected. Add one to get started.</span>
       </div>
     {/if}
 
@@ -303,8 +369,69 @@
       </div>
     {/if}
 
+    <!-- Saved Remote v2 TVs -->
+    {#if remote2.saved.length > 0}
+      <span class="section-label">Remotes</span>
+      <div class="other-list" data-testid="devices-remotes-list">
+        {#each remote2.saved as tv (tv.id)}
+          {@const linkedName = linkedAdbName(tv)}
+          <div class="other-row">
+            <div class="o-icon"><span class="msr">settings_remote</span></div>
+            <div class="o-body">
+              {#if remoteRenameId === tv.id}
+                <input
+                  class="rename-input"
+                  aria-label="Remote TV name"
+                  bind:value={remoteRenameValue}
+                  onkeydown={(e) => e.key === "Enter" && saveRemoteRename(tv)}
+                />
+              {:else}
+                <span class="o-name">{tv.name}</span>
+              {/if}
+              <span class="o-sub mono">{tv.lastHost} · {tv.short} · {lastUsedLabel(tv.lastUsed)}</span>
+              <span class="o-note">
+                {linkedName ? `Same TV as ${linkedName}, verified` : "Not linked"}
+              </span>
+            </div>
+            <div class="o-actions">
+              {#if remoteRenameId === tv.id}
+                <button class="o-connect" onclick={() => saveRemoteRename(tv)}>Save</button>
+              {:else}
+                <button
+                  class="o-forget"
+                  aria-label={`Rename ${tv.name}`}
+                  onclick={() => {
+                    remoteRenameId = tv.id;
+                    remoteRenameValue = tv.name;
+                  }}
+                >
+                  <span class="msr">edit</span>
+                </button>
+                {#if session.isConnected && session.liveness === "live"}
+                  <button
+                    class="o-connect"
+                    disabled={linkingRemoteId !== ""}
+                    onclick={() => checkRemoteLink(tv)}
+                  >
+                    {linkingRemoteId === tv.id ? "…" : "Check link"}
+                  </button>
+                {/if}
+                <button
+                  class="o-forget"
+                  aria-label={`Forget ${tv.name}`}
+                  onclick={() => (remoteForgetTarget = tv)}
+                >
+                  <span class="msr">close</span>
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     <HelpSheet title="About saved TVs">
-      <p>Your phone remembers each paired TV, so reconnecting is one tap — no code needed.</p>
+      <p>Your phone remembers each saved TV, so reconnecting is one tap — no code needed.</p>
     </HelpSheet>
   </div>
 
@@ -314,10 +441,20 @@
     open={forgetTarget !== null}
     icon="close"
     title={`Forget ${forgetTarget?.name ?? "this TV"}?`}
-    message="It's removed from this list. You can pair it again any time — the TV isn't affected."
+    message="Removes it from this list. Nothing changes on the TV, and you can add it again anytime."
     confirmLabel="Forget"
     onConfirm={() => forgetTarget && doForget(forgetTarget)}
     onCancel={() => (forgetTarget = null)}
+  />
+
+  <ConfirmDialog
+    open={remoteForgetTarget !== null}
+    icon="close"
+    title={`Forget ${remoteForgetTarget?.name ?? "this remote"}?`}
+    message="Removes this phone's remote pin. Also remove this phone under the TV's Remote settings if you want it fully unpaired."
+    confirmLabel="Forget"
+    onConfirm={() => remoteForgetTarget && doForgetRemote(remoteForgetTarget)}
+    onCancel={() => (remoteForgetTarget = null)}
   />
 
   <ConfirmDialog

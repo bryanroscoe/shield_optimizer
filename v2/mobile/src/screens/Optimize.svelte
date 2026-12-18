@@ -1,26 +1,32 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
+  import RemovalHelp from "../components/RemovalHelp.svelte";
   import Unfurl from "../components/Unfurl.svelte";
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { router, type Screen } from "../lib/router.svelte";
-  import { isBlocked, reasonOf, tierOf, type SafetyStatus, type SafetyTier } from "../lib/safety";
-  import { reviewLabel, suggestedMethod, uninstallOutcome } from "../lib/recommendation";
+  import { canUseFreeDisable, isBlocked, reasonOf, tierOf, type SafetyStatus, type SafetyTier } from "../lib/safety";
+  import { canOfferUninstall, reviewLabel, suggestedMethod, uninstallOutcome } from "../lib/recommendation";
   import {
     applyConfirmation,
+    groupOptionalCatalogItems,
     isPlanRecommended,
     isReviewRow,
-    matchesPlanQuery,
+    matchesOptionalFilters,
     naturalAction,
     planItemApp,
     rowPurpose,
     rowSafety,
     type ConfirmItem,
     type ConfirmSection,
+    type OptimizeRiskFilter,
+    type OptionalCategoryGroup,
   } from "../lib/optimizeRows";
+  import { usageLabel } from "../../../shared/usage";
   import type {
     ActionResult,
+    AppUsage,
     InstallSource,
     OptimizeMode,
     OptimizePlan,
@@ -31,14 +37,25 @@
   import AppSheetHost from "../components/AppSheetHost.svelte";
   import ApplyChangeList from "../components/ApplyChangeList.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import PaywallSheet from "../components/PaywallSheet.svelte";
   import { billing } from "../lib/billing.svelte";
+  import { isFireOsProps } from "../../../shared/fire-os";
   import Toast from "../components/Toast.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import { sendTelemetry } from "../lib/api";
   import { recordAction } from "../../../shared/telemetry";
   import { destructiveWarning } from "../../../shared/support";
+  import { dismissHomeOffer, homeOfferDismissed, onStockHome, resolveHomeOffer } from "../../../shared/home-screen-offer";
+  import CleanYourTvListCard from "../../../shared/components/CleanYourTvListCard.svelte";
+  import {
+    activeLists,
+    PLAN_SOURCES_HELP,
+    rankedPlanItems,
+    savedListChoice,
+    saveListChoice,
+  } from "../../../shared/cleanyourtv-lists";
+  import { loadCleanYourTvCatalog, loadSourceText } from "../../../shared/cleanyourtv-source";
+  import { sourceUrl, type ProfileCatalog } from "../../../shared/profile-catalog";
 
   let { navigate }: { navigate: (screen: Screen) => void } = $props();
 
@@ -49,6 +66,12 @@
   }
 
   let searchQuery = $state("");
+  let riskFilter = $state<OptimizeRiskFilter>("all");
+  let noRecentUse = $state(false);
+  let groupOpenOverrides = $state<Record<string, boolean>>({});
+  let usageMap = $state<Record<string, AppUsage>>({});
+  let usageStatus = $state<"idle" | "loading" | "ready" | "unavailable">("idle");
+  let usageRequest = 0;
   let sheetApp = $state<AppItem | null>(null);
   let sheetSource = $state<InstallSource>("unknown");
 
@@ -86,6 +109,13 @@
   /// Changes the last Optimize run made to the TV. A snapshot taken before a
   /// run can't undo it, so saving one is offered only after a run changed it.
   let lastOptimizeChanged = $state(0);
+  /// After a run that changed the TV, a TV still on its stock Home app gets a
+  /// quiet link to Launcher. Dismissing it is remembered by hardware id; a TV
+  /// without one keeps it hidden until this screen closes.
+  let homeOffer = $state(false);
+  let homeOfferFireOs = $state(false);
+  let homeOfferHidden = $state(false);
+  let homeOfferRequest = 0;
   let snapshotSaving = $state(false);
   /// Saves still running in the backend, whether or not their offer is
   /// current: a snapshot records the TV as it is, so Apply waits for all of them.
@@ -105,6 +135,8 @@
     items: FrozenItem[];
     message: string;
     sections: ConfirmSection[];
+    proRun: boolean;
+    freeDisable: boolean;
   };
   let planIdentity = $state<PlanIdentity | null>(null);
   let applyIntent = $state<ApplyIntent | null>(null);
@@ -121,6 +153,23 @@
   let safetyLoading = $state(false);
   let safetyFailed = $state(false);
   let safetyRequest = 0;
+
+  /// CleanYourTV's lists, ranked after the catalog for apps it has no record
+  /// of. Their rows are appended to the loaded plan, marked by
+  /// `entry.listed_by`, and land on Optional apps (Restore: All catalog).
+  let cytvCatalog = $state<ProfileCatalog | null>(null);
+  let cytvLoadError = $state("");
+  let cytvChoice = $state<string | null>(null);
+  let cytvError = $state("");
+  let cytvRequest = 0;
+  /// A refresh asked for while safety, an apply or its confirmation was
+  /// pending: it would change the plan under them, so it waits.
+  let cytvRefreshPending = false;
+  let cytvHardwareSeen: string | null | undefined = undefined;
+  const hardwareId = $derived(session.connectedDevice?.properties?.serial_number ?? null);
+  const cytvLists = $derived(
+    cytvCatalog ? activeLists(cytvCatalog.profiles, session.connectedDevice?.properties ?? {}, cytvChoice) : [],
+  );
 
   let toast = $state("");
   let toastType = $state<"success" | "error" | "info">("info");
@@ -150,11 +199,144 @@
     if (locked && session.isPro) untrack(() => void loadPlan(mode));
   });
 
+  $effect(() => {
+    const id = hardwareId;
+    if (id === cytvHardwareSeen) return;
+    cytvHardwareSeen = id;
+    untrack(() => {
+      try {
+        cytvChoice = savedListChoice(localStorage, id);
+      } catch {
+        cytvChoice = null;
+      }
+    });
+  });
+
+  loadCleanYourTvCatalog()
+    .then((catalog) => {
+      if (destroyed) return;
+      cytvCatalog = catalog;
+      if (plan && !loading) void refreshListedRows();
+    })
+    .catch((e) => {
+      if (!destroyed) cytvLoadError = String(e);
+    });
+
+  function chooseList(choice: string | null) {
+    if (applying) return;
+    cytvChoice = choice;
+    try {
+      saveListChoice(localStorage, hardwareId, choice);
+    } catch {
+      /* storage unavailable: the choice lasts for this screen */
+    }
+    void refreshListedRows();
+  }
+
+  /// Swaps the plan's CleanYourTV rows for new ones. A row that leaves takes
+  /// its selection and verdict with it, so a hidden row can't stay armed and a
+  /// verdict is never reused for a list that didn't ask for it.
+  function setListedRows(rows: OptimizePlanItem[]) {
+    if (!plan) return;
+    const leaving = plan.items.filter((item) => item.entry.listed_by).map((item) => item.entry.package);
+    if (leaving.length === 0 && rows.length === 0) return;
+    if (leaving.length > 0) {
+      const next = new Set(selected);
+      const map = { ...safetyMap };
+      for (const pkg of leaving) {
+        next.delete(pkg);
+        selectionTouched.delete(pkg);
+        delete map[pkg];
+      }
+      selected = next;
+      safetyMap = map;
+      applyIntent = null;
+      ++selectionVersion;
+    }
+    plan = { ...plan, items: [...plan.items.filter((item) => !item.entry.listed_by), ...rows] };
+  }
+
+  /// Rows from the CleanYourTV lists in use, ranked after the catalog: apps on
+  /// this TV that the safety check has no record of. Anything it does know
+  /// keeps its own verdict and its own row, or none. An app whose check fails
+  /// gets no row: without the check there is no telling it is unrecorded. Waits
+  /// for the plan's own safety batch, an apply and its confirmation.
+  async function refreshListedRows(identity: PlanIdentity | null = planIdentity) {
+    if (!plan || !identity || !planCurrent(identity)) return;
+    if (safetyLoading || applying || applyIntent) {
+      cytvRefreshPending = true;
+      return;
+    }
+    cytvRefreshPending = false;
+    const request = ++cytvRequest;
+    const catalog = cytvCatalog;
+    const lists = catalog
+      ? activeLists(catalog.profiles, session.connectedDevice?.properties ?? {}, cytvChoice)
+      : [];
+    cytvError = "";
+    setListedRows([]);
+    if (!catalog || lists.length === 0) return;
+    const invalid = () => request !== cytvRequest || !planCurrent(identity) || !plan;
+    /// Still current, but an apply or its confirmation opened meanwhile: the
+    /// rows wait for it to close rather than change the plan under it.
+    const blocked = () => {
+      if (!applying && !applyIntent) return false;
+      cytvRefreshPending = true;
+      return true;
+    };
+    try {
+      const [installed, texts] = await Promise.all([
+        api.listInstalledPackages(identity.serial),
+        Promise.all(lists.map((profile) => loadSourceText(profile))),
+      ]);
+      if (invalid() || blocked()) return;
+      const covered = new Set(plan!.items.map((item) => item.entry.package));
+      const candidates = rankedPlanItems(
+        lists.map((profile, index) => ({ profile, text: texts[index], url: sourceUrl(catalog.upstream_commit, profile) })),
+        installed,
+        covered,
+        identity.mode,
+      );
+      const verdicts = await Promise.allSettled(candidates.map((item) => api.safetyInfo(item.entry.package)));
+      if (invalid() || blocked()) return;
+      const rows: OptimizePlanItem[] = [];
+      const map = { ...safetyMap };
+      let unchecked = 0;
+      candidates.forEach((item, index) => {
+        const result = verdicts[index];
+        if (result.status !== "fulfilled") {
+          unchecked++;
+          return;
+        }
+        if (result.value.source !== "no_record") return;
+        map[item.entry.package] = result.value;
+        rows.push(item);
+      });
+      safetyMap = map;
+      setListedRows(rows);
+      if (unchecked > 0) {
+        cytvError = `Couldn't check ${unchecked} ${unchecked === 1 ? "app" : "apps"} from CleanYourTV, so ${unchecked === 1 ? "it isn't" : "they aren't"} listed. Reload to try again.`;
+      }
+    } catch (e) {
+      if (invalid() || blocked()) return;
+      cytvError = `Couldn't read this TV's apps for CleanYourTV. ${String(e)}`;
+    }
+  }
+
+  function cancelApplyIntent() {
+    applyIntent = null;
+    if (cytvRefreshPending) void refreshListedRows();
+  }
+
   async function loadPlan(nextMode: OptimizeMode = mode) {
     const device = session.connectedDevice;
     const serial = session.serial;
     const generation = session.generation;
     const request = ++planRequest;
+    // A reload after the run (or after an app sheet changed something) makes
+    // any Home lookup still in flight stale; the run starts its own after.
+    ++homeOfferRequest;
+    homeOffer = false;
     mode = nextMode;
     activeTab = "recommended";
     tabTouched = false;
@@ -171,9 +353,16 @@
     safetyMap = {};
     safetyFailed = false;
     ++safetyRequest;
+    usageMap = {};
+    usageStatus = "loading";
+    ++usageRequest;
+    riskFilter = "all";
+    noRecentUse = false;
+    groupOpenOverrides = {};
     if (!device || !serial || !session.isConnected) {
       error = "No TV connected.";
       loading = false;
+      usageStatus = "unavailable";
       return;
     }
     try {
@@ -191,7 +380,8 @@
         !session.isConnected
       ) return;
       if (p.mode !== nextMode) {
-        error = "The optimizer returned a plan for a different mode. Retry.";
+        error = "The plan came back for the wrong mode. Try again.";
+        usageStatus = "unavailable";
         return;
       }
       plan = p;
@@ -204,6 +394,7 @@
       }
       selected = sel;
       void loadSafety(p, identity);
+      void loadUsage(identity);
     } catch (e) {
       if (
         destroyed ||
@@ -212,11 +403,29 @@
         generation !== session.generation ||
         nextMode !== mode
       ) return;
+      usageStatus = "unavailable";
       const s = String(e);
       if (s.includes("LOCKED:")) locked = true;
       else error = s;
     } finally {
       if (request === planRequest) loading = false;
+    }
+  }
+
+  async function loadUsage(identity: PlanIdentity) {
+    const request = ++usageRequest;
+    usageMap = {};
+    usageStatus = "loading";
+    try {
+      const map = await api.appUsageMap(identity.serial);
+      if (destroyed || request !== usageRequest || !planCurrent(identity)) return;
+      usageMap = map;
+      usageStatus = "ready";
+    } catch {
+      if (destroyed || request !== usageRequest || !planCurrent(identity)) return;
+      usageMap = {};
+      usageStatus = "unavailable";
+      noRecentUse = false;
     }
   }
 
@@ -240,6 +449,7 @@
     if (pkgs.length === 0) {
       safetyLoading = false;
       chooseInitialTab(p, identity);
+      void refreshListedRows(identity);
       return;
     }
     safetyLoading = true;
@@ -264,9 +474,10 @@
           !selectionTouched.has(item.entry.package)
         ) {
           next.add(item.entry.package);
-          // A Caution app the plan selects for the person shows what removing it
-          // costs, as one they chose would.
-          if (verdict.kind === "caution") unfurl.add(item.entry.package);
+          // Caution and High risk apps pre-selected by the plan show why upfront.
+          if (verdict.kind === "caution" || verdict.kind === "high_risk") {
+            unfurl.add(item.entry.package);
+          }
         }
       }
       selected = next;
@@ -280,6 +491,7 @@
     } finally {
       if (request === safetyRequest && planCurrent(identity)) safetyLoading = false;
     }
+    if (request === safetyRequest && planCurrent(identity) && !safetyFailed) void refreshListedRows(identity);
   }
 
   function chooseInitialTab(p: OptimizePlan, identity: PlanIdentity) {
@@ -323,7 +535,9 @@
     const device = session.connectedDevice;
     const liveness = session.liveness;
     const generation = session.generation;
-    const key = `${device?.serial ?? ""}|${generation}|${liveness}`;
+    // The hardware id too: a TV that reads its id later may be another TV, and
+    // the CleanYourTV choice is filed under it.
+    const key = `${device?.serial ?? ""}|${device?.properties?.serial_number ?? ""}|${generation}|${liveness}`;
     if (key === observedSession) return;
     observedSession = key;
     untrack(() => {
@@ -366,7 +580,41 @@
         ? optionalItems
         : actionable,
   );
-  const visibleItems = $derived(tabItems.filter((it) => matchesPlanQuery(it, searchQuery)));
+  const usageReady = $derived(usageStatus === "ready");
+  const visibleItems = $derived(
+    tabItems.filter((it) =>
+      matchesOptionalFilters(it, {
+        query: searchQuery,
+        riskFilter: mode === "optimize" && activeTab === "optional" ? riskFilter : "all",
+        noRecentUse: mode === "optimize" && activeTab === "optional" ? noRecentUse : false,
+        usageReady,
+        verdict: safetyMap[it.entry.package],
+        usage: usageMap[it.entry.package],
+      }),
+    ),
+  );
+  const optionalCatalogGroups = $derived(
+    mode === "optimize" && activeTab === "optional"
+      ? groupOptionalCatalogItems(visibleItems, (pkg) => safetyMap[pkg])
+      : [],
+  );
+  const visibleListedItems = $derived(
+    visibleItems.filter((it) => !!it.entry.listed_by),
+  );
+  function isGroupOpen(group: OptionalCategoryGroup): boolean {
+    if (searchQuery.trim() || riskFilter !== "all" || (noRecentUse && usageReady)) return true;
+    const override = groupOpenOverrides[group.key];
+    return override !== undefined ? override : !group.defaultCollapsed;
+  }
+  function toggleGroupOpen(group: OptionalCategoryGroup) {
+    const next = !isGroupOpen(group);
+    groupOpenOverrides = { ...groupOpenOverrides, [group.key]: next };
+  }
+  function clearOptionalFilters() {
+    searchQuery = "";
+    riskFilter = "all";
+    noRecentUse = false;
+  }
 
   // Enabling is never destructive, so the never-disable guard only applies to
   // the disable / uninstall directions.
@@ -395,6 +643,27 @@
   // missing, rejected or protected verdict.
   const safetyReady = $derived(
     selectedItems.every(isSelectable),
+  );
+  const freeTrialCandidates = $derived(
+    mode === "optimize" && !session.isPro && session.hasFreeDisable
+      ? actionable.filter(
+          (it) => naturalAction(it) === "disable" && canUseFreeDisable(safetyMap[it.entry.package]),
+        )
+      : [],
+  );
+  const freeTrialCandidate = $derived(
+    freeTrialCandidates.find((it) => selected.has(it.entry.package)) ??
+      freeTrialCandidates[0] ??
+      null,
+  );
+  const canFreeApply = $derived(
+    mode === "restore" ||
+      (mode === "optimize" &&
+        !session.isPro &&
+        session.hasFreeDisable &&
+        selectedItems.length === 1 &&
+        naturalAction(selectedItems[0]) === "disable" &&
+        canUseFreeDisable(safetyMap[selectedItems[0].entry.package])),
   );
 
   function selectionChanged(pkg?: string) {
@@ -431,13 +700,17 @@
     explained = next;
   }
 
-  /// Choosing to remove an app unfurls what that costs, at the moment of the
-  /// decision. That includes Safe: some Safe reasons carry a real cost (local
-  /// downloads or recordings lost), and the Apply confirmation folds every
-  /// reason, so the row is where it is seen.
+  /// Choosing to remove a Caution, High risk, or Unknown app unfurls what that
+  /// costs at the moment of the decision; Safe rows stay folded to keep list
+  /// scanning steady while the one-tap "If you remove it" toggle stays available.
   function revealConsequence(it: OptimizePlanItem) {
     if (it.action.kind === "enable") return;
-    if (safetyMap[it.entry.package] && !explained.has(it.entry.package)) {
+    const verdict = safetyMap[it.entry.package];
+    if (
+      verdict &&
+      (verdict.kind === "high_risk" || verdict.kind === "caution" || verdict.kind === "unknown") &&
+      !explained.has(it.entry.package)
+    ) {
       explained = new Set(explained).add(it.entry.package);
     }
   }
@@ -457,9 +730,15 @@
     return `why-${it.entry.package.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   }
 
-  function explainTone(it: OptimizePlanItem, tier: SafetyTier | null): "neutral" | "caution" | "blocked" {
+  function explainTone(
+    it: OptimizePlanItem,
+    tier: SafetyTier | null,
+  ): "neutral" | "caution" | "high-risk" | "blocked" {
     if (it.action.kind === "enable" || !tier) return "neutral";
-    return tier.cls === "caution" ? "caution" : tier.cls === "blocked" ? "blocked" : "neutral";
+    if (tier.cls === "high-risk") return "high-risk";
+    if (tier.cls === "caution") return "caution";
+    if (tier.cls === "blocked") return "blocked";
+    return "neutral";
   }
 
   function keepOptional(it: OptimizePlanItem) {
@@ -514,6 +793,46 @@
     lastOptimizeChanged = 0;
     snapshotSaving = false;
     snapshotResult = null;
+    ++homeOfferRequest;
+    homeOffer = false;
+    homeOfferFireOs = false;
+  }
+
+  async function checkHomeOffer(serial: string, generation: number) {
+    const request = ++homeOfferRequest;
+    homeOffer = false;
+    homeOfferFireOs = false;
+    const id = hardwareId;
+    let dismissed = false;
+    try {
+      dismissed = homeOfferDismissed(localStorage, id);
+    } catch {
+      /* storage unavailable: nothing was remembered */
+    }
+    if (homeOfferHidden || dismissed) return;
+    try {
+      const [rows, current] = await Promise.all([api.listLaunchers(serial), api.currentLauncher(serial)]);
+      if (request !== homeOfferRequest || !sessionCurrent(serial, generation) || hardwareId !== id) return;
+      if (onStockHome(rows, current?.package) !== true) return;
+      const fireOs = await api.fireOsLauncherStatus(serial).catch(() => null);
+      if (request !== homeOfferRequest || !sessionCurrent(serial, generation) || hardwareId !== id) return;
+      const verdict = resolveHomeOffer(rows, current?.package, fireOs);
+      homeOffer = verdict.show;
+      homeOfferFireOs = verdict.fireOs;
+    } catch {
+      // An unreadable Home app claims nothing, so there is no link.
+    }
+  }
+
+  function dismissHome() {
+    ++homeOfferRequest;
+    homeOffer = false;
+    homeOfferHidden = true;
+    try {
+      dismissHomeOffer(localStorage, hardwareId);
+    } catch {
+      /* storage unavailable: hidden until this screen closes */
+    }
   }
 
   async function saveSetupSnapshot() {
@@ -554,7 +873,9 @@
   }
 
   function handleApply() {
-    if (!session.isPro) {
+    const proRun = session.isPro;
+    const freeDisable = mode === "optimize" && !proRun && canFreeApply;
+    if (!proRun && mode === "optimize" && !freeDisable) {
       showPaywall = true;
       return;
     }
@@ -567,7 +888,18 @@
       verdict: item.action.kind === "enable" ? null : safetyMap[item.entry.package] ?? null,
     }));
     if (items.some(({ item, verdict }) => item.action.kind !== "enable" && !verdict)) return;
-    applyIntent = { ...identity, selectionVersion, items, ...applyConfirmation(items, identity.mode) };
+    applyIntent = {
+      ...identity,
+      selectionVersion,
+      items,
+      proRun,
+      freeDisable,
+      ...applyConfirmation(items, identity.mode, {
+        adjustAnimations: proRun,
+        freeDisable,
+        fireOs: isFireOsProps(session.connectedDevice?.properties),
+      }),
+    };
   }
 
   /// A change can land even when its reply is lost or arrives after a
@@ -593,13 +925,24 @@
       !intent ||
       !planCurrent(intent) ||
       intent.selectionVersion !== selectionVersion ||
-      intent.items.length === 0 ||
-      !session.isPro
+      intent.items.length === 0
     ) return;
+    const canRunFreeOptimize =
+      intent.freeDisable &&
+      intent.mode === "optimize" &&
+      session.hasFreeDisable &&
+      intent.items.length === 1 &&
+      naturalAction(intent.items[0].item) === "disable" &&
+      canUseFreeDisable(intent.items[0].verdict);
+    if (intent.mode === "optimize" && !session.isPro && !canRunFreeOptimize) {
+      showPaywall = true;
+      return;
+    }
     const serial = intent.serial;
     const generation = intent.generation;
     const items = intent.items;
     const runMode = intent.mode;
+    const requireProDuringRun = intent.proRun && runMode === "optimize";
     const request = ++applyRequest;
 
     applying = true;
@@ -627,7 +970,7 @@
       sessionCurrent(serial, generation) &&
       planCurrent(intent) &&
       intent.selectionVersion === selectionVersion &&
-      session.isPro;
+      (!requireProDuringRun || session.isPro);
     try {
       for (const [index, frozen] of items.entries()) {
         const item = frozen.item;
@@ -681,7 +1024,9 @@
                 : action === "enable"
                   ? api.enablePackage(serial, item.entry.package)
                   : Promise.resolve(null),
-          );
+          ).finally(() => {
+            if (action === "disable" && !session.isPro) void session.loadFreeDisable();
+          });
           // The TV answered for this change, so it counts even if the run
           // stops right after.
           if (!result?.ok) {
@@ -696,6 +1041,7 @@
           // Shared gates refuse before any side effect, so nothing changed.
           if (String(e).includes("LOCKED:")) {
             entitlementLost = true;
+            if (!session.isPro) void session.loadFreeDisable();
             break;
           }
           // An error that ended the connection can't say whether it landed.
@@ -709,29 +1055,56 @@
           }
         }
       }
-      if (!session.isPro) entitlementLost = true;
+      if (requireProDuringRun && !session.isPro) entitlementLost = true;
       if (!runCurrent() && !entitlementLost) canceled = true;
       if (request === applyRequest) applyDone = items.length;
 
       canceled ||= cancelRequested || !sessionCurrent(serial, generation);
-      if (!entitlementLost && !canceled && !safetyStopped && runCurrent()) {
-        applyCurrent = "animation settings";
-        try {
-          const performance = await settleChange(
-            api.applyPerformanceSettings(serial, runMode === "optimize" ? "optimized" : "default"),
-          );
-          if (!runCurrent() || cancelRequested) {
-            canceled = true;
+      let skippedFireOsAnimations = false;
+      // Animation scale changes are a Pro tweak; Free restore and the 1-free
+      // Safe disable leave settings untouched.
+      if (session.isPro && intent.proRun && !entitlementLost && !canceled && !safetyStopped && runCurrent()) {
+        let skipForFireOs = false;
+        if (runMode === "optimize") {
+          skipForFireOs = isFireOsProps(session.connectedDevice?.properties);
+          if (!skipForFireOs) {
+            const fireStatus = await api.fireOsLauncherStatus(serial).catch(() => null);
+            if (!session.isPro) {
+              entitlementLost = true;
+            } else if (cancelRequested || !runCurrent()) {
+              canceled = true;
+            } else {
+              skipForFireOs = fireStatus?.fire_os === "fire_os";
+            }
           }
-          if (!performance.ok) {
-            failures.push("animation settings");
-            firstFailure ??= performance.message || "Animation settings failed";
+        }
+        if (entitlementLost || canceled) {
+          // Stopped while probing Fire OS status; skip any settings mutation.
+        } else if (skipForFireOs) {
+          // Hardware finding on Fire OS 8 sticks: 0.5x animation scale can break
+          // the Fire TV side menu, so Optimize leaves animations at 1x on Fire OS.
+          skippedFireOsAnimations = true;
+        } else {
+          applyCurrent = "animation settings";
+          try {
+            const performance = await settleChange(
+              api.applyPerformanceSettings(serial, runMode === "optimize" ? "optimized" : "default"),
+            );
+            if (!runCurrent() || cancelRequested) {
+              canceled = true;
+            }
+            if (!performance.ok) {
+              failures.push("animation settings");
+              firstFailure ??= performance.message || "Animation settings failed";
+            }
+          } catch (e) {
+            if (String(e).includes("LOCKED:")) {
+              entitlementLost = true;
+            } else if (runCurrent()) {
+              failures.push("animation settings");
+              firstFailure ??= e;
+            } else canceled = true;
           }
-        } catch (e) {
-          if (runCurrent()) {
-            failures.push("animation settings");
-            firstFailure ??= e;
-          } else canceled = true;
         }
       }
 
@@ -740,8 +1113,8 @@
       // screen silences it.
       if (request !== applyRequest) return;
       const live = sessionCurrent(serial, generation);
-      // Offered whenever the TV changed, even if the run stopped early.
-      if (runMode === "optimize" && live) lastOptimizeChanged = completed;
+      // Offered whenever the TV changed on Pro, even if the run stopped early.
+      if (runMode === "optimize" && live && session.isPro) lastOptimizeChanged = completed;
       const verb = runMode === "optimize" ? "Optimization" : "Restore";
       if (safetyStopped) {
         // The specific safety message was already shown above.
@@ -752,12 +1125,19 @@
         const untouched = items.length - completed - failures.length - unconfirmed;
         showToast(
           `Stopped after ${completed} of ${items.length}.${failures.length ? ` ${failures.length} failed.` : ""}${
-            unconfirmed ? ` ${unconfirmed} result${unconfirmed === 1 ? "" : "s"} unknown.` : ""
+            unconfirmed ? ` ${unconfirmed} result${unconfirmed === 1 ? "" : "s"} couldn't be confirmed.` : ""
           } ${untouched} left untouched.`,
           "info",
         );
       } else if (failures.length === 0) {
-        showToast(`${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`, "success");
+        showToast(
+          intent.freeDisable && completed > 0
+            ? `Disabled ${items[0].item.entry.name} using your free disable. Re-enable anytime in Restore or Apps.`
+            : skippedFireOsAnimations
+              ? `${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated (kept animations at 1× on Fire OS).`
+              : `${verb} complete — ${completed} app${completed === 1 ? "" : "s"} updated.`,
+          "success",
+        );
       } else {
         showToast(
           `${completed} updated; ${failures.length} failed (${failures.slice(0, 3).join(", ")}${failures.length > 3 ? ", …" : ""}).`,
@@ -777,6 +1157,9 @@
       }
       // After a reconnect the session effect has already reloaded the plan.
       if (!safetyStopped && live) await loadPlan(runMode);
+      if (runMode === "optimize" && live && completed > 0 && !canceled && !entitlementLost && !safetyStopped && request === applyRequest) {
+        void checkHomeOffer(serial, generation);
+      }
     } finally {
       if (request === applyRequest) {
         applying = false;
@@ -786,6 +1169,7 @@
         applyDone = 0;
         applyTotal = 0;
       }
+      if (cytvRefreshPending && !applying && !applyIntent) void refreshListedRows();
     }
   }
 </script>
@@ -801,7 +1185,6 @@
       >
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Optimize</h3>
     <span style="width:44px"></span>
@@ -849,10 +1232,10 @@
     <!-- Locked (Free tier): no fabricated list, an honest upsell. -->
     <div class="locked-card">
       <span class="locked-icon msr">lock</span>
-      <h2>Debloat is a Pro feature</h2>
+      <h2>Optimize is a Pro feature</h2>
       <p class="locked-desc">
-        Pro unlocks the full debloat plan for this TV. Every disable and uninstall
-        is still checked against the safety list first.
+        Pro unlocks the full Optimize plan for this TV. Every disable and uninstall
+        still goes through the safety checks first.
       </p>
       <button class="primary" onclick={() => (showPaywall = true)}>
         <span class="msr">star</span>Unlock Pro
@@ -892,28 +1275,124 @@
         class:active={activeTab === (mode === "optimize" ? "optional" : "all")}
         onclick={() => chooseTab(mode === "optimize" ? "optional" : "all")}
       >
-        {mode === "optimize" ? "Optional apps" : "All curated"}
+        {mode === "optimize" ? "Optional apps" : "All catalog"}
       </button>
     </div>
+    {#if mode === "optimize" && activeTab === "optional" && optionalItems.length > 0}
+      <div class="optional-filters" role="group" aria-label="Filter optional apps">
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "all" && !noRecentUse}
+          aria-pressed={riskFilter === "all" && !noRecentUse}
+          onclick={() => {
+            riskFilter = "all";
+            noRecentUse = false;
+          }}
+        >All</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={usageReady && noRecentUse}
+          aria-pressed={usageReady && noRecentUse}
+          disabled={!usageReady}
+          title={usageReady
+            ? "Apps with no recent foreground launch in Android's ~1 year rolling history"
+            : usageStatus === "loading"
+              ? "Reading app usage from the TV…"
+              : "Usage history is unavailable on this TV"}
+          onclick={() => (noRecentUse = !noRecentUse)}
+        >{usageReady
+          ? "No recent use"
+          : usageStatus === "loading"
+            ? "Usage loading…"
+            : "Usage unavailable"}</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "safe"}
+          aria-pressed={riskFilter === "safe"}
+          onclick={() => (riskFilter = riskFilter === "safe" ? "all" : "safe")}
+        >Safe</button>
+        <button
+          type="button"
+          class="opt-filter-chip"
+          class:active={riskFilter === "caution_high"}
+          aria-pressed={riskFilter === "caution_high"}
+          onclick={() => (riskFilter = riskFilter === "caution_high" ? "all" : "caution_high")}
+        >Caution &amp; High risk</button>
+      </div>
+    {/if}
     <div class="help-row">
       {#if mode === "optimize"}
         <HelpSheet title="About this plan">
-          <p>These are curated choices for this TV. Recommended apps start selected. Optional apps start on Keep: keep anything you use. Nothing changes until you confirm, and everything else installed on the TV is in the Apps tab.</p>
+          <p>Recommended apps start selected. Optional apps start on Keep: keep anything you use. Nothing changes until you confirm. Everything else installed on the TV is in the Apps tab.</p>
           <p>Tap a row's <b>If you remove it</b> to see what the app does and what removing it costs. Tap its name for the full app details.</p>
           <p><b>Unknown</b> means no safety rule matched the app, not that removing it is safe.</p>
-          <p><b>RAM in play</b> is what the selected apps' processes are using right now, not a guaranteed saving: Android reclaims and restarts memory on its own.</p>
+          <p><b>RAM in play</b> is the RAM the selected apps use right now, not a guaranteed saving: Android frees memory and restarts apps on its own.</p>
         </HelpSheet>
         <HelpSheet title="Undoing a run">
-          <p><b>Disable:</b> switch to Restore, choose Re-enable all disabled or the apps you want, then Apply restore. Restore covers curated apps only; Emergency recovery in More re-enables every disabled package on the TV.</p>
-          <p><b>Uninstall:</b> removes the app for this TV's user, and Restore can't bring it back. A row set to Uninstall says how to get it back: from the Play Store, or not at all for a discontinued service. If it came with the TV, Reinstall in its app sheet may bring it back while its APK is still on the TV.</p>
+          <p><b>Disable:</b> switch to Restore, choose Re-enable all disabled or the apps you want, then Apply restore. Restore covers catalog apps and the apps from a CleanYourTV list you chose; Emergency recovery in More re-enables every disabled app on the TV.</p>
+          <p><b>Uninstall:</b> removes the app for the TV's current user, and Restore can't bring it back. Each row set to Uninstall says how to get it back: from the Play Store, or not at all for a discontinued service. If it came with the TV, Reinstall in its app sheet may bring it back while its APK is still on the TV.</p>
         </HelpSheet>
+        <RemovalHelp />
       {:else}
         <HelpSheet title="What Restore covers">
-          <p>Restore re-enables curated apps that are disabled on this TV. Only the ones we recommend bringing back start selected; Re-enable all disabled selects the rest.</p>
-          <p>It never reinstalls an app that was uninstalled. To turn on a disabled app that isn't curated, use Enable on it in the Apps tab. Emergency recovery in More re-enables every disabled package on the TV at once.</p>
+          <p>Restore re-enables catalog apps that are disabled on this TV, and, with a CleanYourTV list chosen, the disabled apps from that list. Only the ones we recommend bringing back start selected; Re-enable all disabled selects the rest.</p>
+          <p>It never reinstalls an app that was uninstalled. To re-enable a disabled app that isn't in the catalog, use Enable on it in the Apps tab. Emergency recovery in More re-enables every disabled app on the TV at once.</p>
         </HelpSheet>
       {/if}
     </div>
+
+    <CleanYourTvListCard
+      catalog={cytvCatalog}
+      loadError={cytvLoadError}
+      tv={session.connectedDevice?.properties ?? {}}
+      choice={cytvChoice}
+      lists={cytvLists}
+      busy={applying}
+      onChoose={chooseList}
+    >
+      {#snippet help()}
+        <HelpSheet title="About plan sources">
+          {#each PLAN_SOURCES_HELP as paragraph (paragraph)}<p>{paragraph}</p>{/each}
+        </HelpSheet>
+      {/snippet}
+    </CleanYourTvListCard>
+    {#if cytvError}
+      <p class="row-reason" role="alert">{cytvError}</p>
+    {/if}
+
+    {#if !session.isPro && mode === "optimize"}
+      <div class="free-preview-card" role="region" aria-label="Free preview">
+        <div class="free-preview-copy">
+          <span class="free-preview-title">
+            {session.hasFreeDisable ? "Plan preview · 1 free disable" : "Plan preview"}
+          </span>
+          <p class="free-preview-desc">
+            {#if session.hasFreeDisable}
+              Review what this TV can remove before unlocking Pro. You have 1 free disable to try on any Safe to remove app — re-enabling is always free.
+            {:else}
+              Review what this TV can remove. Unlock Pro to apply the full plan and animation tweaks.
+            {/if}
+          </p>
+        </div>
+        <div class="free-preview-actions">
+          {#if session.hasFreeDisable && freeTrialCandidate && !canFreeApply}
+            <button
+              class="ghost small free-try-btn"
+              disabled={applying}
+              onclick={() => openSheet(freeTrialCandidate)}
+            >
+              Try free: {freeTrialCandidate.entry.name}
+            </button>
+          {/if}
+          <button class="ghost small free-pro-btn" disabled={applying} onclick={() => (showPaywall = true)}>
+            <span class="msr" aria-hidden="true">star</span>Unlock Pro
+          </button>
+        </div>
+      </div>
+    {/if}
 
     <div class="optimize-summary-card">
       <span class="summary-text">
@@ -933,14 +1412,18 @@
     {#if safetyFailed}
       <div class="stale-warning" role="alert">
         <span class="msr">warning</span>
-        <span>Couldn't check what's safe to change, so nothing will be applied.</span>
+        <span>Couldn't run the safety checks, so nothing will be applied.</span>
         <button class="retry-link" onclick={() => plan && loadSafety(plan)}>Retry</button>
       </div>
     {/if}
 
     {#if visibleItems.length === 0 && tabItems.length > 0}
-      <p class="lede empty">No apps on this tab match “{searchQuery.trim()}”.</p>
-      <button class="ghost" onclick={() => (searchQuery = "")}>Clear search</button>
+      <p class="lede empty">
+        {searchQuery.trim()
+          ? `No apps on this tab match “${searchQuery.trim()}”.`
+          : "No optional apps match the current filter."}
+      </p>
+      <button class="ghost" onclick={clearOptionalFilters}>Clear filters</button>
     {:else if visibleItems.length === 0}
       {#if mode === "optimize" && activeTab === "recommended" && safetyLoading}
         <p class="lede empty">Checking safety before showing recommendations…</p>
@@ -953,104 +1436,173 @@
         <p class="lede empty">No optional app changes are available for this TV.</p>
       {:else}
         <p class="lede empty">
-          Nothing to restore — none of the curated apps are disabled.
+          Nothing to restore — no catalog apps are disabled.
         </p>
       {/if}
     {:else}
-      <div class="optimize-list">
-        {#each visibleItems as item (item.entry.package)}
-          {@const tier = tierOf(safetyMap[item.entry.package])}
-          {@const hardBlocked = isHardBlocked(item)}
-          {@const shownReason = item.action.kind !== "enable" && tier ? reasonOf(safetyMap[item.entry.package]) : ""}
-          {@const unavailable = item.action.kind !== "enable" && !tier && safetyFailed}
-          {@const purpose = rowPurpose(
-            mode === "optimize" ? item.entry.optimize_description : item.entry.restore_description,
-            shownReason,
-          )}
-          <div class="optimize-item" class:blocked-row={hardBlocked}>
-            <div class="row-main">
-              <button
-                class="item-details"
-                disabled={applying}
-                onclick={() => openSheet(item)}
-                aria-label="Details for {item.entry.name}"
-              >
-                <span class="item-name">{item.entry.name}</span>
-                {#if mode === "optimize" && activeTab === "optional"}
-                  <span class="mono item-package">{item.entry.package}</span>
-                {/if}
-                <div class="item-meta">
-                  {#if item.action.kind === "enable"}
-                    <span class="tier-chip restore">Restore</span>
-                  {:else if safetyLoading}
-                    <span class="tier-chip pending">Checking safety…</span>
-                  {:else if tier}
-                    <span class="tier-chip {tier.cls}">{tier.label}</span>
-                  {:else}
-                    <span class="tier-chip pending">Safety unavailable</span>
-                  {/if}
-                  {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
-                    <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
-                  {/if}
-                  <span class="mono meta-text">
-                    {actionLabel(item)}{item.memory_mb != null
-                      ? ` · ${Math.round(item.memory_mb)} MB`
-                      : ""}
-                  </span>
-                </div>
-                {#if naturalAction(item) === "uninstall" && selected.has(item.entry.package)}
-                  <!-- Whether an uninstall can be taken back depends on the app,
-                       so a row set to Uninstall says which case it is. -->
-                  <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry).short}</span>
-                {/if}
-              </button>
-              {#if mode === "optimize" && activeTab === "optional"}
-                <div class="choice-group" role="group" aria-label="Choice for {item.entry.name}">
-                  <button
-                    class="choice-btn"
-                    class:active={!selected.has(item.entry.package)}
-                    disabled={applying}
-                    aria-pressed={!selected.has(item.entry.package)}
-                    onclick={() => keepOptional(item)}
-                  >Keep</button>
-                  <button
-                    class="choice-btn action"
-                    class:active={selected.has(item.entry.package) && isSelectable(item)}
-                    disabled={applying || !isSelectable(item)}
-                    aria-pressed={selected.has(item.entry.package) && isSelectable(item)}
-                    aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
-                    onclick={() => chooseOptionalAction(item)}
-                  >{actionLabel(item)}</button>
-                </div>
-              {:else}
-                <button
-                  class="toggle-switch"
-                  class:checked={selected.has(item.entry.package) && isSelectable(item)}
-                  disabled={applying || !isSelectable(item)}
-                  onclick={() => toggle(item)}
-                  aria-label="Toggle {item.entry.name}"
-                  aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
-                >
-                  <span class="toggle-knob"></span>
-                </button>
+      {#snippet optimizeRow(item: OptimizePlanItem)}
+        {@const tier = tierOf(safetyMap[item.entry.package])}
+        {@const hardBlocked = isHardBlocked(item)}
+        {@const shownReason = item.action.kind !== "enable" && tier ? reasonOf(safetyMap[item.entry.package]) : ""}
+        {@const unavailable = item.action.kind !== "enable" && !tier && safetyFailed}
+        {@const purpose = rowPurpose(
+          mode === "optimize" ? item.entry.optimize_description : item.entry.restore_description,
+          shownReason,
+        )}
+        <div class="optimize-item" class:blocked-row={hardBlocked}>
+          <div class="row-main">
+            <button
+              class="item-details"
+              disabled={applying}
+              onclick={() => openSheet(item)}
+              aria-label="Details for {item.entry.name}"
+            >
+              <span class="item-name">{item.entry.name}</span>
+              {#if mode === "optimize" && activeTab === "optional" && item.entry.name !== item.entry.package}
+                <span class="mono item-package">{item.entry.package}</span>
               {/if}
-            </div>
-            {#if shownReason || purpose || unavailable}
-              <Unfurl
-                label={explainLabel(item, tier)}
-                context={item.entry.name}
-                open={explained.has(item.entry.package)}
-                onToggle={() => toggleExplained(item.entry.package)}
-                tone={explainTone(item, tier)}
+              <div class="item-meta">
+                {#if item.action.kind === "enable"}
+                  <span class="tier-chip restore">Restore</span>
+                {:else if safetyLoading}
+                  <span class="tier-chip pending">Checking safety…</span>
+                {:else if tier}
+                  <span class="tier-chip {tier.cls}">{tier.label}</span>
+                {:else}
+                  <span class="tier-chip pending">Safety unavailable</span>
+                {/if}
+                {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
+                  <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
+                {/if}
+                {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry, { fireOs: isFireOsProps(session.connectedDevice?.properties) }) && !isHardBlocked(item)}
+                  <!-- Disable stays the default; Uninstall is in the app's sheet. -->
+                  <span class="tier-chip review">Uninstall recommended</span>
+                {/if}
+                <span class="mono meta-text">
+                  {actionLabel(item)}{item.memory_mb != null
+                    ? ` · ${Math.round(item.memory_mb)} MB`
+                    : ""}{mode === "optimize" && activeTab === "optional" && usageReady
+                    ? ` · ${usageLabel(usageMap[item.entry.package])}`
+                    : ""}
+                </span>
+              </div>
+              {#if naturalAction(item) === "uninstall" && selected.has(item.entry.package)}
+                <!-- Whether an uninstall can be taken back depends on the app,
+                     so a row set to Uninstall says which case it is. -->
+                <span class="row-uninstall">{uninstallOutcome(item.entry.package, item.entry, { fireOs: isFireOsProps(session.connectedDevice?.properties) }).short}</span>
+              {/if}
+            </button>
+            {#if mode === "optimize" && activeTab === "optional"}
+              <div class="choice-group" role="group" aria-label="Choice for {item.entry.name}">
+                <button
+                  class="choice-btn"
+                  class:active={!selected.has(item.entry.package)}
+                  disabled={applying}
+                  aria-pressed={!selected.has(item.entry.package)}
+                  onclick={() => keepOptional(item)}
+                >Keep</button>
+                <button
+                  class="choice-btn action"
+                  class:active={selected.has(item.entry.package) && isSelectable(item)}
+                  disabled={applying || !isSelectable(item)}
+                  aria-pressed={selected.has(item.entry.package) && isSelectable(item)}
+                  aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
+                  onclick={() => chooseOptionalAction(item)}
+                >{actionLabel(item)}</button>
+              </div>
+            {:else}
+              <button
+                class="toggle-switch"
+                class:checked={selected.has(item.entry.package) && isSelectable(item)}
+                disabled={applying || !isSelectable(item)}
+                onclick={() => toggle(item)}
+                aria-label="Toggle {item.entry.name}"
+                aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
               >
-                {#if shownReason}<p class="row-reason" id={consequenceId(item, tier)}>{shownReason}</p>{/if}
-                {#if unavailable}<p class="row-reason">Safety guidance could not be loaded. Retry before selecting this action.</p>{/if}
-                {#if purpose}<p class="row-purpose">{purpose}</p>{/if}
-              </Unfurl>
+                <span class="toggle-knob"></span>
+              </button>
             {/if}
           </div>
-        {/each}
-      </div>
+          {#if shownReason || purpose || unavailable}
+            <Unfurl
+              label={explainLabel(item, tier)}
+              context={item.entry.name}
+              open={explained.has(item.entry.package)}
+              onToggle={() => toggleExplained(item.entry.package)}
+              tone={explainTone(item, tier)}
+            >
+              {#if shownReason}<p class="row-reason" id={consequenceId(item, tier)}>{shownReason}</p>{/if}
+              {#if unavailable}<p class="row-reason">Couldn't load safety details. Retry before selecting this action.</p>{/if}
+              {#if purpose}<p class="row-purpose">{purpose}</p>{/if}
+            </Unfurl>
+          {/if}
+        </div>
+      {/snippet}
+
+      {#if mode === "optimize" && activeTab === "optional"}
+        <div class="optimize-list">
+          {#each optionalCatalogGroups as group (group.key)}
+            {@const open = isGroupOpen(group)}
+            <section class="category-group" data-category-group={group.key}>
+              <button
+                type="button"
+                class="category-heading"
+                aria-expanded={open}
+                onclick={() => toggleGroupOpen(group)}
+              >
+                <span class="category-title-wrap">
+                  <span class="category-title">{group.title} ({group.items.length})</span>
+                  <span class="category-sub">{group.subtitle}</span>
+                </span>
+                <span class="msr category-chevron" class:open aria-hidden="true">expand_more</span>
+              </button>
+              {#if open}
+                <div class="category-items">
+                  {#each group.items as item (item.entry.package)}
+                    {@render optimizeRow(item)}
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          {/each}
+          {#each visibleListedItems as item, index (item.entry.package)}
+            {@const source = item.entry.listed_by?.profile ?? ""}
+            {#if index === 0 || (visibleListedItems[index - 1].entry.listed_by?.profile ?? "") !== source}
+              {@const listedBy = item.entry.listed_by!}
+              <div class="listed-heading" data-cleanyourtv-rows={listedBy.profile}>
+                <span>CleanYourTV list for <b>{listedBy.tv}</b></span>
+                <span class="listed-sub">
+                  Community list, not reviewed by ATV Optimizer · Disable only ·
+                  <button class="list-line" onclick={() => void api.openUrl(listedBy.url)}>View list</button>
+                </span>
+              </div>
+            {/if}
+            {@render optimizeRow(item)}
+          {/each}
+        </div>
+      {:else}
+        {@const anyListed = visibleItems.some((it) => it.entry.listed_by)}
+        <div class="optimize-list">
+          {#each visibleItems as item, index (item.entry.package)}
+            {@const source = item.entry.listed_by?.profile ?? ""}
+            {#if anyListed && (index === 0 || (visibleItems[index - 1].entry.listed_by?.profile ?? "") !== source)}
+              {#if item.entry.listed_by}
+                {@const listedBy = item.entry.listed_by}
+                <div class="listed-heading" data-cleanyourtv-rows={listedBy.profile}>
+                  <span>CleanYourTV list for <b>{listedBy.tv}</b></span>
+                  <span class="listed-sub">
+                    Community list, not reviewed by ATV Optimizer · Disable only ·
+                    <button class="list-line" onclick={() => void api.openUrl(listedBy.url)}>View list</button>
+                  </span>
+                </div>
+              {:else}
+                <div class="listed-heading catalog-heading"><b>ATV Optimizer catalog</b></div>
+              {/if}
+            {/if}
+            {@render optimizeRow(item)}
+          {/each}
+        </div>
+      {/if}
     {/if}
     <div class="spacer"></div>
 
@@ -1081,8 +1633,24 @@
         onclick={handleApply}
       >
         <span class="msr">{mode === "optimize" ? "auto_fix_high" : "restore"}</span>
-        {mode === "optimize" ? "Apply optimization" : "Apply restore"}{session.isPro ? "" : " (Pro)"}
+        {#if mode === "restore"}
+          Apply restore
+        {:else if session.isPro}
+          Apply optimization
+        {:else if canFreeApply}
+          Disable 1 app (1 free)
+        {:else}
+          Apply optimization (Pro)
+        {/if}
       </button>
+      {#if mode === "optimize" && homeOffer}
+        <div class="home-offer" role="status">
+          <span class="msr" aria-hidden="true">home</span>
+          <span class="home-offer-text">{homeOfferFireOs ? "Still on Amazon's home screen." : "Still on the stock home screen."}</span>
+          <button class="home-offer-link" onclick={() => navigate("launcher")}>Switch home screen</button>
+          <button class="home-offer-dismiss" onclick={dismissHome}>Dismiss</button>
+        </div>
+      {/if}
       {#if mode === "optimize" && lastOptimizeChanged > 0}
         <!-- Offered after the run, not before: a snapshot records the result,
              so it can set the TV up this way again but never take this run back. -->
@@ -1095,9 +1663,9 @@
             <p class="snapshot-result" class:failed={!snapshotResult.ok} role="status">{snapshotResult.message}</p>
           {/if}
           <HelpSheet title="What a snapshot is for">
-            <p>Use it to set this TV up the same way again, for example after a factory reset: restoring it from the Snapshots screen disables the apps it recorded and puts back its Home app and settings.</p>
-            <p>It disables every app it recorded, with no per-app choice, on whichever TV you restore it to. Don't restore it to another TV unless nobody there uses those apps.</p>
-            <p>It can't undo this run. It never re-enables or reinstalls an app, and apps this run uninstalled aren't in it. To turn apps back on, use Restore here.</p>
+            <p>Use it to set this TV up the same way again, for example after a factory reset. Restoring it from Snapshots disables the apps it recorded and puts back its Home app and settings.</p>
+            <p>Restoring disables every app it recorded, with no per-app choice, on whichever TV you restore it to. Don't restore it to another TV unless nobody there uses those apps.</p>
+            <p>It can't undo this run: it never re-enables or reinstalls an app, and apps this run uninstalled aren't in it. To re-enable apps, use Restore here.</p>
           </HelpSheet>
         </div>
       {/if}
@@ -1123,9 +1691,13 @@
       : `Re-enable ${applyIntent?.items.length ?? 0} app${applyIntent?.items.length === 1 ? "" : "s"}?`}
     supportWarning={applyIntent?.mode === "optimize" ? destructiveWarning(session.support) : null}
     message={applyIntent?.message ?? ""}
-    confirmLabel={applyIntent?.mode === "optimize" ? "Apply" : "Restore"}
+    confirmLabel={applyIntent?.freeDisable
+      ? "Disable (1 free)"
+      : applyIntent?.mode === "optimize"
+        ? "Apply"
+        : "Restore"}
     onConfirm={runApply}
-    onCancel={() => (applyIntent = null)}
+    onCancel={cancelApplyIntent}
   >
     {#if applyIntent && applyIntent.sections.length > 0}
       <ApplyChangeList sections={applyIntent.sections} />
@@ -1284,6 +1856,53 @@
     font-size: 18px;
   }
 
+  /* Free preview banner */
+  .free-preview-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 15px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-bottom: 10px;
+  }
+  .free-preview-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .free-preview-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--teal);
+  }
+  .free-preview-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-soft);
+    line-height: 1.45;
+  }
+  .free-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .free-try-btn,
+  .free-pro-btn {
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  .free-try-btn {
+    border-color: color-mix(in srgb, var(--teal) 45%, transparent);
+    color: var(--teal);
+  }
+  .free-pro-btn .msr {
+    font-size: 16px;
+    color: var(--accent);
+  }
+
   /* Summary */
   .optimize-summary-card {
     display: flex;
@@ -1363,6 +1982,48 @@
   }
   .snapshot-result.failed {
     color: var(--danger);
+  }
+  .home-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+    margin-top: 12px;
+    color: var(--text-soft);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .home-offer .msr {
+    font-size: 18px;
+  }
+  .home-offer-text {
+    flex: 1 1 calc(100% - 26px);
+  }
+  .home-offer-link,
+  .home-offer-dismiss {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .home-offer-link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .home-offer-dismiss {
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .home-offer-link:focus-visible,
+  .home-offer-dismiss:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   .stale-warning {
@@ -1450,6 +2111,7 @@
   .item-name {
     font-size: 14px;
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .item-package {
     color: var(--muted);
@@ -1473,8 +2135,8 @@
     white-space: nowrap;
   }
   .tier-chip.review {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 10%, transparent);
+    color: var(--text-soft);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
     text-transform: none;
     letter-spacing: 0;
   }
@@ -1490,6 +2152,10 @@
   .tier-chip.caution {
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  .tier-chip.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
   }
   .tier-chip.blocked {
     color: var(--danger);
@@ -1598,5 +2264,117 @@
     height: 100%;
     background: var(--accent);
     transition: width 0.2s ease;
+  }
+  .listed-heading {
+    display: grid;
+    gap: 2px;
+    padding: 14px 4px 4px;
+    border-top: 1px solid var(--line);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .listed-sub {
+    color: var(--text-soft);
+    font-size: 0.8rem;
+  }
+  .listed-heading.catalog-heading {
+    border-top: 0;
+    padding-top: 4px;
+  }
+  .list-line {
+    display: inline;
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: inherit;
+    text-decoration: underline;
+  }
+  .optional-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .opt-filter-chip {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-soft);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .opt-filter-chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .opt-filter-chip:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .category-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .category-heading {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 4px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-family: var(--sans);
+    cursor: pointer;
+  }
+  .category-title-wrap {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .category-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .category-sub {
+    font-size: 0.78rem;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+  }
+  .category-chevron {
+    flex: none;
+    color: var(--muted);
+    font-size: 20px;
+    transition: transform 0.15s ease;
+  }
+  .category-chevron.open {
+    transform: rotate(180deg);
+  }
+  .category-items {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .category-chevron {
+      transition: none;
+    }
   }
 </style>

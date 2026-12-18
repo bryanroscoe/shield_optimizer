@@ -6,17 +6,28 @@
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import type { Screen } from "../lib/router.svelte";
-  import type { SnapshotApplyPlan, SnapshotFile } from "../lib/types";
+  import type { SnapshotApplyPlan, SnapshotDriftReport, SnapshotFile } from "../lib/types";
+  import { normalizeHardwareId } from "../lib/identity";
   import {
+    countSelectedActions,
+    countTotalActions,
+    driftContextLine,
+    driftItemSummary,
+    driftKindTag,
+    initialRestoreSelection,
+    isRowSelected,
     keptPackages,
     launcherSkipNote,
     previewRows,
     previewSummary,
     restoreOutcome,
     snapshotName,
+    toggleRowSelection,
+    toRestoreSelection,
+    type PreviewRow,
     type RestoreOutcomeRow,
+    type RestoreSelectionDraft,
   } from "../lib/snapshotPreview";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import { destructiveWarning } from "../../../shared/support";
@@ -39,6 +50,9 @@
   let label = $state("");
   let saving = $state(false);
   let busyPath = $state("");
+  let driftBusyPath = $state("");
+  let driftByPath = $state<Record<string, SnapshotDriftReport>>({});
+  let driftErrByPath = $state<Record<string, string>>({});
 
   // Apply flow: preview first, confirm with the real plan, then apply. The
   // connection the plan was computed against is pinned here: a silent redial
@@ -47,6 +61,7 @@
   let pending = $state<{
     snap: SnapshotFile;
     plan: SnapshotApplyPlan;
+    selection: RestoreSelectionDraft;
     serial: string;
     generation: number;
   } | null>(null);
@@ -124,6 +139,8 @@
     void session.generation;
     void session.isConnected;
     untrack(() => {
+      driftByPath = {};
+      driftErrByPath = {};
       if (absentResult && !ownsConnection(absentResult.serial, absentResult.generation)) absentResult = null;
       if (pending && !ownsConnection(pending.serial, pending.generation)) {
         pending = null;
@@ -132,10 +149,76 @@
     });
   });
 
+  /// Strict hardware-ID match: drift is only offered on snapshots of the same
+  /// verified hardware id, never by IP address alone.
+  function canCheckDriftFor(snap: SnapshotFile): boolean {
+    if (!session.isConnected) return false;
+    const devHw = normalizeHardwareId(session.connectedDevice?.properties?.serial_number);
+    const snapHw = normalizeHardwareId(snap.hardware_id);
+    return Boolean(devHw && snapHw && devHw === snapHw);
+  }
+
+  async function checkDrift(snap: SnapshotFile) {
+    const serial = session.serial;
+    const generation = session.generation;
+    if (busyPath || driftBusyPath || !serial) return;
+    if (!session.isConnected) {
+      showToast("No TV connected. Connect a TV, then check drift again.", "error");
+      return;
+    }
+    driftBusyPath = snap.path;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[snap.path];
+    driftErrByPath = nextErr;
+    try {
+      const report = await api.checkSnapshotDrift(serial, snap.path);
+      if (!ownsConnection(serial, generation)) {
+        showToast("The TV connection changed while checking drift. Try again.", "error");
+        return;
+      }
+      driftByPath = { ...driftByPath, [snap.path]: report };
+    } catch (e) {
+      if (!ownsConnection(serial, generation)) return;
+      if (isLocked(e)) showPaywall = true;
+      else {
+        const nextReports = { ...driftByPath };
+        delete nextReports[snap.path];
+        driftByPath = nextReports;
+        driftErrByPath = { ...driftErrByPath, [snap.path]: String(e) };
+      }
+    } finally {
+      driftBusyPath = "";
+    }
+  }
+
+  function dismissDrift(path: string) {
+    const nextReports = { ...driftByPath };
+    delete nextReports[path];
+    driftByPath = nextReports;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[path];
+    driftErrByPath = nextErr;
+  }
+
+  function togglePendingRow(row: PreviewRow) {
+    if (!pending) return;
+    pending = { ...pending, selection: toggleRowSelection(row, pending.selection) };
+  }
+
+  function setAllPendingSelected(select: boolean) {
+    if (!pending) return;
+    pending = {
+      ...pending,
+      selection: select
+        ? initialRestoreSelection(pending.plan)
+        : { packages: new Set(), launcher: false, writes: new Set(), deletes: new Set() },
+    };
+  }
+
   async function beginApply(snap: SnapshotFile) {
     const serial = session.serial;
     const generation = session.generation;
-    if (busyPath || !serial) return;
+    if (busyPath || driftBusyPath || !serial) return;
     if (!session.isConnected) {
       showToast("No TV connected. Connect a TV, then preview again.", "error");
       return;
@@ -148,7 +231,7 @@
         showToast("The TV connection changed while the plan was loading. Preview again.", "error");
         return;
       }
-      pending = { snap, plan, serial, generation };
+      pending = { snap, plan, selection: initialRestoreSelection(plan), serial, generation };
       unchangedOpen = previewRows(plan, snap.launcher).unchanged.length <= 6;
       keptOpen = false;
     } catch (e) {
@@ -166,22 +249,26 @@
 
   async function confirmApply() {
     const p = pending;
-    pending = null;
     if (!p) return;
+    if (countSelectedActions(p.plan, p.selection) === 0) return;
+    pending = null;
     if (!ownsConnection(p.serial, p.generation)) {
       showToast(CONNECTION_CHANGED, "error");
       return;
     }
+    const selection = toRestoreSelection(p.plan, p.selection);
     busyPath = p.snap.path;
     applyFailure = null;
     notRestored = [];
     absentResult = null;
     try {
-      const res = await api.applySnapshot(p.serial, p.snap.path);
+      const res = await api.applySnapshot(p.serial, p.snap.path, selection);
       const absent = res.packages_absent_skipped ?? [];
       absentResult = absent.length && ownsConnection(p.serial, p.generation)
         ? { packages: absent, serial: p.serial, generation: p.generation } : null;
-      const outcome = restoreOutcome(res, p.plan);
+      const outcome = restoreOutcome(res, {
+        launcher_to_set: selection.apply_launcher ? p.plan.launcher_to_set : null,
+      });
       // Only the summary names a stock launcher left off with its setup
       // helper (Setup Wraith) still on; that is not a clean success either.
       const followUp = res.summary?.includes("Setup Wraith");
@@ -211,6 +298,7 @@
     busyPath = snap.path;
     try {
       await api.deleteSnapshot(snap.path);
+      dismissDrift(snap.path);
       showToast(`Deleted snapshot "${snapshotName(snap)}".`, "success");
       await load();
     } catch (e) {
@@ -231,7 +319,12 @@
   const rows = $derived(
     pending ? previewRows(pending.plan, pending.snap.launcher) : { acting: [], unchanged: [] },
   );
+  const totalActionable = $derived(pending ? countTotalActions(pending.plan) : 0);
+  const selectedActionable = $derived(
+    pending ? countSelectedActions(pending.plan, pending.selection) : 0,
+  );
   const nothingToDo = $derived(pending != null && rows.acting.length === 0);
+  const nothingSelected = $derived(pending != null && selectedActionable === 0);
   const homeSkip = $derived(pending ? launcherSkipNote(pending.plan) : null);
   const kept = $derived(pending ? keptPackages(pending.plan) : []);
   const refused = $derived(pending?.plan.settings_refused ?? []);
@@ -256,7 +349,7 @@
 {#snippet snapshotHelp()}
   <HelpSheet title="What snapshots include">
     <p>A snapshot records disabled and absent apps, your Home app and display, audio, HDMI-CEC and screensaver settings. Use it to set this TV up the same way again, for example after a factory reset.</p>
-    <p>Restoring disables recorded disabled apps, with no per-app choice. Recorded absent apps are left unchanged because saved-TV hardware identity is unverified.</p>
+    <p>Restoring lets you choose which recorded apps and settings to apply or skip in Preview restore, and never re-enables, uninstalls, or reinstalls apps. Recorded absent apps are skipped because this TV's hardware ID isn't verified against the snapshot. Fire OS launcher accessibility settings aren't stored in snapshots; turn them on again from Launcher after restoring.</p>
   </HelpSheet>
 {/snippet}
 
@@ -266,7 +359,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Snapshots <span class="beta-tag">Beta</span></h3>
     <span style="width:44px"></span>
@@ -309,8 +401,8 @@
       <span class="locked-icon msr">photo_camera_back</span>
       <h2>Snapshots are a Pro feature</h2>
       <ul class="locked-list" aria-label="What a snapshot does">
-        <li>Records disabled apps, known apps that aren't installed, your Home app and display, audio, HDMI-CEC and screensaver settings</li>
-        <li>Restoring disables apps it recorded as disabled, if they're on, and puts the settings back</li>
+        <li>Records disabled apps, catalog apps that aren't installed, your Home app, and display, audio, HDMI-CEC, and screensaver settings</li>
+        <li>Restoring disables any recorded apps that are currently enabled and puts the settings back</li>
         <li>It never re-enables anything, and never uninstalls or reinstalls apps</li>
       </ul>
       {@render snapshotHelp()}
@@ -327,7 +419,7 @@
     <button class="primary" onclick={load}>Retry</button>
     <div class="spacer"></div>
   {:else}
-    <p class="intro">Restoring disables recorded disabled apps and restores settings. It never re-enables anything or reinstalls apps.</p>
+    <p class="intro">Restoring disables the apps a snapshot recorded as disabled and restores settings. It never re-enables anything or reinstalls apps.</p>
     {@render snapshotHelp()}
 
     <!-- Create -->
@@ -349,6 +441,10 @@
       <div class="snap-list">
         {#each snapshots as snap (snap.path)}
           {@const busy = busyPath === snap.path}
+          {@const checkingDrift = driftBusyPath === snap.path}
+          {@const canDrift = canCheckDriftFor(snap)}
+          {@const driftReport = driftByPath[snap.path] ?? null}
+          {@const driftErr = driftErrByPath[snap.path] ?? null}
           <div class="snap-card">
             <div class="snap-head">
               <div class="snap-title-wrap">
@@ -357,7 +453,7 @@
               </div>
               <button
                 class="icon-del"
-                disabled={busyPath !== ""}
+                disabled={busyPath !== "" || driftBusyPath !== ""}
                 onclick={() => (deleteTarget = snap)}
                 aria-label={`Delete snapshot ${snapshotName(snap)}`}
               >
@@ -369,9 +465,79 @@
               <span class="chip"><span class="msr">tune</span>{snap.settings_count} settings</span>
               {#if snap.launcher}<span class="chip"><span class="msr">home</span>launcher</span>{/if}
             </div>
-            <button class="apply-btn" disabled={busyPath !== ""} onclick={() => beginApply(snap)}>
-              {#if busy}<span class="pdot blink"></span>Working…{:else}<span class="msr">settings_backup_restore</span>Preview restore{/if}
-            </button>
+            <div class="snap-card-actions">
+              {#if canDrift}
+                <button
+                  class="l-btn drift-btn"
+                  disabled={busyPath !== "" || driftBusyPath !== ""}
+                  onclick={() => checkDrift(snap)}
+                >
+                  {#if checkingDrift}
+                    <span class="pdot blink"></span>Checking…
+                  {:else}
+                    <span class="msr" aria-hidden="true">compare_arrows</span>Check for drift
+                  {/if}
+                </button>
+              {/if}
+              <button
+                class="apply-btn"
+                disabled={busyPath !== "" || driftBusyPath !== ""}
+                onclick={() => beginApply(snap)}
+              >
+                {#if busy}<span class="pdot blink"></span>Working…{:else}<span class="msr" aria-hidden="true">settings_backup_restore</span>Preview restore{/if}
+              </button>
+            </div>
+            {#if driftErr}
+              <div class="drift-error" role="alert">
+                <span class="msr" aria-hidden="true">warning</span>
+                <span class="drift-error-text">{driftErr}</span>
+                <button class="drift-close" onclick={() => dismissDrift(snap.path)} aria-label="Dismiss drift check error">
+                  <span class="msr">close</span>
+                </button>
+              </div>
+            {:else if driftReport}
+              {#if driftReport.items.length === 0}
+                <div class="callout teal drift-clean" role="status" data-drift-status="clean">
+                  <span class="msr" aria-hidden="true">check_circle</span>
+                  <span class="drift-clean-text">{driftReport.device_name} matches '{driftReport.snapshot_name}'.</span>
+                  <button class="drift-close" onclick={() => dismissDrift(snap.path)} aria-label="Dismiss drift result">
+                    <span class="msr">close</span>
+                  </button>
+                </div>
+              {:else}
+                {@const count = driftReport.items.length}
+                {@const ctx = driftContextLine(driftReport)}
+                <div class="drift-card" role="region" aria-label="Drift check result" data-drift-status="drifted">
+                  <div class="drift-head">
+                    <div class="drift-title-wrap">
+                      <strong class="drift-title">{count} {count === 1 ? "change" : "changes"} since this snapshot</strong>
+                      {#if ctx}<span class="drift-context mono">{ctx}</span>{/if}
+                    </div>
+                    <button class="drift-close" onclick={() => dismissDrift(snap.path)} aria-label="Dismiss drift result">
+                      <span class="msr">close</span>
+                    </button>
+                  </div>
+                  <ul class="drift-list" aria-label="Detected drift">
+                    {#each driftReport.items as item (`${item.kind}:${item.key}`)}
+                      <li class="drift-item">
+                        <span class="drift-kind mono">{driftKindTag(item.kind)}</span>
+                        <span class="drift-detail">{driftItemSummary(item)}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                  <button
+                    class="primary drift-restore-btn"
+                    disabled={busyPath !== "" || driftBusyPath !== ""}
+                    onclick={() => beginApply(snap)}
+                  >
+                    <span class="msr" aria-hidden="true">settings_backup_restore</span>Preview restore…
+                  </button>
+                  <p class="drift-footnote">
+                    Preview restore shows every change before anything runs. It never uninstalls apps.
+                  </p>
+                </div>
+              {/if}
+            {/if}
           </div>
         {/each}
       </div>
@@ -406,7 +572,7 @@
             {/if}
 
             <AbsentSnapshotApps packages={pending.plan.packages_absent_skipped ?? []} />
-            <p class="plan-summary mono">{previewSummary(pending.plan)}</p>
+            <p class="plan-summary mono">{previewSummary(pending.plan, pending.selection)}</p>
 
             {#if homeSkip}
               <p class="plan-skip" data-testid="home-skip">
@@ -463,19 +629,42 @@
             {#if nothingToDo}
               <p class="plan-empty">
                 {(pending.plan.packages_absent_skipped?.length ?? 0) > 0
-                  ? "No changes will be made. Recorded absent apps are left unchanged."
-                  : homeSkip || kept.length > 0 || refused.length > 0
+                  ? "Nothing to change. Recorded absent apps are skipped."
+                  : homeSkip || kept.length > 0 || refused.length > 0 || (pending.plan.packages_protected?.length ?? 0) > 0
                   ? "Nothing to change. Everything else already matches the snapshot."
                   : "This TV already matches the snapshot — nothing to change."}
               </p>
             {:else}
-              <span class="plan-heading">What happens</span>
+              <div class="plan-heading-row">
+                <span class="plan-heading">What happens</span>
+                {#if rows.acting.length > 1}
+                  <button
+                    class="plan-select-toggle"
+                    onclick={() => setAllPendingSelected(selectedActionable < totalActionable)}
+                  >
+                    {selectedActionable < totalActionable ? "Select all" : "Skip all"}
+                  </button>
+                {/if}
+              </div>
               <ul class="plan-list" aria-label="Changes">
                 {#each rows.acting as row (`${row.kind}:${row.item}`)}
-                  <li class="plan-item acting">
-                    <span class="plan-key mono">{row.item}</span>
-                    <span class="plan-now"><span class="now-label">Now</span><span class="mono">{row.now}</span></span>
-                    <span class="plan-act {row.kind}">{row.result}</span>
+                  {@const included = isRowSelected(row, pending.selection)}
+                  <li class="plan-item selectable" class:acting={included} class:dim={!included} class:skipped={!included}>
+                    <label class="plan-row-toggle">
+                      <input
+                        type="checkbox"
+                        checked={included}
+                        aria-label={`Apply ${row.item}`}
+                        onchange={() => togglePendingRow(row)}
+                      />
+                      <span class="plan-key mono">{row.item}</span>
+                      <span class="plan-now"><span class="now-label">Now</span><span class="mono">{row.now}</span></span>
+                      {#if included}
+                        <span class="plan-act {row.kind}">{row.result}</span>
+                      {:else}
+                        <span class="plan-reason">Skipped</span>
+                      {/if}
+                    </label>
                   </li>
                 {/each}
               </ul>
@@ -506,18 +695,22 @@
             {/if}
 
             <p class="plan-note">
-              Restore never re-enables anything or reinstalls apps. Settings the snapshot recorded as
-              never set are reset.
+              Restore never re-enables anything or reinstalls apps. Settings that were unset when the
+              snapshot was saved are reset to the TV's defaults.
             </p>
-            <HelpSheet title="Turning an app back on">
-              <p>A restore never turns apps back on. To turn one back on afterwards, use Emergency recovery under More, or Enable in the app's sheet.</p>
+            <HelpSheet title="Re-enabling an app">
+              <p>A restore never re-enables apps. To re-enable one afterward, use Enable in the app's sheet, or Emergency recovery in More.</p>
             </HelpSheet>
           </div>
         </div>
 
         <div class="plan-actions" class:divided={planOverflowing}>
           <button class="ghost small" onclick={() => (pending = null)}>Cancel</button>
-          <button class="primary small" disabled={nothingToDo} onclick={confirmApply}>Restore</button>
+          <button class="primary small" disabled={nothingToDo || nothingSelected} onclick={confirmApply}>
+            {selectedActionable > 0 && selectedActionable < totalActionable
+              ? `Restore (${selectedActionable})`
+              : "Restore"}
+          </button>
         </div>
       </div>
     </div>
@@ -723,6 +916,214 @@
   .chip .msr {
     font-size: 14px;
     color: var(--muted);
+  }
+  .snap-card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .snap-card-actions > button {
+    flex: 1 1 130px;
+  }
+  .l-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .l-btn:active {
+    background: var(--canvas);
+  }
+  .l-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .l-btn .msr {
+    font-size: 18px;
+    color: var(--accent);
+  }
+  .drift-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--canvas);
+    border: 1px solid var(--line);
+  }
+  .drift-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .drift-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .drift-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .drift-context {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .drift-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    flex: none;
+  }
+  .drift-close .msr {
+    font-size: 18px;
+  }
+  .drift-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drift-item {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .drift-kind {
+    flex: none;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .drift-detail {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--text-soft);
+  }
+  .drift-restore-btn {
+    min-height: 42px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .drift-restore-btn .msr {
+    font-size: 18px;
+  }
+  .drift-footnote {
+    margin: 0;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .drift-clean {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .drift-clean-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .drift-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: var(--danger);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .drift-error .msr {
+    font-size: 18px;
+    flex: none;
+  }
+  .drift-error-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .plan-heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .plan-heading-row .plan-heading {
+    margin-top: 0;
+  }
+  .plan-select-toggle {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .plan-item.selectable {
+    display: block;
+    padding: 0;
+  }
+  .plan-row-toggle {
+    display: grid;
+    grid-template-columns: auto minmax(min(8.5em, 45%), 1fr) auto;
+    gap: 4px 8px;
+    align-items: center;
+    padding: 9px 11px;
+    cursor: pointer;
+  }
+  .plan-row-toggle input[type="checkbox"] {
+    grid-row: 1 / 3;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .plan-row-toggle .plan-key {
+    grid-column: 2 / -1;
+  }
+  .plan-item.skipped .plan-key {
+    text-decoration: line-through;
   }
   .apply-btn {
     display: flex;

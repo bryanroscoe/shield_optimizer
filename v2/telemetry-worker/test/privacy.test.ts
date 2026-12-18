@@ -45,6 +45,24 @@ describe("Android privacy policy", () => {
     expect(text).not.toMatch(/manufacturer, brand, model, device codename and Android version/);
   });
 
+  it("describes the unreviewed system apps a user can send", async () => {
+    const res = await worker.fetch(new Request("https://telemetry.test/privacy"), {
+      ...env,
+      PRIVACY_CONTACT_EMAIL: "privacy@example.com",
+      LOG_RETENTION_DAYS: "14",
+    });
+    const text = await res.text();
+    expect(text).toContain("<h2>Unreviewed system apps you send</h2>");
+    expect(text).toContain("Apps you installed yourself\nare not recorded");
+    expect(text).toContain("press <strong>Send to developer</strong>");
+    expect(text).toContain("its package name");
+    expect(text).toContain("names or apps you installed");
+    expect(text).toContain("except a list of your TV's unreviewed preinstalled apps");
+    expect(text).toContain("only for apps sent from at least two installations, and never with a Support ID");
+    expect(text).toMatch(/package name with how many\s+installations and reports sent it, the device families and Android versions/);
+    expect(text).toMatch(/app reports[\s\S]*deleted after 14 days|deleted after 14 days[\s\S]*app reports/);
+  });
+
   it("refuses markup in the configured contact and handles HEAD without a body", async () => {
     const bad = await worker.fetch(new Request("https://telemetry.test/privacy"), { ...env, PRIVACY_CONTACT_EMAIL: '<script>@example.com' });
     expect(bad.status).toBe(503);

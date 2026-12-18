@@ -93,9 +93,27 @@ pub fn is_network_endpoint(serial: &str) -> bool {
     let Some((host, port)) = rest.split_once("]:") else {
         return false;
     };
-    // A scoped link-local address carries `%iface`, which Ipv6Addr rejects.
-    let bare = host.split('%').next().unwrap_or(host);
-    bare.parse::<std::net::Ipv6Addr>().is_ok() && port.parse::<u16>().is_ok_and(|p| p > 0)
+    split_ipv6_zone(host).is_some() && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+/// An IPv6 literal and its zone, if any (`fe80::1%17`, `fe80::1%en0`). A zone
+/// is an interface name or number: letters, digits, `_`, `.` and `-`, never
+/// a colon, so `fe80::1%17:5555` is not an address.
+pub fn split_ipv6_zone(text: &str) -> Option<(std::net::Ipv6Addr, Option<&str>)> {
+    let (address, zone) = match text.split_once('%') {
+        Some((address, zone)) => (address, Some(zone)),
+        None => (text, None),
+    };
+    let valid_zone = zone.map_or(true, |zone| {
+        !zone.is_empty()
+            && zone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    });
+    if !valid_zone {
+        return None;
+    }
+    Some((address.parse().ok()?, zone))
 }
 
 /// See [`MdnsService::instance_serial`].
@@ -207,16 +225,34 @@ pub fn render_mdns_services(services: &[MdnsService]) -> String {
     out
 }
 
+/// How strongly an endpoint is preferred when one advertisement carries
+/// several addresses: IPv4 first (what platform-tools connects to), then
+/// routable IPv6, then link-local IPv6, which only works with a zone.
+pub fn endpoint_preference(endpoint: &str) -> u8 {
+    match endpoint.parse::<std::net::SocketAddr>() {
+        Ok(std::net::SocketAddr::V4(_)) => 0,
+        Ok(std::net::SocketAddr::V6(v6)) if !is_ipv6_link_local(v6.ip()) => 1,
+        Ok(std::net::SocketAddr::V6(_)) => 2,
+        Err(_) => 3,
+    }
+}
+
+/// fe80::/10, the only IPv6 range whose address needs a zone (`%17`).
+pub fn is_ipv6_link_local(ip: &std::net::Ipv6Addr) -> bool {
+    (ip.segments()[0] & 0xffc0) == 0xfe80
+}
+
 /// The usable services in a native discovery snapshot `elapsed` after it was
 /// received: observed in that browse window, younger than the observation
 /// limit, and with an endpoint the snapshot validated. The host keeps the
-/// numeric IPv6 scope from that endpoint.
+/// numeric IPv6 scope from that endpoint. Each endpoint is listed once, and
+/// the addresses of one advertisement come in [`endpoint_preference`] order.
 pub fn native_mdns_services(
     report: &super::NativeDiscoveryReport,
     elapsed: std::time::Duration,
 ) -> Vec<MdnsService> {
     use super::NativeServiceKind;
-    report
+    let mut services = report
         .advertisements
         .iter()
         .filter(|row| {
@@ -249,7 +285,18 @@ pub fn native_mdns_services(
                 port: row.port,
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+    // The same routable address heard on two interfaces is one endpoint.
+    let mut seen = std::collections::HashSet::new();
+    services.retain(|s| {
+        seen.insert((
+            s.instance.to_ascii_lowercase(),
+            s.service.clone(),
+            s.endpoint(),
+        ))
+    });
+    services.sort_by_key(|s| endpoint_preference(&s.endpoint()));
+    services
 }
 
 /// Parse `adb devices` output into a structured list.
@@ -1046,10 +1093,132 @@ pub fn parse_permission_granted(dumpsys_package: &str, permission: &str) -> Opti
     })
 }
 
+/// The package of the selected keyboard, from
+/// `settings get secure default_input_method`, which prints a component
+/// (`com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME`)
+/// or `null`. Anything that isn't a whole component (a well-formed package,
+/// then a short `.Class` or fully qualified class name) is `None`: unknown,
+/// not "no keyboard".
+pub fn parse_default_input_method(settings_output: &str) -> Option<String> {
+    let line = settings_output
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())?;
+    let (package, class) = line.split_once('/')?;
+    (crate::engine::is_valid_package_name(package) && is_component_class(class))
+        .then(|| package.to_string())
+}
+
+/// A component's class: `.Short` (relative to the package) or `a.b.Class`,
+/// each dot-separated part a Java identifier (`$` for nested classes).
+fn is_component_class(class: &str) -> bool {
+    let name = class.strip_prefix('.').unwrap_or(class);
+    !name.is_empty()
+        && name.split('.').all(|part| {
+            let mut chars = part.chars();
+            chars
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        })
+}
+
+/// The package Android uses as WebView now, from `dumpsys webviewupdate`'s
+/// `Current WebView package (name, version): (<package>, <version>)` line.
+/// `None` when the line is missing or incomplete ("Current WebView package
+/// is null", an error, a truncated read, an unfamiliar build).
+pub fn parse_current_webview_package(dumpsys: &str) -> Option<String> {
+    dumpsys.lines().find_map(|line| {
+        let record = line
+            .trim()
+            .strip_prefix("Current WebView package (name, version):")?
+            .trim()
+            .strip_prefix('(')?
+            .strip_suffix(')')?;
+        let (package, version) = record.split_once(',')?;
+        let package = package.trim();
+        let version = version.trim();
+        (crate::engine::is_valid_package_name(package)
+            && !version.is_empty()
+            && !version.contains(['(', ')', ',']))
+        .then(|| package.to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn reads_the_selected_keyboard_package() {
+        let secure = include_str!("../../tests/fixtures/devices/shield-tv-pro/settings-secure.txt");
+        let value = secure
+            .lines()
+            .find_map(|l| l.strip_prefix("default_input_method="))
+            .unwrap();
+        assert_eq!(
+            parse_default_input_method(&format!("{value}\n")).as_deref(),
+            Some("com.google.android.inputmethod.latin")
+        );
+        for valid in [
+            "com.example.ime/.Service\n",
+            "com.example.ime/com.example.ime.Service",
+            "com.example.ime/.latin.LatinIME$Inner",
+        ] {
+            assert_eq!(
+                parse_default_input_method(valid).as_deref(),
+                Some("com.example.ime"),
+                "{valid:?}"
+            );
+        }
+        for unknown in [
+            "null\n",
+            "",
+            "\n",
+            "garbage",
+            "bad name/.Svc",
+            "com.example.ime/",
+            "com.example.ime//",
+            "com.example.ime/.",
+            "com.example.ime/..Svc",
+            "com.example.ime/Svc.",
+            "com.example.ime/.Svc/extra",
+            "com.example.ime/.1Svc",
+            "com.example.ime/.Svc trailing",
+            "/.Svc",
+        ] {
+            assert_eq!(parse_default_input_method(unknown), None, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn reads_the_current_webview_package() {
+        // The shape AOSP's WebViewUpdateService prints. No device capture of
+        // it is in the fixtures yet.
+        let dumpsys = "Current WebView Update Service state\n  \
+            Fallback logic enabled: false\n  \
+            Multiprocess enabled: true\n  \
+            Current WebView package (name, version): (com.google.android.webview, 83.0.4103.106)\n  \
+            Minimum targetSdkVersion: 30\n";
+        assert_eq!(
+            parse_current_webview_package(dumpsys).as_deref(),
+            Some("com.google.android.webview")
+        );
+        for unknown in [
+            "Current WebView Update Service state\n  Current WebView package is null\n",
+            "",
+            "Can't find service: webviewupdate\n",
+            "  Current WebView package (name, version): (, )\n",
+            "  Current WebView package (name, version): (com.example.webview\n",
+            "  Current WebView package (name, version): (com.example.webview, 1.0\n",
+            "  Current WebView package (name, version): (com.example.webview)\n",
+            "  Current WebView package (name, version): (com.example.webview, )\n",
+            "  Current WebView package (name, version): com.example.webview, 1.0)\n",
+        ] {
+            assert_eq!(parse_current_webview_package(unknown), None, "{unknown:?}");
+        }
+    }
 
     #[test]
     fn parses_permission_grant_state() {

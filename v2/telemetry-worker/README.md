@@ -38,7 +38,9 @@ Each event is one of `device_seen`, `action_result`, `error` or (schema 2) `diag
 | `log_excerpt` | `2026-11-02T14:00:02Z INFO ...::devices: connect finished address=<redacted> ...` | Schema 2, desktop only. Up to 60 lines / 8 KiB of the app's adb and connection log, redacted on the client and again here. Never command output (`stdout=`/`stderr=` values), TV names or Private DNS hosts. Cleared after 30 days. |
 
 `diagnostic` events carry the reason as `error_code`: `scan_empty`, `scan_connect_failed`,
-`discover_empty` or `device_details_empty`. Schema 1 events are still accepted unchanged; a schema
+`discover_empty`, `device_details_empty`, or one of `usage_stats_empty`, `disk_stats_empty` and
+`meminfo_empty` (an App List read the TV answered with nothing, at most once per install per day
+per TV model; before 2.6.0 these came as `error` events with code `unknown`). Schema 1 events are still accepted unchanged; a schema
 1 event cannot be a `diagnostic` and any `diag` or `log_excerpt` on it is ignored.
 
 ### Send logs uploads and bug reports
@@ -49,8 +51,10 @@ starts with `Test build <commit>`: the commit that was built (a PR's merge commi
 `(merge commit; PR head <head>)` when the PR head differs. Test builds never send automatic reports, so they add nothing to
 `events` or the device-support aggregates.
 
-`diag_uploads` holds what a user sent with **Send logs to developer** (`kind` `logs`, desktop) or
-**Report a bug** (`kind` `bug`, desktop and phone, upload schema 2). A desktop upload is a summary (support
+`diag_uploads` holds what a user sent with **Send logs to developer** (`kind` `logs`, desktop),
+**Report a bug** (`kind` `bug`, desktop and phone, upload schema 2) or the phone's
+**Unreviewed system apps › Send to developer** (`kind` `apps`, upload schema 2: preinstalled TV
+package ids the catalog doesn't cover, checked field by field in `src/apps.ts`, no note). A desktop upload is a summary (support
 ID, app and OS, TVs by state and public build properties, `adb devices -l` and a `diag` object)
 and up to 256 KiB of the app's own log, redacted line by line on the client
 (`engine/log_redact.rs`), with a second pass here that drops command output (`stdout=`/`stderr=`
@@ -84,7 +88,7 @@ upload's `bytes` (what the byte cap and storage budget count) includes them.
 - TV names or labels, the user's package list, file paths, emails, licence or licensee data.
 - Logs from the phone app, except in a bug report its user sends. `log_excerpt` from
   `app: "mobile"` is dropped, and a mobile `POST /v1/diagnostics` is refused unless it is upload
-  schema 2 (Report a bug), whose text is capped at 64 KiB. The Android privacy policy
+  schema 2 (Report a bug, or an app report), whose text is capped at 64 KiB. The Android privacy policy
   (`GET /privacy`) describes what a bug report contains.
 
 How that is enforced server-side, so a client bug cannot break it:
@@ -179,10 +183,18 @@ the event rules.
 
 - **Schema 1** is desktop Send logs as first shipped: `app` must be `desktop`, `text` non-empty and
   at most 300 KiB. Stored as `kind` `logs`; any `kind` or `note` is ignored.
-- **Schema 2** needs `kind`: `logs` (non-empty `text`, as schema 1) or `bug` (a non-empty `note` or
-  non-empty `text`; either may be absent). `app` is `desktop` (text at most 300 KiB) or `mobile`
+- **Schema 2** needs `kind`: `logs` (non-empty `text`, as schema 1), `bug` (a non-empty `note` or
+  non-empty `text`; either may be absent) or `apps`. `app` is `desktop` (text at most 300 KiB) or `mobile`
   (at most 64 KiB). `note` is optional, the user's own description, at most 4,000 characters
   after trimming, redacted before it is stored.
+- **`kind` `apps`** is phone only and takes no `note`. `text` is the JSON report
+  `engine/app_review.rs` writes: `{ "schema_version": 1, "truncated", "records" }` with 1 to 200
+  records of exactly `kind` (`installed_package`), `token` (a package id), `reason`, `app_version`,
+  `registry_version`, `device_family` and `device_os` (an Android release number such as `11` or
+  `8.0.0`, or null). Anything else, one bad record included,
+  answers `400 bad_apps_report`; nothing is repaired. The stored text is rebuilt from the checked
+  fields, in the shape `tools/registry-triage` reads. The weekly public issue's app section lists
+  only packages sent from at least two installs and gives the count of the rest.
 
 | Status | Meaning |
 | --- | --- |
@@ -245,7 +257,7 @@ characters) the admin routes answer `503`.
   counts by kind, apps, versions and OSes, its TVs, its top error codes, the `limit` most recent
   events (default 50, max 200) with `diag` parsed and `log_excerpt`, and its uploads.
   Each upload carries its `kind`, `app` and `note`.
-- `GET /v1/admin/uploads[?since=<ISO date or time>][&kind=bug|logs][&limit=N]`: the newest
+- `GET /v1/admin/uploads[?since=<ISO date or time>][&kind=bug|logs|apps][&limit=N]`: the newest
   uploads first (`limit` default 50, max 200; `truncated` says there were more), each with its id,
   times, install and support ID, kind, app, version, OS, size, `note_chars` and the first 200
   characters of the note as `note_preview`. Never the text: fetch that by id.
@@ -260,6 +272,8 @@ export ATVOPT_ADMIN_TOKEN="$(op read 'op://Bryan Code/ATV Optimizer telemetry AD
 scripts/support-lookup.sh 7D0B-0B9E           # or the full UUID; --json for the raw response
 scripts/support-lookup.sh --upload 12         # the text of upload #12 from that report
 scripts/support-lookup.sh --bugs 2026-11-20   # bug reports since a date (JSON), newest first
+scripts/support-lookup.sh --apps /tmp/app-reports   # save app reports, then from v2/:
+cargo run -p registry-triage -- /tmp/app-reports    # candidates for the catalog review
 ```
 
 The token reaches `curl` as a header on stdin, so it is not in the process list, and the script
@@ -330,6 +344,17 @@ upload caps and the cron's oldest-first trim), the 30-day raw retention and the 
 malformed support id. No migration was needed. After the deploy `/privacy` showed 30 days,
 `/v1/support-tiers` answered `200`, and events kept arriving (26 in the 20 minutes before the
 check). The database was 25 MB.
+
+Bug reports deployed 2026-11-22 (PR #398): Worker version `1acfffe5`, after migration
+`0004_bug_reports.sql`.
+
+App reports deployed 2026-12-17: Worker version `02e2895e-4bf2-466f-8b22-7ef2db2558b1` serves main
+`32d45019`, adding `kind` `apps` uploads (More › Unreviewed system apps › Send to developer), the
+diagnostics fields from `98c66c80` and the privacy policy effective December 2, 2026. No migration
+was pending. Until this deploy the live Worker refused `apps` uploads with `bad_kind`, so Android
+0.1.8's Send to developer failed from its release on 2026-12-06, and `/privacy` still said app
+lists were never uploaded. After the deploy `/privacy` showed December 2, `/v1/support-tiers`
+answered `200` and `GET /v1/admin/uploads?kind=apps` answered `200`.
 
 Before changing `GLOBAL_DAILY_EVENT_BYTES` (10 MiB/day), check that it clears real traffic with
 room to spare; events over it are refused with `429 global_daily_cap` for the rest
@@ -522,6 +547,37 @@ that would cross a cap is refused whole. A refused request writes nothing, so re
 floods of made-up install ids cost row reads (5 million a day) rather than the much smaller
 write quota.
 
+### Analysis queries: use a local copy
+
+The Worker reads about 60,000-100,000 rows a day. The row-read limit is for the whole account, and
+an analysis query can spend that much at once: D1 counts every row a query scans, and an
+aggregate over `events` scans all of it (about 50,000 rows with 30 days kept), whatever it
+returns. On 2026-12-07, about 120 exploratory queries against production for the tier review
+read 6.9 million rows. Reads stopped at 5 million, so ingest failed for the rest of that UTC day
+and its events were lost.
+
+So don't run exploratory or repeated SQL against the remote database, through `wrangler d1
+execute`, the REST API or the dashboard. Copy the tables once and query the copy:
+
+```sh
+export CLOUDFLARE_API_TOKEN="$(cat ~/.config/cloudflare/api-token)"   # or op read, as above
+export CLOUDFLARE_ACCOUNT_ID=<account id>                             # npx wrangler whoami
+node scripts/telemetry-mirror.ts "$TMPDIR/atv-telemetry.sqlite"
+sqlite3 "$TMPDIR/atv-telemetry.sqlite" "SELECT kind, COUNT(*) FROM events GROUP BY kind"
+```
+
+It copies `events` by id range and the aggregate tables by day, so a first run reads about 60,000
+rows and a rerun on the same file only what arrived since plus `agg_device_installs` (about 5,500
+on 2026-12-08), and prints what it read. The copy holds raw events: keep it outside the repo and
+delete it when you are done.
+
+One-off checks against D1 itself are fine when they read little: the admin routes, the support
+lookup, `sql/device-report.sql` (aggregates only) and one run of `sql/event-volume.sql`. When
+writing one, note that `SELECT MIN(id), MAX(id) FROM events` scans the whole table while a lone
+`MIN` or `MAX`, or `ORDER BY id LIMIT 1`, reads one row, and that a correlated subquery over
+`events` scans it once per outer row. D1's per-query numbers are in
+`npx wrangler d1 insights telemetry --sort-by reads`.
+
 ### Storage budget
 
 Production is on the Workers Free plan, where one D1 database stops accepting writes at 500 MB.
@@ -603,3 +659,36 @@ npm run dev         # wrangler dev on a local D1; run `npm run migrate:local` fi
 
 For local admin calls, put `ADMIN_TOKEN="some-local-token-16+chars"` in `.dev.vars` (gitignored).
 Local state lives in `.wrangler/` (gitignored).
+
+### Authorization diagnostics
+
+Mobile `adb_auth_offer` is emitted when the client actually writes an RSA public-key offer
+after the TV refused its signatures. It does not prove a dialog appeared or a person clicked.
+`adb_auth_reauthorization` records offers, rejection/failure and key changes; routine successes
+use `adb_auth_result` and are deduplicated. The normal support-ID lookup prints `diag.auth`.
+
+- `key=same`, `prior=public_key`, `target=verified`, `public_key_offered=true` on a completed
+  connection means the same locally remembered key/verified TV needed an offer again after a
+  previous connection was accepted following an offer. It cannot say whether Always allow was
+  selected, the TV persisted it, or authorization later expired/revoked.
+- `prior=signature` or `tls` is stronger evidence of earlier key trust. `key=changed` with
+  `key_file=created` identifies local identity replacement/recreation. `first_observed` means
+  this diagnostics version has no key baseline, not that the app or key is new.
+- An offer-stage or failed handshake can have `target=expected`: prior authentication belongs
+  to the expected saved TV, whose identity this new socket has not yet verified. Never infer
+  it is the same TV from its address. `mismatch` and `unverified` remain distinct.
+- `origin=recovery` distinguishes automatic lost-link redial from new/saved connections.
+  `transfer`, `service`, `bound_shell`, `install`, `extra_command` identify quiet auxiliary
+  rejections. `auth=not_required` means the TV accepted CNXN without authenticating the key.
+- `history_available=false` means continuity cannot be trusted. Only local digests enter the
+  bounded app-private history file; no digest, hardware id, address, path or key enters `auth`.
+
+`public_key_offers` counts repeated key offers inside one handshake; only its first offer
+emits a separate event, and the completed result carries the final count. This distinguishes
+multiple AUTH rounds in one attempt from later reconnects.
+
+Auth diagnostics have a separate bounded pool from empty-read/scan diagnostics: 30 per process,
+10 per reason; routine successful states are deduplicated. Existing queue/server limits and
+opt-out still apply. Attempt numbers reset on process start. Local debug observations use the
+same fixed fields and existing log rotation. Older clients have no such evidence; do not infer
+absence of a re-prompt from their successful-connect events. No database migration is needed.

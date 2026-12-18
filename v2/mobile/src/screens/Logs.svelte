@@ -1,6 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
+  import LogView from "../components/LogView.svelte";
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
@@ -69,22 +69,21 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Device logs</h3>
     <span style="width:44px"></span>
   </div>
 
   <div class="logs-card">
-    <span class="card-label">Recent logcat snapshot</span>
+    <span class="card-label">Recent system logs</span>
     <p class="card-desc privacy">
       Logs can contain account details, URLs and tokens. Review before sharing.
       This view does not save or upload them.
     </p>
     <HelpSheet title="Capture limits and app scope">
       <p class="card-desc">App filtering covers the currently running main process only; helper processes are excluded.</p>
-      <p class="card-desc">Refreshes 3 seconds after each read finishes. Each read is limited to 30 seconds and 256 KiB per output stream; resolving an app adds a separate bounded read. Stop prevents further refreshes; an in-flight read finishes within its limits. Leaving this screen, switching TVs or putting the app in the background stops refreshes.</p>
-      <p class="card-desc">Android can reuse process IDs, so older entries may belong to a previous process. Filters and logcat options depend on the TV's Android version. Snapshots can overlap or miss high-volume traffic; this is not a lossless recording. Raw logs are not added to the bug report.</p>
+      <p class="card-desc">Refreshes 3 seconds after each read finishes. Each read is limited to 30 seconds and 256 KiB per output stream. Stop ends refreshing after the current read. Leaving this screen, switching TVs, or putting the app in the background also stops it.</p>
+      <p class="card-desc">Android can reuse process IDs, so older lines may belong to a previous process. Filters depend on the TV's Android version. Reads can overlap or miss lines when the log is busy, so this isn't a complete recording. Raw logs are never added to the bug report.</p>
     </HelpSheet>
 
     <fieldset disabled={locked}>
@@ -129,11 +128,11 @@
       {#if partial}
         <p class="error" role="alert">Partial snapshot: {partial}.</p>
       {/if}
-      {#if pollState.value.data.output.stderr}<pre class="log-view mono diagnostic">{pollState.value.data.output.stderr}</pre>{/if}
+      {#if pollState.value.data.output.stderr}<LogView text={pollState.value.data.output.stderr} label="Log read messages" maxHeight="8rem" />{/if}
       <label class="search">Find in this snapshot
         <input type="search" bind:value={search} placeholder="Filter displayed lines" autocapitalize="off" autocomplete="off" spellcheck="false" />
       </label>
-      <pre class="log-view mono" aria-label="Log output">{displayed || (text ? "No displayed lines match your search." : "No entries matched these filters in the recent log buffer.")}</pre>
+      <LogView text={displayed || (text ? "No displayed lines match your search." : "No entries matched these filters in the recent log buffer.")} label="Log output" maxHeight="60vh" />
     </div>
   {/if}
 </div>
@@ -229,24 +228,6 @@
   }
   .snapshot-meta {
     overflow-wrap: anywhere;
-  }
-  .log-view {
-    max-height: 60vh;
-    overflow: auto;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 12px;
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--text-soft);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    margin: 0;
-    user-select: text;
-  }
-  .log-view.diagnostic {
-    max-height: 8rem;
   }
   .error {
     margin: 0;

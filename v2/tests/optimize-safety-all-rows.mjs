@@ -69,20 +69,20 @@ async function exercise({ browser, base }) {
     `no row may be left unqueried, got: ${JSON.stringify(verdicts)}`,
   );
 
-  // The row this whole test exists for: disabled, on the Caution list, and no
+  // The row this whole test exists for: disabled, on the High-risk list, and no
   // action proposed. Its verdict still has to be the real one.
-  const cautionRow = rows.filter({
+  const highRiskRow = rows.filter({
     has: page.locator(".pkg-id", { hasText: CAUTION_PKG }),
   });
   assert.equal(
-    await cautionRow.count(),
+    await highRiskRow.count(),
     1,
     `the demo plan must carry exactly one ${CAUTION_PKG} row`,
   );
-  const verdict = await cautionRow.locator("td.verdict-cell").innerText();
+  const verdict = await highRiskRow.locator("td.verdict-cell").innerText();
   assert.ok(
-    verdict.includes("CAUTION"),
-    `${CAUTION_PKG} must read CAUTION, got: ${JSON.stringify(verdict)}`,
+    verdict.includes("HIGH RISK"),
+    `${CAUTION_PKG} must read HIGH RISK, got: ${JSON.stringify(verdict)}`,
   );
   assert.ok(
     !verdict.includes("UNAVAILABLE"),
@@ -90,14 +90,14 @@ async function exercise({ browser, base }) {
   );
 
   // And querying it must not have turned an untouchable row into an offer.
-  const action = await cautionRow.locator("td").nth(5).innerText();
+  const action = await highRiskRow.locator("td").nth(5).innerText();
   assert.ok(
     action.includes("Already disabled"),
     `an already-disabled row keeps its reason, got: ${JSON.stringify(action)}`,
   );
 
   console.log(
-    `Optimize safety coverage passed: ${verdicts.length} rows queried, ${CAUTION_PKG} reads CAUTION.`,
+    `Optimize safety coverage passed: ${verdicts.length} rows queried, ${CAUTION_PKG} reads HIGH RISK.`,
   );
 }
 

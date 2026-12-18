@@ -4,6 +4,7 @@
 // Send logs. Both are accepted, with or without the dash, in any case.
 
 import type { Env } from "./env";
+import type { UploadKind } from "./uploads";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHORT = /^[0-9a-f]{4}-?[0-9a-f]{4}$/;
@@ -263,7 +264,7 @@ export interface UploadListEntry {
 // one GET /v1/admin/uploads/<id> away.
 export async function listUploads(
   env: Env,
-  opts: { since: string | null; kind: "logs" | "bug" | null; limit: number },
+  opts: { since: string | null; kind: UploadKind | null; limit: number },
 ): Promise<{ uploads: UploadListEntry[]; truncated: boolean }> {
   const res = await env.DB.prepare(
     `SELECT id, received_at, client_ts, install_id, kind, app, app_version, os, reports_on, bytes,

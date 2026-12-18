@@ -1,4 +1,1 @@
-# Keep libadb-android + bouncycastle classes loaded reflectively.
--keep class io.github.muntashirakon.adb.** { *; }
--keep class org.bouncycastle.** { *; }
--keep class org.conscrypt.** { *; }
+# The plugin's classes are kept by Tauri's own consumer rules. Nothing here is loaded reflectively.

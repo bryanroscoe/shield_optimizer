@@ -286,16 +286,89 @@ mod tests {
     }
 
     #[test]
-    fn device_report_rows_left_out_of_beta_stay_unknown() {
-        // Same report: a sibling model or codename of a promoted TV that did
-        // not meet the bar keeps claiming nothing.
+    fn device_report_beta_promotions_2026_12_01_match_their_exact_strings() {
+        // Manufacturer, model and device from the 2026-12-01 Device support
+        // report (#273), every clean unknown -> beta row (excluding redacted
+        // `<id>` rows such as Amazon / <id> / karat).
         let rows = [
             ("Google", "Chromecast HD", "boreal"),
-            ("onn", "onn 4K Streaming Device", "wayne"),
+            ("onn", "onn. 4K Plus Streaming", "coffey"),
             ("Xiaomi", "MiTV-AFKR0", "jaws"),
-            ("Xiaomi", "MiTV-MSSP1", "nino"),
+            ("Sony", "BRAVIA 4K VH2", "BRAVIA_VH2"),
+            ("Sony", "BRAVIA 4K UR3", "BRAVIA_UR3"),
+            ("Haier", "Haier Android TV FF Pro", "daan"),
+            ("onn", "onn 4K Streaming Device", "wayne"),
+            ("Changhong", "AI PONT", "ikebukuro"),
+            ("Hisense", "SmartTV 4K FFM", "hengshan"),
+            ("Changhong", "AI PONT", "longshan"),
+            ("SkyworthDigital", "4K Android TV Box", "YYC"),
+            ("Xiaomi", "MiTV-MSSP2", "volver"),
+            ("Xiaomi", "MiTV-MOSR1", "hermano"),
+            ("Sony", "BRAVIA 4K AE2", "BRAVIA_AE2"),
+            ("Xiaomi", "MiTV-AFMU1", "twilight"),
+            ("Hisense", "SmartTV 4K", "songshan"),
+            ("SEI Robotics", "RT-G2 Next", "HPH"),
+            ("Xiaomi", "MiTV-MZTU1", "stepup"),
+            ("Xiaomi", "MiTV-MSSP3", "machuca"),
+            ("Expressluck", "Apollo Premium4K TV", "marina"),
+            ("TPV", "Philips Google TV TA1", ""),
+            ("Xiaomi", "MiTV-MOSR4", "irobot"),
+            ("Haier", "Haier Android TV DVB", "dupont"),
+            ("Xiaomi", "MiTV-MOOR4", "venom"),
+            ("onn", "onn. Full HD Streaming Device", "XNA"),
+        ];
+        let rules = embedded();
+        for (manufacturer, model, device) in rows {
+            let info = classify_support(Some(&props(manufacturer, "", model, device)), &rules);
+            assert_eq!(
+                info.tier,
+                SupportTier::Beta,
+                "{manufacturer} {model} {device}"
+            );
+            assert!(info.note.is_some(), "{manufacturer} {model} {device}");
+        }
+    }
+
+    #[test]
+    fn telemetry_beta_promotions_2026_12_07_match_their_exact_strings() {
+        // Manufacturer, model and device as TVs reported them in raw
+        // telemetry, 2026-11-07 to 2026-12-07 (PR #478). Philips TPM191E's
+        // codename was redacted, so its rule has no device.
+        let rows = [
+            ("Sony", "BRAVIA 4K VH22", "BRAVIA_VH22"),
+            ("Philips", "TPM191E", ""),
             ("Sony", "BRAVIA 4K GB", "BRAVIA_ATV2"),
+            ("Expressluck", "Thomson TV", "guandu"),
+            ("Haier", "Haier Android TV DVB2K", "broadway"),
+            ("Hisense", "HiSmartTV A4", "xiaoyushan"),
+            ("KTC", "2K SMART TV", "jagalchi"),
+        ];
+        let rules = embedded();
+        for (manufacturer, model, device) in rows {
+            let info = classify_support(Some(&props(manufacturer, "", model, device)), &rules);
+            assert_eq!(
+                info.tier,
+                SupportTier::Beta,
+                "{manufacturer} {model} {device}"
+            );
+            assert!(info.note.is_some(), "{manufacturer} {model} {device}");
+        }
+    }
+
+    #[test]
+    fn device_report_rows_left_out_of_beta_stay_unknown() {
+        // Rows from the 2026-12-01 report that did not qualify for beta, and
+        // the 2026-12-07 rows held back once every old launcher failure
+        // without a reason counts against the TV, keep claiming nothing.
+        let rows = [
+            ("Xiaomi", "MiTV-MSSP1", "nino"),
             ("Google", "Pixel 11 Pro XL", "kodiak"),
+            ("Xiaomi", "MiTV-MSSP0", "amelie"),
+            ("Amazon", "<id>", "karat"),
+            ("Sony", "BRAVIA 4K VH21", "BRAVIA_VH21"),
+            ("Xiaomi", "MiTV-MOOR2", "venom"),
+            ("Sony", "BRAVIA 4K AE1", "BRAVIA_AE_M6L"),
+            ("Sony", "BRAVIA 4K 2015", "SVP-DTV15"),
         ];
         let rules = embedded();
         for (manufacturer, model, device) in rows {

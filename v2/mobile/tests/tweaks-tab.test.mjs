@@ -27,6 +27,9 @@ async function open(t, screen, options = {}) {
   t.after(() => page.close());
   await page.addInitScript((options) => {
     localStorage.clear();
+    if (options.performanceTuning) {
+      localStorage.setItem("atv.performanceTuning.v1", "1");
+    }
     window.calls = [];
     window.handlers = {};
     window.activeHost = "A";
@@ -35,8 +38,26 @@ async function open(t, screen, options = {}) {
       hdmi_control_enabled: "1",
       match_content_frame_rate: "1",
       long_press_timeout: "400",
+      cached_process_limit: Object.hasOwn(options, "cachedProcessLimit") ? options.cachedProcessLimit : 32,
+      background_process_limit: Object.hasOwn(options, "legacyBgLimit") ? options.legacyBgLimit : null,
       screensaver_components: Object.hasOwn(options, "screensaver") ? options.screensaver : "com.google.android.backdrop/.Backdrop",
       screensaver_enabled: Object.hasOwn(options, "screensaverEnabled") ? options.screensaverEnabled : "1",
+      performance: {
+        device_config_supported: Object.hasOwn(options, "deviceConfigSupported") ? options.deviceConfigSupported : true,
+        max_cached_processes_override: null,
+        use_compaction_live: false,
+        use_compaction_override: null,
+        slow_service_restarts: "off",
+        bg_cpu_limit: "off",
+        activity_manager_constants: null,
+        fewer_wakeups: "off",
+        alarm_wakeups: "off",
+        alarm_backend: "global_constants",
+        jobscheduler_wakeups: Object.hasOwn(options, "deviceConfigSupported") && !options.deviceConfigSupported ? null : "off",
+        jobscheduler_backend: Object.hasOwn(options, "deviceConfigSupported") && !options.deviceConfigSupported ? "unsupported" : "global_constants",
+        alarm_manager_constants: null,
+        job_scheduler_constants: null,
+      },
     };
     window.hooks = options.hooks ?? "enabled";
     window.mic = options.mic ?? "granted";
@@ -72,6 +93,52 @@ async function open(t, screen, options = {}) {
           if (!options.pro) throw "LOCKED:tweaks_write";
           window.tweaks[args.key] = args.value || null;
           return { ok: true, message: "done" };
+        case "set_performance_tuning": {
+          if (!options.pro) throw "LOCKED:tweaks_write";
+          const action = args.action;
+          const perf = window.tweaks.performance;
+          if (action.kind === "background_process_cap") {
+            if (!perf.device_config_supported) return { ok: false, unsupported: true, message: "Requires Android 10+." };
+            if (action.preset === "moderate") {
+              window.tweaks.cached_process_limit = 8;
+              perf.max_cached_processes_override = "8";
+              return { ok: true, unsupported: false, message: "Background process cap set to 8 apps." };
+            }
+            if (action.preset === "strict") {
+              window.tweaks.cached_process_limit = 4;
+              perf.max_cached_processes_override = "4";
+              return { ok: true, unsupported: false, message: "Background process cap set to 4 apps." };
+            }
+            window.tweaks.cached_process_limit = 32;
+            perf.max_cached_processes_override = null;
+            return { ok: true, unsupported: false, message: "Background process cap reset." };
+          }
+          if (action.kind === "app_compaction") {
+            if (!perf.device_config_supported) return { ok: false, unsupported: true, message: "Requires Android 10+." };
+            perf.use_compaction_live = action.enabled;
+            perf.use_compaction_override = action.enabled ? "true" : null;
+            return { ok: true, unsupported: false, message: action.enabled ? "App compaction enabled." : "App compaction reset." };
+          }
+          if (action.kind === "slow_service_restarts") {
+            perf.slow_service_restarts = action.enabled ? "on" : "off";
+            return { ok: true, unsupported: false, message: action.enabled ? "Slow service restarts enabled." : "Slow service restarts reset." };
+          }
+          if (action.kind === "bg_cpu_limit") {
+            perf.bg_cpu_limit = action.enabled ? "on" : "off";
+            return { ok: true, unsupported: false, message: action.enabled ? "Background CPU limit enabled." : "Background CPU limit reset." };
+          }
+          if (action.kind === "fewer_wakeups") {
+            perf.alarm_wakeups = action.enabled ? "on" : "off";
+            if (perf.device_config_supported) perf.jobscheduler_wakeups = action.enabled ? "on" : "off";
+            perf.fewer_wakeups = action.enabled ? "on" : "off";
+            return {
+              ok: true,
+              unsupported: !perf.device_config_supported,
+              message: perf.device_config_supported ? "Fewer wake-ups updated." : "Alarm Manager updated; JobScheduler requires Android 10+.",
+            };
+          }
+          return { ok: true, unsupported: false, message: "done" };
+        }
         default: return { ok: true, message: "done" };
       }
     } };
@@ -123,20 +190,20 @@ test("Turning the hooks back on is free; turning them off opens the paywall", as
 
 test("hooks row is hidden when the package is missing and on non-Shield read failures", async (t) => {
   const page = await open(t, "tweaks", { hooks: "missing" });
-  await page.getByText("Remote Assistant Button", { exact: true }).waitFor();
+  await page.getByText("Remote Assistant button", { exact: true }).waitFor();
   assert.equal(await page.getByText("Nvidia System Hooks", { exact: true }).count(), 0);
 
   const tv = await open(t, "tweaks", { deviceType: "google_tv" });
   await tv.evaluate(() => { handlers.package_states = () => Promise.reject("pm failed"); });
   await tv.getByRole("button", { name: "Re-read settings" }).click();
-  await tv.getByText("Remote Assistant Button", { exact: true }).waitFor();
+  await tv.getByText("Remote Assistant button", { exact: true }).waitFor();
   await tv.waitForFunction(() => calls.filter((c) => c.command === "package_states").length >= 2);
   assert.equal(await tv.getByText("Nvidia System Hooks", { exact: true }).count(), 0);
 });
 
 test("Assistant button revokes the mic through set_app_permission and re-reads", async (t) => {
   const page = await open(t, "tweaks", { pro: true });
-  const group = page.getByRole("group", { name: "Remote Assistant Button" });
+  const group = page.getByRole("group", { name: "Remote Assistant button" });
   await group.waitFor();
   await group.getByRole("button", { name: "Off", exact: true }).click();
   await page.getByText("Mic off", { exact: true }).waitFor();
@@ -182,7 +249,7 @@ test("a refused screensaver flag stops before the component is written", async (
       : { ok: true, message: "done" };
   });
   await page.locator('[data-tweak="screensaver"]').getByRole("button", { name: "Off", exact: true }).click();
-  await page.getByText(/screensaver was left unchanged/).waitFor();
+  await page.getByText(/refused the screensaver change \(denied\)\. Nothing changed\./).waitFor();
   assert.deepEqual((await writes(page, "write_setting")).map((a) => a.key), ["screensaver_enabled"]);
 });
 
@@ -191,7 +258,7 @@ test("Dashboard has one Optimize call to action and Tune tiles for Tweaks and La
   const cta = page.getByRole("button", { name: /Review app choices/ });
   await cta.waitFor();
   assert.equal(await cta.count(), 1);
-  assert.match(await cta.innerText(), /PRO/);
+  assert.doesNotMatch(await cta.innerText(), /PRO/);
   assert.equal(await page.locator(".actions-grid").getByText("Optimize", { exact: true }).count(), 0);
   assert.match(await page.getByRole("button", { name: /Launcher/ }).innerText(), /PRO/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -358,7 +425,7 @@ test("emergency recovery confirmed across a reconnect to the same TV asks to con
 
 test("scaling readback matches both resolution and density and clears stale selection on failure", async (t) => {
   const page = await open(t, "tweaks", { pro: true });
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160\nOverride size: 1920x1080', density: 'Physical density: 640\nOverride density: 320' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '1080p' && b.getAttribute('aria-pressed') === 'true'));
@@ -399,11 +466,11 @@ if (process.env.MOBILE_POLISH_EVIDENCE === "1") test("capture simulated settings
   await mkdir(dir, { recursive: true });
   const page = await open(t, "tweaks", { pro: true, evidence: true });
   await page.evaluate(() => {
-    Object.assign(tweaks, { cached_process_limit: 32, background_process_limit: "2", window_animation_scale: "1.0", transition_animation_scale: "1", animator_duration_scale: "1.00" });
+    Object.assign(tweaks, { window_animation_scale: "1.0", transition_animation_scale: "1", animator_duration_scale: "1.00" });
     handlers.get_display_scaling = () => ({ size: "Physical size: 3840x2160\nOverride size: 1920x1080", density: "Physical density: 640\nOverride density: 320" });
   });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
-  await page.getByText('Reported cached-process cap: 32', { exact: true }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '1×' && b.classList.contains('active')));
   await page.screenshot({ path: `${dir}/settings-simulated.png`, fullPage: true });
   await page.waitForTimeout(700);
   const dns = page.locator('.tweak-row').filter({ has: page.getByText('Private DNS', { exact: true }) });
@@ -421,12 +488,13 @@ if (process.env.MOBILE_POLISH_EVIDENCE === "1") test("capture simulated settings
   const icons = await browser.newPage({ viewport: { width: 840, height: 420 }, deviceScaleFactor: 2 });
   t.after(() => icons.close());
   const svg = await readFile('src-tauri/icons/icon.svg', 'utf8');
-  const transparent = svg.replace(/<rect width="120" height="120" rx="28" fill="#C9F24E"\/>/, '');
+  const transparent = svg.replace(/<rect width="120" height="120" rx="28"[^>]*\/>/, '');
+  assert.notEqual(transparent, svg, 'icon.svg no longer starts with the rounded background rect');
   const art = transparent.replace(/<svg[^>]*>/, '').replace('</svg>', '');
-  const adaptive = y => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><g transform="translate(14.4 ${y}) scale(.66)">${art}</g></svg>`;
-  const current = adaptive(14.4);
-  const shifted = adaptive(17.4);
-  await icons.setContent(`<style>body{background:#16191e;color:#f2f5f8;font:16px system-ui;padding:20px} .row{display:flex;gap:42px;margin:22px} .icon{width:64px;height:64px;background:#c9f24e;overflow:hidden}.icon svg{width:64px;height:64px}.circle{border-radius:50%}.square{border-radius:18px}.squircle{border-radius:28%}span{width:180px}small{color:#bbb}</style><h2>Launcher optical alignment · simulated masks</h2><small>64 CSS px; candidate moves artwork down 1.8 px. No launcher/device test.</small>${['circle','square','squircle'].map(mask => `<div class="row"><span>${mask}</span><div class="icon ${mask}">${current}</div><div class="icon ${mask}">${shifted}</div></div>`).join('')}<p>Current ← → proposed optical shift (source assets unchanged)</p>`);
+  const adaptive = y => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><g transform="translate(16.8 ${y}) scale(.62)">${art}</g></svg>`;
+  const current = adaptive(16.8);
+  const shifted = adaptive(19.8);
+  await icons.setContent(`<style>body{background:#16191e;color:#f2f5f8;font:16px system-ui;padding:20px} .row{display:flex;gap:42px;margin:22px} .icon{width:64px;height:64px;background:linear-gradient(#dcff6e,#b9e640);overflow:hidden}.icon svg{width:64px;height:64px}.circle{border-radius:50%}.square{border-radius:18px}.squircle{border-radius:28%}span{width:180px}small{color:#bbb}</style><h2>Launcher optical alignment · simulated masks</h2><small>64 CSS px; candidate moves artwork down 1.8 px. No launcher/device test.</small>${['circle','square','squircle'].map(mask => `<div class="row"><span>${mask}</span><div class="icon ${mask}">${current}</div><div class="icon ${mask}">${shifted}</div></div>`).join('')}<p>Current ← → proposed optical shift (source assets unchanged)</p>`);
   await icons.screenshot({ path: `${dir}/icon-optical-comparison.png` });
 });
 
@@ -501,7 +569,7 @@ for (const action of ["Basic Daydream", "Restore previous"]) {
         tweaks[args.key] = args.value || null; return { ok: true, message: "done" };
       };
     });
-    await button().click(); await page.getByText(/switch was not confirmed/).waitFor();
+    await button().click(); await page.getByText(/on\/off setting wasn't confirmed/).waitFor();
     assert.equal(await page.evaluate(() => tweaks.screensaver_enabled), "0");
     assert.equal(await page.evaluate(() => tweaks.screensaver_components), action === "Restore previous" ? VENDOR : BASIC);
     assert.deepEqual((await writes(page, "write_setting")).map(a => a.key), ["screensaver_components", "screensaver_enabled"]);
@@ -518,7 +586,7 @@ test("Off keeps the switch disabled if component clearing fails", async t => {
     };
   });
   await page.locator('[data-tweak="screensaver"]').getByRole("button", { name: "Off", exact: true }).click();
-  await page.getByText(/component was not confirmed/).waitFor();
+  await page.getByText(/screensaver choice wasn't confirmed/).waitFor();
   assert.equal(await page.evaluate(() => tweaks.screensaver_enabled), "0");
   assert.equal(await page.evaluate(() => tweaks.screensaver_components), VENDOR);
   assert.deepEqual((await writes(page, "write_setting")).map(a => a.key), ["screensaver_enabled", "screensaver_components"]);
@@ -619,7 +687,7 @@ if (process.env.SCREENSAVER_LABEL_EVIDENCE === '1') test("capture named and cust
 
 test("density-only readback shows the override instead of physical density or device default", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160', density: 'Physical density: 640\nOverride density: 300' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await card.getByText(/Custom size \/ density/).waitFor();
@@ -634,7 +702,7 @@ test("density-only readback shows the override instead of physical density or de
 
 test("density-only matching preset, absent size and reset readbacks retain their distinct states", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   for (const fixture of [
     { size: 'Physical size: 1920x1080', density: 'Physical density: 640\nOverride density: 320', text: '1920x1080 @ 320 · density override', selected: '1080p' },
     { size: '', density: 'Physical density: 640\nOverride density: 300', text: 'Size not reported @ 300 · density override · Custom size / density', selected: null },
@@ -654,7 +722,7 @@ test("density-only matching preset, absent size and reset readbacks retain their
 
 if (process.env.DENSITY_EVIDENCE === '1') test("capture density-only label at narrow width and enlarged summary text", async t => {
   const page = await open(t, "tweaks");
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160', density: 'Physical density: 640\nOverride density: 300' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   await card.getByText('3840x2160 @ 300 · density override · Custom size / density', { exact: true }).waitFor();
@@ -683,7 +751,7 @@ if (process.env.DENSITY_EVIDENCE === '1') test("capture density-only label at na
 
 for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) test(`scaling preset row fits ${width}px at ${scale * 100}% text and preserves controls`, async t => {
   const page = await open(t, 'tweaks', { pro: true });
-  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling', { exact: true }) });
+  const card = page.locator('.tweak-row').filter({ has: page.getByText('Display scaling (advanced)', { exact: true }) });
   await page.evaluate(() => { handlers.get_display_scaling = () => ({ size: 'Physical size: 3840x2160\nOverride size: 1920x1080', density: 'Physical density: 640\nOverride density: 320' }); });
   await page.getByRole('button', { name: 'Re-read settings' }).click();
   const row = card.locator('.segmented');
@@ -752,7 +820,7 @@ test("manual audio formats are themed checkbox rows with the box leading", async
   assert.equal(write.value, "5,7,8");
 });
 
-test("display scaling, screensaver and cached-process help match desktop's visible/help split", async (t) => {
+test("display scaling and screensaver help match desktop's visible/help split", async (t) => {
   const page = await open(t, "tweaks", { pro: true });
   await page.evaluate(() => Object.assign(tweaks, { cached_process_limit: 32, background_process_limit: "2" }));
   await page.getByRole("button", { name: "Re-read settings" }).click();
@@ -760,11 +828,10 @@ test("display scaling, screensaver and cached-process help match desktop's visib
   await reset.waitFor();
   assert.equal(await reset.evaluate((el) => !!el.closest("details")), false);
   for (const [summary, routine] of [
-    ["About display scaling", /The resolution Android draws its menus at/],
-    ["About cached processes", /not a count of running apps/],
-    ["About screensavers", /Restore previous also brings\s+back a custom screensaver/],
+    ["About display scaling", /The resolution and size Android draws its menus at/],
+    ["About screensavers", /Restore previous also\s+brings back a custom screensaver/],
     ["About screensavers", /Previous is what was set when Tweaks first read this TV\./],
-    ["About audio passthrough", /Actual playback depends on receiver and app support/],
+    ["About audio passthrough", /Actual playback depends on your receiver and app/],
   ]) {
     const text = page.getByText(routine);
     assert.equal(await text.isVisible(), false, summary);
@@ -775,6 +842,99 @@ test("display scaling, screensaver and cached-process help match desktop's visib
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
   }
-  const legacy = page.getByText(/Removing this deletes only the stored value; it does not set the reported cap\./);
-  assert.equal(await legacy.evaluate((el) => !!el.closest("details")), false);
+  assert.equal(await page.getByText("Cached background processes").count(), 0);
+});
+
+test("Performance & memory controls stay hidden until turned on in More › Settings", async (t) => {
+  const page = await open(t, "tweaks", { pro: true });
+  assert.equal(await page.locator('[data-tweak="cached-process-cap"]').count(), 0);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const card = page.getByTestId("settings-card");
+  const toggle = card.getByRole("switch", { name: /Performance & memory tuning/ });
+  await toggle.scrollIntoViewIfNeeded();
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
+  assert.ok((await toggle.boundingBox()).height >= 44, "the switch is a full touch target");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-checked"), "true");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.performanceTuning.v1")), "1");
+
+  await card.getByRole("button", { name: "About performance & memory tuning" }).click();
+  const help = page.getByRole("dialog", { name: "About performance & memory tuning" });
+  await help.getByText("experimental", { exact: false }).waitFor();
+  await help.getByText("Phenotype", { exact: false }).waitFor();
+  await page.keyboard.press("Escape");
+  await help.waitFor({ state: "detached" });
+
+  await page.getByRole("button", { name: "Tweaks", exact: true }).click();
+  await page.getByText("Performance & memory", { exact: false }).waitFor();
+  await page.getByText("Beta", { exact: true }).waitFor();
+  await page.locator('[data-tweak="cached-process-cap"]').waitFor();
+});
+
+test("Free users see performance & memory status; changing one opens the paywall", async (t) => {
+  const page = await open(t, "tweaks", { performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "8 apps", exact: true }).click();
+  await page.getByRole("heading", { name: /Unlock ATV Optimizer Pro/ }).waitFor();
+  assert.deepEqual(await writes(page, "set_performance_tuning"), [{ serial: "A:5555", action: { kind: "background_process_cap", preset: "moderate" } }]);
+  assert.equal(await page.evaluate(() => window.tweaks.cached_process_limit), 32);
+});
+
+test("Pro users can toggle all 5 performance & memory controls, clean legacy setting, and read ? caveats", async (t) => {
+  const page = await open(t, "tweaks", { pro: true, legacyBgLimit: "2", performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "8 apps", exact: true }).click();
+  await cap.getByText("Up to 8 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "4 apps", exact: true }).click();
+  await cap.getByText("Up to 4 cached apps", { exact: true }).waitFor();
+  await cap.getByRole("button", { name: "Reset background process cap", exact: true }).click();
+  await cap.getByText("Up to 32 cached apps", { exact: true }).waitFor();
+
+  await cap.getByRole("button", { name: "Remove old setting" }).click();
+  await page.waitForFunction(() => window.tweaks.background_process_limit === null);
+  assert.equal(await cap.getByRole("button", { name: "Remove old setting" }).count(), 0);
+
+  const comp = page.locator('[data-tweak="app-compaction"]');
+  await comp.getByRole("button", { name: "On", exact: true }).click();
+  await comp.getByText("Enabled", { exact: true }).waitFor();
+  await comp.getByRole("button", { name: "Default", exact: true }).click();
+  await comp.getByText("Disabled", { exact: true }).waitFor();
+
+  const restarts = page.locator('[data-tweak="slow-service-restarts"]');
+  await restarts.getByRole("button", { name: "On", exact: true }).click();
+  await restarts.getByText("On", { exact: true }).first().waitFor();
+
+  const cpu = page.locator('[data-tweak="bg-cpu-limit"]');
+  await cpu.getByRole("button", { name: "On", exact: true }).click();
+  await cpu.getByText("On", { exact: true }).first().waitFor();
+
+  const wakeups = page.locator('[data-tweak="fewer-wakeups"]');
+  await wakeups.getByRole("button", { name: "On", exact: true }).click();
+  await wakeups.getByText("On", { exact: true }).first().waitFor();
+
+  // Check ? HelpSheet caveats and narrow 320px width fit.
+  await page.setViewportSize({ width: 320, height: 812 });
+  await cap.getByRole("button", { name: "About background process cap", exact: true }).click();
+  const helpDialog = page.getByRole("dialog", { name: "About background process cap" });
+  await helpDialog.getByText(/Phenotype/).waitFor();
+  await helpDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await helpDialog.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+});
+
+test("Pre-Android 10 devices disable device_config controls while keeping settings-based tuning active", async (t) => {
+  const page = await open(t, "tweaks", { pro: true, deviceConfigSupported: false, performanceTuning: true });
+  const cap = page.locator('[data-tweak="cached-process-cap"]');
+  const comp = page.locator('[data-tweak="app-compaction"]');
+  const restarts = page.locator('[data-tweak="slow-service-restarts"]');
+  const wakeups = page.locator('[data-tweak="fewer-wakeups"]');
+
+  await cap.getByText(/Requires Android 10 or newer/).waitFor();
+  assert.equal(await cap.getByRole("button", { name: "8 apps", exact: true }).isDisabled(), true);
+  assert.equal(await comp.getByRole("button", { name: "On", exact: true }).isDisabled(), true);
+  assert.equal(await restarts.getByRole("button", { name: "On", exact: true }).isDisabled(), false);
+  await wakeups.getByRole("button", { name: "On", exact: true }).click();
+  await page.getByText(/JobScheduler requires Android 10\+/).waitFor();
 });

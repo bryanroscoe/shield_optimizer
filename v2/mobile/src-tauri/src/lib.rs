@@ -8,12 +8,15 @@
 // `#[async_trait]` generates for every trait method. The attribute is the
 // macro's, not ours, so there is nothing to change at the call sites.
 #![allow(clippy::double_must_use)]
+mod app_review_commands;
 mod billing_commands;
 mod bug_report_commands;
 mod export_commands;
 mod file_commands;
 mod import_commands;
 mod play_billing;
+mod remote2_commands;
+mod remote2_manager;
 mod remote_lifecycle;
 mod scrcpy_resource;
 mod wireless_adb;
@@ -23,8 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atv_optimizer_core::commands::{
-    apps, devices, diagnostics, health, input, launcher, license, loader, logcat, optimize, reboot,
-    recovery, screenshot, snapshot, telemetry, tuning, AppState,
+    apps, devices, diagnostics, fire_os, health, input, launcher, license, loader, logcat,
+    mac_address, optimize, reboot, recovery, screenshot, shell, snapshot, telemetry, tuning,
+    tv_companion, wake, AppState, FreeDisableStatus,
 };
 use atv_optimizer_core::engine;
 use atv_optimizer_core::engine::telemetry::AppKind;
@@ -137,6 +141,12 @@ async fn activate_license(
 #[tauri::command]
 async fn get_entitlement(state: State<'_, AppState>) -> Result<Entitlement, String> {
     Ok(state.entitlement())
+}
+
+/// `free_disable_status` — remaining and configured Free-tier trial disables.
+#[tauri::command]
+async fn free_disable_status(state: State<'_, AppState>) -> Result<FreeDisableStatus, String> {
+    Ok(state.free_disable_status())
 }
 
 /// The last `lines` lines of the on-disk debug log. An absent log is not an
@@ -252,6 +262,17 @@ pub fn run() {
                     tracing::info!(?reclaimed, "removed interrupted transfers");
                 }
             }
+            // Sweep any abandoned installed-APK verification temp copies from a
+            // previous crashed run so they cannot linger in app-private storage.
+            let verify_staging = data_dir.join("sideload-staging");
+            if let Ok(entries) = std::fs::read_dir(&verify_staging) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
             // Share copies a file into the cache; drop copies left from an earlier run.
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 export_commands::prune_at_startup(&cache_dir);
@@ -291,21 +312,38 @@ pub fn run() {
             let entitlement = billing.effective();
             tracing::info!(?entitlement, "startup entitlement");
 
-            let wireless = Arc::new(WirelessAdb::new(data_dir.join("adb_key")));
             // Anonymous reports: a complete no-op unless this build was compiled
             // with ATVOPT_TELEMETRY_URL, and the user can turn them off in More.
-            let telemetry = Telemetry::new(
-                TelemetryConfig::for_build(AppKind::Mobile, env!("CARGO_PKG_VERSION")),
-                &data_dir,
-            );
+            // A Google Play pre-launch / Firebase Test Lab device sends nothing at
+            // all: its crawler never meets a TV and types at random.
+            let mut telemetry_config =
+                TelemetryConfig::for_build(AppKind::Mobile, env!("CARGO_PKG_VERSION"));
+            if tauri_plugin_atv_adb::AdbExt::adb(app).is_test_lab() {
+                tracing::info!("Firebase Test Lab device: anonymous reports are off");
+                telemetry_config.base_url = None;
+            }
+            let telemetry = Telemetry::new(telemetry_config, &data_dir);
             install_panic_hook(telemetry.clone());
             // No adb binary or server on the phone: the in-process client.
             telemetry.set_adb_facts(adb_diag(AdbSource::Builtin, None, None));
             telemetry.start();
 
+            let auth_reports = telemetry.clone();
+            let wireless = Arc::new(
+                WirelessAdb::new(data_dir.join("adb_key"))
+                    .with_parallel_commands(atv_direct_adb::PARALLEL_COMMANDS)
+                    .with_auth_diagnostics(data_dir.join("adb-auth-history.json"), move |auth| {
+                        use atv_optimizer_core::engine::telemetry_diag::Diag;
+                        let reason = auth.reason();
+                        let once = auth.routine_key();
+                        auth_reports.record_diagnostic(reason, None, once.as_deref(), Diag { auth: Some(auth), ..Default::default() });
+                    }),
+            );
+            let remote2_manager = remote2_manager::Remote2Manager::new(data_dir.clone());
             let state = AppState::new(wireless.clone(), app_lists, data_dir)
                 .with_known_names(loader::load_known_names())
                 .with_entitlement(entitlement)
+                .with_free_disable_limit(1)
                 .with_telemetry(telemetry);
             state.set_license_info(
                 license_info.filter(|_| billing.distribution().allows_license_keys()),
@@ -314,10 +352,12 @@ pub fn run() {
             app.manage(state);
             spawn_support_refresh(app.handle().clone());
             app.manage(MobileState { wireless });
+            app.manage(remote2_manager);
             app.manage(remote_lifecycle::RemoteLifecycle::default());
             app.manage(export_commands::ExportGate::default());
             app.manage(import_commands::ImportStore::default());
             app.manage(bug_report_commands::PreparedBugReport::default());
+            app.manage(app_review_commands::PreparedAppReview::default());
             app.manage(billing);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -327,30 +367,43 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             wireless_commands::wireless_discover,
+            wireless_commands::phone_network,
+            wireless_commands::tv_runtime_info,
             wireless_commands::wireless_pair,
             wireless_commands::wireless_connect,
+            wireless_commands::wireless_connect_self,
             wireless_commands::wireless_cancel_connect,
             wireless_commands::wireless_disconnect,
             wireless_commands::wireless_status,
+            wireless_commands::remote_volume_keys,
             wireless_commands::find_remote,
             activate_license,
             get_entitlement,
+            free_disable_status,
             billing_commands::billing_status,
             billing_commands::billing_refresh,
             billing_commands::billing_purchase,
+            billing_commands::billing_tip,
             license::license_info,
             read_debug_log,
             collect_diagnostics,
             bug_report_commands::prepare_bug_report,
             bug_report_commands::redact_bug_note,
             bug_report_commands::send_bug_report,
+            app_review_commands::prepare_app_review,
+            app_review_commands::send_app_review,
             logcat::read_device_logs,
+            shell::run_shell,
             devices::list_devices,
             devices::device_profile,
             devices::rename_device,
+            mac_address::device_mac_address,
+            wake::wake_device,
             health::health_report,
             health::media_report,
             health::resource_sample,
+            health::network_check,
+            health::crash_digest,
             health::app_list_for_device,
             health::report_all,
             launcher::list_launchers,
@@ -361,8 +414,16 @@ pub fn run() {
             launcher::set_home_any,
             launcher::disable_stock_launcher,
             launcher::disable_setup_helper,
+            launcher::fire_os_launcher_status,
+            launcher::enable_fire_os_launcher,
+            launcher::disable_fire_os_launcher,
+            fire_os::open_app_details,
+            fire_os::open_fire_os_setting,
+            fire_os::list_fire_os_uninstallable_apps,
             apps::force_stop,
+            apps::clear_app_data,
             screenshot::take_screenshot,
+            screenshot::capture_screen_frame,
             apps::package_states,
             apps::list_other_packages,
             apps::user_installed_packages,
@@ -374,6 +435,9 @@ pub fn run() {
             apps::safety_info,
             apps::process_safety_info,
             apps::trim_caches,
+            apps::trim_memory,
+            apps::list_disabled_system_updates,
+            apps::reclaim_disabled_system_updates,
             apps::disable_package,
             apps::enable_package,
             apps::uninstall_package,
@@ -382,12 +446,18 @@ pub fn run() {
             apps::app_permission_state,
             apps::set_app_op,
             apps::get_app_op,
+            apps::app_background_state,
+            apps::set_app_background_restriction,
+            apps::boot_packages,
+            apps::recent_background_packages,
             apps::open_play_store,
             input::remote_open,
             input::remote_close,
             input::send_text,
             input::send_key,
             input::open_settings,
+            input::list_launchable_apps,
+            input::launch_app,
             input::remote_warm,
             recovery::panic_recovery,
             reboot::reboot_device,
@@ -399,12 +469,14 @@ pub fn run() {
             tuning::set_display_scaling,
             tuning::get_private_dns,
             tuning::set_private_dns,
+            tuning::set_performance_tuning,
             snapshot::delete_snapshot,
             snapshot::snapshot_dir_path,
             snapshot::list_snapshots,
             snapshot::save_snapshot,
             snapshot::apply_snapshot,
             snapshot::preview_apply,
+            snapshot::check_snapshot_drift,
             file_commands::list_remote_dir,
             file_commands::pull_file,
             file_commands::backup_apk,
@@ -413,6 +485,7 @@ pub fn run() {
             file_commands::delete_backup,
             file_commands::find_files,
             file_commands::delete_path,
+            file_commands::list_storage_volumes,
             export_commands::export_file,
             import_commands::import_pick,
             import_commands::discard_import,
@@ -420,11 +493,30 @@ pub fn run() {
             import_commands::upload_imported,
             import_commands::inspect_imported_apks,
             import_commands::install_imported_apks,
+            import_commands::install_verified_launcher_apk,
+            import_commands::install_companion_apk,
+            tv_companion::companion_status,
+            tv_companion::launch_companion_on_tv,
             telemetry::telemetry_settings,
             telemetry::set_telemetry_enabled,
             telemetry::dismiss_telemetry_notice,
             telemetry::telemetry_action,
             telemetry::telemetry_error,
+            remote2_commands::remote2_discover,
+            remote2_commands::remote2_list_saved,
+            remote2_commands::remote2_pair_start,
+            remote2_commands::remote2_pair_finish,
+            remote2_commands::remote2_pair_cancel,
+            remote2_commands::remote2_connect,
+            remote2_commands::remote2_disconnect,
+            remote2_commands::remote2_status,
+            remote2_commands::remote2_send_key,
+            remote2_commands::remote2_send_text,
+            remote2_commands::remote2_launch_app,
+            remote2_commands::remote2_rename,
+            remote2_commands::remote2_forget,
+            remote2_commands::remote2_verify_adb_link,
+            remote2_commands::remote2_take_launch_target,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ATV Optimizer mobile application")

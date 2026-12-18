@@ -27,6 +27,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 @InvokeArg
+internal class RemoteVolumeKeysArgs {
+  var enabled: Boolean = false
+  lateinit var owner: String
+}
+
+@InvokeArg
 internal class DiscoverArgs {
   var timeoutMs: Long = 3_000
 }
@@ -57,7 +63,7 @@ internal class PickDocumentsArgs {
   var maxTotalBytes: Long = 0
 }
 
-// mDNS discovery, the phone's network-change watch, the one-file export bridge and the
+// mDNS discovery, the phone's network-change and cellular-only watches, the one-file export bridge and the
 // open-document import. Connect/pair/shell/
 // screencap/reboot are driven directly from Rust by the app's WirelessAdb via the
 // pure-Rust adb_client crate, so this plugin ships no ADB client code (and no GPL
@@ -74,6 +80,75 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
   @Volatile private var pendingPick: Pair<Invoke, PickDocumentsArgs>? = null
 
   @Command
+  fun watchVolumeKeys(invoke: Invoke) {
+    val args = invoke.parseArgs(WatchNetworkArgs::class.java)
+    activity.runOnUiThread {
+      RemoteVolumeKeys.watch { owner, key, repeat ->
+        args.channel.send(JSObject().put("owner", owner).put("key", key).put("repeat", repeat))
+      }
+      invoke.resolve()
+    }
+  }
+
+  // Google Play's pre-launch report and Firebase Test Lab run the app on lab
+  // devices with this flag set. Their crawler taps and types at random, so
+  // the app sends nothing from them.
+  @Command
+  fun isTestLab(invoke: Invoke) {
+    val flag = try {
+      android.provider.Settings.System.getString(activity.contentResolver, "firebase.test.lab")
+    } catch (error: Exception) {
+      null
+    }
+    invoke.resolve(JSObject().put("testLab", flag == "true"))
+  }
+
+  // Runtime UI_MODE_TYPE_TELEVISION + local Fire OS evidence for 10-foot TV UI
+  // and local self-ADB policy evaluation.
+  @Command
+  fun runtimeFormFactor(invoke: Invoke) {
+    val pm = activity.packageManager
+    val uiMode = activity.resources.configuration.uiMode
+    val hasLeanback = try {
+      pm.hasSystemFeature("android.software.leanback")
+    } catch (_: Throwable) {
+      false
+    }
+    val hasAmazonLauncher: Boolean? = try {
+      pm.getPackageInfo(DeviceFormFactor.AMAZON_LAUNCHER_PACKAGE, 0)
+      true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+      false
+    } catch (_: Throwable) {
+      null
+    }
+    val snapshot = DeviceFormFactor.classify(
+      uiMode = uiMode,
+      hasLeanback = hasLeanback,
+      model = android.os.Build.MODEL,
+      hasAmazonLauncher = hasAmazonLauncher,
+      androidSdk = android.os.Build.VERSION.SDK_INT,
+    )
+    val out = JSObject()
+      .put("isTelevision", snapshot.isTelevision)
+      .put("hasLeanback", snapshot.hasLeanback)
+      .put("fireOsEvidence", snapshot.fireOsEvidence)
+    if (snapshot.androidSdk != null) {
+      out.put("androidSdk", snapshot.androidSdk)
+    }
+    invoke.resolve(out)
+  }
+
+  @Command
+  fun remoteVolumeKeys(invoke: Invoke) {
+    val args = invoke.parseArgs(RemoteVolumeKeysArgs::class.java)
+    activity.runOnUiThread {
+      RemoteVolumeKeys.configure(args.enabled, args.owner)
+      invoke.resolve()
+    }
+  }
+
+  @Command
   fun discover(invoke: Invoke) = scope.launch {
     try {
       val args = invoke.parseArgs(DiscoverArgs::class.java)
@@ -87,6 +162,28 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun discoverRemote(invoke: Invoke) = scope.launch {
+    try {
+      val args = invoke.parseArgs(DiscoverArgs::class.java)
+      val devices = service.discoverRemote(args.timeoutMs)
+      val response = JSONArray()
+      devices.forEach { response.put(it.toJson()) }
+      invoke.resolve(JSObject().put("devices", response))
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: error.javaClass.simpleName)
+    }
+  }
+
+  @Command
+  fun takeLaunchTarget(invoke: Invoke) {
+    val target = LaunchTargetStore.take()
+    val payload = target?.let {
+      JSObject().put("mode", it.mode).put("remoteId", it.remoteId)
+    }
+    invoke.resolve(JSObject().put("target", payload))
+  }
+
+  @Command
   fun watchNetwork(invoke: Invoke) {
     try {
       val args = invoke.parseArgs(WatchNetworkArgs::class.java)
@@ -97,6 +194,26 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (error: Throwable) {
       invoke.reject(error.message ?: error.javaClass.simpleName)
     }
+  }
+
+  // Whether the phone is on mobile data alone (no Wi-Fi, Ethernet, VPN or tether), pushed on
+  // every change. Transports only: no Wi-Fi name, no location permission.
+  @Command
+  fun watchPhoneNetwork(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(WatchNetworkArgs::class.java)
+      PhoneNetworkWatcher.start(activity.applicationContext) { network ->
+        args.channel.send(JSObject().put("state", network.state))
+      }
+      invoke.resolve()
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: error.javaClass.simpleName)
+    }
+  }
+
+  @Command
+  fun phoneNetwork(invoke: Invoke) = scope.launch {
+    invoke.resolve(JSObject().put("state", PhoneNetworkWatcher.current().state))
   }
 
   // Save a copy: Android's create-document picker (Storage Access Framework). The user picks
@@ -325,3 +442,9 @@ private fun DiscoveredAdbDevice.toJson() = JSObject()
   .put("port", port)
   .put("service", service)
   .put("friendly_name", friendlyName)
+
+private fun DiscoveredRemoteTv.toJson() = JSObject()
+  .put("name", name)
+  .put("host", host)
+  .put("port", port)
+  .put("service", service)

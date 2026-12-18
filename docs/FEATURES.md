@@ -1,8 +1,8 @@
 # Shield Optimizer v1 — feature catalog
 
 > This catalogs the **legacy v1 PowerShell script** (`Shield-Optimizer.ps1`): every behavior, ADB
-> command and edge case it handles. It does not cover the v2 desktop app; for v2 behavior use
-> `v2/README.md`, `v2/ATVTOOLS-PARITY.md` and `v2/CHANGELOG.md`. v2 code comments cite its section
+> command and edge case it handles. It does not cover the v2 apps; for v2 behavior use
+> `v2/README.md` and `v2/CHANGELOG.md`. v2 code comments cite its section
 > numbers (for example §12 recovery and §13.1 detection) for the v1 behavior v2 was built to match.
 
 If the script and this doc disagree, the script wins. Function and line references point at
@@ -286,7 +286,7 @@ A **"Custom..."** menu option lets the user type any package id (validated again
 
 Stock launchers handled (`$Script:StockLaunchers`): `com.google.android.tvlauncher`, `com.google.android.apps.tv.launcherx`, `com.google.android.leanbacklauncher`, `com.amazon.tv.launcher`.
 
-Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings`.
+Safe HOME-handler fallbacks (never disabled): `com.android.tv.settings`, `com.android.settings`. For v2's Fire OS launcher flow and protected Fire OS packages, see [`v2/HANDOFF.md`](../v2/HANDOFF.md).
 
 ### 6.2 Setup wizard
 

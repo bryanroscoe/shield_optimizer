@@ -8,12 +8,14 @@
 //! in order, with `$?` and the final exit status tracked the way `sh` does:
 //! the *last* command's status is the status of the whole invocation.
 
-/// One parsed word. Kept as parts so `$?` expands at run time, after the
-/// command before it has finished.
+/// One parsed word. Kept as parts so `$?`, `$var`, and `$(...)` expand at run
+/// time, after earlier commands have finished.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Part {
     Lit(String),
     Status,
+    Var(String),
+    Subst(Box<List>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,18 +23,6 @@ pub(crate) struct Word {
     parts: Vec<Part>,
     /// An unquoted `*` was present, so the word is a glob pattern.
     pub glob: bool,
-}
-
-impl Word {
-    pub fn expand(&self, status: i32) -> String {
-        self.parts
-            .iter()
-            .map(|p| match p {
-                Part::Lit(s) => s.clone(),
-                Part::Status => status.to_string(),
-            })
-            .collect()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,20 +34,20 @@ enum Token {
     Redir(u8, String),
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Redirs {
     pub drop_stdout: bool,
     pub drop_stderr: bool,
     pub stderr_to_stdout: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Command {
     Simple(Vec<Word>, Redirs),
     Subshell(Box<List>, Redirs),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Pipeline(pub Vec<Command>);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,7 +57,7 @@ pub(crate) enum Joiner {
     Or,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct List(pub Vec<(Joiner, Pipeline)>);
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
@@ -171,6 +161,24 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                                     i += 2;
                                     continue;
                                 }
+                                if chars[i] == '$' && chars.get(i + 1) == Some(&'(') {
+                                    let (inner, next_i) = read_cmd_subst(&chars, i + 2)?;
+                                    if !lit.is_empty() {
+                                        parts.push(Part::Lit(std::mem::take(&mut lit)));
+                                    }
+                                    parts.push(Part::Subst(Box::new(parse(&inner)?)));
+                                    i = next_i;
+                                    continue;
+                                }
+                                if chars[i] == '$' && chars.get(i + 1).is_some_and(is_var_start) {
+                                    let (name, next_i) = read_var_name(&chars, i + 1);
+                                    if !lit.is_empty() {
+                                        parts.push(Part::Lit(std::mem::take(&mut lit)));
+                                    }
+                                    parts.push(Part::Var(name));
+                                    i = next_i;
+                                    continue;
+                                }
                                 lit.push(chars[i]);
                                 i += 1;
                             }
@@ -191,6 +199,22 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                             }
                             parts.push(Part::Status);
                             i += 2;
+                        }
+                        '$' if chars.get(i + 1) == Some(&'(') => {
+                            let (inner, next_i) = read_cmd_subst(&chars, i + 2)?;
+                            if !lit.is_empty() {
+                                parts.push(Part::Lit(std::mem::take(&mut lit)));
+                            }
+                            parts.push(Part::Subst(Box::new(parse(&inner)?)));
+                            i = next_i;
+                        }
+                        '$' if chars.get(i + 1).is_some_and(is_var_start) => {
+                            let (name, next_i) = read_var_name(&chars, i + 1);
+                            if !lit.is_empty() {
+                                parts.push(Part::Lit(std::mem::take(&mut lit)));
+                            }
+                            parts.push(Part::Var(name));
+                            i = next_i;
                         }
                         '*' => {
                             glob = true;
@@ -318,6 +342,80 @@ fn apply_redir(r: &mut Redirs, fd: u8, target: &str) {
     }
 }
 
+fn is_var_start(c: &char) -> bool {
+    c.is_ascii_alphabetic() || *c == '_'
+}
+
+fn is_var_cont(c: &char) -> bool {
+    c.is_ascii_alphanumeric() || *c == '_'
+}
+
+fn read_var_name(chars: &[char], mut i: usize) -> (String, usize) {
+    let mut name = String::new();
+    while i < chars.len() && is_var_cont(&chars[i]) {
+        name.push(chars[i]);
+        i += 1;
+    }
+    (name, i)
+}
+
+fn read_cmd_subst(chars: &[char], mut i: usize) -> Result<(String, usize), String> {
+    let mut inner = String::new();
+    let mut depth = 1usize;
+    while i < chars.len() {
+        match chars[i] {
+            '\'' => {
+                inner.push(chars[i]);
+                i += 1;
+                while i < chars.len() {
+                    inner.push(chars[i]);
+                    let end = chars[i] == '\'';
+                    i += 1;
+                    if end {
+                        break;
+                    }
+                }
+            }
+            '"' => {
+                inner.push(chars[i]);
+                i += 1;
+                while i < chars.len() {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        inner.push(chars[i]);
+                        inner.push(chars[i + 1]);
+                        i += 2;
+                        continue;
+                    }
+                    inner.push(chars[i]);
+                    let end = chars[i] == '"';
+                    i += 1;
+                    if end {
+                        break;
+                    }
+                }
+            }
+            '(' => {
+                depth += 1;
+                inner.push('(');
+                i += 1;
+            }
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok((inner, i + 1));
+                }
+                inner.push(')');
+                i += 1;
+            }
+            c => {
+                inner.push(c);
+                i += 1;
+            }
+        }
+    }
+    Err("unterminated command substitution".into())
+}
+
 pub(crate) fn parse(input: &str) -> Result<List, String> {
     let tokens = tokenize(input)?;
     let mut p = Parser { tokens, pos: 0 };
@@ -372,6 +470,7 @@ pub(crate) trait Exec {
 struct Run {
     status: i32,
     exited: bool,
+    vars: std::collections::BTreeMap<String, String>,
 }
 
 pub(crate) fn run(input: &str, exec: &mut dyn Exec) -> Out {
@@ -382,11 +481,62 @@ pub(crate) fn run(input: &str, exec: &mut dyn Exec) -> Out {
     let mut state = Run {
         status: 0,
         exited: false,
+        vars: std::collections::BTreeMap::new(),
     };
     let mut out = Out::default();
     run_list(&list, exec, &mut state, &mut out);
     out.code = state.status;
     out
+}
+
+fn expand_parts(parts: &[Part], exec: &mut dyn Exec, state: &mut Run) -> (String, Option<i32>) {
+    let mut out = String::new();
+    let mut subst_code = None;
+    for part in parts {
+        match part {
+            Part::Lit(s) => out.push_str(s),
+            Part::Status => out.push_str(&state.status.to_string()),
+            Part::Var(name) => {
+                if let Some(val) = state.vars.get(name) {
+                    out.push_str(val);
+                }
+            }
+            Part::Subst(list) => {
+                let mut inner = Run {
+                    status: state.status,
+                    exited: false,
+                    vars: state.vars.clone(),
+                };
+                let mut o = Out::default();
+                run_list(list, exec, &mut inner, &mut o);
+                subst_code = Some(inner.status);
+                out.push_str(o.stdout.trim_end_matches(['\n', '\r']));
+            }
+        }
+    }
+    (out, subst_code)
+}
+
+fn split_assignment(word: &Word) -> Option<(&str, Vec<Part>)> {
+    let Part::Lit(first) = word.parts.first()? else {
+        return None;
+    };
+    let (name, rest) = first.split_once('=')?;
+    if name.is_empty()
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let mut rhs = Vec::with_capacity(word.parts.len());
+    if !rest.is_empty() {
+        rhs.push(Part::Lit(rest.to_string()));
+    }
+    rhs.extend(word.parts[1..].iter().cloned());
+    Some((name, rhs))
 }
 
 fn run_list(list: &List, exec: &mut dyn Exec, state: &mut Run, out: &mut Out) {
@@ -420,11 +570,12 @@ fn run_list(list: &List, exec: &mut dyn Exec, state: &mut Run, out: &mut Out) {
 }
 
 fn run_command(cmd: &Command, exec: &mut dyn Exec, state: &mut Run, stdin: Option<&str>) -> Out {
-    let (mut result, redirs) = match cmd {
+    let (result, redirs) = match cmd {
         Command::Subshell(list, r) => {
             let mut inner = Run {
                 status: state.status,
                 exited: false,
+                vars: state.vars.clone(),
             };
             let mut o = Out::default();
             run_list(list, exec, &mut inner, &mut o);
@@ -432,7 +583,17 @@ fn run_command(cmd: &Command, exec: &mut dyn Exec, state: &mut Run, stdin: Optio
             (o, r)
         }
         Command::Simple(words, r) => {
-            let argv: Vec<String> = words.iter().map(|w| w.expand(state.status)).collect();
+            if words.len() == 1 {
+                if let Some((name, rhs)) = split_assignment(&words[0]) {
+                    let (val, subst_code) = expand_parts(&rhs, exec, state);
+                    state.vars.insert(name.to_string(), val);
+                    return apply_redirs_to(Out::with_code("", subst_code.unwrap_or(0)), r);
+                }
+            }
+            let argv: Vec<String> = words
+                .iter()
+                .map(|w| expand_parts(&w.parts, exec, state).0)
+                .collect();
             let globbed: Vec<bool> = words.iter().map(|w| w.glob).collect();
             let o = if argv[0] == "exit" {
                 state.exited = true;
@@ -443,6 +604,10 @@ fn run_command(cmd: &Command, exec: &mut dyn Exec, state: &mut Run, stdin: Optio
             (o, r)
         }
     };
+    apply_redirs_to(result, redirs)
+}
+
+fn apply_redirs_to(mut result: Out, redirs: &Redirs) -> Out {
     if redirs.stderr_to_stdout {
         let err = std::mem::take(&mut result.stderr);
         result.stdout.push_str(&err);

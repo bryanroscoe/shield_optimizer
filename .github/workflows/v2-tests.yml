@@ -15,6 +15,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -26,6 +27,7 @@ on:
       - 'v2/**'
       # The telemetry Worker has its own job in tests.yml.
       - '!v2/telemetry-worker/**'
+      - 'docs/COMPATIBILITY.md'
       - '.github/workflows/v2-tests.yml'
       # Its notes and version gates call v2/scripts, tested in `frontend`.
       - '.github/workflows/v2-release.yml'
@@ -373,6 +375,10 @@ jobs:
         working-directory: v2
         run: npm run build
 
+      - name: Device compatibility table
+        working-directory: v2
+        run: npm run compatibility:check && npm run test:compatibility-table
+
       # Guards the SmartTube backup-path catalog (#86) and the pairing flow,
       # which never guesses HOST:5555 (#88).
       - name: App-files catalog
@@ -390,6 +396,14 @@ jobs:
       - name: Device and package source catalog
         working-directory: v2
         run: npm run test:profile-catalog
+
+      - name: CleanYourTV lists in Optimize
+        working-directory: v2
+        run: npm run test:cleanyourtv-lists
+
+      - name: Demo verdicts match the safety tables
+        working-directory: v2
+        run: npm run test:demo-safety-parity
 
       - name: Catalog review queue
         run: python3 -m unittest discover -s v2/tools/catalog-review -p 'test_*.py'
@@ -413,6 +427,12 @@ jobs:
       - name: Device list rows
         working-directory: v2
         run: npm run test:device-list-rows
+
+      # Saved devices (#411): matched on hardware id alone, unsave sticks, and
+      # a different device at a saved address never inherits its name.
+      - name: Saved devices
+        working-directory: v2
+        run: npm run test:saved-devices
 
       # Stopping adb on quit disconnects every tool on the computer, so the
       # checkbox may only show what the native side confirmed.
@@ -451,6 +471,16 @@ jobs:
         working-directory: v2
         run: npm run test:version-compare
 
+      # Settings lists one Scan LAN choice per adapter.
+      - name: Scan networks
+        working-directory: v2
+        run: npm run test:scan-networks
+
+      # Add by IP accepts IPv6: the last group of `fd00::1` is not a port.
+      - name: Connect address
+        working-directory: v2
+        run: npm run test:connect-address
+
       # The release workflow never publishes an updater manifest that is not
       # newer than the live one.
       - name: Release version gate
@@ -477,6 +507,14 @@ jobs:
         working-directory: v2
         run: npm run test:remote-outcome
 
+      - name: Remote apps and shortcuts
+        working-directory: v2
+        run: npm run test:remote-apps
+
+      - name: Remote screen view
+        working-directory: v2
+        run: npm run test:screen-view
+
       # Force stop, Shield-only Find remote and the reported temperature
       # context, the features desktop gained from the phone.
       - name: Desktop parity with mobile
@@ -488,6 +526,10 @@ jobs:
       - name: Memory safety verdicts
         working-directory: v2
         run: npm run test:memory-safety
+
+      - name: Health diagnostics
+        working-directory: v2
+        run: npm run test:health-diagnostics
 
       # Debloat wizard rows must resolve instead of sitting on "Checking
       # safety", which leaves the plan with no actions. Silent; only rendering
@@ -512,9 +554,17 @@ jobs:
         working-directory: v2
         run: npm run test:app-state-filter
 
+      - name: Background restriction and boot discovery
+        working-directory: v2
+        run: npm run test:background-restriction
+
       - name: Snapshot deletion
         working-directory: v2
         run: npm run test:snapshot-delete
+
+      - name: Snapshot drift check & editable restore preview
+        working-directory: v2
+        run: npm run test:snapshot-drift-editable-preview
 
       - name: Catalog uninstall
         working-directory: v2
@@ -595,6 +645,13 @@ jobs:
       - name: Progressive help
         working-directory: v2
         run: npm run test:progressive-help
+
+      - name: Connection setup by brand
+        working-directory: v2
+        run: npm run test:connection-setup
+      - name: Home screen offer after Optimize
+        working-directory: v2
+        run: npm run test:home-screen-offer
       - name: Direct backend status
         working-directory: v2
         run: npm run test:direct-adb-status
@@ -624,6 +681,10 @@ jobs:
       - name: Support tier badges and report setting
         working-directory: v2
         run: npm run test:support-tiers-ui
+
+      - name: Fire OS tools, safety, and Play Store suppression
+        working-directory: v2
+        run: npm run test:fire-os-support
 
       - name: Settings screen
         working-directory: v2
@@ -660,6 +721,10 @@ jobs:
       - name: Display scaling read errors
         working-directory: v2
         run: npm run test:display-scaling
+
+      - name: Performance tuning controls
+        working-directory: v2
+        run: npm run test:performance-tuning
 
       - name: Snapshot preview skipped settings
         working-directory: v2

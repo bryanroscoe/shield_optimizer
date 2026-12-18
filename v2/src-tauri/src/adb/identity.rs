@@ -22,7 +22,7 @@ pub fn validate_existing_identity(path: &Path) -> Result<(), String> {
     #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
-        Err("Secure native ADB identity storage is not yet supported on this platform.".into())
+        Err("Secure Built-in ADB identity storage is not yet supported on this platform.".into())
     }
 }
 
@@ -48,7 +48,7 @@ where
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (app_data, validate, generate, write);
-        Err("Secure native ADB identity storage is not yet supported on this platform.".into())
+        Err("Secure Built-in ADB identity storage is not yet supported on this platform.".into())
     }
 }
 
@@ -74,7 +74,7 @@ mod unix {
     const MAX_KEY_BYTES: u64 = 32768;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     fn error(action: &str, error: std::io::Error) -> String {
-        format!("Native ADB identity {action} failed: {error}")
+        format!("Built-in ADB identity {action} failed: {error}")
     }
     fn name(value: &str) -> CString {
         CString::new(value).expect("fixed identity filename has no NUL")
@@ -82,6 +82,10 @@ mod unix {
     fn uid() -> u32 {
         // geteuid has no preconditions and performs no identity/configuration change.
         unsafe { libc::geteuid() }
+    }
+    fn gid() -> u32 {
+        // getegid has no preconditions and performs no identity/configuration change.
+        unsafe { libc::getegid() }
     }
     fn secure_metadata(
         metadata: &std::fs::Metadata,
@@ -94,13 +98,16 @@ mod unix {
             metadata.is_file()
         };
         let mode = metadata.mode() & 0o7777;
+        // Ubuntu and Debian give each user a group of their own and umask 002,
+        // so the app-data folder is created 0775; group write by the user's
+        // own primary group is accepted there (#464).
         let permissions = if private {
             mode == if directory { 0o700 } else { 0o600 }
         } else {
-            mode & 0o022 == 0
+            mode & 0o002 == 0 && (mode & 0o020 == 0 || metadata.gid() == gid())
         };
         if !kind || metadata.uid() != uid() || !permissions {
-            return Err("Native ADB identity path must be owned by this user, regular, and privately permissioned; existing files were not changed.".into());
+            return Err("Built-in ADB identity path must be owned by this user, regular and privately permissioned; existing files were not changed.".into());
         }
         Ok(())
     }
@@ -130,7 +137,7 @@ mod unix {
         let metadata = file.metadata().map_err(|e| error("metadata", e))?;
         secure_metadata(&metadata, false, true)?;
         if metadata.len() > MAX_KEY_BYTES {
-            return Err("Native ADB identity file is too large; it was not changed.".into());
+            return Err("Built-in ADB identity file is too large; it was not changed.".into());
         }
         let mut bytes = Vec::new();
         file.by_ref()
@@ -139,11 +146,11 @@ mod unix {
             .map_err(|e| error("read", e))?;
         if bytes.len() as u64 > MAX_KEY_BYTES {
             return Err(
-                "Native ADB identity file grew beyond its limit; it was not changed.".into(),
+                "Built-in ADB identity file grew beyond its limit; it was not changed.".into(),
             );
         }
         validate(&bytes).map_err(|_| {
-            "Native ADB identity is not a valid 2048-bit RSA PKCS#8 PEM; it was not changed."
+            "Built-in ADB identity is not a valid 2048-bit RSA PKCS#8 PEM; it was not changed."
                 .to_owned()
         })?;
         Ok(metadata)
@@ -161,7 +168,7 @@ mod unix {
         let current = std::fs::symlink_metadata(path).map_err(|e| error("path verification", e))?;
         if !current.is_file() || !same_file(&metadata, &current) {
             return Err(
-                "Native ADB identity path changed while being read; nothing was replaced.".into(),
+                "Built-in ADB identity path changed while being read; nothing was replaced.".into(),
             );
         }
         Ok(())
@@ -195,7 +202,7 @@ mod unix {
                         .map_err(|e| error("existing identity metadata", e))?,
                 ) {
                     return Err(
-                        "Native ADB identity changed while being read; nothing was replaced."
+                        "Built-in ADB identity changed while being read; nothing was replaced."
                             .into(),
                     );
                 }
@@ -224,7 +231,7 @@ mod unix {
                 )
             })
         {
-            return Err("Native ADB identity requires an absolute application-data directory; no fallback path was used.".into());
+            return Err("Built-in ADB identity requires an absolute application-data directory; no fallback path was used.".into());
         }
         match std::fs::DirBuilder::new().mode(0o700).create(app_data) {
             Ok(()) => {}
@@ -279,7 +286,7 @@ mod unix {
                     )
                 {
                     return Err(
-                        "Native ADB identity directory changed; no identity was replaced.".into(),
+                        "Built-in ADB identity directory changed; no identity was replaced.".into(),
                     );
                 }
             }
@@ -295,7 +302,7 @@ mod unix {
                     &current,
                 )
             {
-                return Err("Native ADB identity path changed; no identity was replaced.".into());
+                return Err("Built-in ADB identity path changed; no identity was replaced.".into());
             }
             Ok(())
         };
@@ -306,11 +313,11 @@ mod unix {
             return Ok(path);
         }
         let bytes = generate().map_err(|_| {
-            "Native ADB identity generation failed; existing identities were not changed."
+            "Built-in ADB identity generation failed; existing identities were not changed."
                 .to_owned()
         })?;
         validate(&bytes).map_err(|_| {
-            "Generated native ADB identity was invalid; nothing was published.".to_owned()
+            "Generated Built-in ADB identity was invalid; nothing was published.".to_owned()
         })?;
         let staging_name = name(&format!(
             ".identity-{}-{}.tmp",
@@ -345,7 +352,7 @@ mod unix {
             != bytes.len() as u64
         {
             return Err(
-                "Native ADB identity staging was incomplete; nothing was published.".into(),
+                "Built-in ADB identity staging was incomplete; nothing was published.".into(),
             );
         }
         staging
@@ -380,7 +387,7 @@ mod unix {
             .map_err(|e| error("staging cleanup sync", e))?;
         if !existing(&dir, &key, &validate)? {
             return Err(
-                "Native ADB identity disappeared after publication; it was not recreated.".into(),
+                "Built-in ADB identity disappeared after publication; it was not recreated.".into(),
             );
         }
         validate_path(&path, &validate)?;
@@ -587,6 +594,37 @@ mod tests {
         let path = create(&root).unwrap();
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
+        assert!(create(&root).is_err());
+    }
+    #[test]
+    fn accepts_root_writable_only_by_own_group() {
+        // A new directory gets this process's effective gid on Linux, and its
+        // parent's gid on macOS/BSD, so pin it to the case being tested.
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("app");
+        fs::create_dir(&root).unwrap();
+        let egid = unsafe { libc::getegid() };
+        let own = std::os::unix::fs::chown(&root, None, Some(egid)).is_ok()
+            && fs::metadata(&root).unwrap().gid() == egid;
+        if own {
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+            let path = create(&root).unwrap();
+            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        }
+        // Group write by any other group the user belongs to is still refused.
+        let mut groups = vec![0 as libc::gid_t; 64];
+        let count = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+        let other = groups[..count.max(0) as usize]
+            .iter()
+            .copied()
+            .find(|&group| group != egid);
+        if let Some(group) = other {
+            if std::os::unix::fs::chown(&root, None, Some(group)).is_ok() {
+                fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+                assert!(create(&root).is_err());
+            }
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o757)).unwrap();
         assert!(create(&root).is_err());
     }
     #[test]

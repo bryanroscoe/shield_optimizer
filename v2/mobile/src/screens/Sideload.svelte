@@ -3,12 +3,17 @@
   // what their native code targets, and install them on the connected TV after a confirm. The
   // picked copies live in the app only until the install ends or the user cancels.
   import HelpSheet from "../components/HelpSheet.svelte";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
   import type { Screen } from "../lib/router.svelte";
-  import type { ApkSetInspection, InstallApkResult } from "../lib/types";
+  import type {
+    ApkSetInspection,
+    CompanionInstallResult,
+    CompanionReadiness,
+    InstallApkResult,
+  } from "../lib/types";
   import {
     abiVerdict,
     deviceAbiLabel,
@@ -35,6 +40,110 @@
   let destroyed = false;
   /// The batch the backend still holds for this screen, so leaving the screen frees it.
   let held: string | null = null;
+
+  // On-TV companion push/install/launch state.
+  let companionStatus = $state<CompanionReadiness | null>(null);
+  let companionLoading = $state(false);
+  let companionBusy = $state<"idle" | "picking" | "installing" | "launching">("idle");
+  let companionSha256 = $state("");
+  let companionResult = $state<CompanionInstallResult | null>(null);
+  let companionNotice = $state("");
+  let companionNoticeError = $state(false);
+  let companionRequest = 0;
+
+  async function refreshCompanionStatus() {
+    if (!session.isConnected || !session.serial || tvMode.active) {
+      companionStatus = null;
+      return;
+    }
+    const req = ++companionRequest;
+    const serial = session.serial;
+    companionLoading = true;
+    try {
+      const status = await api.companionStatus(serial);
+      if (!destroyed && req === companionRequest && session.serial === serial) {
+        companionStatus = status;
+      }
+    } catch {
+      if (!destroyed && req === companionRequest) companionStatus = null;
+    } finally {
+      if (!destroyed && req === companionRequest) companionLoading = false;
+    }
+  }
+
+  $effect(() => {
+    void session.serial;
+    void session.generation;
+    void session.isConnected;
+    void tvMode.active;
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeError = false;
+    void refreshCompanionStatus();
+  });
+
+  async function installCompanionOnTv() {
+    if (!canPick || companionBusy !== "idle") return;
+    const target = { serial: session.serial, generation: session.generation };
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeError = false;
+    companionBusy = "picking";
+    let batch: string | null = null;
+    try {
+      const picked = await api.importPick("companion_apk");
+      if (picked.status === "canceled") {
+        companionNotice = "No companion APK selected. Nothing was installed.";
+        return;
+      }
+      batch = picked.batch;
+      if (!current(target)) {
+        release(batch);
+        return;
+      }
+      companionBusy = "installing";
+      const expected = companionSha256.trim() || undefined;
+      const res = await api.installCompanionApk(target.serial, batch, expected, true);
+      batch = null;
+      if (destroyed) return;
+      if (current(target)) {
+        companionResult = res;
+        companionNotice = res.message;
+        companionNoticeError = !res.ok;
+        if (res.installed) await refreshCompanionStatus();
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeError = true;
+      }
+    } finally {
+      release(batch);
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
+
+  async function launchCompanionOnTv() {
+    if (!session.isConnected || !session.serial || companionBusy !== "idle") return;
+    const serial = session.serial;
+    companionBusy = "launching";
+    companionNotice = "";
+    companionNoticeError = false;
+    try {
+      const res = await api.launchCompanionOnTv(serial);
+      if (!destroyed) {
+        companionNotice = res.message;
+        companionNoticeError = !res.ok;
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeError = true;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
 
   const busy = $derived(phase !== "idle");
   const canPick = $derived(session.isConnected && !!session.serial && !busy);
@@ -64,7 +173,7 @@
     if (staged) {
       release(staged.batch);
       staged = null;
-      notice = "The TV changed, so the picked files were dropped. Nothing was installed.";
+      notice = "The TV connection changed, so your selected files were cleared. Nothing was installed.";
       noticeError = true;
     }
   });
@@ -86,7 +195,7 @@
     try {
       const picked = await api.importPick("apk");
       if (picked.status === "canceled") {
-        say("No files picked. Nothing was installed.");
+        say("No files selected. Nothing was installed.");
         return;
       }
       batch = picked.batch;
@@ -156,7 +265,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Install APK</h3>
     <span style="width:44px"></span>
@@ -175,24 +283,22 @@
     </div>
     <HelpSheet title="About installing APKs">
       <p class="card-desc">
-        Pick APK files opens Android's file picker. Pick one .apk, or every part of a split app
-        (base.apk and its split_config files) together. The files are copied into this app, then
-        removed when the install ends or you cancel. Up to 32 files and 2 GiB at a time.
+        Choose one .apk, or every part of a split app (base.apk and its split_config files)
+        together, up to 32 files and 2 GiB at a time. The files are copied into this app, then
+        removed when the install ends or you cancel.
       </p>
       <p class="card-desc">
-        Nothing installs until you confirm. Install sends the files to the TV's package manager
-        the way desktop's Install APK does (adb install -r, or install-multiple for a split app):
-        an app that is already installed is updated and keeps its data, if the new file is signed
-        by the same developer.
+        Nothing installs until you confirm. If the app is already installed, it's updated and
+        keeps its data, as long as the new file is signed by the same developer.
       </p>
       <p class="card-desc">
         Get opens a popular app's official download page in your browser. Download the APK on this
         phone, then pick it here.
       </p>
       <p class="card-desc">
-        The architecture check reads which CPUs the APK ships native code for and compares them
-        with what the TV reports. It doesn't read the app's name or version, and it doesn't check
-        the signature or what the app does.
+        The compatibility check compares the processor types the APK is built for with what the
+        TV reports. It doesn't read the app's name or version, and it doesn't check the signature
+        or what the app does.
       </p>
     </HelpSheet>
     {#if !session.isConnected}
@@ -203,6 +309,78 @@
       <span class="status" class:bad={noticeError} role="status">{notice}</span>
     {/if}
   </div>
+
+  {#if !tvMode.active}
+    <div class="sl-card companion-card" role="region" aria-label="TV Companion APK">
+      <span class="card-label">TV Companion APK</span>
+      <p class="card-desc">
+        {#if companionLoading}
+          Checking whether ATV Optimizer is installed on {session.deviceLabel}…
+        {:else if companionStatus}
+          {companionStatus.summary}
+        {:else}
+          Push the non-Play tv-sideload APK directly to {session.deviceLabel} over ADB with SHA-256 verification.
+        {/if}
+      </p>
+      <label class="sha-field">
+        <span class="sha-label">Expected SHA-256 (optional)</span>
+        <input
+          type="text"
+          class="sha-input mono"
+          placeholder="64-character hex checksum"
+          aria-label="Expected SHA-256 checksum (optional)"
+          bind:value={companionSha256}
+          disabled={companionBusy !== "idle"}
+        />
+      </label>
+      <div class="actions">
+        <button
+          type="button"
+          class="primary small"
+          onclick={installCompanionOnTv}
+          disabled={!canPick || companionBusy !== "idle"}
+        >
+          <span class="msr" aria-hidden="true">tv</span>
+          {companionBusy === "picking"
+            ? "Waiting for picker…"
+            : companionBusy === "installing"
+              ? "Verifying & installing…"
+              : companionStatus?.installed
+                ? "Update companion on this TV"
+                : "Install companion on this TV"}
+        </button>
+        {#if companionStatus?.can_launch}
+          <button
+            type="button"
+            class="ghost small"
+            onclick={launchCompanionOnTv}
+            disabled={!session.isConnected || companionBusy !== "idle"}
+          >
+            <span class="msr" aria-hidden="true">play_arrow</span>
+            {companionBusy === "launching" ? "Opening…" : "Open on TV"}
+          </button>
+        {/if}
+      </div>
+      <HelpSheet title="About the TV companion">
+        <p class="card-desc">
+          Pick the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
+          the app confirms the APK declares <code>com.atvoptimizer.mobile</code> and verifies its
+          full-file SHA-256 when you supply a checksum.
+        </p>
+        <p class="card-desc">
+          On stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to
+          <code>127.0.0.1:5555</code> (or Wireless Debugging) with no root or background daemon.
+          Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.
+        </p>
+      </HelpSheet>
+      {#if companionResult?.sha256}
+        <span class="mono sha-verified">SHA-256: {companionResult.sha256}</span>
+      {/if}
+      {#if companionNotice}
+        <span class="status" class:bad={companionNoticeError} role="status">{companionNotice}</span>
+      {/if}
+    </div>
+  {/if}
 
   {#if staged}
     {@const inspection = staged.inspection}
@@ -228,7 +406,7 @@
         <p class="callout warn" role="alert">
           <span class="msr" aria-hidden="true">warning</span>
           <span>
-            This app ships native code for {inspection.abis.join(", ")}, and this TV reports
+            This APK is built for {inspection.abis.join(", ")}, but this TV reports
             {inspection.device_abis.join(", ")}. It will probably fail to install, or install and
             crash on launch.
           </span>
@@ -236,12 +414,12 @@
       {:else if verdict === "unknown"}
         <p class="callout">
           <span class="msr" aria-hidden="true">info</span>
-          <span>Whether this app's native code matches the TV couldn't be checked.</span>
+          <span>Couldn't check whether this APK matches the TV's processor.</span>
         </p>
       {/if}
       <p class="card-desc safety">
-        Nothing has been installed. ATV Optimizer doesn't know where these files came from or what
-        the app does. Install them only if you trust their source.
+        Nothing is installed yet. ATV Optimizer can't tell where these files came from or what the
+        app does. Install them only if you trust their source.
       </p>
       <div class="actions">
         <button class="primary small" onclick={install} disabled={busy}>
@@ -478,5 +656,30 @@
   }
   .error {
     margin: 0;
+  }
+  .sha-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sha-label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .sha-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .sha-verified {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 </style>

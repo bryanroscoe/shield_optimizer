@@ -4,6 +4,7 @@
 import type { SupportInfo } from "../../shared/support";
 import type { TemperatureReading } from "../../shared/health";
 import type { LocalNetworkStatus } from "./adb-errors";
+import type { PerformanceTuningState } from "../../shared/tuning";
 
 export type ConnectionType = "network" | "usb";
 export type DeviceStatus = "device" | "unauthorized" | "offline";
@@ -13,6 +14,7 @@ export type DeviceType = "shield" | "google_tv" | "unknown";
 export type TvEvidence = "tv" | "not_tv" | "unknown";
 export type ActionMethod = "disable" | "uninstall";
 export type RiskTier = "safe" | "medium" | "high" | "advanced";
+export type AppCategory = "bloat" | "streaming" | "utilities" | "tv_features" | "other";
 
 export interface DeviceProperties {
   friendly_name: string | null;
@@ -31,6 +33,8 @@ export interface DeviceProperties {
   leanback?: boolean | null;
   /// `getprop ro.product.name`. Empty when unreadable.
   product?: string;
+  /// `getprop ro.build.version.name` (e.g. `"Fire OS 8.1.8.5 (RS8185.3891N)"`).
+  build_version_name?: string;
 }
 
 export interface Device {
@@ -48,11 +52,25 @@ export interface Device {
   support?: SupportInfo;
 }
 
+/// `device_mac_address`: the MAC of the interface a device is reached on,
+/// with the hardware id read in the same call. Either is null when unknown.
+export interface DeviceMacAddress {
+  hardware_id: string | null;
+  mac: string | null;
+}
+
+/// `wake_device`: how many Wake-on-LAN packets went out. Zero for an
+/// unusable MAC or a failed send; never a sign the TV woke.
+export interface WakeResult {
+  sent: number;
+}
+
 export interface AppEntry {
   package: string;
   name: string;
   method: ActionMethod;
   risk: RiskTier;
+  category?: AppCategory;
   optimize_description: string;
   restore_description: string;
   default_optimize: boolean;
@@ -62,6 +80,8 @@ export interface AppEntry {
   play_store: boolean;
   /// Discontinued service — safe to uninstall despite no Play Store listing.
   defunct?: boolean;
+  /// Suggest Uninstall over the default Disable; the person chooses.
+  uninstall_recommended?: boolean;
   /// "Remove if unused" tier — surfaced as a candidate with a usage signal.
   review?: boolean;
   /// When a person last reviewed this classification, `YYYY-MM-DD`.
@@ -70,6 +90,9 @@ export interface AppEntry {
   sources?: string[];
   /// Device families the entry applies to; absent means the list decides.
   device_scope?: string[];
+  /// Set only on a row built from the chosen CleanYourTV list, never on a
+  /// catalog entry: which list and line suggested it.
+  listed_by?: import("../../shared/cleanyourtv-lists").ListedBy;
 }
 
 /// When an app was last opened (from dumpsys usagestats).
@@ -88,6 +111,12 @@ export interface AppStorage {
   cache_bytes: number | null;
 }
 
+export interface FireOsLauncherConfig {
+  accessibility_service: string;
+  apk_signer_sha256: string[];
+  release_url: string;
+}
+
 export interface LauncherEntry {
   name: string;
   package: string;
@@ -100,6 +129,40 @@ export interface LauncherEntry {
   /// Setup helpers (Setup Wraith) a takeover turns off together with this
   /// stock launcher. Present only on a stock entry that has one.
   disable_with?: string[];
+  /// Fire OS sideload + accessibility-service configuration, when this
+  /// launcher supports switching on Fire TV without disabling Amazon's stock
+  /// launcher.
+  fire_os?: FireOsLauncherConfig | null;
+}
+
+export type FireOsEvidence = "fire_os" | "not_fire_os" | "unknown";
+
+export interface FireOsLauncherStatus {
+  fire_os: FireOsEvidence;
+  active_launcher: string | null;
+  registered_launchers: string[];
+  restore_pending_launchers: string[];
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  settings_readable: boolean;
+  services_readable: boolean;
+  enabled_readable: boolean;
+}
+
+export type {
+  FireOsAppCopyState,
+  FireOsSetting,
+  FireOsUninstallableApp,
+  FireOsUninstallableReport,
+} from "../../shared/fire-os";
+
+export interface FireOsLauncherActionResult {
+  ok: boolean;
+  message: string;
+  active_launcher: string | null;
+  accessibility_enabled: boolean | null;
+  enabled_services: string[];
+  diagnostics: string[];
 }
 
 export interface LauncherStatus {
@@ -126,6 +189,9 @@ export interface CurrentLauncher {
 export interface ConnectResult {
   ok: boolean;
   message: string;
+  /// connect_device: the address dialled, after typos like a trailing dot
+  /// were tidied. The TV's row is listed under this, not the typed address.
+  target?: string | null;
 }
 
 export interface RepromptResult {
@@ -199,15 +265,7 @@ export interface ResourceSample {
 
 export type { DeviceLogOptions, DeviceLogResult } from "../../shared/device-logs";
 
-export interface ShellRunResult {
-  stdout: string;
-  stderr: string;
-  exit_code: number | null;
-  termination: "completed" | "output_limit" | "timeout";
-  /// The safety gate refused it; nothing was sent to the device.
-  blocked: boolean;
-  blocked_reason: string | null;
-}
+export type { ShellRunResult } from "../../shared/shell";
 
 export interface MemoryEntry {
   /// The full process name the device reported (`com.foo:remote`,
@@ -281,6 +339,8 @@ export interface SnapshotFile {
   label: string | null;
   device_name: string;
   device_serial: string;
+  /// Verified hardware identity (`ro.serialno`) recorded when saved, or null.
+  hardware_id?: string | null;
   device_type: DeviceType;
   disabled_count: number;
   settings_count: number;
@@ -297,6 +357,8 @@ export interface SnapshotSaveOutcome {
 export interface ActionResult {
   ok: boolean;
   message: string;
+  /// Not ok, yet part of the change landed (stock off, its setup helper on).
+  partial?: boolean;
 }
 
 export interface OtherPackage {
@@ -401,6 +463,24 @@ export interface NativeDiscoveryReport {
   observation_max_age_ms: number;
 }
 
+/// A local IPv4 /24 Scan LAN can sweep (`list_scan_networks`).
+export interface ScanNetwork {
+  interface: string;
+  /// First three octets, e.g. "192.168.15".
+  subnet: string;
+  gateway: boolean;
+  /// "All networks" sweeps it; otherwise only when chosen.
+  automatic: boolean;
+}
+
+export interface ScanNetworks {
+  networks: ScanNetwork[];
+  /// ATV_OPTIMIZER_SUBNET chose the network for this launch.
+  overridden: boolean;
+  /// Why "All networks" sweeps nothing.
+  skipped: "not_local_lan" | "not_detected" | null;
+}
+
 export interface ScanResult {
   pending?: string[];
   details?: string[];
@@ -426,6 +506,20 @@ export interface FindResult {
 export interface ScreenshotResult {
   path: string;
   base64: string;
+}
+
+/// One frame of the Remote tab's screen view (PNG, base64). Never saved.
+export interface ScreenFrame {
+  base64: string;
+}
+
+/// An app the Remote's Open app picker can launch (core `engine::launch`).
+export interface LaunchableApp {
+  package: string;
+  /// From the catalog or known-names list; null when neither knows the app.
+  name: string | null;
+  /// Has a TV (Leanback) launch activity.
+  tv: boolean;
 }
 
 export interface SendTextResult {
@@ -504,6 +598,34 @@ export interface InstallResult {
   message: string;
 }
 
+export interface CompanionReadiness {
+  package_id: string;
+  installed: boolean;
+  enabled: boolean;
+  version_name: string | null;
+  version_code: number | null;
+  fire_os: FireOsEvidence;
+  self_adb_supported: boolean;
+  can_launch: boolean;
+  summary: string;
+}
+
+export interface CompanionLaunchResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface CompanionInstallResult {
+  ok: boolean;
+  installed: boolean;
+  launched: boolean;
+  package_id: string;
+  sha256: string | null;
+  message: string;
+  hint: string | null;
+  launch_message: string | null;
+}
+
 export interface PrivateDnsState {
   mode: string | null;
   hostname: string | null;
@@ -538,15 +660,46 @@ export interface SnapshotApplyPlan {
   /// The snapshot's launcher when it is installed but disabled here. A restore
   /// never re-enables anything, so it's skipped.
   launcher_disabled: string | null;
+  launcher_skipped_fire_os?: string | null;
   /// Listed as disabled in the snapshot but kept on so the TV keeps a Home
   /// screen; `reason` is display-ready ("only Home app").
   packages_kept: KeptPackage[];
+  /// Listed as disabled in the snapshot but refused by the safety rules (the
+  /// protected list, or the keyboard or WebView the TV reports in use);
+  /// `reason` is the package's own. Older cores omit it.
+  packages_protected?: KeptPackage[];
   cross_device_warning: string | null;
 }
 
 export interface KeptPackage {
   package: string;
   reason: string;
+}
+
+export type DriftItemKind = "app" | "setting" | "launcher";
+
+export interface DriftItem {
+  kind: DriftItemKind;
+  key: string;
+  label: string;
+  change: string;
+  expected: string;
+  actual: string;
+}
+
+export interface SnapshotDriftReport {
+  snapshot_name: string;
+  device_name: string;
+  android_version: string;
+  update_context?: string | null;
+  items: DriftItem[];
+}
+
+export interface SnapshotRestoreSelection {
+  packages_to_disable: string[];
+  apply_launcher: boolean;
+  settings_to_write: string[];
+  settings_to_delete: string[];
 }
 
 export interface ApplyResult {
@@ -585,6 +738,15 @@ export interface RebootResult {
   message: string;
 }
 
+export type {
+  CachedProcessCap,
+  TuningToggleState,
+  WakeupBackend,
+  PerformanceTuningAction,
+  PerformanceTuningState,
+  PerformanceTuningResult,
+} from "../../shared/tuning";
+
 export interface TweaksState {
   hdmi_control_enabled: string | null;
   hdmi_control_auto_wakeup_enabled: string | null;
@@ -612,6 +774,7 @@ export interface TweaksState {
   /// component with this still on can fall back to a framework/vendor
   /// default, so "None" has to turn this off too.
   screensaver_enabled: string | null;
+  performance?: PerformanceTuningState;
 }
 
 export type SettingNamespace = "global" | "secure" | "system";
@@ -676,4 +839,80 @@ export function deviceTypeLabel(t: DeviceType): string {
     case "unknown":
       return "Unknown";
   }
+}
+
+/// A USB drive or SD card mounted as portable storage (crates/core commands::files::StorageVolume).
+export interface StorageVolume {
+  /// `/storage/<uuid>`.
+  path: string;
+  uuid: string;
+  read_only: boolean;
+  /// The filesystem from the TV's /proc/mounts (`vfat` is FAT32), or null when unknown.
+  fs_type: string | null;
+}
+
+export type {
+  AppCrashSummary,
+  ConnectionKind,
+  CrashDigest,
+  DisabledSystemUpdate,
+  DnsProbe,
+  NetworkCheckReport,
+  NetworkCulprit,
+  NetworkVerdict,
+  PingStats,
+  ReclaimPackageOutcome,
+  ReclaimUpdatesResult,
+  TrimCachesResult,
+  TrimMemoryResult,
+  VerdictSeverity,
+  WifiInfo,
+} from "../../shared/diagnostics";
+
+export type BackgroundRestrictionMode = "keep_asleep" | "strict" | "reset";
+
+export type AppOpMode =
+  | "allow"
+  | "ignore"
+  | "deny"
+  | "default"
+  | "foreground"
+  | "unsupported"
+  | "unknown";
+
+export type BackgroundRestrictionLevel =
+  | "default"
+  | "keep_asleep"
+  | "strict"
+  | "custom"
+  | "unsupported"
+  | "unknown";
+
+export interface BackgroundOpStatus {
+  op: string;
+  mode: AppOpMode;
+}
+
+export interface BackgroundRestrictionState {
+  package: string;
+  supported: boolean;
+  level: BackgroundRestrictionLevel;
+  ops: BackgroundOpStatus[];
+  note: string | null;
+}
+
+export interface BackgroundRestrictionResult {
+  ok: boolean;
+  partial?: boolean;
+  message: string;
+  state: BackgroundRestrictionState | null;
+  unsupported_ops: string[];
+}
+
+export interface RecentBackgroundApp {
+  package: string;
+  process_count: number;
+  background_percent: number | null;
+  cached_percent: number | null;
+  summary: string;
 }

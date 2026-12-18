@@ -20,6 +20,10 @@ import type {
   BackupApkResult,
   CloneAppResult,
   ConnectResult,
+  CrashDigest,
+  DeviceMacAddress,
+  DisabledSystemUpdate,
+  WakeResult,
   ForgetResult,
   RepromptResult,
   ApprovalResult,
@@ -38,37 +42,52 @@ import type {
   DisplayScalePreset,
   DisplayScaleResult,
   FileEntry,
+  StorageVolume,
   FileTransferResult,
   FindResult,
   HealthReport,
   InstallApkResult,
   InstallResult,
+  CompanionInstallResult,
+  CompanionLaunchResult,
+  CompanionReadiness,
   LocalNetworkAccess,
   LauncherStatus,
   MediaCapabilities,
+  NetworkCheckReport,
   OptimizeMode,
   OptimizePlan,
   OtherPackage,
   PerformanceProfile,
   PerformanceResult,
+  PerformanceTuningAction,
+  PerformanceTuningResult,
   PrivateDnsResult,
   PrivateDnsState,
   RebootMode,
   RebootResult,
+  ReclaimUpdatesResult,
   RecoveryResult,
   ResourceSample,
   RestartResult,
+  TrimCachesResult,
+  TrimMemoryResult,
   StopAdbOnQuit,
   Safety,
+  ScanNetworks,
   ScanResult,
   ScreenshotResult,
+  ScreenFrame,
   SendTextResult,
+  LaunchableApp,
   SetHomeAnyResult,
   SetLauncherResult,
   SettingNamespace,
   ShellRunResult,
   SnapshotApplyPlan,
+  SnapshotDriftReport,
   SnapshotFile,
+  SnapshotRestoreSelection,
   TweaksState,
   UpdateChannel,
   UpdateInfo,
@@ -131,7 +150,9 @@ export const api = {
   stopAdbOnQuit: () => invoke<StopAdbOnQuit>("get_stop_adb_on_quit"),
   setStopAdbOnQuit: (enabled: boolean, generation: number) =>
     invoke<StopAdbOnQuit>("set_stop_adb_on_quit", { enabled, generation }),
-  scanNetwork: () => invoke<ScanResult>("scan_network"),
+  /// `network`: a subnet from `listScanNetworks`, or null for every network.
+  scanNetwork: (network: string | null = null) => invoke<ScanResult>("scan_network", { network }),
+  listScanNetworks: () => invoke<ScanNetworks>("list_scan_networks"),
   reportAll: () => invoke<DeviceReport[]>("report_all"),
 
   listDevices: () => invoke<Device[]>("list_devices"),
@@ -140,6 +161,20 @@ export const api = {
 
   connectDevice: (address: string) =>
     invoke<ConnectResult>("connect_device", { address }),
+  /// A saved TV's wake-and-retry dial: each attempt goes unreported, and
+  /// `reportConnect` reports the one outcome the user saw.
+  connectDeviceQuietly: (address: string) =>
+    tauriInvoke<ConnectResult>("connect_device", { address }),
+  reportConnect: (address: string, outcome: { value: unknown } | { error: unknown }) =>
+    "error" in outcome
+      ? observeCall(send, "connect_device", { address }, undefined, outcome.error ?? "unknown error")
+      : observeCall(send, "connect_device", { address }, outcome.value),
+  /// Never fails on the device side: an unreadable MAC comes back null.
+  deviceMacAddress: (serial: string, host: string | null) =>
+    invoke<DeviceMacAddress>("device_mac_address", { serial, host }),
+  /// Best-effort Wake-on-LAN. Only Connect on a saved row calls this.
+  wakeDevice: (mac: string, host: string | null) =>
+    invoke<WakeResult>("wake_device", { mac, host }),
   disconnectDevice: (serial: string) =>
     invoke<ConnectResult>("disconnect_device", { serial }),
   pairDevice: (pairAddress: string, pin: string) =>
@@ -197,9 +232,31 @@ export const api = {
     invoke<SetHomeAnyResult>("set_home_any", { serial, package: pkg, activity }),
   disableStockLauncher: (serial: string, target: string) =>
     invoke<SetLauncherResult>("disable_stock_launcher", { serial, target }),
+  fireOsLauncherStatus: (serial: string) =>
+    invoke<import("$lib/types").FireOsLauncherStatus>("fire_os_launcher_status", { serial }),
+  enableFireOsLauncher: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").FireOsLauncherActionResult>("enable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
+  disableFireOsLauncher: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").FireOsLauncherActionResult>("disable_fire_os_launcher", {
+      serial,
+      package: pkg,
+    }),
+  openAppDetails: (serial: string, pkg: string) =>
+    invoke<ActionResult>("open_app_details", { serial, package: pkg }),
+  openFireOsSetting: (serial: string, setting: import("$lib/types").FireOsSetting) =>
+    invoke<ActionResult>("open_fire_os_setting", { serial, setting }),
+  listFireOsUninstallableApps: (serial: string) =>
+    invoke<import("$lib/types").FireOsUninstallableReport>("list_fire_os_uninstallable_apps", {
+      serial,
+    }),
 
   takeScreenshot: (serial: string) =>
     invoke<ScreenshotResult>("take_screenshot", { serial }),
+  captureScreenFrame: (serial: string) =>
+    invoke<ScreenFrame>("capture_screen_frame", { serial }),
   forceStop: (serial: string, pkg: string) =>
     invoke<ActionResult>("force_stop", { serial, package: pkg }),
 
@@ -242,6 +299,10 @@ export const api = {
   /// the catalog's verdict is applied to it.
   listInstalledPackages: (serial: string) =>
     invoke<OtherPackage[]>("list_installed_packages", { serial }),
+  /// First attempt in Health before falling back to an observable retry, so
+  /// a transient glitch that immediately recovers does not emit an error report.
+  listInstalledPackagesQuietly: (serial: string) =>
+    tauriInvoke<OtherPackage[]>("list_installed_packages", { serial }),
   appMemoryMap: (serial: string) =>
     invoke<Record<string, number>>("app_memory_map", { serial }),
   appUsageMap: (serial: string) =>
@@ -253,13 +314,40 @@ export const api = {
   /// no row for. Data and cache come back null.
   appApkSize: (serial: string, pkg: string) =>
     invoke<import("$lib/types").AppStorage>("app_apk_size", { serial, package: pkg }),
+  appBackgroundState: (serial: string, pkg: string) =>
+    invoke<import("$lib/types").BackgroundRestrictionState>("app_background_state", {
+      serial,
+      package: pkg,
+    }),
+  setAppBackgroundRestriction: (
+    serial: string,
+    pkg: string,
+    mode: import("$lib/types").BackgroundRestrictionMode,
+  ) =>
+    invoke<import("$lib/types").BackgroundRestrictionResult>("set_app_background_restriction", {
+      serial,
+      package: pkg,
+      mode,
+    }),
+  bootPackages: (serial: string) => invoke<string[]>("boot_packages", { serial }),
+  recentBackgroundPackages: (serial: string) =>
+    invoke<import("$lib/types").RecentBackgroundApp[]>("recent_background_packages", { serial }),
   safetyInfo: async (pkg: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("safety_info", { package: pkg })),
   /// Classify a *process* name from a memory report. Catalog-free on purpose —
   /// see the Rust doc on `process_safety_info`.
   processSafetyInfo: async (process: string): Promise<Safety> =>
     parseSafety(await invoke<unknown>("process_safety_info", { process })),
-  trimCaches: (serial: string) => invoke<ActionResult>("trim_caches", { serial }),
+  trimCaches: (serial: string) => invoke<TrimCachesResult>("trim_caches", { serial }),
+  trimMemory: (serial: string) => invoke<TrimMemoryResult>("trim_memory", { serial }),
+  networkCheck: (serial: string) => invoke<NetworkCheckReport>("network_check", { serial }),
+  crashDigest: (serial: string) => invoke<CrashDigest>("crash_digest", { serial }),
+  clearAppData: (serial: string, pkg: string) =>
+    invoke<ActionResult>("clear_app_data", { serial, package: pkg }),
+  listDisabledSystemUpdates: (serial: string) =>
+    invoke<DisabledSystemUpdate[]>("list_disabled_system_updates", { serial }),
+  reclaimDisabledSystemUpdates: (serial: string, packages: string[] | null = null) =>
+    invoke<ReclaimUpdatesResult>("reclaim_disabled_system_updates", { serial, packages }),
   remoteOpen: (serial: string) => invoke<{ generation: string }>("remote_open", { serial }),
   remoteClose: (serial: string, generation: string) => invoke<void>("remote_close", { serial, generation }),
   sendText: (serial: string, text: string, forceShell = false, generation?: string) =>
@@ -268,10 +356,19 @@ export const api = {
     invoke<SendTextResult>("send_key", { serial, key, forceShell, generation }),
   openSettings: (serial: string, generation?: string) =>
     invoke<SendTextResult>("open_settings", { serial, generation }),
+  listLaunchableApps: (serial: string) => invoke<LaunchableApp[]>("list_launchable_apps", { serial }),
+  launchApp: (serial: string, pkg: string, generation?: string) =>
+    invoke<SendTextResult>("launch_app", { serial, package: pkg, generation }),
   findRemote: (serial: string) => invoke<ActionResult>("find_remote", { serial }),
 
   installApk: (serial: string, apkPath: string, reinstall = true) =>
     invoke<InstallApkResult>("install_apk", { serial, apkPath, reinstall }),
+  installVerifiedLauncherApk: (serial: string, pkg: string, apkPath: string) =>
+    invoke<InstallApkResult>("install_verified_launcher_apk", {
+      serial,
+      package: pkg,
+      apkPath,
+    }),
   backupApk: (serial: string, pkg: string, destDir: string) =>
     invoke<BackupApkResult>("backup_apk", { serial, package: pkg, destDir }),
   cloneApp: (sourceSerial: string, targetSerial: string, pkg: string) =>
@@ -283,6 +380,9 @@ export const api = {
     invoke<FileTransferResult>("pull_file", { serial, remotePath, localDir, allowSystem }),
   pushFile: (serial: string, localPath: string, remoteDir: string, allowSystem = false) =>
     invoke<FileTransferResult>("push_file", { serial, localPath, remoteDir, allowSystem }),
+  /// USB drives and SD cards mounted as portable storage, at `/storage/<uuid>`.
+  listStorageVolumes: (serial: string) =>
+    invoke<StorageVolume[]>("list_storage_volumes", { serial }),
   deletePath: (serial: string, path: string, allowSystem = false) =>
     invoke<FileTransferResult>("delete_path", { serial, path, allowSystem }),
   findFiles: (serial: string, dirs: string[], pattern: string) =>
@@ -293,14 +393,39 @@ export const api = {
     invoke<import("$lib/types").ApkInspection>("inspect_apk", { serial, path }),
   listApksInFolder: (folder: string) =>
     invoke<DiscoveredApk[]>("list_apks_in_folder", { folder }),
+  companionStatus: (serial: string) =>
+    invoke<CompanionReadiness>("companion_status", { serial }),
+  launchCompanionOnTv: (serial: string) =>
+    invoke<CompanionLaunchResult>("launch_companion_on_tv", { serial }),
+  installCompanionApk: (
+    serial: string,
+    apkPath: string,
+    expectedSha256?: string,
+    launchAfter = true,
+  ) =>
+    invoke<CompanionInstallResult>("install_companion_apk", {
+      serial,
+      apkPath,
+      ...(expectedSha256 ? { expectedSha256 } : {}),
+      launchAfter,
+    }),
 
   listSnapshots: () => invoke<SnapshotFile[]>("list_snapshots"),
   saveSnapshot: (serial: string, deviceName: string, label: string | null = null) =>
     invoke<SnapshotFile>("save_snapshot", { serial, deviceName, label }),
   previewApply: (serial: string, snapshotPath: string) =>
     invoke<SnapshotApplyPlan>("preview_apply", { serial, snapshotPath }),
-  applySnapshot: (serial: string, snapshotPath: string) =>
-    invoke<ApplyResult>("apply_snapshot", { serial, snapshotPath }),
+  checkSnapshotDrift: (serial: string, snapshotPath: string) =>
+    invoke<SnapshotDriftReport>("check_snapshot_drift", { serial, snapshotPath }),
+  applySnapshot: (
+    serial: string,
+    snapshotPath: string,
+    selection?: SnapshotRestoreSelection,
+  ) =>
+    invoke<ApplyResult>(
+      "apply_snapshot",
+      selection ? { serial, snapshotPath, selection } : { serial, snapshotPath },
+    ),
   deleteSnapshot: (snapshotPath: string) =>
     invoke<void>("delete_snapshot", { snapshotPath }),
   snapshotDirPath: () => invoke<string>("snapshot_dir_path"),
@@ -334,6 +459,8 @@ export const api = {
     invoke<PrivateDnsState>("get_private_dns", { serial }),
   setPrivateDns: (serial: string, mode: string, hostname: string | null = null) =>
     invoke<PrivateDnsResult>("set_private_dns", { serial, mode, hostname }),
+  setPerformanceTuning: (serial: string, action: PerformanceTuningAction) =>
+    invoke<PerformanceTuningResult>("set_performance_tuning", { serial, action }),
 
   /// The bug-report bundle. Returns text; nothing is sent anywhere.
   collectDiagnostics: (serial: string | null = null) =>

@@ -2,6 +2,8 @@
   import { onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { preferences } from "../lib/preferences.svelte";
+  import { formatTemperature } from "../lib/healthPresentation";
   import { router } from "../lib/router.svelte";
   import { currentTarget, sameTv, targetState, type TvTarget } from "../lib/tvTarget";
   import { listSavedDevices, savedDeviceIsLiveConnection, savedDeviceKey } from "../lib/savedDevices";
@@ -15,6 +17,7 @@
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import ExportActions from "../components/ExportActions.svelte";
   import HelpSheet from "../components/HelpSheet.svelte";
+  import { formatDeviceOsLabel } from "../../../shared/fire-os";
 
   let { onDisconnect, navigate }: {
     onDisconnect: () => void;
@@ -24,6 +27,7 @@
   let showDeviceMenu = $state(false);
   let busyAction = $state("");
   let rebootConfirm = $state(false);
+  let disconnectConfirm = $state(false);
   let switchingKey = $state("");
   let savedTvs = $state<SavedDevice[]>([]);
   let screenshot = $state<ScreenshotResult | null>(null);
@@ -41,6 +45,13 @@
   onMount(() => {
     savedTvs = listSavedDevices();
     session.checkLiveness();
+  });
+
+  $effect(() => {
+    void session.serial;
+    void session.generation;
+    busyAction = "";
+    screenshot = null;
   });
 
   // Stats belong to one connection, so load them whenever a connection goes
@@ -92,12 +103,17 @@
   );
   const tempText = $derived(
     session.health?.temperature_c != null
-      ? `${Math.round(session.health.temperature_c)}°C`
+      ? formatTemperature(session.health.temperature_c, preferences.temperatureUnit, { whole: true, space: false })
       : "—",
   );
 
-  async function handleDisconnect() {
+  function askDisconnect() {
     showDeviceMenu = false;
+    disconnectConfirm = true;
+  }
+
+  function confirmDisconnect() {
+    disconnectConfirm = false;
     onDisconnect();
   }
 
@@ -110,7 +126,7 @@
     switchingKey = savedDeviceKey(device);
     switchFailure = null;
     try {
-      const result = await session.connectSaved(device);
+      const result = await session.connectSaved(device, undefined, { allowWake: true });
       if (result.ok) {
         savedTvs = listSavedDevices();
         // The global identity-note toast in App.svelte owns showing a
@@ -139,13 +155,13 @@
   // Results from a connection that has since been replaced (a switch, a
   // reconnect) describe another TV or a dead socket; they are dropped.
   async function handleTrimCaches() {
-    if (busyAction) return;
+    if (busyAction || !session.isConnected) return;
     busyAction = "trim_caches";
     const generation = session.generation;
     try {
       const result = await api.trimCaches(session.serial);
       if (generation !== session.generation) return;
-      showToast(result.message || (result.ok ? "Caches trimmed." : "Failed to trim caches."), result.ok ? "success" : "error");
+      showToast(result.message || (result.ok ? "App caches cleared." : "Couldn't clear app caches."), result.ok ? "success" : "error");
       if (result.ok) {
         session.invalidateHealth();
         session.loadHealth(true);
@@ -153,7 +169,26 @@
     } catch (e) {
       if (generation === session.generation) showToast(String(e), "error");
     } finally {
-      busyAction = "";
+      if (generation === session.generation) busyAction = "";
+    }
+  }
+
+  async function handleTrimMemory() {
+    if (busyAction || !session.isConnected) return;
+    busyAction = "trim_memory";
+    const generation = session.generation;
+    try {
+      const result = await api.trimMemory(session.serial);
+      if (generation !== session.generation) return;
+      showToast(result.message || (result.ok ? "Background RAM trimmed." : "Couldn't trim background RAM."), result.ok ? "success" : "error");
+      if (result.ok) {
+        session.invalidateHealth();
+        session.loadHealth(true);
+      }
+    } catch (e) {
+      if (generation === session.generation) showToast(String(e), "error");
+    } finally {
+      if (generation === session.generation) busyAction = "";
     }
   }
 
@@ -190,7 +225,7 @@
         state === "reconnected"
           ? "The TV reconnected, so the reboot wasn't sent. Confirm Reboot again."
           : state === "offline"
-            ? "The TV isn't answering. Nothing was sent."
+            ? "The TV isn't responding. Nothing was sent."
             : "The TV connection changed. Nothing was sent.",
         "error",
       );
@@ -214,8 +249,8 @@
   }
   // Surfaced next to the address so the TV's OS version is visible without
   // opening Diagnostics. Empty when the TV hasn't reported it — never guessed.
-  const androidRelease = $derived(
-    session.connectedDevice?.properties?.android_release?.trim() || "",
+  const osLabel = $derived(
+    formatDeviceOsLabel(session.connectedDevice?.properties),
   );
 </script>
 
@@ -230,7 +265,7 @@
         ></span>
         <div class="device-details">
           <span class="device-name">{session.deviceLabel}</span>
-          <span class="mono device-ip">{session.host}{androidRelease ? ` · Android ${androidRelease}` : ""}</span>
+          <span class="mono device-ip">{session.host}{osLabel ? ` · ${osLabel}` : ""}</span>
         </div>
         <span class="msr">expand_more</span>
       </button>
@@ -258,7 +293,7 @@
           <button class="dropdown-item" onclick={() => { showDeviceMenu = false; navigate("devices"); }}>
             <span class="msr">devices_other</span>Manage devices
           </button>
-          <button class="dropdown-item danger" onclick={handleDisconnect}>
+          <button class="dropdown-item danger" onclick={askDisconnect}>
             <span class="msr">power_settings_new</span>Disconnect
           </button>
         </div>
@@ -266,10 +301,10 @@
     </div>
 
     <div class="header-actions">
-      <FindRemoteButton />
       <button class="iconbtn" onclick={() => navigate("more")} aria-label="More">
         <span class="msr">settings</span>
       </button>
+      <FindRemoteButton />
     </div>
   </div>
 
@@ -302,8 +337,7 @@
         </div>
 
         <div class="health-details">
-          <span class="cta-eyebrow">Optimize</span>
-          <span class="health-title">Recommended app review</span>
+          <span class="health-title">Review apps</span>
           <span class="health-desc">
             {#if session.bloatLoading}
               Checking installed recommended apps…
@@ -328,7 +362,6 @@
       <button class="cta-btn" onclick={() => navigate("optimize")}>
         <span class="msr" aria-hidden="true">auto_fix_high</span>
         <span class="cta-label">Review app choices</span>
-        {#if !session.isPro}<span class="pro-marker">PRO</span>{/if}
         <span class="msr cta-arrow" aria-hidden="true">arrow_forward</span>
       </button>
     </div>
@@ -339,37 +372,32 @@
         <button class="rb-btn" onclick={retryHealth}>Retry</button>
       </div>
     {:else}
-      <!-- Stat Tiles -->
-      <div class="stats-grid">
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr memory-icon">memory</span>
+      <!-- One strip for the three readings; it opens Diagnostics. -->
+      <button class="stats-strip" onclick={() => navigate("diagnostics")}>
+        <span class="stat">
           <span class="mono stat-value">{ramFreeText}</span>
           <span class="stat-desc">RAM free</span>
-        </button>
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr storage-icon">database</span>
+        </span>
+        <span class="stat">
           <span class="mono stat-value">{storageUsedText}</span>
           <span class="stat-desc">Storage used</span>
-        </button>
-        <button class="stat-tile" onclick={() => navigate("diagnostics")}>
-          <span class="msr temp-icon">thermostat</span>
+        </span>
+        <span class="stat">
           <span class="mono stat-value">{tempText}</span>
           <span class="stat-desc">Temp</span>
-        </button>
-      </div>
+        </span>
+      </button>
     {/if}
 
     <span class="section-label">Tune</span>
     <div class="tune-grid">
       <button class="tune-tile" onclick={() => navigate("tweaks")}>
-        <span class="msr tune-icon" aria-hidden="true">tune</span>
-        <span class="tune-title">Tweaks</span>
+        <span class="tune-title"><span class="msr tune-icon" aria-hidden="true">tune</span>Tweaks</span>
         <span class="tune-desc">CEC, frame rate, audio, screensaver, DNS</span>
       </button>
       <button class="tune-tile" onclick={() => navigate("launcher")}>
-        <span class="msr tune-icon" aria-hidden="true">home</span>
         <span class="tune-title">
-          Launcher
+          <span class="msr tune-icon" aria-hidden="true">home</span>Launcher
           {#if !session.isPro}<span class="pro-marker">PRO</span>{/if}
         </span>
         <span class="tune-desc">Set a custom home screen</span>
@@ -380,11 +408,19 @@
     <div class="quick-actions-section">
       <span class="section-label">Quick actions</span>
       <div class="actions-grid">
-        <button class="action-btn" disabled={busyAction !== ""} onclick={handleTrimCaches}>
+        <button class="action-btn" disabled={busyAction !== "" || !session.isConnected} onclick={handleTrimCaches}>
           {#if busyAction === "trim_caches"}
+            <span class="pdot blink"></span><span class="action-text">Clearing…</span>
+          {:else}
+            <span class="msr action-icon">cleaning_services</span><span class="action-text">Clear caches</span>
+          {/if}
+        </button>
+
+        <button class="action-btn" disabled={busyAction !== "" || !session.isConnected} onclick={handleTrimMemory}>
+          {#if busyAction === "trim_memory"}
             <span class="pdot blink"></span><span class="action-text">Trimming…</span>
           {:else}
-            <span class="msr action-icon">cleaning_services</span><span class="action-text">Trim caches</span>
+            <span class="msr action-icon">sync_alt</span><span class="action-text">Trim RAM</span>
           {/if}
         </button>
 
@@ -407,8 +443,8 @@
     </div>
 
     <div class="bottom-help">
-      <HelpSheet title="Turning apps back on">
-        <p>Apps your TV needs can't be disabled. Turn an app back on from Apps, or re-enable every disabled app from More. Both are always free.</p>
+      <HelpSheet title="Re-enabling apps">
+        <p>Apps your TV needs can't be disabled. Re-enable one app from Apps, or every disabled app with Emergency recovery in More. Both are always free.</p>
       </HelpSheet>
     </div>
   {/if}
@@ -427,6 +463,16 @@
     }}
   />
 
+  <ConfirmDialog
+    open={disconnectConfirm}
+    icon="power_settings_new"
+    title="Disconnect from {session.deviceLabel}?"
+    message="The app stops talking to this TV until you connect again. Nothing on the TV changes."
+    confirmLabel="Disconnect"
+    onConfirm={confirmDisconnect}
+    onCancel={() => (disconnectConfirm = false)}
+  />
+
   {#if screenshot}
     <div class="shot-sheet" role="dialog" aria-label="Screenshot">
       <div class="shot-head">
@@ -442,7 +488,7 @@
       <HelpSheet title="About saving and sharing">
         <p>
           Save a copy opens Android's file picker. The copy goes only where you choose, and
-          backing out saves nothing. Share opens Android's share sheet and lets the app you pick
+          canceling saves nothing. Share opens Android's share sheet and lets the app you pick
           read a copy. Android doesn't tell ATV Optimizer whether that app finished.
         </p>
         <p>
@@ -452,7 +498,6 @@
           the app.
         </p>
       </HelpSheet>
-      <p class="shot-note">Close screenshot preview hides this view. The saved image stays in the app.</p>
     </div>
   {/if}
 
@@ -463,6 +508,9 @@
 </div>
 
 <style>
+  .topline {
+    margin-bottom: 16px;
+  }
   .header-actions {
     display: flex;
     gap: 8px;
@@ -669,9 +717,9 @@
   .health-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 18px;
-    border-radius: 22px;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 18px;
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, #141519), #141519);
     border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
     margin-bottom: 8px;
@@ -681,23 +729,23 @@
   .cta-top {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 14px;
     align-items: center;
   }
   .review-count {
-    width: 80px;
-    min-height: 80px;
+    width: 64px;
+    min-height: 64px;
     flex: none;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border-radius: 18px;
+    border-radius: 14px;
     background: color-mix(in srgb, var(--accent) 11%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   }
   .count-value {
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 600;
     color: var(--accent);
     line-height: 1;
@@ -713,17 +761,9 @@
     flex: 1 1 150px;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 3px;
     min-width: 0;
     overflow-wrap: break-word;
-  }
-  .cta-eyebrow {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--accent);
   }
   .health-title {
     font-size: 17px;
@@ -758,7 +798,7 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    min-height: 50px;
+    min-height: 48px;
     padding: 0 16px;
     border: none;
     border-radius: 14px;
@@ -778,10 +818,6 @@
   }
   .cta-label {
     flex: 1;
-  }
-  .cta-btn .pro-marker {
-    background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
-    color: var(--accent-ink);
   }
   .pro-marker {
     padding: 2px 5px;
@@ -804,9 +840,9 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 6px;
-    padding: 14px;
-    border-radius: 16px;
+    gap: 4px;
+    padding: 12px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
     cursor: pointer;
@@ -818,12 +854,13 @@
     background: var(--surface-2);
   }
   .tune-icon {
-    font-size: 22px;
+    font-size: 18px;
     color: var(--accent);
   }
   .tune-title {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     font-size: 14px;
     font-weight: 600;
@@ -834,40 +871,43 @@
     color: var(--muted);
   }
 
-  /* Stats Grid */
-  .stats-grid {
-    display: flex;
-    gap: 10px;
-    margin-top: 8px;
-  }
-  .stat-tile {
-    flex: 1;
-    padding: 14px;
-    border-radius: 16px;
+  /* Device readings: one card, three cells split by hairlines. */
+  .stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin: 4px 0 0;
+    padding: 0;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
     cursor: pointer;
     text-align: left;
+    font-family: var(--sans);
     color: var(--text);
   }
-  .stat-tile:active {
+  .stats-strip:active {
     background: var(--surface-2);
   }
-  .stat-tile .msr {
-    font-size: 20px;
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px;
   }
-  .memory-icon { color: var(--teal); }
-  .storage-icon { color: var(--amber); }
-  .temp-icon { color: var(--teal); }
+  .stat + .stat {
+    border-left: 1px solid var(--line);
+  }
   .stat-value {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
   .stat-desc {
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 1.3;
     color: var(--muted);
   }
 
@@ -881,7 +921,7 @@
   }
   .actions-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 10px;
   }
   .action-btn {
@@ -889,11 +929,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    min-height: 74px;
-    padding: 12px 6px;
+    gap: 5px;
+    min-height: 60px;
+    padding: 9px 6px;
     text-align: center;
-    border-radius: 15px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
     cursor: pointer;
@@ -910,7 +950,7 @@
     cursor: not-allowed;
   }
   .action-icon {
-    font-size: 22px;
+    font-size: 20px;
     color: var(--text-soft);
   }
   .action-text {

@@ -53,6 +53,7 @@
   --dim: #7e8692;
   --teal: #35d6a5;
   --amber: #f5b544;
+  --high-risk: #fb923c;
   --danger: #fb6b5f;
   --advanced: #a78bfa;
   --sans: "Geist", system-ui, -apple-system, sans-serif;
@@ -84,6 +85,8 @@ body {
 
 .screen {
   box-sizing: border-box;
+  /* dvh needs WebView 108; older ones keep 100vh. */
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -227,8 +230,8 @@ h1 {
   font-size: 24px;
 }
 .radar.compact .ring {
-  width: 68px;
-  height: 68px;
+  width: 62px;
+  height: 62px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -267,8 +270,10 @@ h1 {
     transform: scale(0.55);
     opacity: 0.9;
   }
+  /* Widest at 1.2x, so a ring ends inside the radar and never crosses the
+     text above or below it. */
   100% {
-    transform: scale(1.9);
+    transform: scale(1.2);
     opacity: 0;
   }
 }
@@ -684,7 +689,7 @@ input:focus-visible {
   }
   .ring {
     opacity: 0.4;
-    transform: scale(1.4);
+    transform: scale(1.15);
   }
 }
 
@@ -734,4 +739,97 @@ input:focus-visible {
 .menu-overlay > .menu {
   max-width: var(--content-max);
   margin-inline: auto;
+}
+
+/* ============================================================================
+   10-foot Android TV layout & D-pad focus styles (UI_MODE_TYPE_TELEVISION or
+   `?tv=1` / TV mode toggle). Never redefines color tokens so WebView 88
+   color-mix() fallbacks remain exact; leaves portrait phone layout untouched.
+   ============================================================================ */
+html.tv-mode {
+  font-size: 18px;
+  scroll-padding-top: 40px;
+  scroll-padding-bottom: 48px;
+}
+
+html.tv-mode .screen {
+  --content-max: 1480px;
+  padding: 36px 56px 56px 56px;
+}
+
+html.tv-mode.tv-has-rail .screen {
+  padding-left: 308px;
+  padding-right: 56px;
+  padding-bottom: 48px;
+}
+
+html.tv-mode .bottom-tabs {
+  display: none;
+}
+
+html.tv-mode .bottom-stack {
+  left: 308px;
+  right: 56px;
+  bottom: 24px;
+}
+
+html.tv-mode h1 {
+  font-size: 38px;
+}
+
+html.tv-mode .lede {
+  font-size: 17px;
+  max-width: 78ch;
+}
+
+html.tv-mode .section-label {
+  font-size: 13px;
+}
+
+/* High-visibility 10-foot D-pad focus ring across all screens and modals. */
+html.tv-mode button:focus,
+html.tv-mode button:focus-visible,
+html.tv-mode a:focus,
+html.tv-mode a:focus-visible,
+html.tv-mode input:focus,
+html.tv-mode input:focus-visible,
+html.tv-mode select:focus,
+html.tv-mode select:focus-visible,
+html.tv-mode textarea:focus,
+html.tv-mode textarea:focus-visible,
+html.tv-mode summary:focus,
+html.tv-mode summary:focus-visible,
+html.tv-mode [tabindex="0"]:focus,
+html.tv-mode [tabindex="0"]:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Generous 10-foot landscape grids on Dashboard, Optimize, Apps, Diagnostics,
+   and Snapshots without mutating portrait phone styles. */
+html.tv-mode .actions-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+html.tv-mode .tune-grid {
+  gap: 14px;
+}
+
+html.tv-mode .action-btn,
+html.tv-mode .tune-tile,
+html.tv-mode .stats-strip,
+html.tv-mode .cta-btn {
+  min-height: 64px;
+}
+
+html.tv-mode .health-card {
+  padding: 22px 24px;
+  gap: 18px;
+}
+
+html.tv-mode .sheet-overlay > .sheet,
+html.tv-mode .menu-overlay > .menu {
+  max-width: 920px;
 }

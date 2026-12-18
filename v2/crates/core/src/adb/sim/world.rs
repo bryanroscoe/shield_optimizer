@@ -468,10 +468,12 @@ impl World {
                 Reply::Out(Out::ok(format!("{local}: 1 file pushed, 0 skipped.\n")))
             }
             ["pull", remote, local] => {
-                let body = self
-                    .devices
-                    .get(&serial)
-                    .and_then(|d| d.files.get(*remote).cloned());
+                let body: Option<Vec<u8>> = self.devices.get(&serial).and_then(|d| {
+                    d.binary_files
+                        .get(*remote)
+                        .cloned()
+                        .or_else(|| d.files.get(*remote).map(|s| s.as_bytes().to_vec()))
+                });
                 match body {
                     Some(body) => {
                         let path = std::path::Path::new(local);
@@ -530,6 +532,39 @@ impl World {
             return Reply::Delayed(out, ctx.delay_ms);
         }
         Reply::Out(out)
+    }
+
+    /// Look up raw bytes for a simulated file on a ready device transport,
+    /// enforcing `max_bytes` before cloning.
+    pub fn pull_bytes_limited(
+        &self,
+        transport_key: &str,
+        remote: &str,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, String> {
+        let Some(t) = self.transport(transport_key) else {
+            return Err(format!("device '{transport_key}' not found"));
+        };
+        if t.state != TransportState::Device {
+            return Err(format!("device '{transport_key}' is not ready"));
+        }
+        let serial = t.serial.as_str();
+        let bytes = self
+            .devices
+            .get(serial)
+            .and_then(|d| {
+                d.binary_files
+                    .get(remote)
+                    .map(Vec::as_slice)
+                    .or_else(|| d.files.get(remote).map(String::as_bytes))
+            })
+            .ok_or_else(|| {
+                format!("failed to stat remote object '{remote}': No such file or directory")
+            })?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(format!("remote file exceeds {max_bytes} byte limit"));
+        }
+        Ok(bytes.to_vec())
     }
 
     /// Run a setup command on a device directly: no faults, not logged.

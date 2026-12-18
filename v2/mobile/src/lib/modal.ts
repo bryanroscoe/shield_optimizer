@@ -11,6 +11,14 @@ let revision = 0;
 let stackListener: (() => void) | null = null;
 export function onModalStackChange(listener: (() => void) | null) { stackListener = listener; }
 export function hasOpenModal(): boolean { return stack.length > 0; }
+export function topModalNode(): HTMLElement | null {
+  const top = stack.at(-1);
+  return top?.node.isConnected ? top.node : null;
+}
+export function syncTopModalScrollStops(): void {
+  const top = stack.at(-1);
+  if (top?.node.isConnected) syncScrollStops(top.node);
+}
 /// Back on the top modal, exactly as Escape: its own onClose decides whether
 /// it may close right now.
 export function closeTopModal(): boolean {
@@ -127,6 +135,7 @@ export function modal(node: HTMLElement, options: Options) {
   stack.push(entry);
   revision++;
   stackListener?.();
+  window.dispatchEvent(new Event("atv-modal-change"));
   const initialFocus = requestAnimationFrame(() => {
     if (stack.at(-1) === entry && node.isConnected) focusInside(entry);
   });
@@ -174,6 +183,7 @@ export function modal(node: HTMLElement, options: Options) {
       queueMicrotask(() => {
         if (closedAt !== revision) return;
         stackListener?.();
+        window.dispatchEvent(new Event("atv-modal-change"));
         const top = stack.at(-1);
         const fallbackFocus = documentReturnFocus;
         if (!top) {

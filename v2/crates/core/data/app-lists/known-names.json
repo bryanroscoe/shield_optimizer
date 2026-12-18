@@ -7,10 +7,6 @@
     "name": "Projectivy Launcher",
     "description": "A customizable third-party Home screen for Android TV."
   },
-  "org.pbskids.video": {
-    "name": "PBS Kids Video",
-    "description": "Free videos from PBS Kids shows."
-  },
   "com.teamsmart.videomanager.tv": {
     "name": "SmartTube",
     "description": "An open-source YouTube client for Android TV."
@@ -22,10 +18,6 @@
   "org.smarttube.beta": {
     "name": "SmartTube (Beta)",
     "description": "The beta channel of SmartTube, an open-source YouTube client for Android TV."
-  },
-  "org.fdroid.fdroid": {
-    "name": "F-Droid",
-    "description": "A catalog of free and open-source Android apps."
   },
   "air.com.shirogames.evoland12": {
     "name": "Evoland 2",
@@ -298,13 +290,13 @@
     "name": "Overscan Compensation",
     "description": "Adjusts the picture to fit TVs that crop the edges."
   },
-  "com.nvidia.shield.remotelocator": {
+  "com.nvidia.remotelocator": {
     "name": "Remote Locator",
-    "description": "Makes a SHIELD remote beep so you can find it."
+    "description": "Makes a Shield remote beep so you can find it."
   },
   "com.nvidia.shield.smbserver": {
     "name": "SMB Server",
-    "description": "Shares SHIELD storage on your network as a Windows (SMB) share."
+    "description": "Shares Shield storage on your network as a Windows (SMB) share."
   },
   "com.klevico.monet": {
     "name": "Monet Launcher - Android TV",

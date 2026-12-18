@@ -6,7 +6,7 @@ use tauri::{
 
 use crate::error::Result;
 use crate::models::*;
-use crate::NETWORK_CHANGED_EVENT;
+use crate::{NETWORK_CHANGED_EVENT, PHONE_NETWORK_EVENT};
 
 /// Must match the Kotlin plugin's package (the Android library namespace).
 const PLUGIN_IDENTIFIER: &str = "app.tauri.atvadb";
@@ -19,6 +19,24 @@ pub fn init<R: Runtime, C: serde::de::DeserializeOwned>(
     // Without the watch the app still works; it notices a dropped TV on its heartbeat.
     if let Err(error) = watch_network(app, &handle) {
         eprintln!("atv-adb: network watch unavailable: {error}");
+    }
+    // Without it the app never warns about mobile data; nothing else depends on it.
+    if let Err(error) = watch_phone_network(app, &handle) {
+        eprintln!("atv-adb: phone network watch unavailable: {error}");
+    }
+    let emitter = app.clone();
+    let channel: Channel = Channel::new(move |body| {
+        if let InvokeResponseBody::Json(json) = body {
+            if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&json) {
+                let _ = emitter.emit("remote-volume-key", payload);
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) =
+        handle.run_mobile_plugin::<()>("watchVolumeKeys", WatchNetworkPayload { channel })
+    {
+        eprintln!("atv-adb: volume keys unavailable: {error}");
     }
     Ok(Adb(handle))
 }
@@ -39,6 +57,20 @@ fn watch_network<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>) -> Re
     Ok(())
 }
 
+/// Starts the Kotlin all-networks watcher and re-emits each new state as
+/// [`PHONE_NETWORK_EVENT`].
+fn watch_phone_network<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>) -> Result<()> {
+    let app = app.clone();
+    let channel: Channel = Channel::new(move |body| {
+        if let InvokeResponseBody::Json(json) = body {
+            let _ = app.emit(PHONE_NETWORK_EVENT, PhoneNetwork::from_channel_json(&json));
+        }
+        Ok(())
+    });
+    handle.run_mobile_plugin::<()>("watchPhoneNetwork", WatchNetworkPayload { channel })?;
+    Ok(())
+}
+
 /// Rust-side handle to the Kotlin plugin. Its job is **mDNS discovery**
 /// (Android's `NsdManager`) plus the network watch started in [`init`];
 /// connect/shell/screencap/reboot are driven directly from Rust by the app's
@@ -47,11 +79,61 @@ fn watch_network<R: Runtime>(app: &AppHandle<R>, handle: &PluginHandle<R>) -> Re
 pub struct Adb<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> Adb<R> {
+    pub fn remote_volume_keys(&self, enabled: bool, owner: String) -> Result<()> {
+        #[derive(serde::Serialize)]
+        struct Payload {
+            enabled: bool,
+            owner: String,
+        }
+        self.0
+            .run_mobile_plugin::<()>("remoteVolumeKeys", Payload { enabled, owner })?;
+        Ok(())
+    }
+
+    /// Whether this phone is a Google Play pre-launch / Firebase Test Lab device
+    /// (`Settings.System` `firebase.test.lab` is `true`). Unreadable reads as no.
+    pub fn is_test_lab(&self) -> bool {
+        self.0
+            .run_mobile_plugin::<TestLabResponse>("isTestLab", serde_json::json!({}))
+            .map(|r| r.test_lab)
+            .unwrap_or(false)
+    }
+
+    /// Runtime `UI_MODE_TYPE_TELEVISION` and local Fire OS evidence for 10-foot
+    /// TV mode and local self-ADB policy checks. Unreadable reads as unknown.
+    pub fn runtime_form_factor(&self) -> RuntimeFormFactor {
+        self.0
+            .run_mobile_plugin::<RuntimeFormFactor>("runtimeFormFactor", serde_json::json!({}))
+            .unwrap_or_default()
+    }
+
+    /// What the phone's networks say right now. Blocks on the JNI hop.
+    pub fn phone_network(&self) -> Result<PhoneNetwork> {
+        let network: PhoneNetwork = self
+            .0
+            .run_mobile_plugin("phoneNetwork", serde_json::json!({}))?;
+        Ok(network.normalized())
+    }
+
     pub fn discover(&self, timeout_ms: u64) -> Result<Vec<DiscoveredAdbDevice>> {
         let res: DiscoverResponse = self
             .0
             .run_mobile_plugin("discover", DiscoverPayload { timeout_ms })?;
         Ok(res.devices)
+    }
+
+    pub fn discover_remote(&self, timeout_ms: u64) -> Result<Vec<DiscoveredRemoteTv>> {
+        let res: DiscoverRemoteResponse = self
+            .0
+            .run_mobile_plugin("discoverRemote", DiscoverPayload { timeout_ms })?;
+        Ok(res.devices)
+    }
+
+    pub fn take_launch_target(&self) -> Result<Option<LaunchTarget>> {
+        let res: LaunchTargetResponse = self
+            .0
+            .run_mobile_plugin("takeLaunchTarget", serde_json::json!({}))?;
+        Ok(res.target)
     }
 
     /// Opens Android's create-document picker and streams `path` into the chosen document.

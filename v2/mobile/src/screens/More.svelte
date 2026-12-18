@@ -138,26 +138,35 @@
   import { router } from "../lib/router.svelte";
   import { currentTarget, sameTv, targetState, type TvTarget } from "../lib/tvTarget";
   import {
+    appReviewRecords,
     clearUnknownDiagnostics,
-    exportUnknownDiagnosticsSnapshot,
     getUnknownDiagnosticsSnapshot,
+    removeSentUnknownDiagnostics,
+    sentAppReviewRecords,
     unknownDiagnosticsError,
   } from "../lib/unknownDiagnostics";
+  import { unreviewedAppInfo, type UnreviewedAppInfo } from "../lib/unreviewedApps";
   import { api } from "../lib/api";
   import { billing, FREE_RECOVERY_PROMISE, RESTORE_HINT } from "../lib/billing.svelte";
+  import { preferences } from "../lib/preferences.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
   import type { Screen } from "../lib/router.svelte";
   import type { LicenseInfo, RebootMode, RecoveryResult } from "../lib/types";
   import type {
+    AppReviewPreview,
+    AppReviewResult,
     UnknownDiagnosticReason,
     UnknownDiagnosticReport,
   } from "../lib/unknownDiagnostics";
   import BottomTabs from "../components/BottomTabs.svelte";
   import BugReportSheet from "../components/BugReportSheet.svelte";
+  import LogView from "../components/LogView.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
+  import SaleNote from "../components/SaleNote.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import SupportReports from "../components/SupportReports.svelte";
-  import SupportTiers from "../components/SupportTiers.svelte";
+  import TipJar from "../components/TipJar.svelte";
   import Toast from "../components/Toast.svelte";
 
   let { onDisconnect, navigate }: {
@@ -228,13 +237,13 @@
     try {
       const ent = await session.activatePro(key);
       if (ent === "pro") {
-        showToast("Pro unlocked — thank you!", "success");
+        showToast("Pro unlocked. Thank you.", "success");
         licenseKey = "";
         // The key is now a Pro source; without a fresh status the source line
         // and license details stay hidden until the next resume.
         await Promise.all([loadLicense(), billing.load()]);
       } else {
-        licenseError = "That key wasn't accepted. Check and try again.";
+        licenseError = "That license key wasn't accepted. Check it and try again.";
         showToast(licenseError, "error");
       }
     } catch (e) {
@@ -265,15 +274,16 @@
       tools: [
         { screen: "devices", icon: "devices_other", title: "Devices", desc: "Switch, rename, or add a TV", pro: false },
         { screen: "files", icon: "sync_alt", title: "Files", desc: "Browse the TV and copy files both ways", pro: false },
-        { screen: "sideload", icon: "android", title: "Install APK", desc: "Install an app file from this phone", pro: false },
+        { screen: "sideload", icon: "android", title: "Install APK", desc: "Install an APK from this phone", pro: false },
         { screen: "backups", icon: "cloud_sync", title: "Backups", desc: "Back up and restore an app's APK", pro: false },
-        { screen: "logs", icon: "receipt_long", title: "Device logs", desc: "Read a recent logcat snapshot", pro: false },
+        { screen: "logs", icon: "receipt_long", title: "Device logs", desc: "Read recent system logs", pro: false },
+        { screen: "shell", icon: "terminal", title: "Shell", desc: "Run adb shell commands on the TV", pro: true },
       ],
     },
     {
       label: "Tuning",
       tools: [
-        { screen: "optimize", icon: "auto_fix_high", title: "Optimize", desc: "Review and turn off apps you don't use", pro: true },
+        { screen: "optimize", icon: "auto_fix_high", title: "Optimize", desc: "Review and disable apps you don't use", pro: true },
         { screen: "launcher", icon: "home", title: "Launcher", desc: "Set a custom home screen", pro: true },
         { screen: "snapshots", icon: "photo_camera_back", title: "Snapshots", desc: "Record a setup and re-apply it later", pro: true },
       ],
@@ -281,7 +291,7 @@
     {
       label: "Help",
       tools: [
-        { screen: "catalog", icon: "search", title: "Device & package catalog", desc: "Browse source profiles and package observations", pro: false },
+        { screen: "catalog", icon: "search", title: "Device & app catalog", desc: "Browse device profiles and app notes", pro: false },
         { screen: "riskguide", icon: "help", title: "Safety tiers & actions", desc: "What each tier and action means", pro: false },
       ],
     },
@@ -320,7 +330,7 @@
         state === "reconnected"
           ? "The TV reconnected, so nothing was re-enabled. Confirm Emergency recovery again."
           : state === "offline"
-            ? "The TV isn't answering. Nothing was re-enabled."
+            ? "The TV isn't responding. Nothing was re-enabled."
             : "The TV connection changed. Nothing was re-enabled.",
         "error",
       );
@@ -397,16 +407,25 @@
     try {
       await api.openUrl(href);
     } catch {
-      showToast("Couldn't open the link. Please try again.", "error");
+      showToast("Couldn't open the link. Try again.", "error");
     }
   }
 
   let diagnosticsCount = $state(0);
   let diagnosticsStorageError = $state("");
   let diagnosticsPreview = $state<UnknownDiagnosticReport | null>(null);
-  let diagnosticsJson = $state("");
   let diagnosticsCopyFailed = $state(false);
   let diagnosticsClearConfirm = $state(false);
+  let appInfo = $state<Record<string, UnreviewedAppInfo>>({});
+  let appReview = $state<AppReviewPreview | null>(null);
+  let appReviewError = $state("");
+  let appReviewSending = $state(false);
+  let appReviewSent = $state<AppReviewResult | null>(null);
+  let appReviewRequest = 0;
+
+  const reviewRows = $derived(
+    (diagnosticsPreview?.records ?? []).filter((record) => record.kind === "installed_package"),
+  );
 
   function refreshDiagnosticsSummary() {
     const snapshot = getUnknownDiagnosticsSnapshot();
@@ -415,11 +434,55 @@
   }
 
   function takeDiagnosticsSnapshot() {
-    diagnosticsPreview = getUnknownDiagnosticsSnapshot();
-    diagnosticsJson = exportUnknownDiagnosticsSnapshot(diagnosticsPreview);
-    diagnosticsCount = diagnosticsPreview.records.length;
+    const request = ++appReviewRequest;
+    const snapshot = getUnknownDiagnosticsSnapshot();
+    diagnosticsPreview = snapshot;
+    diagnosticsCount = snapshot.records.length;
     diagnosticsStorageError = unknownDiagnosticsError();
     diagnosticsCopyFailed = false;
+    appReview = null;
+    appReviewError = "";
+    appReviewSent = null;
+    const records = appReviewRecords(snapshot);
+    if (records.length === 0) return;
+    api.prepareAppReview(records, snapshot.truncated).then(
+      (preview) => {
+        if (request === appReviewRequest) appReview = preview;
+      },
+      (error) => {
+        if (request === appReviewRequest) appReviewError = String(error);
+      },
+    );
+    unreviewedAppInfo(records.map((record) => record.token)).then(
+      (info) => {
+        if (request === appReviewRequest) appInfo = info;
+      },
+      () => {},
+    );
+  }
+
+  async function sendAppReview() {
+    if (!appReview?.sendable || appReviewSending) return;
+    const request = appReviewRequest;
+    const sentText = appReview.text;
+    appReviewSending = true;
+    appReviewError = "";
+    try {
+      const result = await api.sendAppReview(appReview.id);
+      // What was uploaded is off the phone now: drop exactly those records,
+      // so the count is true and the next Send doesn't repeat them.
+      const sent = sentAppReviewRecords(sentText);
+      const removed = sent ? removeSentUnknownDiagnostics(sent) : { ok: false };
+      refreshDiagnosticsSummary();
+      if (request !== appReviewRequest) return;
+      appReviewSent = result;
+      if (!removed.ok) diagnosticsStorageError = unknownDiagnosticsError() || "Sent, but couldn't remove the sent records from this phone.";
+      showToast("Sent to the developer.", "success");
+    } catch (error) {
+      if (request === appReviewRequest) appReviewError = String(error);
+    } finally {
+      appReviewSending = false;
+    }
   }
 
   function reasonLabel(reason: UnknownDiagnosticReason): string {
@@ -435,20 +498,36 @@
     }
   }
 
-  function recordedAt(iso: string): string {
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+  function familyLabel(family: string | null): string {
+    switch (family) {
+      case "shield":
+        return "Shield";
+      case "google_tv":
+        return "Google TV";
+      case "android_tv":
+        return "Android TV";
+      default:
+        return "Unknown TV";
+    }
+  }
+
+  function cleanYourTvLabel(info: UnreviewedAppInfo | undefined): string | null {
+    const mentions = info?.cleanYourTv;
+    if (!mentions) return null;
+    if (mentions.lists === 0) return "Not on CleanYourTV lists";
+    const lists = (n: number) => `${n} CleanYourTV ${n === 1 ? "list" : "lists"}`;
+    return mentions.disables > 0 ? `Disabled on ${lists(mentions.disables)}` : `Noted on ${lists(mentions.lists)}`;
   }
 
   async function copyDiagnostics() {
-    if (!diagnosticsPreview) return;
+    if (!appReview) return;
     try {
-      await navigator.clipboard.writeText(diagnosticsJson);
+      await navigator.clipboard.writeText(appReview.text);
       diagnosticsCopyFailed = false;
-      showToast("Diagnostic JSON copied.", "success");
+      showToast("Report copied.", "success");
     } catch {
       diagnosticsCopyFailed = true;
-      showToast("Couldn't copy. Select the JSON below instead.", "error");
+      showToast("Couldn't copy. Select the text below instead.", "error");
     }
   }
 
@@ -460,12 +539,15 @@
       showToast(diagnosticsStorageError, "error");
       return;
     }
+    ++appReviewRequest;
     diagnosticsCount = 0;
     diagnosticsPreview = null;
-    diagnosticsJson = "";
     diagnosticsStorageError = "";
     diagnosticsCopyFailed = false;
-    showToast("Local diagnostics cleared.", "success");
+    appReview = null;
+    appReviewError = "";
+    appReviewSent = null;
+    showToast("Records cleared.", "success");
   }
 </script>
 
@@ -473,10 +555,8 @@
 
 <div class="screen">
   <div class="topline">
-    <div class="header-left">
-      <FindRemoteButton />
-    </div>
     <h3 class="header-title">More</h3>
+    <FindRemoteButton />
   </div>
 
   <div class="more-content">
@@ -493,10 +573,11 @@
       {/if}
 
       {#if !session.isPro && billing.available}
-        <p class="license-desc">Pro unlocks the debloat plan, snapshots, custom launchers and tweaks. One-time purchase through Google Play.</p>
+        <p class="license-desc">Pro unlocks Optimize, Snapshots, custom launchers, and Tweaks. One-time purchase through Google Play.</p>
         {#if billing.pending}
           <p class="license-desc" role="status">Purchase pending. Pro unlocks as soon as Google Play confirms the payment.</p>
         {/if}
+        <SaleNote offer={billing.status?.offer} />
         <div class="billing-actions">
           <button
             class="primary small-btn"
@@ -516,7 +597,6 @@
           </button>
         </div>
         <p class="license-desc restore-hint">{RESTORE_HINT}</p>
-        <SupportTiers />
       {:else if !session.isPro && !billing.licenseKeyEntry}
         <p class="license-desc">{billing.unavailableReason}</p>
       {/if}
@@ -563,7 +643,8 @@
           <p class="license-error">{licenseError}</p>
         {/if}
       {:else if session.isPro}
-        <p class="license-desc success-color">Thank you for supporting ATV Optimizer Pro!</p>
+        <p class="license-desc success-color">Thank you for supporting ATV Optimizer.</p>
+        <TipJar />
         {#if license && billing.status?.sources?.includes("license") !== false}
           <dl class="license-details">
             <dt>Licensed to</dt>
@@ -580,7 +661,7 @@
         <span class="card-label">{group.label}</span>
         {#each group.tools as t (t.screen)}
           <button class="setting-row" onclick={() => navigate(t.screen)}>
-            <span class="msr tool-icon">{t.icon}</span>
+            <span class="msr tool-icon" aria-hidden="true">{t.icon}</span>
             <div class="setting-info">
               <span class="setting-title">{t.title}</span>
             </div>
@@ -593,7 +674,7 @@
         {/each}
         {#if group.label === "Help"}
           <button class="setting-row" onclick={() => (bugReportOpen = true)} aria-haspopup="dialog">
-            <span class="msr tool-icon">bug_report</span>
+            <span class="msr tool-icon" aria-hidden="true">bug_report</span>
             <div class="setting-info">
               <span class="setting-title">Report a bug</span>
             </div>
@@ -602,6 +683,119 @@
         {/if}
       </div>
     {/each}
+
+    <div class="more-card" data-testid="settings-card">
+      <span class="card-label">Settings</span>
+      <div class="pref-row">
+        <span class="msr tool-icon" aria-hidden="true">settings_remote</span>
+        <span class="setting-title pref-title" id="remote-transport-label">Remote transport</span>
+        <div class="segmented" role="group" aria-labelledby="remote-transport-label">
+          {#each [
+            { id: "auto", label: "Auto" },
+            { id: "adb", label: "ADB" },
+            { id: "remote2", label: "Remote v2" },
+          ] as const as opt (opt.id)}
+            <button
+              class="seg"
+              class:active={preferences.remoteTransportPref === opt.id}
+              aria-pressed={preferences.remoteTransportPref === opt.id}
+              onclick={() => preferences.setRemoteTransportPref(opt.id)}>{opt.label}</button
+            >
+          {/each}
+        </div>
+      </div>
+      <div class="pref-row">
+        <span class="msr tool-icon" aria-hidden="true">thermostat</span>
+        <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
+        <div class="segmented" role="group" aria-labelledby="temperature-unit-label">
+          {#each ["C", "F"] as const as unit (unit)}
+            <button
+              class="seg"
+              class:active={preferences.temperatureUnit === unit}
+              aria-pressed={preferences.temperatureUnit === unit}
+              onclick={() => preferences.setTemperatureUnit(unit)}>°{unit}</button
+            >
+          {/each}
+        </div>
+      </div>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={preferences.remoteScreenView}
+        onclick={() => preferences.setRemoteScreenView(!preferences.remoteScreenView)}
+      >
+        <span class="msr tool-icon" aria-hidden="true">cast</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">Screen view on Remote</span>
+          <span class="pref-switch-detail">Experimental</span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About screen view">
+        <p class="card-desc">
+          Shows a picture of the TV screen at the top of Remote, refreshed about once a second, so
+          you can see what your presses do. It is a series of pictures, not video, and has no sound.
+          The pictures aren't saved.
+        </p>
+        <p class="card-desc">Streaming apps that protect their video show it as black.</p>
+        <p class="card-desc">
+          While it runs, the TV keeps taking pictures of its screen, which can slow an older TV. It
+          stops when you leave Remote, pause it or switch away from this app.
+        </p>
+        <p class="card-desc">This is experimental: it may be slow, or not work, on some TVs.</p>
+      </HelpSheet>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={preferences.performanceTuning}
+        onclick={() => preferences.setPerformanceTuning(!preferences.performanceTuning)}
+      >
+        <span class="msr tool-icon" aria-hidden="true">memory</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">Performance &amp; memory tuning</span>
+          <span class="pref-switch-detail">Experimental</span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About performance & memory tuning">
+        <p class="card-desc">
+          Turns on Beta performance and memory tuning controls in Tweaks, including
+          <code>device_config</code> background process caps and app compaction plus
+          Activity Manager service-restart / CPU limits and wake-up limits.
+        </p>
+        <p class="card-desc">
+          Every change verifies live readback from the TV and has a Reset button.
+        </p>
+        <p class="card-desc">
+          <code>device_config</code> requires Android 10 or newer. On some Google TV builds,
+          Google Play Services Phenotype sync may periodically reset
+          <code>device_config</code> overrides back to defaults.
+        </p>
+        <p class="card-desc">This is experimental (Beta): defaults stay unchanged until you turn a control on.</p>
+      </HelpSheet>
+      <button
+        class="pref-switch"
+        role="switch"
+        aria-checked={tvMode.active}
+        onclick={() => tvMode.setOverride(tvMode.active ? "off" : "on")}
+      >
+        <span class="msr tool-icon" aria-hidden="true">tv</span>
+        <span class="pref-switch-copy">
+          <span class="setting-title">TV mode (10-foot layout)</span>
+          <span class="pref-switch-detail">
+            {tvMode.detectedTelevision ? "Auto-detected on Android TV" : "Landscape D-pad layout"}
+          </span>
+        </span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      </button>
+      <HelpSheet title="About TV mode">
+        <p class="card-desc">
+          Turns on the 10-foot landscape navigation rail, larger text, and D-pad arrow-key focus
+          navigation. On Android TV devices it activates automatically from
+          <code>UI_MODE_TYPE_TELEVISION</code>.
+        </p>
+      </HelpSheet>
+    </div>
 
     <!-- Recovery -->
     <div class="more-card">
@@ -650,79 +844,120 @@
       </div>
     </div>
 
-    <div class="more-card">
-      <span class="card-label">Unknown app diagnostics</span>
-      <p class="card-desc">Kept on this phone. Nothing is sent automatically.</p>
-      <HelpSheet title="About these records">
-        <p class="card-desc">
-          A small local record of apps we haven't reviewed and processes we couldn't match to an
-          app. Repeated refreshes are grouped as observations. Only the most recent records are kept.
-        </p>
-      </HelpSheet>
+    <div class="more-card" data-testid="unreviewed-apps">
+      <div class="card-head-row">
+        <span class="card-label">Unreviewed system apps</span>
+        <HelpSheet title="About unreviewed system apps">
+          <p class="card-desc">
+            When you open Apps, this phone notes apps that came preinstalled on the TV and aren't in
+            the app catalog yet. Apps you installed yourself aren't recorded.
+          </p>
+          <p class="card-desc">
+            Send to developer uploads the list so these apps can be reviewed for the catalog: package
+            names, the TV type and Android version, app versions and your Support ID. Never TV names,
+            addresses, serial numbers or apps you installed. Nothing is sent automatically.
+          </p>
+          <p class="card-desc">Until an app is reviewed, its removal safety stays Unknown.</p>
+        </HelpSheet>
+      </div>
       {#if diagnosticsCount === 0}
         <p class="diagnostics-empty">Nothing recorded yet.</p>
       {:else}
         <p class="diagnostics-count">
-          <strong>{diagnosticsCount}</strong> distinct {diagnosticsCount === 1 ? "record" : "records"}.
+          <strong>{diagnosticsCount}</strong> recorded. Kept on this phone until you send them.
         </p>
       {/if}
       {#if diagnosticsStorageError}
         <p class="log-error mono">{diagnosticsStorageError}</p>
       {/if}
       <div class="log-toolbar">
-        <button class="ghost-btn compact" disabled={diagnosticsCount === 0} onclick={takeDiagnosticsSnapshot}>
-          <span class="msr">description</span>Review records
+        <button class="ghost-btn compact" disabled={diagnosticsCount === 0 || appReviewSending} onclick={takeDiagnosticsSnapshot}>
+          <span class="msr">{diagnosticsPreview ? "refresh" : "fact_check"}</span>{diagnosticsPreview ? "Refresh" : "Review and send"}
         </button>
-        <button class="ghost-btn compact" disabled={diagnosticsCount === 0 && !diagnosticsStorageError} onclick={() => (diagnosticsClearConfirm = true)}>
-          <span class="msr">delete</span>Clear records
+        <button class="ghost-btn compact" disabled={(diagnosticsCount === 0 && !diagnosticsStorageError) || appReviewSending} onclick={() => (diagnosticsClearConfirm = true)}>
+          <span class="msr">delete</span>Clear
         </button>
       </div>
       {#if diagnosticsPreview}
         <div class="diagnostics-review">
-          <ul class="card-desc review-list" aria-label="What the records contain">
-            <li>Includes app or process identifiers, observation times and version information</li>
-            <li>Excludes network addresses, device serials, license keys and full debug logs</li>
+          <ul class="review-rows" aria-label="Recorded apps">
+            {#each reviewRows as record, i (i)}
+              {@const info = appInfo[record.token]}
+              {@const cyt = cleanYourTvLabel(info)}
+              <li class="diagnostic-record">
+                <div class="diagnostic-record-title">
+                  <strong>{info?.name ?? record.token}</strong>
+                  <span class="verdict-unknown">Unknown</span>
+                </div>
+                {#if info?.name}<span class="mono diagnostic-token">{record.token}</span>{/if}
+                {#if info?.description}<span class="diagnostic-reason">{info.description}</span>{/if}
+                {#if record.reason !== "uncatalogued_package"}
+                  <span class="diagnostic-reason">{reasonLabel(record.reason)}</span>
+                {/if}
+                <div class="diagnostic-meta">
+                  <span>{familyLabel(record.device_family)}{record.device_os ? ` · Android ${record.device_os}` : ""} · seen {record.count}×</span>
+                  {#if cyt}
+                    {#if info?.cleanYourTv?.lists}
+                      <button
+                        class="link-btn"
+                        aria-label={`${cyt}: open CleanYourTV notes for ${record.token}`}
+                        onclick={() => router.navigate("catalog", record.token)}
+                      >{cyt}</button>
+                    {:else}
+                      <span>{cyt}</span>
+                    {/if}
+                  {/if}
+                </div>
+              </li>
+            {/each}
           </ul>
-          <HelpSheet title="Before you share">
-            <p>Review the contents below before sharing them. Copy diagnostic JSON puts the text on your clipboard; it does not save a file.</p>
-          </HelpSheet>
-          <div class="log-toolbar">
-            <button class="ghost-btn compact" onclick={takeDiagnosticsSnapshot}>
-              <span class="msr">refresh</span>Refresh preview
-            </button>
-            <button class="ghost-btn compact" onclick={copyDiagnostics}>
-              <span class="msr">content_copy</span>Copy diagnostic JSON
-            </button>
-          </div>
-          {#each diagnosticsPreview.records as record (`${record.kind}:${record.token}:${record.first_seen}`)}
-            <div class="diagnostic-record">
-              <div class="diagnostic-record-title">
-                <strong>{record.kind === "installed_package" ? "App not reviewed" : "Unmatched process"}</strong>
-                <span class="mono">×{record.count}</span>
-              </div>
-              <span class="mono diagnostic-token">{record.token}</span>
-              <span class="diagnostic-reason">{reasonLabel(record.reason)}</span>
-              <dl class="diagnostic-meta">
-                <dt>First recorded</dt><dd>{recordedAt(record.first_seen)}</dd>
-                <dt>Last recorded</dt><dd>{recordedAt(record.last_seen)}</dd>
-                <dt>App version</dt><dd class="mono">{record.app_version}</dd>
-                <dt>Registry version</dt><dd class="mono">{record.registry_version ?? "Not available"}</dd>
-                {#if record.device_family}
-                  <dt>Device family</dt><dd>{record.device_family.replace("_", " ")}</dd>
-                {/if}
-                {#if record.device_os}
-                  <dt>Device OS</dt><dd>{record.device_os}</dd>
-                {/if}
-              </dl>
-            </div>
-          {/each}
           {#if diagnosticsPreview.truncated}
-            <p class="diagnostics-empty">Older records were removed to keep this report small.</p>
+            <p class="diagnostics-empty">Older records were removed to keep this list small.</p>
           {/if}
-          {#if diagnosticsCopyFailed}
-            <p class="log-error">Couldn't copy. You can select and copy the text below.</p>
-          {/if}
-          <pre class="log-view mono diagnostics-json">{diagnosticsJson}</pre>
+          <section class="send-preview" aria-label="What Send uploads">
+            <span class="card-label">What Send uploads</span>
+            {#if appReview}
+              {#if appReview.sendable}
+                <dl class="diagnostic-meta send-meta">
+                  <dt>Support ID</dt><dd class="mono">{appReview.support_id}</dd>
+                  <dt>App</dt><dd class="mono">{appReview.app_version}</dd>
+                  <dt>Phone</dt><dd class="mono">{appReview.os}</dd>
+                  <dt>Automatic reports</dt><dd>{appReview.reports_enabled ? "On" : "Off"}</dd>
+                </dl>
+              {/if}
+              {#if appReview.records < reviewRows.length}
+                <p class="diagnostics-empty">
+                  The oldest {reviewRows.length - appReview.records} don't fit in one report. They stay on this phone for the next Send.
+                </p>
+              {/if}
+              <LogView text={appReview.text} label="Report text" class="diagnostics-json" maxHeight="50vh" />
+            {:else if !appReviewError}
+              <p class="diagnostics-empty">Preparing…</p>
+            {/if}
+            {#if appReviewError}
+              <p class="log-error">{appReviewError}</p>
+            {/if}
+            {#if diagnosticsCopyFailed}
+              <p class="log-error">Couldn't copy. You can select the text above.</p>
+            {/if}
+            {#if appReviewSent}
+              <p class="diagnostics-count" role="status">
+                Sent {appReviewSent.records} {appReviewSent.records === 1 ? "app" : "apps"}{appReviewSent.report_id ? ` · report #${appReviewSent.report_id}` : ""}.
+              </p>
+            {/if}
+            <div class="log-toolbar">
+              {#if appReview?.sendable && !appReviewSent}
+                <button class="primary send-btn" disabled={appReviewSending} onclick={sendAppReview}>
+                  <span class="msr">send</span>{appReviewSending ? "Sending…" : "Send to developer"}
+                </button>
+              {/if}
+              {#if appReview}
+                <button class="ghost-btn compact" onclick={copyDiagnostics}>
+                  <span class="msr">content_copy</span>Copy
+                </button>
+              {/if}
+            </div>
+          </section>
         </div>
       {/if}
     </div>
@@ -791,7 +1026,7 @@
     open={recoveryConfirm}
     icon="medical_services"
     title="Re-enable every disabled app?"
-    message="This turns back on all apps currently disabled on {recoveryTarget?.label ?? session.deviceLabel}, including bloat you disabled on purpose. You can run Optimize again afterwards."
+    message="Re-enables every app currently disabled on {recoveryTarget?.label ?? session.deviceLabel}, including bloat you disabled on purpose. You can run Optimize again afterward."
     confirmLabel="Re-enable all"
     onConfirm={runRecovery}
     onCancel={() => {
@@ -809,7 +1044,7 @@
       ? "The TV restarts normally. Reconnect once it's back."
       : rebootTarget === "recovery"
         ? "The TV boots into its recovery menu. You'll need the TV remote to leave it."
-        : "The TV boots into the bootloader. Only do this if you know how to get back out."}
+        : "The TV restarts into the bootloader. Only do this if you know how to get back out."}
     confirmLabel="Reboot"
     onConfirm={runReboot}
     onCancel={() => (rebootTarget = null)}
@@ -819,8 +1054,8 @@
     open={diagnosticsClearConfirm}
     icon="delete"
     danger
-    title="Clear local diagnostics?"
-    message="Delete the diagnostics stored in this app? Copies you saved or shared will remain. This doesn't change your TV, license, saved TVs or debug log."
+    title="Clear recorded apps?"
+    message="Delete the unreviewed-app records on this phone? Reports already sent stay with the developer. Your TV isn't changed; the apps are recorded again the next time you open Apps."
     confirmLabel="Clear records"
     onConfirm={clearDiagnostics}
     onCancel={() => (diagnosticsClearConfirm = false)}
@@ -849,11 +1084,6 @@
 <style>
   .topline {
     justify-content: flex-start;
-  }
-  .header-left {
-    display: flex;
-    gap: 8px;
-    align-items: center;
   }
   .header-title {
     margin: 0;
@@ -889,13 +1119,6 @@
     color: var(--muted);
     line-height: 1.45;
     margin: 0;
-  }
-  .review-list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-left: 18px;
-    overflow-wrap: anywhere;
   }
 
   .notices {
@@ -1118,6 +1341,110 @@
     padding: 0 14px;
   }
 
+  .pref-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+  }
+  .pref-title {
+    flex: 1;
+  }
+  .segmented {
+    display: flex;
+    margin-left: auto;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--canvas);
+    gap: 3px;
+  }
+  .seg {
+    min-width: 48px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg.active {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .seg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .pref-switch {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .pref-switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  .pref-switch-copy {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pref-switch-detail {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .switch-track {
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    box-sizing: border-box;
+    flex: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .switch-knob {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .pref-switch[aria-checked="true"] .switch-track {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .pref-switch[aria-checked="true"] .switch-knob {
+    background: var(--accent-ink);
+    transform: translateX(18px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .switch-track,
+    .switch-knob {
+      transition: none;
+    }
+  }
+
   .setting-row {
     display: flex;
     justify-content: space-between;
@@ -1164,20 +1491,6 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  .log-view {
-    max-height: 260px;
-    overflow: auto;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 12px;
-    font-size: 10px;
-    line-height: 1.5;
-    color: var(--text-soft);
-    white-space: pre-wrap;
-    word-break: break-word;
-    margin: 0;
-  }
   .log-error {
     font-size: 11px;
     color: var(--danger);
@@ -1198,8 +1511,8 @@
   .diagnostic-record {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 12px;
+    gap: 3px;
+    padding: 10px 12px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--canvas);
@@ -1221,20 +1534,77 @@
     font-size: 12px;
   }
   .diagnostic-meta {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 3px 10px;
-    margin: 4px 0 0;
-    font-size: 10px;
+    margin: 2px 0 0;
     color: var(--dim);
   }
-  .diagnostic-meta dd {
+  .card-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .review-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 420px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .verdict-unknown {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .diagnostic-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 10px;
+    font-size: 11px;
+  }
+  .send-meta {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    margin: 0;
+  }
+  .send-meta dd {
     margin: 0;
     color: var(--text-soft);
     text-align: right;
+    overflow-wrap: anywhere;
   }
-  .diagnostics-json {
-    user-select: text;
+  .link-btn {
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .send-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .send-btn {
+    width: auto;
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 11px;
+    font-size: 13px;
   }
 
   .danger-btn {

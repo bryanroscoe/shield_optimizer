@@ -149,6 +149,10 @@ class Workflow(unittest.TestCase):
         self.assertIn('--track internal', text)
         self.assertIn('--expected-aab-sha256 "$AAB_SHA"', text)
         self.assertIn('default: draft', text)
+        cancel_input = text.split('      cancel_review:\n', 1)[1].split('\npermissions:', 1)[0]
+        self.assertIn('type: boolean', cancel_input)
+        self.assertIn('default: false', cancel_input)
+        self.assertIn('if [[ "$CANCEL_REVIEW" == true ]]; then cancel=(--cancel-review); fi', text)
         self.assertNotIn('build-play-release.py', text)
         self.assertNotIn('KEYSTORE', text)
         self.assertNotIn('continue-on-error', text)

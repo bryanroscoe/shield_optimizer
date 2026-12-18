@@ -2,6 +2,16 @@
 
 Keep PR summaries focused on the problem and resulting behavior. Follow the repository's [agent and implementation guidance](CLAUDE.md) for architecture and relevant validation.
 
+## Contributor license grant
+
+Contributions are welcome — bug fixes, app catalog entries (`v2/crates/core/data/app-lists/`), brand connection guides (`v2/catalogs/connection-setup/`), and desktop or Android improvements.
+
+Because [LICENSE](LICENSE) publishes the source code as source-available with distribution rights reserved, external contributions need an explicit inbound license so official builds (including Google Play and Flathub packages) can ship them:
+
+- By submitting a pull request, patch, or code/data attached to an issue, you confirm that you have the right to contribute it and grant **Bryan Roscoe** (and his successors and assigns) a perpetual, worldwide, non-exclusive, irrevocable, royalty-free license to use, reproduce, modify, sublicense, and distribute your contribution as part of ATV Optimizer across all distributions, free or commercial.
+- You retain copyright to your own original code, and accepted commits credit you as author (or via `Co-Authored-By:`).
+- Do not submit GPL/LGPL/AGPL-licensed code or dependencies in PRs that touch the shipping desktop or mobile bundles; see `v2/mobile/about.toml` for the accepted dependency license list.
+
 ## CI usage
 
 This public repository runs its applicable full test suites automatically on PR
@@ -35,8 +45,10 @@ leave required checks pending. See
 
 ## Agent-authored PR evidence
 
-This checklist is required for our agent-authored PRs and subsequent updates. External contributors may use it voluntarily; it does not retroactively impose requirements on their existing PRs, including PR168.
+This checklist is required by default for every new feature and agent-authored PR (and subsequent updates). External contributors may use it voluntarily; it does not retroactively impose requirements on their existing PRs, including PR168.
 
+- **Run both desktop and mobile apps:** verify new features and changes across both the desktop app (`v2/`) and the mobile app (`v2/mobile/`) before handoff or merge.
+- **Keep docs and Google Play listing in sync:** update relevant docs (`README.md`, `v2/CHANGELOG.md`, handoff/setup guides, billing matrix) and Play Store metadata/assets (`v2/mobile/store-listing/`, `npm run store-assets`) whenever user-facing behavior or screens change.
 - **Observable UI or interaction changes:** include both screenshots and a short video demonstrating the changed flow, including relevant before/after or failure states. Put attachments or reviewer-accessible links in the PR body; a local path alone is not evidence reviewers can access. Verify access without making private material public.
 - **Label the evidence accurately:** distinguish simulated/fixture captures, real native UI without a device, and real-device captures. Identify the platform and device model where relevant; do not imply a simulator or browser recording proves native/device behavior.
 - **Make it reproducible:** give the exact tested commit SHA for each evidence set, commands or short reproduction steps, and observed results. Explain differences from the PR head; refresh evidence when later changes alter the demonstrated behavior.

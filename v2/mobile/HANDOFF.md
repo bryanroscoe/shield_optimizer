@@ -1,29 +1,36 @@
 # ATV Optimizer (mobile) — HANDOFF
 
 Read this top-to-bottom before doing any mobile work. It is the authoritative description of the
-current state. Companion docs in this directory:
+current state. Open tasks live in
+[GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues) (including
+[#459](https://github.com/bryanroscoe/shield_optimizer/issues/459) and
+[#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)). Companion docs in this directory:
 
-- **[`BACKLOG.md`](BACKLOG.md)** — the ordered queue of remaining work.
-- **[`SHARING.md`](SHARING.md)** — the owner's ready-to-share gate, tester invites (Google Group
-  plus opt-in link) and the support playbook for helping testers.
 - [`LIFECYCLE-EVIDENCE.md`](LIFECYCLE-EVIDENCE.md) — the app-restart report (#105): host matrix and
   the physical evidence still needed.
 - [`PAIRING-PLAN.md`](PAIRING-PLAN.md) — the Android 11+ code-pairing protocol and its manual test.
-- [`FAST-REMOTE-PLAN.md`](FAST-REMOTE-PLAN.md) — the scrcpy control channel and its open device gates.
 - [`RELEASE.md`](RELEASE.md), [`LICENSING.md`](LICENSING.md),
   [`ANDROID-DEPENDENCIES.md`](ANDROID-DEPENDENCIES.md), [`DATA-INVENTORY.md`](DATA-INVENTORY.md) —
   signing, offline license keys, Android notices and the privacy-disclosure inventory.
 - [`BILLING-IMPLEMENTATION-PLAN.md`](BILLING-IMPLEMENTATION-PLAN.md),
-  [`BILLING-COMMAND-MATRIX.md`](BILLING-COMMAND-MATRIX.md),
-  [`FREE-SETTINGS-UNDO-DESIGN.md`](FREE-SETTINGS-UNDO-DESIGN.md) — Play billing (v1 built), the current
-  Free/Pro gate of every command, and the proposed Free undo.
-- [`EXPORT-DISCOVERABILITY.md`](EXPORT-DISCOVERABILITY.md) — where every saved file and report
-  actually goes, and the proposed Android export scope.
+  [`BILLING-COMMAND-MATRIX.md`](BILLING-COMMAND-MATRIX.md) — Play billing (v1 built) and the current
+  Free/Pro gate of every command.
+- Export/import storage behavior is in [`DATA-INVENTORY.md`](DATA-INVENTORY.md) (archived pre-ship
+  docs are listed in [`docs/ARCHIVE-INDEX.md`](../../docs/ARCHIVE-INDEX.md)).
 
 Cross-session agent memory also lives in
 `~/.claude/projects/-Users-bryanroscoe-Developer-shield-optimizer/memory/`.
 
 ## Status
+
+Authorization diagnostics now distinguish an RSA public-key offer from the TV accepting a
+signature/TLS certificate or accepting a connection after an offer. A bounded app-private
+`adb-auth-history.json` remembers local public-key and verified-TV digests across restarts;
+only fixed continuity/auth/source/result values reach `adb_auth_offer`, `adb_auth_result` and
+`adb_auth_reauthorization` support events while reports are enabled. Recovery and auxiliary
+connection origins are labeled separately. An offer is not proof that a TV displayed a prompt,
+and accepting it is not proof that “Always allow” was selected or persisted. See
+`../telemetry-worker/README.md` authorization diagnostics for interpretation and limits.
 
 Saved-TV reconnects verify a known hardware serial on the candidate socket before it becomes active.
 Manual PIN pairing can finish without a connect port and point the user to discovery or manual connection.
@@ -48,19 +55,51 @@ cost bounds and fail-closed KVM/disk/license prerequisites.
 Google Play rollout is authorized (2026-11-03). Public support/privacy contact:
 `bryanroscoe+atv@gmail.com`. More → Privacy links the Worker's `/privacy` policy and shows a
 copyable installation Support ID while reports are on. `npm run store-assets` produces the
-Play listing's six portrait screenshots, icon and feature graphic in `store-listing/`, with
+Play listing's eight captioned portrait screenshots, icon, feature graphic and a review sheet in `store-listing/`, with
 copy and alt text in `listing.json`. Verify the deployed policy, signed Android artifact,
 Console setup and physical/purchase matrix separately; these changes do not clear those gates.
 
-The [`mobile-v0.1.4` run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/44964485346)
-verified and submitted versionCode `1004` from `e94ecc0` to Internal and Closed testing. The fixes
-listed above are later source changes and need their own candidate. Play `0.1.1` / `1001`
+Fire OS launcher switching (#499) is wired on mobile alongside desktop: `fire_os_launcher_status`
+and `install_verified_launcher_apk` (using the single-file 512 MiB `launcher_apk` SAF picker —
+never downloading APKs in-app, per Play policy) are Free; `enable_fire_os_launcher` checks Pro
+(`LauncherTakeover`) before showing the explicit accessibility consent dialog and verifies the
+installed APK's signature on the TV before granting access; and `disable_fire_os_launcher`
+(undo / Finish undo) stays Free whenever the component is registered, settings are unreadable,
+or a global accessibility restore is pending. When Fire OS detection itself is unknown or fails,
+the Launcher screen pauses with Retry instead of falling back to Google TV controls; when
+accessibility settings can't be read, it says so with Retry, marks no launcher active and offers
+only the free Turn off. Tracking persists strictly by verified hardware ID (never IP/address).
+Fire TV stays `not_supported` and remains untested on real Fire TV hardware; snapshots do not
+capture accessibility settings and skip Android Home switching on confirmed Fire OS targets.
+Fire OS tools (`open_app_details`, `open_fire_os_setting`, `list_fire_os_uninstallable_apps`,
+all Free) are mounted in `Launcher.svelte` via `FireOsToolsSection.svelte`; `Optimize.svelte`
+skips `0.5×` animation scaling on Fire OS (avoids the Fire OS 8 side-menu bug), and Apps /
+`AppDetailSheet` suppress Play Store links and Play-only uninstalls in favor of reversible
+Disable and native App Info on TV.
+
+2026-11-22, Bryan: "It's all been managed on a real phone I'm in open beta testing. Assume that everything has been tested at this point." The per-gate notes below were not individually updated; treat their "not yet verified on hardware" wording as predating that statement.
+
+The latest Android tag is `mobile-v0.1.8`: its
+[run](https://github.com/bryanroscoe/shield_optimizer/actions/runs/47613596542) verified and
+submitted versionCode `1027` from `7209fc41` to Internal and Closed testing on 2026-12-06, with the
+What's new in `store-listing/whats-new/0.1.8.txt`. Tag runs take the next free versionCode, since `mobile-internal`
+builds use codes between releases. Play `0.1.1` / `1001`
 (binary source `33a215d`) was installed from Google Play on
 a Pixel 10 Pro running Android 17 on 2026-11-05. Native startup and discovery of four LAN
 endpoints passed. Phone-to-TV authorization, connected features and Play billing acceptance
 remain incomplete. A physical SHIELD received authorization requests without displaying its
 dialog. An owner-approved restart completed; a fresh connection is still unverified. Do not
 describe the connection as fixed.
+
+2026-12-07: production access applied for in Play Console, after the closed test Google requires
+of a new personal account ran on the closed track `alpha` (tester Google Group
+`atv-optimizer-testers`). Google granted it on 2026-12-08, and the production rollout went live on
+2026-12-15. The release path is unchanged: every `mobile-v*` tag still goes to Internal and
+`alpha`, so the closed testers keep getting each build first, and production gets a release only
+when the owner asks: an agent promotes the tested build over the Play API (mode `promote` of
+`mobile-play-release.yml`; `RELEASE.md`, "Production releases"). Public
+copy no longer recruits testers; the user guide is [`SETUP-GUIDE.md`](SETUP-GUIDE.md) (formerly
+`TESTER-GUIDE.md`), published at <https://bryanroscoe.com/atv-optimizer/testing/>.
 
 A real arm64 debug APK compiled on
 2026-11-03 with JDK 21, SDK 36 and NDK 28.2, including the Kotlin Play Billing plugin. That
@@ -78,27 +117,29 @@ describe a mobile behavior as device-verified unless a physical session actually
 
 The open physical gates are GitHub [#93](https://github.com/bryanroscoe/shield_optimizer/issues/93)
 (saved-TV discovery and reconnect), [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105)
-(the app-restart report), code pairing against a real adbd, and fast-remote Phase 4. See
-`BACKLOG.md` P0.
+(the app-restart report), and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)
+(code pairing, fast-remote Phase 4, and remaining mobile verification).
 
-Optimize now recognizes twenty-three additional reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions. Each retains Caution, default Keep and explicit Restore selection; no source-profile matching is involved. Evidence and exclusions: [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) and [2026-11-06 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-06.md). Latest addition: [2026-11-07 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-07.md). Latest CANAL+ review: [2026-11-08 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-08-BATCH.md). Future batches follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md). Latest [2026-11-10 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-10.md) adds the exact Spotify music-app and unofficial SmartTV Twitch-client IDs with optional Caution/default Keep, explicit connection/channel effects and recovery limits.
+Optimize recognizes reviewed package identities from shared `common.json` as optional Disable-if-unused suggestions (97 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). Each retains default Keep and explicit Restore selection; no source-profile matching is involved. Reviews follow the [review process](../../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md) from [initial two-agent review](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md) through the latest [2026-12-17 batch](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md), which adds optional Caution Disable suggestions for Browser (browser-app.com) (`com.internet.tvbrowser`), ZEE5 (`com.graymatrix.did`), Mercado Play (`com.mercadolibre.android.mplay_tv`), Instagram for TV (`com.instagram.airwave`), and WeTV (`com.tencent.qqlivei18n`), and holds `org.droidtv.candeebug`, `com.android.hotspot2.osulogin`, and `com.tiktok.tv`.
 
 ## 1. What this is
 
 A phone/tablet app (**Tauri 2 + Rust + Svelte 5**, in `v2/mobile/`) that drives an **Android TV
 over wireless ADB** with no PC: debloat, optimize, launcher, tweaks, snapshots, files, APK
-backups, remote and diagnostics. Product name **ATV Optimizer**. It is sold **freemium as a
-closed-source product**, which constrains the transport (§2). It shares the audited engine
+backups, remote and diagnostics. Product name **ATV Optimizer**. It is distributed **freemium as
+source-available software with distribution rights reserved**, which constrains the transport (§2). It shares the audited engine
 (`v2/crates/core`) with the desktop app (`v2/src-tauri` + `v2/src`); the rule is *reuse the
 desktop, keep core aligned, never fork it*.
 
 Mobile has desktop parity for Optimize (search, app sheet, desktop's recommendation defaults; no
 Select all, Keep all, Restore's Re-enable all disabled, a per-row note on how an uninstalled app
-comes back, and a post-run offer to save a snapshot; as of desktop #333, 2026-11-08),
+comes back, on-demand `Disable or uninstall` `?` help via `RemovalHelp.svelte` matching desktop's
+inline filter help [#459], and a post-run offer to save a snapshot; as of desktop #333, 2026-11-08),
 Diagnostics (Suggestion column; a process counts as an app only once the TV confirms the package is
 installed), Snapshots (marked Beta; Preview restore with a Now column that names a skipped Home app
 and packages kept on for Home with the core's reasons; Delete names the snapshot), Apps (Recognised
-section, storage details, Report this app, long-press menu), Launcher (Setup Wraith card, set any
+section, storage details, Report this app, long-press menu, on-demand `Disable or uninstall` `?`
+help [#459]), Launcher (Setup Wraith card, set any
 app as Home, a separate confirmed Disable stock launcher step that stays off while the Home app is
 unknown, source links on every launcher, re-read after every action), Tweaks, and Files (find app
 backups via shared core `commands::files`, copy to phone, TV-side delete under `/sdcard`). Every
@@ -109,10 +150,10 @@ Save a copy and Share (2026-11-08) export one screenshot (Dashboard preview) or 
 (Files › Copied this session) through Android's create-document picker or share sheet:
 `src-tauri/src/export_commands.rs` confines the source to `screenshots/` and `downloads/`, and the
 atv-adb Kotlin plugin runs the system UI. The FileProvider now maps only `cache/exports/`. Not yet
-run on a phone (`EXPORT-DISCOVERABILITY.md`).
+run on a phone (`DATA-INVENTORY.md`, [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)).
 Import (2026-11-09) is the other direction: Files › Upload to this folder and More › Install APK
 open Android's open-document picker (`AdbPlugin.pickDocuments`), which copies the picked files into
-`cache/imports/import-<n>/` (32 files, 2 GiB). `src-tauri/src/import_commands.rs` names and checks
+`cache/imports/import-<n>/` (32 files, 64 GiB; 2 GiB for APKs). `src-tauri/src/import_commands.rs` names and checks
 the copies, hands the screen an opaque batch id, pushes one file at a time into the `/sdcard` folder
 being browsed (asks before replacing a file, never replaces a folder, checks the size on the TV),
 and installs an APK set with `install -r` / `install-multiple -r` through the helper Backups restore
@@ -128,7 +169,12 @@ to remove a Caution or Unknown app).
 Links open in the phone's browser through `tauri-plugin-opener`, scoped to http/https.
 Device logs (More › Device logs) reads the same bounded logcat snapshot as desktop's Logs tab
 through core `commands::logcat::read_device_logs` and the shared `v2/shared/log-poller.ts`; it never
-saves or uploads them. More › Bug report builds desktop's narrow bundle through core
+saves or uploads them. More › Shell (`src/screens/Shell.svelte`, Pro, 2026-11-22) is desktop's Shell
+tab: core `commands::shell::run_shell` with the same lexical gate and bounds, the presets from
+`v2/shared/shell.ts`, local bookmarks, and Run enabled only after a per-TV risk acknowledgment
+kept by hardware id. A TV without a verified id can't use it: the phone's ADB refuses to run
+commands there, so the box stays off. The debug log redacts the command. Not
+yet run on a phone. More › Bug report builds desktop's narrow bundle through core
 `commands::diagnostics` (with this app's `debug.log` tail), shows it for review and copies it to the
 clipboard; nothing is sent. More › Help › Report a bug (`BugReportSheet.svelte`, 2026-11-22) is the
 one upload the user starts: a description plus a short redacted summary built in Rust
@@ -154,6 +200,9 @@ deferred.
   v2 is missing), synthesized `devices`/`disconnect`/`reboot`, push/pull and
   `install`/`install-multiple` through `raw_transfer`, and dedicated byte-stream services (used by
   the fast remote). `forward`, `connect`, `pair` and `spawn` through `raw` are unsupported.
+- Auxiliary ADB connections (transfers, bounded shells, Remote and screen services) use signatures
+  only. If the TV no longer trusts the key they fail with approval guidance instead of raising
+  surprise TV prompts. Explicit connection requests can still ask for approval.
 - A persistent RSA key is generated in `app_data_dir` (`ensure_adb_key`, PKCS#8 PEM). The first
   connect prompts "Allow debugging" on the TV; later connects are silent.
 - Every read is bounded: 30 s shell inactivity (180 s for installs/clears), a 120 s safety net
@@ -201,17 +250,32 @@ deferred.
   `PAIRING-PLAN.md`'s manual test passes on a Pixel and a Google TV.
   BoringSSL's SPAKE2 is a bespoke variant that is wire-incompatible with the RustCrypto `spake2`
   crate, so it is implemented directly on `curve25519-dalek`.
-- **No GPL code, anywhere in the transport.** The app is sold closed-source, so GPLv3 libraries
-  such as `libadb-android` are out. Google's prebuilt platform-tools `adb` is not an option
+- **No GPL code, anywhere in the transport.** The app is source-available with distribution rights
+  reserved (not GPL-compatible), so GPLv3 libraries such as `libadb-android` are out. Google's prebuilt platform-tools `adb` is not an option
   either: it is a host binary (no Android arm64 build), and the Android SDK License Agreement
   (§3.4) bars redistributing it. Pairing was written clean-room from Apache-2.0 sources (AOSP
   `packages/modules/adb`, BoringSSL `spake25519.cc`) and permissive crates. `cargo about`
   generates the notices (`scripts/gen-notices.sh`); rerun it when adding a crate and keep the GPL
   family out. These licensing conclusions are engineering judgment, not legal advice; have counsel
   confirm them before public sale.
+- **Phone volume keys** control the TV only on the live Remote screen, while focused and without
+  a modal or text input. Native interception expires after 1.6 seconds without a frontend renewal
+  and clears on pause. Presses use the normal bounded queue and session generation checks.
+  Simulated and JVM tests do not establish physical phone/TV acceptance.
 - **Fast remote**: a scrcpy control-only channel over its own authenticated connection, with
   transparent same-request fallback to `adb shell input`. Android keeps the channel through a
-  30-second background grace. Details and open gates: `FAST-REMOTE-PLAN.md`.
+  30-second background grace (remaining Phase 4 device checks tracked in
+  [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460); archived plan in
+  `docs/ARCHIVE-INDEX.md`).
+- **Android TV Remote Protocol v2 (`v2/crates/atv-remote2`)**: clean-room Google Polo pairing (TCP
+  6467) and Remote v2 control/IME/app-link channel (TCP 6466) over `tokio-rustls` + `ring` (zero
+  `aws-lc-sys`, zero GPL). Each TV is identified by its TLS Server SPKI SHA-256 fingerprint
+  (`r2:...`), persisted alongside client identity in `remote2_manager.rs` (kept out of Android
+  backup/transfer in `res/xml/data_extraction_rules.xml`), and discovered via `_androidtvremote2._tcp.`
+  in `tauri-plugin-atv-adb`. All 15 `remote2_*` commands are Free-gated. When an ADB session is
+  also connected, `remote2_verify_adb_link` proves same-hardware identity via a host-initiated ADB
+  loopback/SPKI check before merging TV Switcher rows; `remote_lifecycle.rs` calls
+  `Remote2Manager::suspend()` on background transitions.
 
 ## 3. Behavior that must not regress
 
@@ -227,6 +291,18 @@ deferred.
   match out, never verify one, and a missing field is unknown rather than a mismatch.
   `savedDeviceIsLiveConnection` is the one check for "this saved row is the live connection". The
   silent one-shot recovery runs the same identity check as an explicit reconnect.
+- **Mobile data alone.** Setup (Find your TV, pairing, connecting, the saved-TV picker), Devices
+  and the lost-TV banner show a nonblocking note when the phone reports `cellular_only`: connect
+  phone and TV to the same Wi-Fi, or another local network they share. The plugin's
+  `PhoneNetworkWatcher.kt` tracks every network (VPNs included) with `ACCESS_NETWORK_STATE` only,
+  never the Wi-Fi name or location; `PhoneNetworkClassifier` warns only when the default and every
+  other network are mobile data alone and no other interface has a private address (a hotspot or
+  tether). Wi-Fi or Ethernet beside mobile data, a VPN, offline and anything unreadable say
+  nothing. Pushed as `phone-network`, read fresh by `phone_network` on launch, resume and setup
+  screens (`lib/phoneNetwork.svelte.ts`), and every 10 s while shown (a hotspot started from the
+  notification shade fires no callback). Entering cellular-only waits 2 s for a Wi-Fi handover.
+  Nothing is blocked, and billing never shows it. Tests: `PhoneNetworkClassifierTest.kt`,
+  `tests/cellular-setup.test.mjs` (browser, simulated).
 - **Connection lifecycle.** Any error carrying the backend's "Connection to the TV was lost"
   prefix flips the session (`lib/connectionEvents.ts`): one silent redial of the same TV, then the
   global `ConnectionBanner` (Retry / Switch TV). A 45 s heartbeat probes while the app is visible,
@@ -249,6 +325,23 @@ deferred.
   `configChanges`); `MainActivity` passes the new font scale to the WebView's text zoom. Neither
   must a switch to a right-to-left language (`locale|layoutDirection`): recreating the activity
   dropped the TV session.
+- **Oldest WebView.** The app needs Android System WebView 88 (`src/lib/webview-support.json`, also
+  the Vite build target): Svelte's scoped styles use `:where()`, so older WebViews drop most component
+  rules. Builtins newer than that are shimmed in `src/lib/webview-compat.ts` (`.at`,
+  `crypto.randomUUID`), and `npm run build` fails when the bundle calls another one
+  (`scripts/check-webview-compat.mjs`). Below 88 a plain ES5 script in `index.html` shows an update
+  message, reports `unsupported_webview`, and `main.ts` never mounts the app. Before this, Android 11
+  phones on their stock WebView 83 opened to a blank screen (`replaceAll` in Svelte's first render).
+  `color-mix()` needs WebView 111. Its values use `var()`, so older engines accept them when parsing,
+  then reset the property to its initial value when computing styles (transparent toasts, missing
+  backgrounds and borders). `scripts/color-mix-fallback.mjs` (a PostCSS plugin in `vite.config.ts`)
+  follows each such rule with an `@supports not (color: color-mix(…))` copy holding the same color
+  precomputed from the static `:root` tokens. The build fails if a mix can't be computed or a token is
+  redefined, and the bundle check fails if a `color-mix()` lacks its fallback. `.screen` falls back
+  to `100vh` where `dvh` (108) is missing. Known cosmetic gaps below each version: `accent-color`
+  (93; checkboxes and radios use the system accent), `:has()` (105; focus scrolling ignores the tab
+  bar), `@container` (105; the tip jar stays two columns) and `overflow-x: clip` (90; onboarding can
+  pan sideways on 88–89).
 - **Reconnect safety.** The session generation is reactive. Launcher, app sheets and file actions
   discard reads, picker intent, polling and continuations when the generation or liveness changes,
   including a reconnect to the same endpoint. Tweaks keys screensaver originals by verified
@@ -272,7 +365,7 @@ deferred.
   check.
 - Screenshots, pulled files, APK bundles and snapshots all land in app-private storage. Only a
   screenshot or a pulled file can leave, one at a time and only on the user's Save a copy or Share
-  (`EXPORT-DISCOVERABILITY.md`). "Saved" is claimed only after the copy was written; Share claims
+  (`DATA-INVENTORY.md`). "Saved" is claimed only after the copy was written; Share claims
   only that the share sheet opened. Copy text never claims to have saved a file otherwise.
 - **Support tiers claim only what the TV reported.** A tier comes from the connected TV's profile
   (`Device.support`), never from a saved row's address. Unreadable means `unknown` ("not verified"),
@@ -289,6 +382,34 @@ deferred.
 - **Restore keeps a Home app and never re-enables anything.** Core decides; the plan's
   `launcher_disabled` and `packages_kept` and the result's `(kept: …)` entries are shown with their
   reasons. A preview with one of them never says the TV already matches the snapshot.
+- **Remote-only onboarding, switcher, and error isolation.** `atv.launch.v1` + pure `bootStack()`
+  decide synchronously whether startup lands on `remote` (`remoteAuto: true`) or `onboarding`,
+  overridden by `LaunchTargetStore` when launched from the static `"Remote"` App Shortcut
+  (`res/xml/shortcuts.xml`). Explicit Disconnect flips `remoteAuto` to `false`. `buildSwitcherRows`
+  in `TvSwitcherSheet.svelte` and `linkedAdb()` / `adbFeaturesAvailable()` in `lib/remoteRoute.ts`
+  merge or expose ADB features ONLY on verified `adbLink.hardwareId` (never matching IP alone).
+  `canFallbackAfterRemote2Error` allows ADB fallback ONLY when `delivered === "not-sent"`, never
+  replaying `"written"` or `"unknown"` frames. `isConnectionLostError` ignores every `REMOTE2_*`
+  code so Remote v2 failures show only the inline Remote banner and never mount ADB `ConnectionBanner`
+  or trigger `wireless_connect` redials.
+- **5-tier safety & mDNS/WOL.** Apps render across 5 safety tiers with neutral `Caution` tags
+  under collapsed `TV features · Caution & High risk` plus a lazy `"No recent use"` chip. mDNS
+  rediscovery resolves saved TVs by verified `ro.serialno` when IPs change; Wake-on-LAN fires
+  on explicit wake/offline-connect.
+- **On-TV Companion APK Phase 1 (#490, untested on physical TV hardware).**
+  `ATVOPT_DISTRIBUTION=play` stays completely untouched (`src/main/AndroidManifest.xml` keeps zero
+  Leanback declarations and zero `VpnService`/daemon code). Building with
+  `ATVOPT_DISTRIBUTION=tv-sideload` selects `src/tvSideload/AndroidManifest.xml` (`leanback` and
+  `touchscreen` `required="false"`, `LEANBACK_LAUNCHER`, and 320×180 `tv_banner.png`). Runtime
+  `UI_MODE_TYPE_TELEVISION` detection (`DeviceFormFactor.kt` → `tv_runtime_info`, Free) drives
+  `lib/tvMode.svelte.ts` + `components/TvNavRail.svelte` + `html.tv-mode` 10-foot D-pad styles and
+  spatial arrow-key navigation across Dashboard, Optimize, Apps, Diagnostics, and Snapshots (plus
+  `?tv=1` and a More › Preferences toggle for verification) without changing the portrait phone
+  layout. Local self-ADB (`wireless_connect_self`, Free) connects to `127.0.0.1:5555` (or Android
+  11+ Wireless Debugging port) via `WirelessAdb` on stock Android TV / Google TV / NVIDIA SHIELD and
+  explicitly refuses Fire OS loopback with a clear LAN-ADB explanation. `Sideload.svelte` offers
+  one-tap "Install companion on this TV" (`companion_status`, `install_companion_apk` with
+  `com.atvoptimizer.mobile` manifest + SHA-256 verification, `launch_companion_on_tv`, all Free).
 - **Snapshot v4 absence is recorded, not applied.** The shared engine leaves every
   `absent_packages` entry unchanged because the saved TV's hardware identity is unverified.
   Preview names skipped apps. Explicitly disabled apps, tracked settings and Home protection
@@ -303,36 +424,57 @@ deferred.
   against public keys compiled in; `crates/core/src/license.rs`, `tools/atvopt-license`). The dev
   key `ATVOPT-PRO-2025` works in **debug builds only**. Private signing keys live in `~/.atvopt/`
   outside the repo; back up `~/.atvopt/license-signing-key.prod`. See `LICENSING.md`.
-- Play submission (2026-11-01): Pro is $4.99, with $9.99 and $19.99 "Support me" tiers for the
-  same Pro (2026-11-08). Ko-fi stays out of the Play app; the README offers a Pro promo code to
-  Ko-fi donors. Past Ko-fi supporters get Play promo codes, and the
-  new personal developer account needs a 12-tester, 14-day closed test before production. Steps:
-  `RELEASE.md` and `PLAY-CONSOLE-WALKTHROUGH.md`.
-- Implemented, not yet run against a real Play account: one-time Play Pro (`atvopt_pro` or a
-  support tier in `SUPPORT_PRODUCT_IDS`) through
+- Play submission (2026-11-01): Pro is $4.99. The $9.99 and $19.99 "Support me" tiers for the
+  same Pro (2026-11-08) were retired on 2026-11-23 for a tip jar: consumable `atvopt_tip_2`,
+  `_5`, `_10` and `_20` that grant nothing, shown only to Pro owners in Play builds as a quiet
+  "Leave a tip" link on More's Licensing card. The tiers were never created in Play Console,
+  so nobody bought one; the ids still count as Pro and stay reserved. Ko-fi stays out of the Play app; the README offers a Pro promo code to
+  Ko-fi donors. Past Ko-fi supporters get Play promo codes. Since 2026-12-05
+  other regions pay purchasing-power local prices (`store-listing/pricing/`); the ~$1 beta offer
+  `beta-test-80` ended 2026-12-04. The closed test Google requires before production ran on
+  `alpha`; production access was applied for on 2026-12-07 and granted on 2026-12-08 (see Status). Steps: `RELEASE.md`
+  and `PLAY-CONSOLE-WALKTHROUGH.md`.
+- EU Geo-blocking Regulation (EU) 2018/302 (Play Console notice, 2026-11-22): the app and Pro stay
+  available in every EU country, and nothing in the app gates features or purchases on country,
+  locale, SIM, network or IP. Checked 2026-11-22: the code has no such check, and the closed track
+  `alpha` lists 177 countries including all 27 EU states. Uploads refuse a track missing an EU
+  state, and the weekly `play-geo-check.yml` workflow checks every track and active product. Steps:
+  `PLAY-CONSOLE-WALKTHROUGH.md` (requirements table, §3.3, §6.2).
+- Implemented, not yet run against a real Play account: one-time Play Pro (`atvopt_pro`, or a
+  retired support tier in `SUPPORT_PRODUCT_IDS`, which still counts) and consumable tips
+  (`TIP_PRODUCT_IDS`, consumed only after verification, never Pro) through
   `tauri-plugin-atv-billing` (Kotlin, Play Billing Library 9.1.0) with on-device SHA1withRSA
   verification in `src-tauri/src/play_billing.rs` and the two-source entitlement in
   `billing_commands.rs`. Play builds (`ATVOPT_DISTRIBUTION=play`) hide offline key entry and the
   backend refuses keys. Build-time inputs and owner steps: `RELEASE.md`.
-- Planned, not built: bounded Free undo (`FREE-SETTINGS-UNDO-DESIGN.md`). Until it ships, copy
+- Buy Pro and Restore purchases need Google Play, not a TV: setup's Find your TV and saved-TV
+  picker (including after a reconnect fails) open the same `PaywallSheet` the Pro gates use, so a
+  new install or a phone away from its TV can buy or restore. More's Licensing card is the other
+  entry point. In sideload builds the sheet there says to enter a license key once a TV is
+  connected instead of opening More, whose tabs lead to screens that need a TV.
+- Snapshots post-update drift check & editable restore preview (#459, 2026-12-17): `save_snapshot` records verified `hardware_id` (`ro.serialno`, optional additive field keeping schema v4); `check_snapshot_drift` (Pro `Snapshot` gate, in `BILLING-COMMAND-MATRIX.{json,md}`) compares same-hardware-ID snapshots against the connected TV and refuses cross-device or unverified-ID checks; `Snapshots.svelte` shows **Check for drift** strictly when `normalizeHardwareId(snap.hardware_id)` matches the connected TV's verified `ro.serialno`, renders the drift summary card or clean-match callout with **Preview restore…**, and provides per-row apply/skip toggles in the restore preview modal (passing `SnapshotRestoreSelection` to `apply_snapshot`, filtered server-side through `filter_apply_plan` with `safety` and Home guards). Optimize's Free Restore (`enable_package` / `prepare_optimize`) remains Free.
+- Free Optimize preview, Restore and 1 free Safe disable (2026-12-16): `prepare_optimize` is Free so Free users can inspect their TV's Optimize plan and re-enable disabled apps in Restore (skipping Pro animation tweaks). Mobile configures `AppState::with_free_disable_limit(1)` (`free_disable.json`, failing closed if unreadable/corrupt): Free users get one trial `disable_package` strictly for reviewed `Safe` non-launcher catalog apps (never launchers, active Home handlers, `Caution`/`High risk`/`Unknown`, or `uninstall_package`), serialized across concurrent calls and counted only after the TV confirms success.
+- Planned, not built: bounded Free undo ([#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)). Until it ships, copy
   promises only that re-enabling apps and emergency recovery are always free. `EntitlementPreview` is an isolated
   test-only reducer and does not authorize anything. `BILLING-COMMAND-MATRIX.json` is checked by
   `tests/entitlement-preview.test.mjs` against the registered commands.
 
 ## 5. Repo layout
 
-- `v2/mobile/src/` — Svelte 5 frontend: `screens/` (14), `components/`, and `lib/` (typed
-  `api.ts`/`types.ts` mirroring desktop and core, the runes `session.svelte.ts` and
-  `router.svelte.ts`, `savedDevices.ts`/`identity.ts`/`discoveryRows.ts`, `log.ts` debug ring
-  buffer, `safety.ts`), `app.css` (design tokens + offline `@font-face`).
+- `v2/mobile/src/` — Svelte 5 frontend: `screens/` (`RemoteSetup.svelte`, `Onboarding.svelte`,
+  `Remote.svelte`, etc.), `components/` (`TvSwitcherSheet.svelte`, etc.), and `lib/` (typed
+  `api.ts`/`types.ts`/`remote2Types.ts`, the runes `session.svelte.ts`, `remote2.svelte.ts`, and
+  `router.svelte.ts`, `remoteRoute.ts`, `launchMode.ts`, `savedDevices.ts`/`identity.ts`/`discoveryRows.ts`,
+  `log.ts` debug ring buffer, `safety.ts`), `app.css` (design tokens + offline `@font-face`).
 - `v2/mobile/src-tauri/src/` — `lib.rs` (builder + `generate_handler!`, license persistence),
-  `wireless_adb.rs` (transport), `wireless_commands.rs` (`wireless_*`), `file_commands.rs`
+  `wireless_adb.rs` (transport), `wireless_commands.rs` (`wireless_*`), `remote2_manager.rs` +
+  `remote2_commands.rs` (Remote v2 state, SPKI pinning & IPC), `file_commands.rs`
   (remote listing, pull, find/delete via core, APK backup/restore with core
   `engine::install_outcome`, and the startup cleanup of interrupted pulls and manifest-less backup
-  bundles), `remote_lifecycle.rs` (Android background grace), `scrcpy_resource.rs`.
+  bundles), `remote_lifecycle.rs` (Android background grace + Remote v2 `suspend()`), `scrcpy_resource.rs`.
 - `v2/mobile/src-tauri/gen/android/` — the generated Android project, tracked **with hand edits**
-  (icons, `AndroidManifest.xml`, `strings.xml`, `build.gradle.kts` signing config). Don't rerun
-  `tauri android init`; it would overwrite them.
+  (icons, `AndroidManifest.xml`, `strings.xml`, `res/xml/shortcuts.xml`, `build.gradle.kts`
+  signing config). Don't rerun `tauri android init`; it would overwrite them.
 - `v2/mobile/tauri-plugin-atv-adb/` — the mDNS discovery and network-watch plugin (Kotlin
   `NsdManager`/`ConnectivityManager` + thin Rust). Its pure logic has JVM tests
   (`android/src/test/`); Android smoke and release CI run them and retain JUnit reports.
@@ -345,7 +487,10 @@ deferred.
 - Design source of truth: `~/Downloads/Shield Optimizer mobile design (1)/ATV Optimizer Mobile.dc.html`
   (20 screen sections; lime `#C9F24E`, Geist/Geist Mono). The `claude_design` MCP is not available
   here; work from the downloaded folder.
-- Launcher icon and in-app BrandMark are the designer's exact glyph (`src-tauri/icons/icon.svg`).
+- Launcher icon and in-app BrandMark share one artwork, `src-tauri/icons/icon.svg`: an ink TV outline on
+  flat-bottomed feet with three solid fader tracks and pill knobs, on a lime gradient (`#DCFF6E` to
+  `#B9E640`). It replaced the filled-TV glyph on 2026-11-23. The gradient is the icon's only; the UI
+  accent stays `#C9F24E`.
 
 ## 6. Validation
 
@@ -373,8 +518,8 @@ Android-target clippy works with the NDK clang exported as `CC_aarch64_linux_and
 literal text. If you add a crate, rerun `scripts/gen-notices.sh`.
 
 Hot files that parallel agents must not edit at the same time: `wireless_adb.rs`,
-`session.svelte.ts`, `App.svelte`, `router.svelte.ts`, `api.ts`, `types.ts`, mobile `lib.rs`. One
-lead owns those while parallel agents take disjoint screens.
+`remote2_manager.rs`, `session.svelte.ts`, `remote2.svelte.ts`, `App.svelte`, `router.svelte.ts`,
+`api.ts`, `types.ts`, mobile `lib.rs`. One lead owns those while parallel agents take disjoint screens.
 
 ## 7. Device playbook
 
@@ -413,18 +558,19 @@ argument names are camelCase in TS and Tauri maps them to snake_case (`pkg` → 
 
 ## 9. What remains
 
-`BACKLOG.md` is the ordered list. In short:
+Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues):
 
-1. The physical device pass: #93, #105 (`LIFECYCLE-EVIDENCE.md`), the 2026-11-05 parity and
-   bug-bash checks, and the stability and UI checks in `BACKLOG.md` P0.
-2. Code pairing against a real adbd (`PAIRING-PLAN.md`).
-3. Fast-remote Phase 4 device gates (`FAST-REMOTE-PLAN.md`).
-4. ~~Android SAF import, phone→TV upload and sideload~~ (2026-11-09; device gates in
-   `BACKLOG.md` P1 #1). Then a patch-notes viewer. Separately: the connect-lock narrowing in
-   `wireless_adb.rs`.
-5. Product decisions for the owner: a free read-only Optimize plan, and the unused
-   `Feature::FileManager` / `Feature::BackupClone` gates.
-6. Release: signing key and Play App Signing, a signed build, resolved Android dependency notices,
-   privacy and store disclosures, and the commerce channel (`RELEASE.md`).
-
-Latest bounded catalog batch: [2026-11-09](../../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-09.md) adds AccuWeather as optional Caution with initial Keep and holds the separate Tubi Fire TV ID. Weather alerts/widgets and recovery limits are disclosed.
+1. Physical device verification: [#93](https://github.com/bryanroscoe/shield_optimizer/issues/93),
+   [#105](https://github.com/bryanroscoe/shield_optimizer/issues/105) (`LIFECYCLE-EVIDENCE.md`),
+   and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460) (code pairing,
+   fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing), plus the 6
+   Remote v2 `P0-verify` physical-TV checks:
+   - `FEATURES` mask (`615` vs `622`) accepted by real TVs (`atv-remote2/src/machine/control.rs`).
+   - Ping cadence & 15 s idle timeout vs real TV ping interval (~5 s).
+   - `RemoteImeBatchEdit` replace vs append behavior on real TV text fields.
+   - `market://launch?id=<pkg>` app launching on Google TV, SHIELD, and Sony TVs (`core/src/engine/remote_links.rs`).
+   - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
+   - Standby / deep-sleep reachability on TCP 6466 and `_androidtvremote2._tcp.`.
+2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
+   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
+3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).

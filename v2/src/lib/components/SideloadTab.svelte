@@ -6,7 +6,12 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api } from "$lib/api";
   import sideloadCatalog from "$lib/sideload-catalog.json";
-  import type { ApkInspection, DiscoveredApk } from "$lib/types";
+  import type {
+    ApkInspection,
+    CompanionInstallResult,
+    CompanionReadiness,
+    DiscoveredApk,
+  } from "$lib/types";
 
   let { serial, deviceLabel = "" }: { serial: string; deviceLabel?: string } = $props();
 
@@ -43,13 +48,105 @@
   let staged = $state<ApkInspection | null>(null);
   let staging = $state(false);
 
+  // On-TV companion APK status, SHA-256 verification, and one-tap push/launch.
+  let companionStatus = $state<CompanionReadiness | null>(null);
+  let companionLoading = $state(false);
+  let companionBusy = $state<"idle" | "installing" | "launching">("idle");
+  let companionSha256 = $state("");
+  let companionResult = $state<CompanionInstallResult | null>(null);
+  let companionNotice = $state("");
+  let companionNoticeOk = $state(false);
+  let companionRequest = 0;
+
+  async function refreshCompanionStatus() {
+    if (!serial) {
+      companionStatus = null;
+      return;
+    }
+    const req = ++companionRequest;
+    const targetSerial = serial;
+    companionLoading = true;
+    try {
+      const status = await api.companionStatus(targetSerial);
+      if (!destroyed && req === companionRequest && serial === targetSerial) {
+        companionStatus = status;
+      }
+    } catch {
+      if (!destroyed && req === companionRequest) companionStatus = null;
+    } finally {
+      if (!destroyed && req === companionRequest) companionLoading = false;
+    }
+  }
+
+  $effect(() => {
+    void serial;
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeOk = false;
+    void refreshCompanionStatus();
+  });
+
+  async function pickAndInstallCompanionApk() {
+    if (companionBusy !== "idle" || sideloadBusy !== null) return;
+    const selected = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "ATV Optimizer TV Companion APK", extensions: ["apk"] }],
+    });
+    if (!selected || Array.isArray(selected)) return;
+    const targetSerial = serial;
+    companionBusy = "installing";
+    companionResult = null;
+    companionNotice = "";
+    companionNoticeOk = false;
+    try {
+      const expected = companionSha256.trim() || undefined;
+      const res = await api.installCompanionApk(targetSerial, selected, expected, true);
+      if (!destroyed && serial === targetSerial) {
+        companionResult = res;
+        companionNotice = res.message;
+        companionNoticeOk = res.ok;
+        if (res.installed) await refreshCompanionStatus();
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeOk = false;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
+
+  async function launchCompanionOnTv() {
+    if (companionBusy !== "idle" || !serial) return;
+    const targetSerial = serial;
+    companionBusy = "launching";
+    companionNotice = "";
+    companionNoticeOk = false;
+    try {
+      const res = await api.launchCompanionOnTv(targetSerial);
+      if (!destroyed && serial === targetSerial) {
+        companionNotice = res.message;
+        companionNoticeOk = res.ok;
+      }
+    } catch (e) {
+      if (!destroyed) {
+        companionNotice = String(e);
+        companionNoticeOk = false;
+      }
+    } finally {
+      if (!destroyed) companionBusy = "idle";
+    }
+  }
+
   async function stageApk(path: string) {
     staging = true;
     staged = null;
     try {
       staged = await api.inspectApk(serial, path);
     } catch (e) {
-      dropError = `Could not read that APK: ${e}`;
+      dropError = `Couldn't read that APK: ${e}`;
     } finally {
       staging = false;
     }
@@ -85,12 +182,12 @@
         dragging = false;
         const apks = event.payload.paths.filter((path) => path.toLowerCase().endsWith(".apk"));
         if (apks.length === 0) {
-          dropError = "That is not an .apk. Drop an APK file, or use Pick file…";
+          dropError = "That isn't an .apk file. Drop an APK, or click Pick file…";
           return;
         }
         if (apks.length > 1) {
           // Installing several in one gesture would hide which one failed.
-          dropError = `Dropped ${apks.length} APKs — drop one at a time so each result is its own.`;
+          dropError = `Dropped ${apks.length} APKs — drop one at a time.`;
           return;
         }
         dropError = "";
@@ -225,11 +322,12 @@
     if (m) {
       if (m[0].includes("ALREADY_EXISTS")) return "Already installed (same version).";
       if (m[0].includes("VERSION_DOWNGRADE")) return "A newer version is already installed.";
-      if (m[0].includes("NO_MATCHING_ABIS")) return "Wrong CPU architecture for this device.";
-      if (m[0].includes("OLDER_SDK")) return "Needs a newer Android version than this device.";
+      if (m[0].includes("UPDATE_INCOMPATIBLE")) return "The installed copy is signed differently.";
+      if (m[0].includes("NO_MATCHING_ABIS")) return "Wrong CPU architecture for this TV.";
+      if (m[0].includes("OLDER_SDK")) return "Needs a newer Android version than this TV.";
       return `Install failed (${m[0]}).`;
     }
-    return "Installation not confirmed. Check installed apps before retrying.";
+    return "Couldn't confirm the installation. Check installed apps before trying again.";
   }
 
   function formatBytes(n: number): string {
@@ -272,9 +370,8 @@
   </div>
   <HelpDetails label="Install help">
     <p class="muted small">
-      Pick a file directly, drop one on this tab, or point at a folder and we'll list every APK
-      inside. The folder is kept for next time; scanning it only reads the files and checks which
-      apps this TV already has. Either way, install runs <code>adb install -r &lt;file&gt;</code>.
+      Pick a file, drop one here, or choose a folder to list its APKs. The folder is remembered for
+      next time; scanning only reads the files and checks which apps this TV already has.
     </p>
   </HelpDetails>
 
@@ -295,7 +392,7 @@
         <div class="staged-title">
           <div class="apk-name">{staged.name}</div>
           <div class="muted small mono">
-            {staged.package ?? "package id unreadable"} · {formatBytes(staged.size_bytes)}
+            {staged.package ?? "package name unreadable"} · {formatBytes(staged.size_bytes)}
           </div>
         </div>
       </div>
@@ -321,23 +418,23 @@
         <div class="callout callout-warn">
           <Icon name="warning" size={16} />
           <span>
-            This APK ships native code for {staged.abis.join(", ")}, and this TV
-            reports {staged.device_abis.join(", ")}. It will probably fail to
-            install, or install and crash on launch.
+            This APK is built for {staged.abis.join(", ")}, but this TV reports
+            {staged.device_abis.join(", ")}. It will probably fail to install, or
+            install and crash on launch.
           </span>
         </div>
       {:else if staged.abi_compatible === null && staged.abis.length > 0}
         <div class="callout">
           <Icon name="info" size={16} />
           <span>
-            The TV did not report its architecture, so whether this APK's native
-            code matches could not be checked.
+            The TV didn't report its processor type, so we couldn't check whether
+            this APK matches it.
           </span>
         </div>
       {/if}
       <p class="muted small">
-        Nothing has been installed. This is a third-party build from outside the
-        Play Store — install it only if you know where it came from.
+        Nothing is installed yet. This APK comes from outside the Play Store — install
+        it only if you trust the source.
       </p>
       <div class="staged-actions">
         <button
@@ -441,13 +538,93 @@
     </div>
   {/if}
 
+  <section class="companion-panel" aria-label="On-TV Companion APK">
+    <div class="companion-head">
+      <div class="companion-title-block">
+        <div class="companion-title-row">
+          <Icon name="tv" size={18} />
+          <strong>On-TV Companion APK</strong>
+          {#if companionStatus?.installed}
+            <span class="tag installed">
+              INSTALLED{companionStatus.version_name ? ` · v${companionStatus.version_name}` : ""}
+            </span>
+          {/if}
+        </div>
+        <p class="muted small companion-summary">
+          {#if companionLoading}
+            Checking companion status on {deviceLabel || serial}…
+          {:else if companionStatus}
+            {companionStatus.summary}
+          {:else}
+            Push the non-Play tv-sideload APK directly to this TV with SHA-256 verification.
+          {/if}
+        </p>
+      </div>
+      <div class="companion-actions">
+        <button
+          class="primary"
+          onclick={pickAndInstallCompanionApk}
+          disabled={companionBusy !== "idle" || sideloadBusy !== null}
+        >
+          <Icon name="download" size={16} />
+          {companionBusy === "installing"
+            ? "Verifying & installing…"
+            : companionStatus?.installed
+              ? "Update companion on this TV…"
+              : "Install companion on this TV…"}
+        </button>
+        {#if companionStatus?.can_launch}
+          <button
+            onclick={launchCompanionOnTv}
+            disabled={companionBusy !== "idle" || sideloadBusy !== null}
+          >
+            <Icon name="play_arrow" size={16} />
+            {companionBusy === "launching" ? "Opening…" : "Open on TV"}
+          </button>
+        {/if}
+      </div>
+    </div>
+
+    <div class="companion-sha-row">
+      <label class="muted small" for="companion-sha256">Expected SHA-256 (optional)</label>
+      <input
+        id="companion-sha256"
+        type="text"
+        class="mono companion-sha-input"
+        placeholder="64-character hex checksum"
+        bind:value={companionSha256}
+        disabled={companionBusy !== "idle"}
+      />
+    </div>
+
+    <HelpDetails label="About the TV companion">
+      <p class="muted small">
+        Select the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
+        the desktop app confirms the package id is <code>com.atvoptimizer.mobile</code> and verifies
+        its full-file SHA-256 when a checksum is provided. Stock Android TV, Google TV, and NVIDIA
+        SHIELD support local on-TV loopback ADB (<code>127.0.0.1:5555</code>); Fire OS blocks
+        loopback ADB, so Fire TV changes stay over LAN ADB from this computer.
+      </p>
+    </HelpDetails>
+
+    {#if companionResult?.sha256}
+      <p class="muted small mono companion-sha-out">Verified SHA-256: {companionResult.sha256}</p>
+    {/if}
+    {#if companionNotice}
+      <div class="install-result" class:ok={companionNoticeOk} class:bad={!companionNoticeOk} role="status">
+        <span><Icon name={companionNoticeOk ? "check" : "close"} size={16} /> {companionNotice}</span>
+        {#if companionResult?.hint}<span class="muted small"> — {companionResult.hint}</span>{/if}
+      </div>
+    {/if}
+  </section>
+
     </div>
 
     <!-- The board gives the catalog a permanent rail rather than a disclosure.
          It is the answer to "what do I even install", so it should not be a
          thing you have to know to open. -->
     <aside class="sideload-rail">
-      <p class="rail-label">Popularly requested sideloads · {sideloadCatalog.length}</p>
+      <p class="rail-label">Popular sideloads · {sideloadCatalog.length}</p>
       <ul class="catalog-list">
         {#each sideloadCatalog as entry (entry.package)}
           <li>
@@ -802,5 +979,58 @@
   .catalog-list li button {
     white-space: nowrap;
     flex-shrink: 0;
+  }
+  .companion-panel {
+    margin-top: 1rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .companion-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .companion-title-block {
+    flex: 1 1 16rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .companion-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .companion-summary {
+    margin: 0;
+  }
+  .companion-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .companion-sha-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .companion-sha-input {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 0.8rem;
+  }
+  .companion-sha-out {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 </style>

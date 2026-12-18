@@ -1,0 +1,3 @@
+New: an experimental screen view on Remote (turn it on in More › Settings). Setup warns when your phone is on mobile data alone. Buy or restore Pro before connecting a TV. Report a bug is one sheet with Send, Email and GitHub. Preinstalled apps the catalog doesn't know can be sent for review, only when you choose. 537 CleanYourTV device lists and stronger core-package and Home guards.
+
+Fixes: tidier setup screens; display scaling is marked advanced; the find-remote button no longer moves.

@@ -47,9 +47,11 @@ async function waitForServer(url, timeoutMs = 30000) {
 
 // Walk every screen, shooting one PNG per screen via `shot(name)`.
 async function captureScreens(page, shot) {
-    // 1. Device list (landing) with a connected Shield.
+    // 1. Device list (landing): the saved Shield online, a saved box that
+    // didn't answer its launch dial, and unsaved devices found on the network.
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByText("NVIDIA SHIELD", { exact: false }).first().waitFor();
+    await page.locator(".device-status", { hasText: "Didn't answer" }).waitFor();
     await shot("devices");
 
     // 2. Pairing, caught while it waits for the device to advertise its
@@ -63,7 +65,7 @@ async function captureScreens(page, shot) {
     await pairPin.fill("123456");
     await page.getByRole("button", { name: "Pair", exact: true }).click();
     await page.getByText("Close the pairing dialog on your phone/TV.", { exact: false }).waitFor();
-    await page.getByText("Waiting for the device to advertise its connect port…", { exact: false }).waitFor();
+    await page.getByText("Waiting for the device's connection port…", { exact: false }).waitFor();
     if (await pairPin.inputValue()) throw new Error("pairing PIN was not cleared after submission");
     if (await pairAddress.inputValue()) throw new Error("pairing address was not cleared after success");
     // The paired host carries over with a bare trailing colon (#88); the
@@ -158,7 +160,7 @@ async function captureScreens(page, shot) {
     // 17. Catalog.
     await page.getByRole("link", { name: "Catalog", exact: true }).click();
     await page.getByRole("searchbox", { name: "Search device profiles" }).fill("acer-ar3-r3");
-    await page.getByRole("searchbox", { name: "Search package IDs" }).fill("com.realtek.leanbacklauncher.partnercustomizer");
+    await page.getByRole("searchbox", { name: "Search package names" }).fill("com.realtek.leanbacklauncher.partnercustomizer");
     await page.locator('[data-profile="acer-ar3-r3"]').click();
     await page.locator('[data-package-source="com.realtek.leanbacklauncher.partnercustomizer"]').waitFor();
     await shot("catalog");
@@ -166,7 +168,7 @@ async function captureScreens(page, shot) {
     // 18. Settings, reached from the header gear.
     await page.getByRole("link", { name: "Settings" }).click();
     await page.locator("[data-support-id]").waitFor();
-    await page.getByText("Native Rust ADB · direct connection", { exact: false }).waitFor();
+    await page.getByText("Built-in · direct connection", { exact: false }).waitFor();
     await page.mouse.move(0, 0);
     await shot("settings");
 

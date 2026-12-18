@@ -3,6 +3,7 @@
   // same honest state during a drop: a silent redial first, then a banner with
   // the two things a user can do — retry this TV, or switch to another.
   import { session } from "../lib/session.svelte";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
 
   let { onSwitch }: { onSwitch: () => void } = $props();
 
@@ -12,7 +13,7 @@
     if (reconnecting) return;
     reconnecting = true;
     try {
-      await session.reconnect();
+      await session.reconnect({ allowWake: true });
     } catch {
       // session.liveness already reflects the failure
     } finally {
@@ -24,7 +25,7 @@
 {#if session.connectedDevice && session.liveness === "reconnecting"}
   <div class="conn-banner" role="status">
     <span class="msr pending">wifi_find</span>
-    <span class="cb-text">{session.deviceLabel} stopped answering. Reconnecting…</span>
+    <span class="cb-text">{session.deviceLabel} isn't responding. Reconnecting…</span>
   </div>
 {:else if session.connectedDevice && reconnecting && session.liveness === "connecting"}
   <div class="conn-banner" role="status">
@@ -34,7 +35,12 @@
 {:else if session.connectedDevice && session.liveness === "lost"}
   <div class="conn-banner lost" role="alert">
     <span class="msr">wifi_off</span>
-    <span class="cb-text">{session.reconnectFailure || `Lost ${session.deviceLabel} (${session.host}).`}</span>
+    <span class="cb-text">
+      {session.reconnectFailure || `Lost ${session.deviceLabel} (${session.host}).`}
+      {#if phoneNetwork.cellularOnly}
+        <span class="cb-cellular" data-cellular-notice>Your phone is using mobile data only. Join the TV's <span class="nowrap">Wi-Fi</span>.</span>
+      {/if}
+    </span>
     <button class="cb-btn ghost" onclick={onSwitch}>Switch TV</button>
     <button class="cb-btn" disabled={reconnecting} onclick={reconnect}>
       {reconnecting ? "…" : "Retry"}
@@ -78,6 +84,14 @@
     color: var(--text-soft);
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .cb-cellular {
+    display: block;
+    margin-top: 2px;
+    color: var(--amber);
   }
   .cb-btn {
     flex: none;

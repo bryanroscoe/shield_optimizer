@@ -115,7 +115,7 @@ test('legacy100C stays unknown; a device-reported critical status is shown even 
   await page.getByText('80 °C', { exact: true }).waitFor();
   await show(page, health({ temperature_c: 80, thermal_status: null, temperature_reading: reading(80, { source: 'thermalservice_cached', sensor_name: 'cpu0', status: 4, throttling_c: null, shutdown_c: null }) }));
   await page.getByText('Cached sensor status: Critical thermal status', { exact: true }).waitFor();
-  await page.getByText('No current sensor reading was supplied; showing a cached value.', { exact: true }).waitFor();
+  await page.getByText('No live sensor reading available; showing a cached value.', { exact: true }).waitFor();
 });
 
 test('routine RAM and thermal notes sit behind help; throttling advice stays on the card', async t => {
@@ -127,9 +127,9 @@ test('routine RAM and thermal notes sit behind help; throttling advice stays on 
   await region.getByRole('button', { name: 'About temperature readings', exact: true }).click();
   await page.getByRole('dialog', { name: 'About temperature readings' }).getByText(/not a temperature safety rating/).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  assert.equal(await page.getByText(/High RAM use alone does not establish memory pressure/).count(), 0);
+  assert.equal(await page.getByText(/high RAM use alone doesn't mean the TV is low on memory/).count(), 0);
   await page.getByRole('button', { name: 'About RAM use', exact: true }).click();
-  await page.getByRole('dialog', { name: 'About RAM use' }).getByText(/High RAM use alone does not establish memory pressure/).waitFor();
+  await page.getByRole('dialog', { name: 'About RAM use' }).getByText(/high RAM use alone doesn't mean the TV is low on memory/).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   // A sensor reporting throttling keeps the status sentence beside it, even when the device says none.
   await show(page, health({ thermal_status: 0, temperature_reading: reading(30, { status: 4 }) }));
@@ -244,4 +244,47 @@ test('Shield accounting renders explicit used/free without changing the source r
   await show(page, health({ ram: {} }));
   assert.equal(await page.getByRole('progressbar', { name: 'RAM used', exact: true }).count(), 0);
   if (evidence) await page.waitForTimeout(900);
+});
+
+test('temperatures convert to Fahrenheit on request; differences scale without the 32° offset', () => {
+  assert.equal(present.formatTemperature(30), '30 °C');
+  assert.equal(present.formatTemperature(30, 'F'), '86 °F');
+  assert.equal(present.formatTemperature(102.5, 'F'), '216.5 °F');
+  assert.equal(present.formatTemperature(41.6, 'F', { whole: true, space: false }), '107°F');
+  assert.equal(present.temperatureContext(health(), 'F').comparison, '106.2°F below reported sensor threshold');
+  assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) }), 'F').comparison, '19.8°F above reported sensor threshold');
+  for (const unit of ['C', 'F']) assert.equal(present.temperatureContext(health({ temperature_c: 89.02, temperature_reading: reading(89.02) }), unit).comparison, 'At reported sensor threshold');
+  // Values stay in Celsius; only the words change.
+  assert.equal(present.temperatureContext(health(), 'F').throttle, 89);
+});
+
+test('More › Settings switches every phone temperature to Fahrenheit and back, Celsius by default', async t => {
+  const page = await open(t);
+  const region = page.getByRole('region', { name: 'Temperature context' });
+  await show(page, health({ temperature_c: 70, thermal_status: 1, temperature_reading: reading(70) }));
+  await region.getByText('70 °C', { exact: true }).waitFor();
+  const go = screen => page.evaluate(async screen => (await import('/src/lib/router.svelte.ts')).router.navigate(screen), screen);
+  const pick = async unit => {
+    await go('more');
+    const group = page.getByRole('group', { name: 'Temperature' });
+    assert.equal(await group.getByRole('button', { name: '°C' }).getAttribute('aria-pressed'), String(unit === 'C' ? false : true));
+    await group.getByRole('button', { name: `°${unit}` }).click();
+    assert.equal(await group.getByRole('button', { name: `°${unit}` }).getAttribute('aria-pressed'), 'true');
+  };
+  await pick('F');
+  assert.equal(await page.evaluate(() => localStorage.getItem('atv.temperatureUnit.v1')), 'F');
+  await go('diagnostics');
+  await region.getByText('158 °F', { exact: true }).waitFor();
+  await region.getByText('Reported sensor threshold: 192.2 °F', { exact: true }).waitFor();
+  await region.getByText('34.2°F below reported sensor threshold', { exact: true }).waitFor();
+  await region.getByText('Reported shutdown point: 216.5 °F', { exact: true }).waitFor();
+  assert.equal(await page.getByText(/°C/).count(), 0);
+  await go('dashboard');
+  await page.getByText('158°F', { exact: true }).waitFor();
+  await go('devices');
+  await page.locator('.active-stats .stat', { hasText: 'thermostat' }).filter({ hasText: /158 °F$/ }).waitFor();
+  await pick('C');
+  await go('diagnostics');
+  await region.getByText('70 °C', { exact: true }).waitFor();
+  assert.equal(await page.getByText(/°F/).count(), 0);
 });

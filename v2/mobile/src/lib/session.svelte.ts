@@ -7,8 +7,16 @@
 
 import { api } from "./api";
 import { onConnectionLost, setConnectionGeneration } from "./connectionEvents";
+import { findDiscoveredEndpointForSaved } from "./discoveryRows";
 import { normalizeHardwareId } from "./identity";
-import { cachedDeviceName, rememberDevice, setAutoConnect } from "./savedDevices";
+import {
+  cachedDeviceName,
+  listSavedDevices,
+  normalizeMac,
+  recordSavedMac,
+  rememberDevice,
+  setAutoConnect,
+} from "./savedDevices";
 import { deviceLabelOf } from "./types";
 import { parseSupport, type SupportInfo } from "../../../shared/support";
 import type {
@@ -39,6 +47,7 @@ class Session {
   private recovering: { generation: number; promise: Promise<boolean> } | null = null;
   private recoveryAttempted = false;
   private reconnectIdentityChanged = false;
+  private macReadIds = new Set<string>();
 
   get generation(): number {
     return this.connectionGeneration;
@@ -62,6 +71,11 @@ class Session {
   host = $state("");
   connectPort = $state(5555);
   entitlement = $state<Entitlement>("free");
+  /// Remaining Free-tier trial disables reported by the backend. Defaults to 0
+  /// (fail closed) until `free_disable_status` answers.
+  freeDisablesRemaining = $state(0);
+  freeDisablesLimit = $state(0);
+  freeDisableLoaded = false;
   liveness = $state<Liveness>("idle");
   /// True while Optimize is applying a plan; tabs lock so the loop can't be
   /// orphaned by navigating away.
@@ -104,6 +118,10 @@ class Session {
     return this.entitlement === "pro";
   }
 
+  get hasFreeDisable(): boolean {
+    return !this.isPro && this.freeDisablesRemaining > 0;
+  }
+
   get deviceLabel(): string {
     const reported = this.connectedDevice?.properties?.friendly_name?.trim();
     if (reported) return reported;
@@ -143,6 +161,71 @@ class Session {
     return api.wirelessPair(host, port, code);
   }
 
+  /// Connect an on-TV companion session to this TV's local `adbd` (`127.0.0.1:5555`
+  /// or an Android 11+ Wireless Debugging port). Backend refuses Fire OS loopback.
+  async connectSelf(
+    port = 5555,
+    onAttempt?: (generation: number) => void,
+  ): Promise<ConnectResult> {
+    if (this.applyInProgress) {
+      return { ok: false, message: "Stop the current operation before switching TVs." };
+    }
+    const generation = this.nextGeneration();
+    this.liveness = "connecting";
+    this.identityNote = "";
+    onAttempt?.(generation);
+    const previousSerial = this.serial;
+    const previousId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
+    let replaced = false;
+    try {
+      const result = await api.wirelessConnectSelf(generation, port);
+      if (generation !== this.connectionGeneration) {
+        return { ok: false, message: "Connection attempt canceled." };
+      }
+      if (!result.ok) {
+        await this.restoreCurrentLiveness(generation);
+        return result;
+      }
+      replaced = true;
+      const connected = result.host || "127.0.0.1";
+      const found = await this.deviceAtEndpoint(connected, port);
+      if (generation !== this.connectionGeneration) {
+        return { ok: false, message: "Connection attempt canceled." };
+      }
+      this.connectedDevice = null;
+      this.clearDeviceData();
+      this.host = connected;
+      this.connectPort = port;
+      this.connectedDevice = found;
+      this.liveness = this.connectedDevice ? "live" : "lost";
+      let mismatch = false;
+      if (this.connectedDevice) {
+        this.setReconnectFailure("");
+        this.recoveryAttempted = false;
+        mismatch = this.rememberCurrentDevice();
+        setAutoConnect(true);
+      }
+      this.settleDevice(previousSerial, previousId, mismatch);
+      return this.connectedDevice
+        ? result
+        : { ok: false, message: "Local adbd disconnected before the TV profile could be loaded." };
+    } catch (error) {
+      if (generation === this.connectionGeneration) {
+        if (replaced) {
+          this.connectedDevice = null;
+          this.clearDeviceData();
+          this.host = "127.0.0.1";
+          this.connectPort = port;
+          this.liveness = "lost";
+          this.deviceEpoch += 1;
+        } else {
+          await this.restoreCurrentLiveness(generation);
+        }
+      }
+      throw error;
+    }
+  }
+
   /// Connect and, on success, resolve the real device via list_devices and go
   /// live. Returns the raw ConnectResult so the caller can surface errors.
   /// `onAttempt` receives this attempt's generation, the only value
@@ -176,12 +259,15 @@ class Session {
         return result;
       }
       replaced = true;
-      const found = await this.deviceAtEndpoint(host, port);
+      // The backend tidies harmless typos (`192.168.1.8.`) and lists the TV
+      // under the host it actually connected to.
+      const connected = result.host || host;
+      const found = await this.deviceAtEndpoint(connected, port);
       if (generation !== this.connectionGeneration) return { ok: false, message: "Connection attempt canceled." };
       const refusal = found && expectedId ? identityFailure(expectedId, found) : "";
       if (refusal) {
         if (await this.rejectConnection(generation)) {
-          if (this.connectedDevice && this.host === host && this.connectPort === port) {
+          if (this.connectedDevice && this.host === connected && this.connectPort === port) {
             this.setReconnectFailure(refusal, !!normalizeHardwareId(found?.properties?.serial_number));
           }
           return { ok: false, message: refusal };
@@ -193,7 +279,7 @@ class Session {
       // host is published so no render can pair the old name with the new IP.
       this.connectedDevice = null;
       this.clearDeviceData();
-      this.host = host;
+      this.host = connected;
       this.connectPort = port;
       this.connectedDevice = found;
       this.liveness = this.connectedDevice ? "live" : "lost";
@@ -205,6 +291,8 @@ class Session {
         // silent redial of it because the user chose it explicitly.
         mismatch = this.rememberCurrentDevice();
         setAutoConnect(true);
+        const verifiedId = normalizeHardwareId(this.connectedDevice.properties?.serial_number);
+        if (verifiedId) void this.readMacOnce(verifiedId, this.connectedDevice.serial, connected);
       }
       this.settleDevice(previousSerial, previousId, mismatch);
       return this.connectedDevice ? result : { ok: false, message: "The TV disconnected before its profile could be loaded." };
@@ -225,8 +313,114 @@ class Session {
     }
   }
 
-  connectSaved(device: SavedDevice, onAttempt?: (generation: number) => void): Promise<ConnectResult> {
-    return this.connect(device.host, device.connectPort, onAttempt, normalizeHardwareId(device.hardwareId));
+  private async readMacOnce(hardwareId: string, serial: string, host: string): Promise<void> {
+    const id = normalizeHardwareId(hardwareId);
+    if (!id || this.macReadIds.has(id)) return;
+    this.macReadIds.add(id);
+    try {
+      const read = await api.deviceMacAddress(serial, host || null);
+      recordSavedMac(id, read);
+    } catch {
+      // Best effort: an unreadable MAC simply leaves Wake-on-LAN unavailable.
+    }
+  }
+
+  private async rediscoverSavedEndpoint(
+    hardwareId: string | undefined,
+    host: string,
+    port: number,
+    activeGen: number,
+  ): Promise<{ host: string; port: number } | null> {
+    const id = normalizeHardwareId(hardwareId);
+    if (!id || this.connectionGeneration !== activeGen) return null;
+    try {
+      const discovery = await api.wirelessDiscover();
+      if (this.connectionGeneration !== activeGen) return null;
+      return findDiscoveredEndpointForSaved(discovery.devices, id, host, port);
+    } catch {
+      return null;
+    }
+  }
+
+  async connectSaved(
+    device: SavedDevice,
+    onAttempt?: (generation: number) => void,
+    opts?: { allowWake?: boolean },
+  ): Promise<ConnectResult> {
+    const expectedId = normalizeHardwareId(device.hardwareId);
+    let activeGen = 0;
+    const track = (generation: number) => {
+      activeGen = generation;
+      onAttempt?.(generation);
+    };
+    const first = await this.connect(device.host, device.connectPort, track, expectedId);
+    if (first.ok || first.identity_mismatch || this.connectionGeneration !== activeGen) {
+      return first;
+    }
+
+    let lastResult = first;
+    const mac = normalizeMac(device.mac);
+    const shouldTryMdns = Boolean(expectedId);
+    const shouldTryWake = Boolean(opts?.allowWake && mac);
+    if (!shouldTryMdns && !shouldTryWake) {
+      return lastResult;
+    }
+
+    const fallbackLiveness = this.liveness;
+    this.liveness = "connecting";
+    let dialedAgain = false;
+    try {
+      if (expectedId) {
+        const found = await this.rediscoverSavedEndpoint(expectedId, device.host, device.connectPort, activeGen);
+        if (this.connectionGeneration !== activeGen) {
+          return { ok: false, message: "Connection attempt canceled." };
+        }
+        if (found) {
+          dialedAgain = true;
+          lastResult = await this.connect(found.host, found.port, track, expectedId);
+          if (lastResult.ok || lastResult.identity_mismatch || this.connectionGeneration !== activeGen) {
+            return lastResult;
+          }
+        }
+      }
+
+      if (opts?.allowWake && mac) {
+        try {
+          const woke = await api.wakeDevice(mac, device.host);
+          if (this.connectionGeneration !== activeGen) {
+            return { ok: false, message: "Connection attempt canceled." };
+          }
+          if (woke.sent > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            if (this.connectionGeneration !== activeGen) {
+              return { ok: false, message: "Connection attempt canceled." };
+            }
+            dialedAgain = true;
+            lastResult = await this.connect(device.host, device.connectPort, track, expectedId);
+            if (lastResult.ok || lastResult.identity_mismatch || this.connectionGeneration !== activeGen) {
+              return lastResult;
+            }
+            if (expectedId) {
+              const found = await this.rediscoverSavedEndpoint(expectedId, device.host, device.connectPort, activeGen);
+              if (this.connectionGeneration !== activeGen) {
+                return { ok: false, message: "Connection attempt canceled." };
+              }
+              if (found) {
+                dialedAgain = true;
+                lastResult = await this.connect(found.host, found.port, track, expectedId);
+              }
+            }
+          }
+        } catch {
+          // Best-effort wake: keep the connection result if sending WoL fails.
+        }
+      }
+      return lastResult;
+    } finally {
+      if (!dialedAgain && this.connectionGeneration === activeGen && this.liveness === "connecting") {
+        this.liveness = fallbackLiveness;
+      }
+    }
   }
 
   private async deviceAtEndpoint(host: string, port: number): Promise<Device | null> {
@@ -302,9 +496,39 @@ class Session {
     if (failure !== null && generation === this.connectionGeneration) throw failure;
   }
 
-  async reconnect(): Promise<ConnectResult> {
+  async reconnect(opts?: { allowWake?: boolean }): Promise<ConnectResult> {
     const expectedId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
+    const savedMatch = expectedId
+      ? listSavedDevices().find((row) => normalizeHardwareId(row.hardwareId) === expectedId)
+      : undefined;
+    if (savedMatch) {
+      return this.connectSaved(
+        {
+          ...savedMatch,
+          host: this.host || savedMatch.host,
+          connectPort: this.connectPort || savedMatch.connectPort,
+        },
+        undefined,
+        opts,
+      );
+    }
     return this.connect(this.host, this.connectPort, undefined, expectedId);
+  }
+
+  /// Send a best-effort Wake-on-LAN packet to the active TV if a verified
+  /// saved MAC address is stored for it. Never guesses by IP alone.
+  async wakeCurrentSavedTv(): Promise<boolean> {
+    const expectedId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
+    if (!expectedId) return false;
+    const savedMatch = listSavedDevices().find((row) => normalizeHardwareId(row.hardwareId) === expectedId);
+    const mac = normalizeMac(savedMatch?.mac);
+    if (!mac) return false;
+    try {
+      const result = await api.wakeDevice(mac, this.host || savedMatch?.host || null);
+      return result.sent > 0;
+    } catch {
+      return false;
+    }
   }
 
   /// Returns true when the saved row at this address belongs to a different
@@ -413,14 +637,26 @@ class Session {
       const lostSerial = this.serial;
       const lostId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
       try {
-        const result = await api.wirelessConnect(this.host, this.connectPort, generation, lostId);
+        let targetHost = this.host;
+        let targetPort = this.connectPort;
+        let result = await api.wirelessConnect(targetHost, targetPort, generation, lostId, true);
         if (generation !== this.connectionGeneration) return false;
+        if (!result.ok && !result.identity_mismatch && lostId) {
+          const found = await this.rediscoverSavedEndpoint(lostId, targetHost, targetPort, generation);
+          if (generation !== this.connectionGeneration) return false;
+          if (found) {
+            targetHost = found.host;
+            targetPort = found.port;
+            result = await api.wirelessConnect(targetHost, targetPort, generation, lostId, true);
+            if (generation !== this.connectionGeneration) return false;
+          }
+        }
         if (result.identity_mismatch) {
           this.setReconnectFailure(result.message, result.identity_mismatch === "changed");
           this.deviceEpoch += 1;
         }
         if (result.ok) {
-          const live = await this.deviceAtEndpoint(this.host, this.connectPort);
+          const live = await this.deviceAtEndpoint(targetHost, targetPort);
           if (generation !== this.connectionGeneration) return false;
           if (live) {
             const refusal = lostId ? identityFailure(lostId, live) : "";
@@ -430,6 +666,8 @@ class Session {
               }
               return false;
             }
+            this.host = targetHost;
+            this.connectPort = targetPort;
             this.connectedDevice = live;
             // A silent recovery redials the same host:port, exactly like an
             // explicit reconnect -- so it needs the same identity check before
@@ -438,6 +676,7 @@ class Session {
             // "the" saved TV reconnecting (#154).
             const mismatch = this.rememberCurrentDevice();
             const recoveredId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
+            if (recoveredId) void this.readMacOnce(recoveredId, this.connectedDevice.serial, targetHost);
             // Cached stats describe the TV that was lost; another TV at this
             // address must not show them as its own.
             if (mismatch || recoveredId !== lostId) this.clearDeviceData();
@@ -479,6 +718,27 @@ class Session {
       this.entitlement = await api.getEntitlement();
     } catch {
       // Leave as-is (defaults to free) if the command fails.
+    }
+    if (!this.isPro) await this.loadFreeDisable();
+  }
+
+  async loadFreeDisable(): Promise<void> {
+    try {
+      const status = await api.freeDisableStatus();
+      if (
+        status &&
+        typeof status === "object" &&
+        typeof status.remaining === "number" &&
+        Number.isFinite(status.remaining) &&
+        typeof status.limit === "number" &&
+        Number.isFinite(status.limit)
+      ) {
+        this.freeDisablesRemaining = Math.max(0, Math.floor(status.remaining));
+        this.freeDisablesLimit = Math.max(0, Math.floor(status.limit));
+        this.freeDisableLoaded = true;
+      }
+    } catch {
+      // Fail closed: leave remaining at its last known safe value (0 on startup).
     }
   }
 
@@ -551,7 +811,7 @@ class Session {
           const state = states[pkg];
           return state === "enabled" || state === "disabled" || state === "missing";
         });
-        if (!complete) throw new Error("Recommended app status is incomplete. Retry.");
+        if (!complete) throw new Error("Couldn't read status for all recommended apps. Try again.");
         enabled = packages.filter((pkg) => states[pkg] === "enabled").length;
         installed = packages.filter(
           (pkg) => states[pkg] === "enabled" || states[pkg] === "disabled",

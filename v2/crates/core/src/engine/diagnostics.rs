@@ -178,6 +178,7 @@ pub fn format_diagnostics(input: &DiagnosticsInput) -> String {
                         ("ro.product.manufacturer", shown(&props.manufacturer)),
                         ("ro.build.version.release", shown(&props.android_release)),
                         ("ro.build.version.sdk", shown(&props.sdk_level)),
+                        ("ro.build.version.name", shown(&props.build_version_name)),
                         ("ro.build.id", shown(&props.build_id)),
                         ("ro.board.platform", shown(&props.board_platform)),
                         ("ro.build.characteristics", shown(&props.characteristics)),
@@ -332,8 +333,8 @@ mod tests {
 
     #[test]
     fn native_transport_version_does_not_invent_a_host_binary_or_google_build() {
-        let version = "Experimental direct ADB (shared Android transport); no host adb server";
-        let path = "(not applicable: direct network transport, no host binary)";
+        let version = "Built-in ADB (shared Android transport); no host adb server";
+        let path = "(not applicable: Built-in ADB, no host binary)";
         let output = format!("{version}\nVersion 37.0.1-15733141\nInstalled as /private/adb\n");
         let report = host_report(Some(&output), path);
         assert!(
@@ -363,6 +364,7 @@ mod tests {
             serial_number: "ABC123".into(),
             leanback: Some(true),
             product: "cezanne".into(),
+            build_version_name: String::new(),
         }
     }
 

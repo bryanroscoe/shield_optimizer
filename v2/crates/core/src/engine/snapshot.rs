@@ -4,18 +4,30 @@
 //! snapshot file; the reader rejects unknown versions with a clear error rather
 //! than crashing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use chrono::{DateTime, NaiveDate};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::detection::DeviceType;
-use super::launcher::{plan_home_safe_disables, LauncherCatalog};
+use super::launcher::{plan_home_safe_disables_holding, LauncherCatalog};
+use super::safety::{classify, is_never_disable, removal_refusal_reason, ActiveRoles, Safety};
 use super::types::{AppEntry, RiskTier};
 
 /// Current snapshot schema version. Bump when the structure changes; the
 /// reader will refuse future versions explicitly.
 pub const SCHEMA_VERSION: u32 = 4;
+
+/// Accepts only real hardware identity evidence (`ro.serialno`).
+/// Empty strings and the literal `"unknown"` placeholder identify nothing.
+pub fn verified_hardware_id(raw: &str) -> Option<&str> {
+    let id = raw.trim();
+    if id.is_empty() || id.eq_ignore_ascii_case("unknown") {
+        return None;
+    }
+    Some(id)
+}
 
 /// Setting keys we track in a snapshot — matches v1's `$Script:SnapshotSettingKeys`.
 pub fn tracked_setting_keys() -> &'static [(&'static str, &'static str)] {
@@ -58,6 +70,12 @@ pub struct Snapshot {
     pub label: Option<String>,
     pub device_name: String,
     pub device_serial: String,
+    /// Verified hardware identity (`ro.serialno`) of the TV when saved.
+    /// `None` for snapshots saved before this field existed or when the TV
+    /// didn't report a verified `ro.serialno`. Never populated from an IP
+    /// address or ADB transport key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware_id: Option<String>,
     pub device_type: DeviceType,
     pub android_version: String,
     pub disabled_packages: Vec<String>,
@@ -119,6 +137,11 @@ impl Snapshot {
             snapshot.absent_packages.clear();
         }
         snapshot.schema_version = SCHEMA_VERSION;
+        snapshot.hardware_id = snapshot
+            .hardware_id
+            .as_deref()
+            .and_then(verified_hardware_id)
+            .map(str::to_string);
         if snapshot
             .absent_packages
             .iter()
@@ -202,10 +225,20 @@ pub struct SnapshotApplyPlan {
     /// `launcher_not_installed`.
     #[serde(default)]
     pub launcher_disabled: Option<String>,
+    /// The snapshot's launcher when the target TV runs Fire OS, where Amazon's
+    /// launcher stays HOME and third-party launchers use an accessibility
+    /// service configured in Launcher instead of a snapshot restore.
+    #[serde(default)]
+    pub launcher_skipped_fire_os: Option<String>,
     /// Packages the snapshot lists as disabled that stay on so the TV keeps a
     /// Home screen. Not in `packages_to_disable`.
     #[serde(default)]
     pub packages_kept: Vec<KeptPackage>,
+    /// Packages the snapshot lists as disabled that the safety rules refuse:
+    /// on the protected list, or the keyboard or WebView the TV reports in
+    /// use. Not in `packages_to_disable`; `reason` is the package's own.
+    #[serde(default)]
+    pub packages_protected: Vec<KeptPackage>,
     /// Settings whose current device value differs from the snapshot —
     /// these will be written. Same key format as `Snapshot::settings`.
     pub settings_to_write: BTreeMap<String, String>,
@@ -256,11 +289,25 @@ pub struct ApplyPlanInputs<'a> {
     /// The target's app catalog. Catalog membership cannot establish that
     /// an absent app was removed on this TV.
     pub catalog: &'a [AppEntry],
+    /// True when the target TV is positively detected as Fire OS.
+    pub target_is_fire_os: bool,
 }
 
-/// Compute the plan for applying `snap` to a device in `inputs`' state.
+/// Compute the plan for applying `snap` to a device in `inputs`' state,
+/// holding back only the protected list (no live roles).
 /// Per commitment #1: this function is pure; the host layer executes the plan.
 pub fn compute_apply_plan(snap: &Snapshot, inputs: &ApplyPlanInputs<'_>) -> SnapshotApplyPlan {
+    compute_apply_plan_with_roles(snap, inputs, &ActiveRoles::default())
+}
+
+/// [`compute_apply_plan`] that also holds back the packages the TV reports in
+/// `roles`. Protection is decided first, and the Home planning that follows
+/// treats every held package as staying on, as it will on the device.
+pub fn compute_apply_plan_with_roles(
+    snap: &Snapshot,
+    inputs: &ApplyPlanInputs<'_>,
+    roles: &ActiveRoles,
+) -> SnapshotApplyPlan {
     let disabled_set: std::collections::HashSet<&str> = inputs
         .currently_disabled
         .iter()
@@ -352,8 +399,13 @@ pub fn compute_apply_plan(snap: &Snapshot, inputs: &ApplyPlanInputs<'_>) -> Snap
     let mut launcher_to_set = None;
     let mut launcher_not_installed = None;
     let mut launcher_disabled = None;
+    let mut launcher_skipped_fire_os = None;
     if let Some(wanted) = snap.current_launcher.as_deref() {
-        if !installed_set.contains(wanted) {
+        if inputs.target_is_fire_os {
+            if inputs.current_launcher != Some(wanted) {
+                launcher_skipped_fire_os = Some(wanted.to_string());
+            }
+        } else if !installed_set.contains(wanted) {
             launcher_not_installed = Some(wanted.to_string());
         } else if disabled_set.contains(wanted) {
             launcher_disabled = Some(wanted.to_string());
@@ -362,11 +414,27 @@ pub fn compute_apply_plan(snap: &Snapshot, inputs: &ApplyPlanInputs<'_>) -> Snap
         }
     }
 
-    let (to_disable, kept) = plan_home_safe_disables(
+    let mut packages_protected = Vec::new();
+    to_disable.retain(|pkg| match removal_refusal_reason(pkg, roles) {
+        Some(reason) => {
+            packages_protected.push(KeptPackage {
+                package: pkg.clone(),
+                reason: reason.to_string(),
+            });
+            false
+        }
+        None => true,
+    });
+    let held: Vec<String> = packages_protected
+        .iter()
+        .map(|p| p.package.clone())
+        .collect();
+    let (to_disable, kept) = plan_home_safe_disables_holding(
         &to_disable,
         inputs.home_handlers,
         inputs.current_launcher,
         inputs.launchers,
+        &held,
     );
     let packages_kept = kept
         .into_iter()
@@ -386,13 +454,475 @@ pub fn compute_apply_plan(snap: &Snapshot, inputs: &ApplyPlanInputs<'_>) -> Snap
         current_launcher: inputs.current_launcher.map(str::to_string),
         launcher_not_installed,
         launcher_disabled,
+        launcher_skipped_fire_os,
         packages_kept,
+        packages_protected,
         settings_to_write,
         settings_to_delete,
         settings_already_set,
         settings_refused,
         current_values,
         cross_device_warning,
+    }
+}
+
+/// Kind of item that drifted from a saved snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriftItemKind {
+    App,
+    Setting,
+    Launcher,
+}
+
+/// One concrete change detected between a saved snapshot and the connected TV.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriftItem {
+    pub kind: DriftItemKind,
+    /// Package name, tracked setting key (`"<ns>.<key>"`), or `"launcher"`.
+    pub key: String,
+    /// Human-readable name (catalog app name, friendly setting name, or `"Home app"`).
+    pub label: String,
+    /// Short summary verb (`"re-enabled"`, `"changed"`, `"set"`).
+    pub change: String,
+    /// State recorded in the snapshot.
+    pub expected: String,
+    /// Current state read from the connected TV.
+    pub actual: String,
+}
+
+/// Result of comparing a saved snapshot against the same physical TV.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotDriftReport {
+    pub snapshot_name: String,
+    pub device_name: String,
+    pub android_version: String,
+    /// Optional TV update context (for example `"firmware built Dec 10, 2025"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_context: Option<String>,
+    pub items: Vec<DriftItem>,
+}
+
+/// Reasons a drift check is refused before comparing state.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum DriftCheckError {
+    #[error("this snapshot does not record a verified hardware ID; save a new snapshot on this TV or use Preview restore instead")]
+    SnapshotMissingHardwareId,
+    #[error("this TV did not report a verified hardware ID, so drift cannot be checked")]
+    DeviceMissingHardwareId,
+    #[error("this snapshot belongs to a different TV (hardware ID mismatch); use Preview restore to copy its setup")]
+    HardwareIdMismatch,
+}
+
+/// Pure inputs for [`compute_snapshot_drift`].
+#[derive(Debug, Clone)]
+pub struct DriftCheckInputs<'a> {
+    pub device_name: &'a str,
+    /// Connected TV's `ro.serialno` (validated through [`verified_hardware_id`]).
+    pub connected_hardware_id: Option<&'a str>,
+    pub android_version: &'a str,
+    pub update_context: Option<String>,
+    pub currently_disabled: &'a [String],
+    pub currently_installed: &'a [String],
+    pub current_settings: &'a BTreeMap<String, String>,
+    pub current_launcher: Option<&'a str>,
+    pub catalog: &'a [AppEntry],
+    pub launchers: &'a LauncherCatalog,
+    pub target_is_fire_os: bool,
+}
+
+/// Format TV build/update context from `ro.build.date.utc` (Unix seconds) or
+/// `ro.build.version.security_patch` (`YYYY-MM-DD`). Pure: never reads wall clock.
+pub fn format_tv_update_context(
+    build_date_utc: Option<&str>,
+    security_patch: Option<&str>,
+    snapshot_android_version: &str,
+    current_android_version: &str,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    let snap_ver = snapshot_android_version.trim();
+    let curr_ver = current_android_version.trim();
+    if !snap_ver.is_empty() && !curr_ver.is_empty() && snap_ver != curr_ver {
+        parts.push(format!("updated from Android {snap_ver}"));
+    }
+
+    if let Some(secs) = build_date_utc
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|&s| s > 0)
+    {
+        if let Some(dt) = DateTime::from_timestamp(secs, 0) {
+            parts.push(format!("firmware built {}", dt.format("%b %-d, %Y")));
+        }
+    } else if let Some(patch) = security_patch
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+    {
+        parts.push(format!("security patch {}", patch.format("%b %-d, %Y")));
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" · "))
+    }
+}
+
+/// Friendly display name for a tracked snapshot setting key.
+pub fn setting_display_label(key: &str) -> &str {
+    match key {
+        "global.window_animation_scale" => "Window animation scale",
+        "global.transition_animation_scale" => "Transition animation scale",
+        "global.animator_duration_scale" => "Animator duration scale",
+        "global.hdmi_control_enabled" => "HDMI-CEC",
+        "global.hdmi_control_auto_wakeup_enabled" => "HDMI-CEC auto wake",
+        "global.hdmi_control_auto_device_off_enabled" => "HDMI-CEC auto sleep",
+        "global.hdmi_system_audio_control_enabled" => "HDMI-CEC system audio",
+        "secure.match_content_frame_rate" => "Match content frame rate",
+        "secure.long_press_timeout" => "Long-press timeout",
+        "global.encoded_surround_output" => "Surround sound mode",
+        "global.encoded_surround_output_enabled_formats" => "Surround sound formats",
+        "secure.screensaver_components" => "Screensaver",
+        "secure.screensaver_enabled" => "Screensaver enabled",
+        other => other,
+    }
+}
+
+/// Format a raw setting value for concise drift display.
+pub fn format_setting_value(key: &str, value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return "(empty)".to_string();
+    }
+    match key {
+        "global.window_animation_scale"
+        | "global.transition_animation_scale"
+        | "global.animator_duration_scale" => {
+            if let Ok(scale) = trimmed.parse::<f64>() {
+                if (scale - 0.0).abs() < f64::EPSILON {
+                    return "Off".to_string();
+                }
+                let formatted = if (scale.fract()).abs() < f64::EPSILON {
+                    format!("{}", scale as i64)
+                } else {
+                    format!("{scale}")
+                };
+                return format!("{formatted}×");
+            }
+            trimmed.to_string()
+        }
+        "global.hdmi_control_enabled"
+        | "global.hdmi_control_auto_wakeup_enabled"
+        | "global.hdmi_control_auto_device_off_enabled"
+        | "global.hdmi_system_audio_control_enabled"
+        | "secure.screensaver_enabled" => match trimmed {
+            "1" => "On".to_string(),
+            "0" => "Off".to_string(),
+            other => other.to_string(),
+        },
+        "secure.long_press_timeout" => format!("{trimmed} ms"),
+        _ => trimmed.to_string(),
+    }
+}
+
+fn launcher_display_name(pkg: &str, launchers: &LauncherCatalog) -> String {
+    launchers
+        .custom
+        .iter()
+        .chain(launchers.stock.iter())
+        .find(|entry| entry.package == pkg)
+        .map(|entry| entry.name.clone())
+        .or_else(|| launchers.home_handler_names.get(pkg).cloned())
+        .unwrap_or_else(|| pkg.to_string())
+}
+
+/// Compute post-update drift between `snap` and the connected TV.
+///
+/// Strictly matches `snap.hardware_id` against `inputs.connected_hardware_id`
+/// using [`verified_hardware_id`]. Never falls back to IP addresses, transport
+/// keys, or device types.
+pub fn compute_snapshot_drift(
+    snap: &Snapshot,
+    inputs: &DriftCheckInputs<'_>,
+) -> Result<SnapshotDriftReport, DriftCheckError> {
+    let snap_hw = snap
+        .hardware_id
+        .as_deref()
+        .and_then(verified_hardware_id)
+        .ok_or(DriftCheckError::SnapshotMissingHardwareId)?;
+    let dev_hw = inputs
+        .connected_hardware_id
+        .and_then(verified_hardware_id)
+        .ok_or(DriftCheckError::DeviceMissingHardwareId)?;
+    if snap_hw != dev_hw {
+        return Err(DriftCheckError::HardwareIdMismatch);
+    }
+
+    let installed_set: HashSet<&str> = inputs
+        .currently_installed
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let disabled_set: HashSet<&str> = inputs
+        .currently_disabled
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    let mut items = Vec::new();
+    let mut seen_pkgs = HashSet::new();
+    for pkg in snap
+        .disabled_packages
+        .iter()
+        .filter(|p| seen_pkgs.insert(p.as_str()))
+    {
+        let s = pkg.as_str();
+        if installed_set.contains(s) && !disabled_set.contains(s) {
+            let label = inputs
+                .catalog
+                .iter()
+                .find(|entry| entry.package == s)
+                .map(|entry| entry.name.clone())
+                .unwrap_or_else(|| pkg.clone());
+            items.push(DriftItem {
+                kind: DriftItemKind::App,
+                key: pkg.clone(),
+                label,
+                change: "re-enabled".to_string(),
+                expected: "disabled".to_string(),
+                actual: "enabled".to_string(),
+            });
+        }
+    }
+
+    if !inputs.target_is_fire_os {
+        if let Some(wanted) = snap.current_launcher.as_deref() {
+            match inputs.current_launcher {
+                Some(current) if current == wanted => {}
+                Some(current) => items.push(DriftItem {
+                    kind: DriftItemKind::Launcher,
+                    key: "launcher".to_string(),
+                    label: "Home app".to_string(),
+                    change: "changed".to_string(),
+                    expected: launcher_display_name(wanted, inputs.launchers),
+                    actual: launcher_display_name(current, inputs.launchers),
+                }),
+                None => items.push(DriftItem {
+                    kind: DriftItemKind::Launcher,
+                    key: "launcher".to_string(),
+                    label: "Home app".to_string(),
+                    change: "unset".to_string(),
+                    expected: launcher_display_name(wanted, inputs.launchers),
+                    actual: "no default (Home chooser)".to_string(),
+                }),
+            }
+        }
+    }
+
+    for (key, expected) in &snap.settings {
+        if !is_tracked_setting(key) {
+            continue;
+        }
+        if inputs.current_settings.get(key) != Some(expected) {
+            let actual = inputs
+                .current_settings
+                .get(key)
+                .map(|val| format_setting_value(key, val))
+                .unwrap_or_else(|| "unset".to_string());
+            items.push(DriftItem {
+                kind: DriftItemKind::Setting,
+                key: key.clone(),
+                label: setting_display_label(key).to_string(),
+                change: "changed".to_string(),
+                expected: format_setting_value(key, expected),
+                actual,
+            });
+        }
+    }
+
+    for key in &snap.absent_settings {
+        if !is_tracked_setting(key) {
+            continue;
+        }
+        if let Some(actual) = inputs.current_settings.get(key) {
+            items.push(DriftItem {
+                kind: DriftItemKind::Setting,
+                key: key.clone(),
+                label: setting_display_label(key).to_string(),
+                change: "set".to_string(),
+                expected: "device default".to_string(),
+                actual: format_setting_value(key, actual),
+            });
+        }
+    }
+
+    let snapshot_name = snap
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(snap.device_name.as_str())
+        .to_string();
+
+    Ok(SnapshotDriftReport {
+        snapshot_name,
+        device_name: inputs.device_name.to_string(),
+        android_version: inputs.android_version.trim().to_string(),
+        update_context: inputs.update_context.clone(),
+        items,
+    })
+}
+
+/// Per-row selection from the editable snapshot restore preview.
+///
+/// Only items already present in the freshly computed [`SnapshotApplyPlan`] can
+/// be selected; safety and Home-screen guards still apply unconditionally.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotRestoreSelection {
+    #[serde(default)]
+    pub packages_to_disable: Vec<String>,
+    #[serde(default)]
+    pub apply_launcher: bool,
+    #[serde(default)]
+    pub settings_to_write: Vec<String>,
+    #[serde(default)]
+    pub settings_to_delete: Vec<String>,
+}
+
+/// Filter a computed [`SnapshotApplyPlan`] to the user's selected rows.
+///
+/// Defense-in-depth invariants:
+/// - Never introduces packages, launchers, or settings outside `plan`.
+/// - Re-gates every disable package through `safety::classify`,
+///   `is_never_disable`, and `removal_refusal_reason(pkg, roles)`.
+/// - Re-runs Home-screen protection treating user-skipped packages as staying
+///   enabled on the TV (so skipping a stock launcher also keeps its paired
+///   setup helper on).
+/// - Never acts on `packages_absent_skipped` and never uninstalls apps.
+pub fn filter_apply_plan(
+    plan: &SnapshotApplyPlan,
+    selection: &SnapshotRestoreSelection,
+    roles: &ActiveRoles,
+    home_handlers: Option<&[String]>,
+    launchers: &LauncherCatalog,
+) -> SnapshotApplyPlan {
+    let selected_pkgs: HashSet<&str> = selection
+        .packages_to_disable
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let selected_writes: HashSet<&str> = selection
+        .settings_to_write
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let selected_deletes: HashSet<&str> = selection
+        .settings_to_delete
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    let mut candidates = Vec::new();
+    let mut packages_protected = plan.packages_protected.clone();
+    // Packages staying on: already-protected, already-kept, and any package
+    // the user chose to skip in the preview.
+    let mut held: Vec<String> = plan
+        .packages_protected
+        .iter()
+        .map(|p| p.package.clone())
+        .chain(plan.packages_kept.iter().map(|k| k.package.clone()))
+        .collect();
+
+    for pkg in &plan.packages_to_disable {
+        if !selected_pkgs.contains(pkg.as_str()) {
+            held.push(pkg.clone());
+            continue;
+        }
+        if is_never_disable(pkg) || matches!(classify(pkg), Safety::NeverDisable { .. }) {
+            if !packages_protected.iter().any(|p| p.package == *pkg) {
+                let reason = removal_refusal_reason(pkg, roles)
+                    .unwrap_or("protected system package")
+                    .to_string();
+                packages_protected.push(KeptPackage {
+                    package: pkg.clone(),
+                    reason,
+                });
+            }
+            held.push(pkg.clone());
+            continue;
+        }
+        if let Some(reason) = removal_refusal_reason(pkg, roles) {
+            if !packages_protected.iter().any(|p| p.package == *pkg) {
+                packages_protected.push(KeptPackage {
+                    package: pkg.clone(),
+                    reason: reason.to_string(),
+                });
+            }
+            held.push(pkg.clone());
+            continue;
+        }
+        candidates.push(pkg.clone());
+    }
+
+    let (packages_to_disable, newly_kept) = plan_home_safe_disables_holding(
+        &candidates,
+        home_handlers,
+        plan.current_launcher.as_deref(),
+        launchers,
+        &held,
+    );
+
+    let mut packages_kept = plan.packages_kept.clone();
+    for (package, reason) in newly_kept {
+        if !packages_kept.iter().any(|k| k.package == package) {
+            packages_kept.push(KeptPackage {
+                package,
+                reason: reason.label().to_string(),
+            });
+        }
+    }
+
+    let launcher_to_set = if selection.apply_launcher {
+        plan.launcher_to_set.clone()
+    } else {
+        None
+    };
+
+    let settings_to_write = plan
+        .settings_to_write
+        .iter()
+        .filter(|(k, _)| selected_writes.contains(k.as_str()) && is_tracked_setting(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+
+    let settings_to_delete = plan
+        .settings_to_delete
+        .iter()
+        .filter(|k| selected_deletes.contains(k.as_str()) && is_tracked_setting(k))
+        .cloned()
+        .collect();
+
+    SnapshotApplyPlan {
+        packages_to_disable,
+        packages_absent_in_snapshot: Vec::new(),
+        packages_absent_skipped: plan.packages_absent_skipped.clone(),
+        packages_already_disabled: plan.packages_already_disabled.clone(),
+        packages_not_installed: plan.packages_not_installed.clone(),
+        launcher_to_set,
+        current_launcher: plan.current_launcher.clone(),
+        launcher_not_installed: plan.launcher_not_installed.clone(),
+        launcher_disabled: plan.launcher_disabled.clone(),
+        launcher_skipped_fire_os: plan.launcher_skipped_fire_os.clone(),
+        packages_kept,
+        packages_protected,
+        settings_to_write,
+        settings_to_delete,
+        settings_already_set: plan.settings_already_set.clone(),
+        settings_refused: plan.settings_refused.clone(),
+        current_values: plan.current_values.clone(),
+        cross_device_warning: plan.cross_device_warning.clone(),
     }
 }
 
@@ -413,6 +943,7 @@ mod tests {
             label: None,
             device_name: "Living Room TV".to_string(),
             device_serial: "192.168.42.71:5555".to_string(),
+            hardware_id: Some("0323220012345".to_string()),
             device_type: DeviceType::Shield,
             android_version: "11".to_string(),
             disabled_packages: vec!["com.foo".into(), "com.bar".into(), "com.missing".into()],
@@ -458,10 +989,12 @@ mod tests {
             name: pkg.into(),
             method: super::super::types::ActionMethod::Disable,
             risk,
+            category: super::super::types::AppCategory::default(),
             optimize_description: String::new(),
             restore_description: String::new(),
             default_optimize: false,
             default_restore,
+            uninstall_recommended: false,
             play_store: true,
             defunct: false,
             review: true,
@@ -542,6 +1075,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &catalog,
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -597,6 +1131,7 @@ mod tests {
                             home_handlers: Some(&installed),
                             launchers: &LauncherCatalog::default(),
                             catalog: &catalog,
+                            target_is_fire_os: false,
                         },
                     );
                     assert!(plan.packages_to_disable.is_empty());
@@ -676,6 +1211,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_delete, [absent_key]);
@@ -693,6 +1229,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(unchanged.settings_to_delete.is_empty());
@@ -723,6 +1260,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(plan.settings_to_delete.is_empty());
@@ -752,6 +1290,7 @@ mod tests {
                     home_handlers: None,
                     launchers: &LauncherCatalog::default(),
                     catalog: &[],
+                    target_is_fire_os: false,
                 },
             );
             assert!(!plan.settings_to_write.contains_key("global.adb_enabled"));
@@ -771,6 +1310,35 @@ mod tests {
         assert!(is_tracked_setting("secure.screensaver_enabled"));
         assert!(!is_tracked_setting("system.screensaver_enabled"));
         assert!(!is_tracked_setting("screensaver_enabled"));
+        // Fire OS accessibility settings are intentionally never captured,
+        // written, or deleted by snapshots: restoring them would grant
+        // screen-reading access without fresh consent.
+        assert!(!is_tracked_setting("secure.enabled_accessibility_services"));
+        assert!(!is_tracked_setting("secure.accessibility_enabled"));
+        for key in [
+            "secure.enabled_accessibility_services",
+            "secure.accessibility_enabled",
+        ] {
+            let mut snap = sample_snapshot();
+            snap.settings.insert(key.into(), "1".into());
+            let plan = compute_apply_plan(
+                &snap,
+                &ApplyPlanInputs {
+                    target_device_type: DeviceType::GoogleTv,
+                    currently_disabled: &[],
+                    currently_installed: &[],
+                    current_settings: &BTreeMap::new(),
+                    current_launcher: None,
+                    home_handlers: None,
+                    launchers: &LauncherCatalog::default(),
+                    catalog: &[],
+                    target_is_fire_os: false,
+                },
+            );
+            assert!(!plan.settings_to_write.contains_key(key));
+            assert!(!plan.settings_to_delete.contains(&key.to_string()));
+            assert!(plan.settings_refused.contains(&key.to_string()));
+        }
     }
 
     #[test]
@@ -795,6 +1363,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.packages_to_disable, ["com.foo"]);
@@ -887,6 +1456,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert_eq!(plan.packages_to_disable, vec!["com.foo"]);
@@ -921,6 +1491,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert!(plan.settings_to_write.is_empty());
@@ -942,6 +1513,7 @@ mod tests {
                 home_handlers: None,
                 launchers: &LauncherCatalog::default(),
                 catalog: &[],
+                target_is_fire_os: false,
             },
         );
         assert_eq!(plan.settings_to_write.len(), 1);
@@ -963,6 +1535,7 @@ mod tests {
             home_handlers: None,
             launchers: &LauncherCatalog::default(),
             catalog: &[],
+            target_is_fire_os: false,
         };
         let plan = compute_apply_plan(&snap, &inputs);
         assert!(plan.cross_device_warning.is_some());
@@ -990,6 +1563,7 @@ mod tests {
             home_handlers: None,
             launchers: &NO_LAUNCHERS,
             catalog: &[],
+            target_is_fire_os: false,
         }
     }
 
@@ -1074,6 +1648,28 @@ mod tests {
     }
 
     #[test]
+    fn fire_os_target_skips_launcher_switch_in_plan() {
+        let snap = sample_snapshot();
+        let installed = vec![
+            "com.amazon.tv.launcher".to_string(),
+            "com.spocky.projengmenu".to_string(),
+        ];
+        let settings = BTreeMap::new();
+        let plan = compute_apply_plan(
+            &snap,
+            &ApplyPlanInputs {
+                target_is_fire_os: true,
+                ..launcher_inputs(&installed, &settings, Some("com.amazon.tv.launcher"))
+            },
+        );
+        assert_eq!(plan.launcher_to_set, None);
+        assert_eq!(
+            plan.launcher_skipped_fire_os.as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+    }
+
+    #[test]
     fn the_only_home_app_is_kept_out_of_the_disable_list() {
         // Recorded with Projectivy as Home and stock disabled, applied where
         // Projectivy isn't installed: disabling stock would leave no Home app.
@@ -1089,6 +1685,7 @@ mod tests {
                 source_url: None,
                 other_sources: Vec::new(),
                 disable_with: Vec::new(),
+                fire_os: None,
             }],
             ..NO_LAUNCHERS.clone()
         };
@@ -1111,6 +1708,93 @@ mod tests {
             assert_eq!(plan.packages_kept.len(), 1);
             assert_eq!(plan.packages_kept[0].package, stock);
         }
+    }
+
+    #[test]
+    fn home_planning_treats_a_protected_home_app_as_staying_on() {
+        // Two enabled Home apps both listed as disabled; the first in run
+        // order is the keyboard in use. It stays on, so the second may go.
+        let (a, b) = ("com.example.home_a", "com.example.home_b");
+        let mut snap = sample_snapshot();
+        snap.disabled_packages = vec![a.into(), b.into()];
+        let installed = vec![a.to_string(), b.to_string()];
+        let settings = BTreeMap::new();
+        let handlers = [
+            a.to_string(),
+            b.to_string(),
+            "com.android.tv.settings".to_string(),
+        ];
+        let roles = ActiveRoles {
+            keyboard: Some(a.into()),
+            webview: None,
+        };
+        let plan = compute_apply_plan_with_roles(
+            &snap,
+            &ApplyPlanInputs {
+                home_handlers: Some(&handlers),
+                catalog: &[],
+                ..launcher_inputs(&installed, &settings, None)
+            },
+            &roles,
+        );
+        assert_eq!(plan.packages_to_disable, [b]);
+        assert!(plan.packages_kept.is_empty(), "{:?}", plan.packages_kept);
+        assert_eq!(plan.packages_protected.len(), 1);
+        assert_eq!(plan.packages_protected[0].package, a);
+        assert!(
+            plan.packages_protected[0]
+                .reason
+                .contains("keyboard in use"),
+            "{}",
+            plan.packages_protected[0].reason
+        );
+    }
+
+    #[test]
+    fn a_protected_stock_launcher_keeps_its_setup_helper_on() {
+        let stock = "com.google.android.tvlauncher";
+        let helper = "com.google.android.tungsten.setupwraith";
+        let target = "com.spocky.projengmenu";
+        let mut snap = sample_snapshot();
+        snap.disabled_packages = vec![stock.into(), helper.into()];
+        let installed = vec![stock.to_string(), helper.to_string(), target.to_string()];
+        let settings = BTreeMap::new();
+        let launchers = LauncherCatalog {
+            stock: vec![super::super::launcher::LauncherEntry {
+                name: "Stock".into(),
+                package: stock.into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: vec![helper.into()],
+                fire_os: None,
+            }],
+            transient_home_holders: vec![helper.into()],
+            ..NO_LAUNCHERS.clone()
+        };
+        let handlers = [stock.to_string(), helper.to_string(), target.to_string()];
+        let roles = ActiveRoles {
+            keyboard: Some(stock.into()),
+            webview: None,
+        };
+        let plan = compute_apply_plan_with_roles(
+            &snap,
+            &ApplyPlanInputs {
+                home_handlers: Some(&handlers),
+                launchers: &launchers,
+                catalog: &[],
+                ..launcher_inputs(&installed, &settings, Some(target))
+            },
+            &roles,
+        );
+        assert!(plan.packages_to_disable.is_empty(), "{plan:?}");
+        assert_eq!(plan.packages_protected.len(), 1);
+        assert_eq!(plan.packages_protected[0].package, stock);
+        assert_eq!(plan.packages_kept.len(), 1);
+        assert_eq!(plan.packages_kept[0].package, helper);
+        assert_eq!(
+            plan.packages_kept[0].reason,
+            super::super::launcher::HomeKeepReason::PairedStockKept.label()
+        );
     }
 
     #[test]
@@ -1156,5 +1840,382 @@ mod tests {
         assert!(plan
             .settings_to_write
             .contains_key("global.window_animation_scale"));
+    }
+
+    #[test]
+    fn hardware_id_roundtrips_and_normalizes_placeholders() {
+        let snap = sample_snapshot();
+        let parsed = Snapshot::from_json(&snap.to_json().unwrap()).unwrap();
+        assert_eq!(parsed.hardware_id.as_deref(), Some("0323220012345"));
+        assert_eq!(parsed.schema_version, 4);
+
+        let mut placeholder = sample_snapshot();
+        placeholder.hardware_id = Some("  unknown ".into());
+        let normalized = Snapshot::from_json(&placeholder.to_json().unwrap()).unwrap();
+        assert_eq!(normalized.hardware_id, None);
+
+        // Older v4 files without `hardware_id` still deserialize cleanly.
+        let mut val = serde_json::to_value(&snap).unwrap();
+        val.as_object_mut().unwrap().remove("hardware_id");
+        let legacy_v4 = Snapshot::from_json(&val.to_string()).unwrap();
+        assert_eq!(legacy_v4.hardware_id, None);
+        assert_eq!(legacy_v4.schema_version, 4);
+    }
+
+    #[test]
+    fn drift_check_strictly_requires_matching_hardware_id_never_ip() {
+        let mut snap = sample_snapshot();
+        snap.device_serial = "192.168.1.42:5555".into();
+        let installed = vec!["com.foo".to_string()];
+        let no_settings = BTreeMap::new();
+
+        let base_inputs = |hw: Option<&'static str>| DriftCheckInputs {
+            device_name: "Living room Shield",
+            connected_hardware_id: hw,
+            android_version: "11",
+            update_context: None,
+            currently_disabled: &[],
+            currently_installed: &installed,
+            current_settings: &no_settings,
+            current_launcher: Some("com.spocky.projengmenu"),
+            catalog: &[],
+            launchers: &NO_LAUNCHERS,
+            target_is_fire_os: false,
+        };
+
+        // Different hardware ID is refused even when IP/device_serial matches.
+        assert_eq!(
+            compute_snapshot_drift(&snap, &base_inputs(Some("DIFFERENT_HW_ID"))),
+            Err(DriftCheckError::HardwareIdMismatch)
+        );
+        // Unreadable or placeholder device hardware ID is refused.
+        assert_eq!(
+            compute_snapshot_drift(&snap, &base_inputs(None)),
+            Err(DriftCheckError::DeviceMissingHardwareId)
+        );
+        assert_eq!(
+            compute_snapshot_drift(&snap, &base_inputs(Some("unknown"))),
+            Err(DriftCheckError::DeviceMissingHardwareId)
+        );
+        // Snapshot without verified hardware ID is refused.
+        snap.hardware_id = None;
+        assert_eq!(
+            compute_snapshot_drift(&snap, &base_inputs(Some("0323220012345"))),
+            Err(DriftCheckError::SnapshotMissingHardwareId)
+        );
+    }
+
+    #[test]
+    fn drift_check_reports_reenabled_apps_reverted_settings_launcher_and_clean_match() {
+        let mut snap = sample_snapshot();
+        snap.label = Some("Bedroom — first setup".into());
+        snap.disabled_packages = vec!["com.nvidia.stats".into(), "com.already.off".into()];
+        snap.settings
+            .insert("global.window_animation_scale".into(), "0.5".into());
+        snap.absent_settings
+            .push("global.encoded_surround_output".into());
+        snap.absent_packages = vec!["com.gone".into()];
+
+        let catalog = [AppEntry {
+            name: "NVIDIA Telemetry".into(),
+            ..entry("com.nvidia.stats", RiskTier::Safe, false)
+        }];
+        let launchers = LauncherCatalog {
+            custom: vec![super::super::launcher::LauncherEntry {
+                name: "Projectivy Launcher".into(),
+                package: "com.spocky.projengmenu".into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: Vec::new(),
+                fire_os: None,
+            }],
+            stock: vec![super::super::launcher::LauncherEntry {
+                name: "Android TV Home".into(),
+                package: "com.google.android.tvlauncher".into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: Vec::new(),
+                fire_os: None,
+            }],
+            ..NO_LAUNCHERS.clone()
+        };
+
+        let installed = vec![
+            "com.nvidia.stats".into(),
+            "com.already.off".into(),
+            "com.gone".into(),
+            "com.spocky.projengmenu".into(),
+        ];
+        let disabled = vec!["com.already.off".into()];
+        let drifted_settings = BTreeMap::from([
+            ("global.window_animation_scale".into(), "1.0".into()),
+            ("global.encoded_surround_output".into(), "3".into()),
+        ]);
+
+        let update_ctx = format_tv_update_context(Some("1765324800"), None, "11", "11");
+        assert_eq!(update_ctx.as_deref(), Some("firmware built Dec 10, 2025"));
+
+        let report = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Living room Shield",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: update_ctx,
+                currently_disabled: &disabled,
+                currently_installed: &installed,
+                current_settings: &drifted_settings,
+                current_launcher: Some("com.google.android.tvlauncher"),
+                catalog: &catalog,
+                launchers: &launchers,
+                target_is_fire_os: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.snapshot_name, "Bedroom — first setup");
+        assert_eq!(
+            report.update_context.as_deref(),
+            Some("firmware built Dec 10, 2025")
+        );
+        // absent_packages ("com.gone") must never appear in drift.
+        assert_eq!(report.items.len(), 4);
+        assert_eq!(report.items[0].kind, DriftItemKind::App);
+        assert_eq!(report.items[0].label, "NVIDIA Telemetry");
+        assert_eq!(report.items[0].expected, "disabled");
+        assert_eq!(report.items[0].actual, "enabled");
+        assert_eq!(report.items[1].kind, DriftItemKind::Launcher);
+        assert_eq!(report.items[1].expected, "Projectivy Launcher");
+        assert_eq!(report.items[1].actual, "Android TV Home");
+        assert_eq!(report.items[2].kind, DriftItemKind::Setting);
+        assert_eq!(report.items[2].label, "Window animation scale");
+        assert_eq!(report.items[2].expected, "0.5×");
+        assert_eq!(report.items[2].actual, "1×");
+        assert_eq!(report.items[3].kind, DriftItemKind::Setting);
+        assert_eq!(report.items[3].key, "global.encoded_surround_output");
+        assert_eq!(report.items[3].expected, "device default");
+        assert_eq!(report.items[3].actual, "3");
+
+        // Clean match produces zero items.
+        let matching_disabled = vec!["com.nvidia.stats".into(), "com.already.off".into()];
+        let matching_settings =
+            BTreeMap::from([("global.window_animation_scale".into(), "0.5".into())]);
+        let clean = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Bedroom Shield",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: None,
+                currently_disabled: &matching_disabled,
+                currently_installed: &installed,
+                current_settings: &matching_settings,
+                current_launcher: Some("com.spocky.projengmenu"),
+                catalog: &catalog,
+                launchers: &launchers,
+                target_is_fire_os: false,
+            },
+        )
+        .unwrap();
+        assert!(clean.items.is_empty());
+    }
+
+    #[test]
+    fn filter_apply_plan_applies_only_selected_items_and_enforces_safety_and_home_guards() {
+        let mut snap = sample_snapshot();
+        let stock = "com.google.android.tvlauncher";
+        let helper = "com.google.android.tungsten.setupwraith";
+        snap.disabled_packages = vec![
+            "com.foo".into(),
+            "com.bar".into(),
+            stock.into(),
+            helper.into(),
+        ];
+        snap.settings
+            .insert("global.window_animation_scale".into(), "0.5".into());
+        snap.settings
+            .insert("global.hdmi_control_enabled".into(), "0".into());
+        snap.absent_settings
+            .push("global.encoded_surround_output".into());
+
+        let installed: Vec<String> = [
+            "com.foo",
+            "com.bar",
+            stock,
+            helper,
+            "com.spocky.projengmenu",
+        ]
+        .map(String::from)
+        .to_vec();
+        let handlers = vec![
+            stock.to_string(),
+            helper.to_string(),
+            "com.spocky.projengmenu".to_string(),
+        ];
+        let launchers = LauncherCatalog {
+            stock: vec![super::super::launcher::LauncherEntry {
+                name: "Stock".into(),
+                package: stock.into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: vec![helper.into()],
+                fire_os: None,
+            }],
+            transient_home_holders: vec![helper.into()],
+            ..NO_LAUNCHERS.clone()
+        };
+        let current_settings = BTreeMap::from([
+            ("global.window_animation_scale".into(), "1.0".into()),
+            ("global.hdmi_control_enabled".into(), "1".into()),
+            ("global.encoded_surround_output".into(), "3".into()),
+        ]);
+        let plan = compute_apply_plan(
+            &snap,
+            &ApplyPlanInputs {
+                target_device_type: DeviceType::Shield,
+                currently_disabled: &[],
+                currently_installed: &installed,
+                current_settings: &current_settings,
+                current_launcher: Some(stock),
+                home_handlers: Some(&handlers),
+                launchers: &launchers,
+                catalog: &[],
+                target_is_fire_os: false,
+            },
+        );
+        assert_eq!(plan.packages_to_disable.len(), 4);
+        assert_eq!(
+            plan.launcher_to_set.as_deref(),
+            Some("com.spocky.projengmenu")
+        );
+
+        // User selects only com.foo, helper (while skipping stock!), one setting,
+        // skips launcher, and attempts to sneak in a protected/unknown package & untracked setting.
+        let selection = SnapshotRestoreSelection {
+            packages_to_disable: vec![
+                "com.foo".into(),
+                helper.into(),
+                "com.android.systemui".into(),
+                "com.not.in.plan".into(),
+            ],
+            apply_launcher: false,
+            settings_to_write: vec![
+                "global.window_animation_scale".into(),
+                "global.adb_enabled".into(),
+            ],
+            settings_to_delete: vec![],
+        };
+        let filtered = filter_apply_plan(
+            &plan,
+            &selection,
+            &ActiveRoles::default(),
+            Some(&handlers),
+            &launchers,
+        );
+
+        // Only com.foo survives: com.bar and stock were skipped by user,
+        // helper is kept because its paired stock was skipped (stays on),
+        // and protected/unplanned packages are never added.
+        assert_eq!(filtered.packages_to_disable, ["com.foo"]);
+        assert!(filtered.packages_kept.iter().any(|k| k.package == helper));
+        assert_eq!(filtered.launcher_to_set, None);
+        assert_eq!(
+            filtered.settings_to_write,
+            BTreeMap::from([("global.window_animation_scale".into(), "0.5".into())])
+        );
+        assert!(filtered.settings_to_delete.is_empty());
+        assert!(filtered.packages_absent_in_snapshot.is_empty());
+    }
+
+    #[test]
+    fn filter_apply_plan_blocks_never_disable_and_active_role_even_if_plan_was_tampered() {
+        let mut plan = compute_apply_plan(
+            &sample_snapshot(),
+            &launcher_inputs(&[], &BTreeMap::new(), None),
+        );
+        plan.packages_to_disable = vec![
+            "com.android.systemui".into(),
+            "com.custom.ime".into(),
+            "com.safe.app".into(),
+        ];
+        let roles = ActiveRoles {
+            keyboard: Some("com.custom.ime".into()),
+            webview: None,
+        };
+        let selection = SnapshotRestoreSelection {
+            packages_to_disable: plan.packages_to_disable.clone(),
+            apply_launcher: false,
+            settings_to_write: Vec::new(),
+            settings_to_delete: Vec::new(),
+        };
+        let filtered = filter_apply_plan(&plan, &selection, &roles, None, &NO_LAUNCHERS);
+        assert_eq!(filtered.packages_to_disable, ["com.safe.app"]);
+        assert_eq!(filtered.packages_protected.len(), 2);
+    }
+
+    #[test]
+    fn compute_snapshot_drift_reports_unset_home_as_drift() {
+        let mut snap = sample_snapshot();
+        snap.disabled_packages.clear();
+        snap.settings.clear();
+        snap.absent_settings.clear();
+        snap.current_launcher = Some("com.spocky.projengmenu".into());
+
+        let launchers = LauncherCatalog {
+            custom: vec![super::super::launcher::LauncherEntry {
+                name: "Projectivy Launcher".into(),
+                package: "com.spocky.projengmenu".into(),
+                source_url: None,
+                other_sources: Vec::new(),
+                disable_with: Vec::new(),
+                fire_os: None,
+            }],
+            ..NO_LAUNCHERS.clone()
+        };
+
+        let installed = vec!["com.spocky.projengmenu".into()];
+        let empty_settings = BTreeMap::new();
+
+        let report = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Living room Shield",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: None,
+                currently_disabled: &[],
+                currently_installed: &installed,
+                current_settings: &empty_settings,
+                current_launcher: None,
+                catalog: &[],
+                launchers: &launchers,
+                target_is_fire_os: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].kind, DriftItemKind::Launcher);
+        assert_eq!(report.items[0].change, "unset");
+        assert_eq!(report.items[0].expected, "Projectivy Launcher");
+        assert_eq!(report.items[0].actual, "no default (Home chooser)");
+
+        let fire_report = compute_snapshot_drift(
+            &snap,
+            &DriftCheckInputs {
+                device_name: "Fire TV",
+                connected_hardware_id: Some("0323220012345"),
+                android_version: "11",
+                update_context: None,
+                currently_disabled: &[],
+                currently_installed: &installed,
+                current_settings: &empty_settings,
+                current_launcher: None,
+                catalog: &[],
+                launchers: &launchers,
+                target_is_fire_os: true,
+            },
+        )
+        .unwrap();
+        assert!(fire_report.items.is_empty());
     }
 }

@@ -41,9 +41,13 @@ export const ACTION_COMMANDS: Readonly<Record<string, TelemetryAction>> = {
   set_home_any: "launcher",
   disable_stock_launcher: "launcher",
   disable_setup_helper: "launcher",
+  enable_fire_os_launcher: "launcher",
+  disable_fire_os_launcher: "launcher",
   write_setting: "settings_write",
   set_display_scaling: "settings_write",
   set_private_dns: "settings_write",
+  set_app_background_restriction: "settings_write",
+  set_performance_tuning: "settings_write",
   pair_device: "pairing",
   wireless_pair: "pairing",
 };
@@ -58,11 +62,14 @@ const QUIET_COMMANDS = new Set([
   "local_address_for",
   "probe_paired_connect",
   "resource_sample",
+  "network_check",
+  "crash_digest",
   "read_device_logs",
   "read_debug_log",
   "wireless_status",
   "wireless_cancel_connect",
   "remote_warm",
+  "capture_screen_frame",
   "find_remote",
   "send_key",
   "send_text",
@@ -86,6 +93,11 @@ const QUIET_COMMANDS = new Set([
   "upload_imported",
   "inspect_imported_apks",
   "install_imported_apks",
+  "install_verified_launcher_apk",
+  // Best-effort discovery / appops status reads that can fail cleanly on older builds.
+  "boot_packages",
+  "recent_background_packages",
+  "app_background_state",
 ]);
 
 /// Codes that are expected states, not failures worth reporting.
@@ -112,9 +124,21 @@ export interface Outcome {
   message?: string;
 }
 
+/// Launcher switches answer in `SetLauncherResult`, whose reason is
+/// `last_error` rather than `message`.
+const LAUNCHER_SWITCHES = new Set(["set_default_launcher", "disable_stock_launcher"]);
+
+/// Calls that try to hand Home to an app. Their failure with no known shape
+/// means Android didn't switch Home; other launcher-screen calls (disabling
+/// a launcher or the setup helper) keep `unknown`.
+const HOME_SWITCHES = new Set([...LAUNCHER_SWITCHES, "set_home_any", "enable_fire_os_launcher"]);
+
 /// Did a command that resolved actually succeed? Several report failure in
-/// their result (`{ ok: false, message }`) rather than by rejecting.
-export function resolvedOutcome(command: string, value: unknown): Outcome {
+/// their result (`{ ok: false, message }`) rather than by rejecting. `null`
+/// means the call didn't finish an action: a launcher switch that stopped to
+/// ask before disabling the stock launcher (`stock_takeover_available`) is a
+/// question to the user, and the confirmed retry reports the outcome.
+export function resolvedOutcome(command: string, value: unknown): Outcome | null {
   if (value && typeof value === "object") {
     const v = value as Record<string, unknown>;
     if (command === "apply_snapshot") {
@@ -126,9 +150,22 @@ export function resolvedOutcome(command: string, value: unknown): Outcome {
         ? { ok: false, code: "partial_failure", message: `${failed} item(s) failed to apply` }
         : { ok: true };
     }
+    if (LAUNCHER_SWITCHES.has(command) && v.ok === false) {
+      if (v.stock_takeover_available === true) return null;
+      const message = typeof v.last_error === "string" && v.last_error ? v.last_error : undefined;
+      const code = classifyError(message ?? "");
+      // Every launcher failure carries a code, even one whose wording isn't
+      // a known shape: Android simply didn't hand Home over.
+      return { ok: false, code: code === "unknown" ? "launcher_not_switched" : code, message };
+    }
     if (v.ok === false || v.success === false) {
       const message = typeof v.message === "string" ? v.message : undefined;
-      return { ok: false, code: classifyError(message ?? ""), message };
+      const code = classifyError(message ?? "");
+      return {
+        ok: false,
+        code: code === "unknown" && HOME_SWITCHES.has(command) ? "launcher_not_switched" : code,
+        message,
+      };
     }
   }
   return { ok: true };
@@ -151,10 +188,11 @@ export function observeCall(
   const action = ACTION_COMMANDS[command];
   const serial = serialOf(args);
   if (action) {
-    const outcome: Outcome =
+    const outcome: Outcome | null =
       error !== undefined
         ? { ok: false, code: classifyError(error), message: errorText(error) }
         : resolvedOutcome(command, value);
+    if (outcome === null) return;
     if (!outcome.ok && QUIET_CODES.has(outcome.code ?? "")) return;
     fire(send, "telemetry_action", {
       action,
@@ -257,7 +295,7 @@ export const NOTICE_TEXT =
   "which actions worked or failed, and error messages with addresses, names and file paths removed. " +
   "When something fails, or a scan or connection finds nothing, a report also carries connection " +
   "counts and timings and a short excerpt of the app's connection log, redacted the same way. " +
-  "Reports carry a random support ID, not tied to your computer or TV, that you can quote when asking for help. " +
+  "Reports carry a random Support ID, not tied to your computer or TV, that you can quote when asking for help. " +
   "No serial numbers, IP addresses, TV names or app lists. You can turn this off at any time.";
 
 /// The phone app's reports: no log excerpts and no Send logs, as declared
@@ -265,7 +303,7 @@ export const NOTICE_TEXT =
 export const MOBILE_NOTICE_TEXT =
   "ATV Optimizer sends anonymous reports: your TV's make, model and Android version, " +
   "which actions worked or failed, and error messages with addresses, names and file paths removed. " +
-  "When discovery or a TV finds nothing, a report also carries connection counts and timings. " +
+  "When discovery finds nothing, or a TV reports no details, a report also carries connection counts and timings. " +
   "Reports carry a random ID, not tied to your phone or TV. " +
   "No serial numbers, IP addresses, TV names, logs or app lists. You can turn this off at any time.";
 

@@ -1141,10 +1141,15 @@ const OFFER_OR_CONNECT_DEADLINE: Duration = Duration::from_secs(15);
 #[tokio::test]
 async fn an_approval_request_offers_the_key_and_waits_for_allow_within_its_budget() {
     let key = fixture_key();
-    let driver = Arc::new(WirelessAdb::with_existing_key(
-        key.path().into(),
-        Leases::new(),
-    ));
+    let audit_dir = tempfile::tempdir().unwrap();
+    let observations = Arc::new(Mutex::new(Vec::new()));
+    let observed = observations.clone();
+    let driver = Arc::new(
+        WirelessAdb::with_existing_key(key.path().into(), Leases::new())
+            .with_auth_diagnostics(audit_dir.path().join("history"), move |diag| {
+                lock_recovering(&observed).push(diag)
+            }),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (offered_tx, offered_rx) = tokio::sync::oneshot::channel();
@@ -1209,6 +1214,18 @@ async fn an_approval_request_offers_the_key_and_waits_for_allow_within_its_budge
         .unwrap();
     assert!(!driver.awaiting_authorization());
     assert!(driver.info().is_some());
+    let rows = lock_recovering(&observations);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0].stage,
+        atv_optimizer_core::engine::telemetry_diag::AuthStage::Offer
+    );
+    assert_eq!(
+        rows[1].auth,
+        atv_optimizer_core::engine::telemetry_diag::AuthOutcome::PublicKey
+    );
+    assert!(rows[1].public_key_offered);
+    drop(rows);
     drop(driver);
     peer.join().unwrap();
 }
@@ -1274,12 +1291,12 @@ async fn a_canceled_or_closed_approval_request_is_not_approved() {
 
 #[tokio::test]
 async fn a_tv_that_no_longer_allows_the_key_fails_quiet_downloads_with_how_to_fix_it() {
-    // Desktop (signatures only) and the Android app (offers the key).
+    // Default for both apps is quiet; an explicit opt-in remains available.
     for quiet in [true, false] {
         let key = fixture_key();
         let mut driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new());
-        if quiet {
-            driver = driver.with_dedicated_connections(ConnectAuth::SignaturesOnly);
+        if !quiet {
+            driver = driver.with_dedicated_connections(ConnectAuth::OfferPublicKey);
         }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1298,7 +1315,7 @@ async fn a_tv_that_no_longer_allows_the_key_fails_quiet_downloads_with_how_to_fi
                 assert_eq!(
                     receive(&mut transfer).1,
                     3,
-                    "the Android app still offers its key"
+                    "an explicit public-key policy still offers its key"
                 );
             }
         });
@@ -1644,4 +1661,619 @@ async fn upload_rejects_stale_frontend_hardware_identity_before_dedicated_connec
         "ok\n"
     );
     connected.peer.join().unwrap();
+}
+
+const HARDWARE_ID: &[u8] = b"1324619053514\n";
+
+/// A driver allowed one extra connection, connected to a loopback TV that
+/// reports `reported` as its hardware id at connect and then runs `serve`.
+async fn parallel_driver<F>(reported: &'static [u8], serve: F) -> Connected
+where
+    F: FnOnce(TcpStream, TcpListener) + Send + 'static,
+{
+    let key = fixture_key();
+    let driver =
+        WirelessAdb::with_existing_key(key.path().into(), Leases::new()).with_parallel_commands(1);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let peer = std::thread::spawn(move || {
+        let mut socket = accept(&listener);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        serve_shell(
+            &mut socket,
+            "getprop ro.serialno",
+            &[(1, reported), (3, &[0])],
+        );
+        serve(socket, listener);
+    });
+    driver.begin_request(1).unwrap();
+    driver.connect("127.0.0.1", port, 1).await.unwrap();
+    Connected {
+        driver,
+        serial: format!("127.0.0.1:{port}"),
+        peer,
+        _key: key,
+    }
+}
+
+/// Accept an extra connection and answer its identity check with `reported`.
+fn accept_extra(listener: &TcpListener, reported: &[u8]) -> TcpStream {
+    let mut extra = accept(listener);
+    assert_eq!(receive(&mut extra).0, b"CNXN");
+    send(&mut extra, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+    serve_shell(
+        &mut extra,
+        "getprop ro.serialno",
+        &[(1, reported), (3, &[0])],
+    );
+    extra
+}
+
+/// Take `command`'s OPEN and accept it, leaving the stream waiting.
+fn hold_shell(socket: &mut TcpStream, command: &str) -> u32 {
+    let (kind, local, payload) = receive(socket);
+    assert_eq!(kind, b"OPEN");
+    assert_eq!(payload, format!("shell,v2,raw:{command}\0").as_bytes());
+    send(socket, b"OKAY", 1, local, &[]);
+    local
+}
+
+/// Finish a stream [`hold_shell`] left waiting with `stdout` and exit 0.
+fn finish_shell(socket: &mut TcpStream, local: u32, stdout: &[u8]) {
+    for (channel, payload) in [(1u8, stdout), (3, &[0])] {
+        let mut frame = vec![channel];
+        frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        frame.extend_from_slice(payload);
+        send(socket, b"WRTE", 1, local, &frame);
+        assert_eq!(receive(socket).0, b"OKAY");
+    }
+    send(socket, b"CLSE", 1, local, &[]);
+}
+
+fn assert_no_new_connection(listener: &TcpListener) {
+    listener.set_nonblocking(true).unwrap();
+    match listener.accept() {
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("an extra connection was opened: {other:?}"),
+    }
+}
+
+/// Run `dumpsys meminfo` (held by the TV until it finishes the others) and,
+/// once the TV holds it, `commands` one after another.
+async fn beside_a_slow_command(
+    tv: &Connected,
+    held: std::sync::mpsc::Receiver<()>,
+    commands: &[&str],
+) -> (String, Vec<String>) {
+    let slow = tv.driver.shell(&tv.serial, "dumpsys meminfo");
+    let others = async {
+        tokio::task::spawn_blocking(move || held.recv().unwrap())
+            .await
+            .unwrap();
+        let mut outputs = Vec::new();
+        for command in commands {
+            outputs.push(tv.driver.shell(&tv.serial, command).await.unwrap().stdout);
+        }
+        outputs
+    };
+    let (slow, others) = tokio::join!(slow, others);
+    (slow.unwrap().stdout, others)
+}
+
+#[tokio::test]
+async fn commands_run_beside_a_slow_one_on_an_extra_connection_that_is_reused() {
+    let (held, holding) = std::sync::mpsc::channel();
+    let tv = parallel_driver(HARDWARE_ID, move |mut main, listener| {
+        let slow = hold_shell(&mut main, "dumpsys meminfo");
+        held.send(()).unwrap();
+        // Both commands finish on one extra connection while the slow one
+        // still holds the main connection.
+        let mut extra = accept_extra(&listener, HARDWARE_ID);
+        serve_shell(&mut extra, "echo fast", &[(1, b"fast\n"), (3, &[0])]);
+        serve_shell(&mut extra, "echo again", &[(1, b"again\n"), (3, &[0])]);
+        assert_no_new_connection(&listener);
+        finish_shell(&mut main, slow, b"slow\n");
+    })
+    .await;
+    let (slow, others) = beside_a_slow_command(&tv, holding, &["echo fast", "echo again"]).await;
+    assert_eq!(slow, "slow\n");
+    assert_eq!(others, ["fast\n", "again\n"]);
+    tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn an_extra_connection_reaching_another_tv_is_closed_and_the_command_waits() {
+    let (held, holding) = std::sync::mpsc::channel();
+    let tv = parallel_driver(HARDWARE_ID, move |mut main, listener| {
+        let slow = hold_shell(&mut main, "dumpsys meminfo");
+        held.send(()).unwrap();
+        let mut extra = accept_extra(&listener, b"0323716101827\n");
+        assert_closed(&mut extra);
+        finish_shell(&mut main, slow, b"slow\n");
+        serve_shell(&mut main, "echo fast", &[(1, b"fast\n"), (3, &[0])]);
+    })
+    .await;
+    let (slow, others) = beside_a_slow_command(&tv, holding, &["echo fast"]).await;
+    assert_eq!(slow, "slow\n");
+    assert_eq!(others, ["fast\n"]);
+    tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_tv_without_a_hardware_id_gets_no_extra_connections() {
+    let (held, holding) = std::sync::mpsc::channel();
+    let tv = parallel_driver(b"unknown\n", move |mut main, listener| {
+        let slow = hold_shell(&mut main, "dumpsys meminfo");
+        held.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_no_new_connection(&listener);
+        finish_shell(&mut main, slow, b"slow\n");
+        serve_shell(&mut main, "echo fast", &[(1, b"fast\n"), (3, &[0])]);
+    })
+    .await;
+    let (slow, others) = beside_a_slow_command(&tv, holding, &["echo fast"]).await;
+    assert_eq!(slow, "slow\n");
+    assert_eq!(others, ["fast\n"]);
+    tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn disconnecting_closes_the_extra_connections() {
+    let (held, holding) = std::sync::mpsc::channel();
+    let tv = parallel_driver(HARDWARE_ID, move |mut main, listener| {
+        let slow = hold_shell(&mut main, "dumpsys meminfo");
+        held.send(()).unwrap();
+        let mut extra = accept_extra(&listener, HARDWARE_ID);
+        serve_shell(&mut extra, "echo fast", &[(1, b"fast\n"), (3, &[0])]);
+        finish_shell(&mut main, slow, b"slow\n");
+        assert_closed(&mut extra);
+        assert_closed(&mut main);
+    })
+    .await;
+    let (_, others) = beside_a_slow_command(&tv, holding, &["echo fast"]).await;
+    assert_eq!(others, ["fast\n"]);
+    tv.driver
+        .raw(&["disconnect", tv.serial.as_str()])
+        .await
+        .unwrap();
+    tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn an_extra_connection_that_dies_leaves_the_tv_connected() {
+    let (held, holding) = std::sync::mpsc::channel();
+    let tv = parallel_driver(HARDWARE_ID, move |mut main, listener| {
+        let slow = hold_shell(&mut main, "dumpsys meminfo");
+        held.send(()).unwrap();
+        let mut extra = accept_extra(&listener, HARDWARE_ID);
+        hold_shell(&mut extra, "echo fast");
+        drop(extra);
+        finish_shell(&mut main, slow, b"slow\n");
+        serve_shell(&mut main, "echo after", &[(1, b"after\n"), (3, &[0])]);
+    })
+    .await;
+    let slow = tv.driver.shell(&tv.serial, "dumpsys meminfo");
+    let fast = async {
+        tokio::task::spawn_blocking(move || holding.recv().unwrap())
+            .await
+            .unwrap();
+        tv.driver.shell(&tv.serial, "echo fast").await
+    };
+    let (slow, fast) = tokio::join!(slow, fast);
+    assert_eq!(slow.unwrap().stdout, "slow\n");
+    let error = fast.unwrap_err().to_string();
+    assert!(error.contains("outcome is unknown"), "{error}");
+    assert!(!error.contains(CONNECTION_LOST_PREFIX), "{error}");
+    assert_eq!(
+        tv.driver
+            .shell(&tv.serial, "echo after")
+            .await
+            .unwrap()
+            .stdout,
+        "after\n",
+        "the main connection was kept"
+    );
+    tv.peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_real_reauthorization_exchange_keeps_same_key_and_tv_history_after_restart() {
+    use atv_optimizer_core::engine::telemetry_diag::{
+        AuthKeyContinuity, AuthOrigin, AuthPrior, AuthTarget,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let key = fixture_key();
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    for iteration in 0..2 {
+        let sink = reports.clone();
+        let driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new())
+            .with_auth_diagnostics(dir.path().join("history"), move |diag| {
+                lock_recovering(&sink).push(diag)
+            });
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(receive(&mut socket).0, b"CNXN");
+            refuse_every_signature(&mut socket, 1);
+            assert_eq!(receive(&mut socket).1, 3);
+            send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+            serve_shell(
+                &mut socket,
+                "getprop ro.serialno",
+                &[(1, b"fixture-tv\n"), (3, &[0])],
+            );
+        });
+        driver.begin_request(1).unwrap();
+        driver
+            .connect_saved_with_origin(
+                "127.0.0.1",
+                port,
+                1,
+                Some("fixture-tv"),
+                AuthOrigin::Recovery,
+            )
+            .await
+            .unwrap();
+        peer.join().unwrap();
+        let rows = lock_recovering(&reports);
+        let final_row = rows.last().unwrap();
+        assert_eq!(final_row.target, AuthTarget::Verified);
+        assert!(final_row.public_key_offered);
+        if iteration == 1 {
+            assert_eq!(final_row.key, AuthKeyContinuity::Same);
+            assert_eq!(final_row.prior, AuthPrior::PublicKey);
+            assert_eq!(final_row.origin, AuthOrigin::Recovery);
+        }
+    }
+}
+
+#[tokio::test]
+async fn stalled_handshake_does_not_block_or_overwrite_newer_connect() {
+    let key = fixture_key();
+    let operations = Leases::new();
+    let driver = Arc::new(WirelessAdb::with_existing_key(
+        key.path().into(),
+        operations.clone(),
+    ));
+
+    let slow_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let slow_port = slow_listener.local_addr().unwrap().port();
+    let (in_probe_tx, in_probe_rx) = tokio::sync::oneshot::channel();
+    let (release_probe_tx, release_probe_rx) = std::sync::mpsc::channel();
+    let slow_peer = std::thread::spawn(move || {
+        let mut socket = accept(&slow_listener);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        let (kind, local, payload) = receive(&mut socket);
+        assert_eq!(kind, b"OPEN");
+        assert_eq!(payload, b"shell,v2,raw:getprop ro.serialno\0");
+        in_probe_tx.send(()).unwrap();
+        // Wait until the newer connect on `fast_peer` has already published.
+        let _ = release_probe_rx.recv_timeout(Duration::from_secs(5));
+        // Ignore write errors in case control cancellation already closed the socket.
+        let _ = local;
+    });
+
+    driver.begin_request(1).unwrap();
+    let slow_driver = driver.clone();
+    let slow_task = tokio::spawn(async move {
+        slow_driver
+            .connect_saved("127.0.0.1", slow_port, 1, Some("slow-tv"))
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), in_probe_rx)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let fast_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let fast_port = fast_listener.local_addr().unwrap().port();
+    let fast_peer = std::thread::spawn(move || {
+        let mut socket = accept(&fast_listener);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        serve_shell(&mut socket, "echo fast", &[(1, b"fast\n"), (3, &[0])]);
+    });
+
+    driver.begin_request(2).unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        driver.connect("127.0.0.1", fast_port, 2),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let fast_serial = format!("127.0.0.1:{fast_port}");
+    assert_eq!(driver.info().unwrap().0, fast_serial);
+    assert_eq!(
+        driver
+            .shell(&fast_serial, "echo fast")
+            .await
+            .unwrap()
+            .stdout
+            .trim(),
+        "fast"
+    );
+
+    let _ = release_probe_tx.send(());
+    assert!(tokio::time::timeout(Duration::from_secs(2), slow_task)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
+    assert_eq!(driver.info().unwrap().0, fast_serial);
+    assert!(
+        operations
+            .wait_idle(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await
+    );
+    fast_peer.join().unwrap();
+    slow_peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn disconnect_serial_cancels_in_flight_connect_and_prevents_resurrection() {
+    let key = fixture_key();
+    let operations = Leases::new();
+    let driver = Arc::new(WirelessAdb::with_existing_key(
+        key.path().into(),
+        operations.clone(),
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let serial = format!("127.0.0.1:{port}");
+    let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
+    let peer = std::thread::spawn(move || {
+        let mut socket = accept(&listener);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"AUTH", 1, 0, &[42; 20]);
+        assert_eq!(receive(&mut socket).1, 2);
+        send(&mut socket, b"AUTH", 1, 0, &[43; 20]);
+        assert_eq!(receive(&mut socket).1, 3);
+        waiting_tx.send(()).unwrap();
+        assert_closed(&mut socket);
+    });
+
+    driver.begin_request(1).unwrap();
+    let connecting = driver.clone();
+    let task = tokio::spawn(async move { connecting.connect("127.0.0.1", port, 1).await });
+    tokio::time::timeout(Duration::from_secs(2), waiting_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !driver.awaiting_authorization() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    // `disconnect_serial` must not block behind the stalled handshake, must cancel it
+    // immediately, and must leave no published connection.
+    tokio::time::timeout(Duration::from_secs(2), driver.raw(&["disconnect", &serial]))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
+    assert!(!driver.awaiting_authorization());
+    assert!(driver.info().is_none());
+    assert!(
+        operations
+            .wait_idle(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await
+    );
+    peer.join().unwrap();
+}
+
+#[tokio::test]
+async fn disconnect_serial_cancels_pending_switch_without_dropping_published_tv() {
+    let key = fixture_key();
+    let operations = Leases::new();
+    let driver = Arc::new(WirelessAdb::with_existing_key(
+        key.path().into(),
+        operations.clone(),
+    ));
+
+    let listener_a = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_a = listener_a.local_addr().unwrap().port();
+    let serial_a = format!("127.0.0.1:{port_a}");
+    let (done_a_tx, done_a_rx) = std::sync::mpsc::channel();
+    let peer_a = std::thread::spawn(move || {
+        let mut socket = accept(&listener_a);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        serve_shell(&mut socket, "echo still-a", &[(1, b"still-a\n"), (3, &[0])]);
+        let _ = done_a_rx.recv_timeout(Duration::from_secs(5));
+    });
+
+    driver.begin_request(1).unwrap();
+    driver.connect("127.0.0.1", port_a, 1).await.unwrap();
+    assert_eq!(driver.info().unwrap().0, serial_a);
+
+    let listener_b = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_b = listener_b.local_addr().unwrap().port();
+    let serial_b = format!("127.0.0.1:{port_b}");
+    let (waiting_b_tx, waiting_b_rx) = tokio::sync::oneshot::channel();
+    let peer_b = std::thread::spawn(move || {
+        let mut socket = accept(&listener_b);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"AUTH", 1, 0, &[42; 20]);
+        assert_eq!(receive(&mut socket).1, 2);
+        send(&mut socket, b"AUTH", 1, 0, &[43; 20]);
+        assert_eq!(receive(&mut socket).1, 3);
+        waiting_b_tx.send(()).unwrap();
+        assert_closed(&mut socket);
+    });
+
+    driver.begin_request(2).unwrap();
+    let driver_b = driver.clone();
+    let task_b = tokio::spawn(async move { driver_b.connect("127.0.0.1", port_b, 2).await });
+    tokio::time::timeout(Duration::from_secs(2), waiting_b_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !driver.awaiting_authorization() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    // Disconnecting the pending TV B cancels B immediately and leaves TV A published.
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        driver.raw(&["disconnect", &serial_b]),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(tokio::time::timeout(Duration::from_secs(2), task_b)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
+    assert!(!driver.awaiting_authorization());
+    assert_eq!(driver.info().unwrap().0, serial_a);
+    assert_eq!(
+        driver
+            .shell(&serial_a, "echo still-a")
+            .await
+            .unwrap()
+            .stdout
+            .trim(),
+        "still-a"
+    );
+
+    // An unrelated serial still fails against the published connection.
+    assert!(driver.raw(&["disconnect", "127.0.0.1:1"]).await.is_err());
+    assert_eq!(driver.info().unwrap().0, serial_a);
+
+    done_a_tx.send(()).unwrap();
+    peer_a.join().unwrap();
+    peer_b.join().unwrap();
+    drop(driver);
+    assert!(
+        operations
+            .wait_idle(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await
+    );
+}
+
+#[tokio::test]
+async fn disconnect_serial_cancels_phase_c_blocked_on_busy_connection() {
+    let key = fixture_key();
+    let operations = Leases::new();
+    let driver = Arc::new(WirelessAdb::with_existing_key(
+        key.path().into(),
+        operations.clone(),
+    ));
+
+    let listener_a = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_a = listener_a.local_addr().unwrap().port();
+    let serial_a = format!("127.0.0.1:{port_a}");
+    let (shell_started_tx, shell_started_rx) = tokio::sync::oneshot::channel();
+    let (release_shell_tx, release_shell_rx) = std::sync::mpsc::channel();
+    let peer_a = std::thread::spawn(move || {
+        let mut socket = accept(&listener_a);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        let (kind, local, payload) = receive(&mut socket);
+        assert_eq!(kind, b"OPEN");
+        assert_eq!(payload, b"shell,v2,raw:echo slow\0");
+        send(&mut socket, b"OKAY", 1, local, &[]);
+        shell_started_tx.send(()).unwrap();
+        release_shell_rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        for (channel, data) in &[(1u8, &b"slow\n"[..]), (3u8, &[0u8][..])] {
+            let mut frame = vec![*channel];
+            frame.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            frame.extend_from_slice(data);
+            send(&mut socket, b"WRTE", 1, local, &frame);
+            assert_eq!(receive(&mut socket).0, b"OKAY");
+        }
+        send(&mut socket, b"CLSE", 1, local, &[]);
+    });
+
+    driver.begin_request(1).unwrap();
+    driver.connect("127.0.0.1", port_a, 1).await.unwrap();
+
+    // Hold `conn` inside an in-flight shell command on TV A.
+    let shell_driver = driver.clone();
+    let shell_serial = serial_a.clone();
+    let shell_task =
+        tokio::spawn(async move { shell_driver.shell(&shell_serial, "echo slow").await });
+    tokio::time::timeout(Duration::from_secs(2), shell_started_rx)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Connect TV B through Phase B so it enters Phase C waiting on `conn.try_lock()`.
+    let listener_b = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_b = listener_b.local_addr().unwrap().port();
+    let serial_b = format!("127.0.0.1:{port_b}");
+    let (handshake_b_tx, handshake_b_rx) = tokio::sync::oneshot::channel();
+    let peer_b = std::thread::spawn(move || {
+        let mut socket = accept(&listener_b);
+        assert_eq!(receive(&mut socket).0, b"CNXN");
+        send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+        handshake_b_tx.send(()).unwrap();
+        assert_closed(&mut socket);
+    });
+
+    driver.begin_request(2).unwrap();
+    let driver_b = driver.clone();
+    let task_b = tokio::spawn(async move { driver_b.connect("127.0.0.1", port_b, 2).await });
+    tokio::time::timeout(Duration::from_secs(2), handshake_b_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(40)).await;
+
+    // Even while `conn` is still busy with TV A's shell command, `disconnect B`
+    // must return immediately and abort Phase C before `release_shell_tx` fires.
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        driver.raw(&["disconnect", &serial_b]),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(tokio::time::timeout(Duration::from_secs(2), task_b)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
+
+    release_shell_tx.send(()).unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), shell_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .stdout
+            .trim(),
+        "slow"
+    );
+    assert_eq!(driver.info().unwrap().0, serial_a);
+
+    peer_a.join().unwrap();
+    peer_b.join().unwrap();
+    drop(driver);
+    assert!(
+        operations
+            .wait_idle(tokio::time::Instant::now() + Duration::from_secs(2))
+            .await
+    );
 }

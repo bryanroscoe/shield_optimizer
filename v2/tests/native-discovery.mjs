@@ -16,6 +16,8 @@ try {
   await server.listen();
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, ...(evidence ? { recordVideo: { dir: `${evidence}/raw` } } : {}) });
+  // These count connect calls; the demo's saved devices would add launch dials.
+  await context.addInitScript(() => localStorage.setItem('shieldopt.demo.noSavedDevices', '1'));
   await context.addInitScript(() => {
     let bridge;
     window.nativeCalls = [];
@@ -49,7 +51,7 @@ try {
     await page.waitForTimeout(1800);
   };
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`, { waitUntil: 'networkidle' });
-  await page.getByTestId('adb-backend').filter({ hasText: 'Native Rust ADB' }).waitFor();
+  await page.getByTestId('adb-backend').filter({ hasText: 'Built-in · direct connection' }).waitFor();
   await page.getByText('SIMULATED: Found 1 TV.', { exact: false }).waitFor();
   const scanDetails = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Scan details' }) });
   assert.equal(await scanDetails.locator('pre').isVisible(), false);

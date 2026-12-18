@@ -10,6 +10,8 @@ import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
+import java.util.concurrent.atomic.AtomicReference
+
 // Pure discovery decisions, kept free of android.* so they run as plain JVM unit tests.
 
 /**
@@ -19,11 +21,21 @@ import java.nio.charset.CodingErrorAction
  */
 internal val ADB_SERVICE_TYPES = listOf("_adb-tls-pairing._tcp.", "_adb-tls-connect._tcp.", "_adb._tcp.")
 internal const val CAST_SERVICE_TYPE = "_googlecast._tcp."
-internal val DISCOVERY_SERVICE_TYPES = ADB_SERVICE_TYPES + CAST_SERVICE_TYPE
+internal const val REMOTE_SERVICE_TYPE = "_androidtvremote2._tcp."
+internal val DISCOVERY_SERVICE_TYPES = ADB_SERVICE_TYPES + CAST_SERVICE_TYPE + REMOTE_SERVICE_TYPE
+
+enum class DiscoveryMode {
+  ADB,
+  REMOTE,
+  ALL,
+}
 
 // Legacy NSD has one resolve slot and cannot reliably cancel a slow name lookup.
-internal fun discoveryServiceTypes(apiLevel: Int): List<String> =
-  if (apiLevel >= 34) DISCOVERY_SERVICE_TYPES else ADB_SERVICE_TYPES
+internal fun discoveryServiceTypes(apiLevel: Int, mode: DiscoveryMode = DiscoveryMode.ADB): List<String> = when (mode) {
+  DiscoveryMode.REMOTE -> listOf(REMOTE_SERVICE_TYPE)
+  DiscoveryMode.ADB -> if (apiLevel >= 34) ADB_SERVICE_TYPES + CAST_SERVICE_TYPE else ADB_SERVICE_TYPES
+  DiscoveryMode.ALL -> if (apiLevel >= 34) DISCOVERY_SERVICE_TYPES else ADB_SERVICE_TYPES + REMOTE_SERVICE_TYPE
+}
 
 /**
  * NsdManager reports one type as `_adb._tcp.`, `_adb._tcp`, `._adb._tcp` (a legacy resolve
@@ -52,6 +64,33 @@ internal fun castFriendlyName(value: ByteArray?): String? {
   return decoded.trim().takeIf { it.isNotEmpty() }
 }
 
+/** Remote v2 instance name is a display label, never an identity. */
+internal fun remoteFriendlyName(instance: String?): String? =
+  instance?.trim()?.takeIf { it.isNotEmpty() && it.none { ch -> ch.isISOControl() } }
+
+/** Remote v2 `bt` TXT field for display/debug metadata only, never identity. */
+internal fun txtBt(value: ByteArray?): String? = castFriendlyName(value)
+
+data class DiscoveredRemoteTv(
+  val name: String,
+  val host: String,
+  val port: Int,
+  val service: String,
+)
+
+internal fun discoveredRemoteTv(
+  name: String?,
+  serviceType: String,
+  port: Int,
+  addresses: List<InetAddress>,
+  localKeys: Set<String>,
+): DiscoveredRemoteTv? {
+  if (serviceType != REMOTE_SERVICE_TYPE || port !in 1..65535) return null
+  val host = selectHost(addresses, localKeys) ?: return null
+  val label = remoteFriendlyName(name) ?: "Android TV"
+  return DiscoveredRemoteTv(name = label, host = host, port = port, service = serviceType)
+}
+
 /** One advertised service, however many interfaces or address families it arrives on. */
 internal data class ServiceKey(val name: String, val serviceType: String)
 
@@ -71,9 +110,24 @@ internal fun belongsTo(reportedType: String?, listenerType: String): Boolean {
   return reported == listenerType
 }
 
-/** Scope-free textual form, so an address read from an interface and one from mDNS compare equal. */
-internal fun addressKey(address: InetAddress): String =
-  InetAddress.getByAddress(address.address).hostAddress.orEmpty()
+/**
+ * Scope-free canonical textual form, normalizing IPv4-mapped IPv6 (`::ffff:a.b.c.d`)
+ * to IPv4 so interface and mDNS addresses compare equal.
+ */
+internal fun addressKey(address: InetAddress): String {
+  val raw = address.address
+  val canonical = if (
+    raw.size == 16 &&
+    (0..9).all { raw[it].toInt() == 0 } &&
+    raw[10] == 0xff.toByte() &&
+    raw[11] == 0xff.toByte()
+  ) {
+    raw.copyOfRange(12, 16)
+  } else {
+    raw
+  }
+  return InetAddress.getByAddress(canonical).hostAddress.orEmpty()
+}
 
 /**
  * The host string to connect to. The connect path parses `"$host:$port"` as a socket
@@ -141,6 +195,8 @@ internal class DiscoveredServices {
 
   @Synchronized fun count(): Int = entries.values.count { it.device.service in ADB_SERVICE_TYPES }
 
+  @Synchronized fun remoteCount(): Int = entries.values.count { it.device.service == REMOTE_SERVICE_TYPE }
+
   @Synchronized fun snapshot(): List<DiscoveredAdbDevice> {
     val names = entries.values.filter { it.device.service == CAST_SERVICE_TYPE }
     return entries.values.filter { it.device.service in ADB_SERVICE_TYPES }.map { adb ->
@@ -152,6 +208,11 @@ internal class DiscoveredServices {
       adb.device.copy(friendlyName = advertisedNames.singleOrNull())
     }
   }
+
+  @Synchronized fun remoteSnapshot(): List<DiscoveredRemoteTv> =
+    entries.values
+      .filter { it.device.service == REMOTE_SERVICE_TYPE }
+      .map { DiscoveredRemoteTv(name = it.device.name, host = it.device.host, port = it.device.port, service = it.device.service) }
 }
 
 /**
@@ -181,7 +242,33 @@ internal fun startFailureMessage(foundCount: Int, failures: Map<String, Int>): S
     "try again, or enter the TV's IP address."
 }
 
+internal fun remoteStartFailureMessage(foundCount: Int, failures: Map<String, Int>): String? {
+  val code = failures[REMOTE_SERVICE_TYPE] ?: return null
+  if (foundCount > 0) return null
+  return "This phone's network discovery could not start (${normalizeServiceType(REMOTE_SERVICE_TYPE)} error $code). " +
+    "Check that Wi-Fi is on and try again, or enter the TV's IP address."
+}
+
 internal fun allAdbDiscoveryFailed(failures: Set<String>): Boolean = ADB_SERVICE_TYPES.all { it in failures }
+
+data class LaunchTargetIntent(val mode: String, val remoteId: String?)
+
+/** Single-consumption launch target handoff between Android intents and Tauri startup. */
+object LaunchTargetStore {
+  private val pending = AtomicReference<LaunchTargetIntent?>(null)
+
+  fun recordFromExtras(mode: String?, remoteId: String?) {
+    val cleanMode = mode?.trim()?.takeIf { it == "remote" || it == "full" } ?: return
+    val cleanRemoteId = remoteId?.trim()?.takeIf { it.startsWith("r2:") && it.length == 67 }
+    pending.set(LaunchTargetIntent(cleanMode, cleanRemoteId))
+  }
+
+  fun take(): LaunchTargetIntent? = pending.getAndSet(null)
+
+  fun clearForTests() {
+    pending.set(null)
+  }
+}
 
 /**
  * One NSD resolve at a time. Below API 34 NsdManager rejects a second concurrent resolve
@@ -200,6 +287,7 @@ internal class SerialResolveQueue<K : Any>(
   private val resolveTimeoutMs: Long = 1_000,
   private val maxAttempts: Int = 4,
   private val retryDelayMs: Long = 200,
+  private val isHighPriority: (K) -> Boolean = { true },
 ) {
   private class Active<K>(val key: K, val attempt: Int, val token: Long)
 
@@ -278,7 +366,8 @@ internal class SerialResolveQueue<K : Any>(
   private fun pump() {
     val next = synchronized(this) {
       if (closed || active != null) return
-      val key = queue.removeFirstOrNull() ?: return
+      val highIdx = queue.indexOfFirst(isHighPriority)
+      val key = if (highIdx >= 0) queue.removeAt(highIdx) else queue.removeFirstOrNull() ?: return
       Active(key, 1, ++nextToken).also { active = it }
     }
     launch(next)

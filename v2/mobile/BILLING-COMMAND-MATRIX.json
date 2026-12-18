@@ -58,6 +58,15 @@
       ]
     },
     {
+      "command": "phone_network",
+      "api": "phoneNetwork",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/phoneNetwork.svelte.ts"
+      ]
+    },
+    {
       "command": "find_remote",
       "api": "findRemote",
       "gate": "Free",
@@ -78,6 +87,15 @@
     {
       "command": "get_entitlement",
       "api": "getEntitlement",
+      "gate": "Free",
+      "backend": "src-tauri/src/lib.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "free_disable_status",
+      "api": "freeDisableStatus",
       "gate": "Free",
       "backend": "src-tauri/src/lib.rs",
       "callers": [
@@ -112,6 +130,15 @@
       ]
     },
     {
+      "command": "billing_tip",
+      "api": "billingTip",
+      "gate": "Pro, Play builds only (a tip unlocks nothing)",
+      "backend": "src-tauri/src/billing_commands.rs",
+      "callers": [
+        "src/lib/billing.svelte.ts"
+      ]
+    },
+    {
       "command": "license_info",
       "api": "licenseInfo",
       "gate": "Free",
@@ -135,8 +162,7 @@
       "gate": "Free",
       "backend": "src-tauri/src/lib.rs",
       "callers": [
-        "src/components/BugReportSheet.svelte",
-        "src/components/SupportReports.svelte"
+        "src/components/BugReportSheet.svelte"
       ]
     },
     {
@@ -167,12 +193,39 @@
       ]
     },
     {
+      "command": "prepare_app_review",
+      "api": "prepareAppReview",
+      "gate": "Free",
+      "backend": "src-tauri/src/app_review_commands.rs",
+      "callers": [
+        "src/screens/More.svelte"
+      ]
+    },
+    {
+      "command": "send_app_review",
+      "api": "sendAppReview",
+      "gate": "Free",
+      "backend": "src-tauri/src/app_review_commands.rs",
+      "callers": [
+        "src/screens/More.svelte"
+      ]
+    },
+    {
       "command": "read_device_logs",
       "api": "readDeviceLogs",
       "gate": "Free",
       "backend": "../crates/core/src/commands/logcat.rs",
       "callers": [
         "src/screens/Logs.svelte"
+      ]
+    },
+    {
+      "command": "run_shell",
+      "api": "runShell",
+      "gate": "ShellRunner",
+      "backend": "../crates/core/src/commands/shell.rs",
+      "callers": [
+        "src/screens/Shell.svelte"
       ]
     },
     {
@@ -198,6 +251,24 @@
       "backend": "../crates/core/src/commands/devices.rs",
       "callers": [
         "src/screens/Devices.svelte"
+      ]
+    },
+    {
+      "command": "device_mac_address",
+      "api": "deviceMacAddress",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/mac_address.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "wake_device",
+      "api": "wakeDevice",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/wake.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
       ]
     },
     {
@@ -228,6 +299,24 @@
       ]
     },
     {
+      "command": "network_check",
+      "api": "networkCheck",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/health.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
+      ]
+    },
+    {
+      "command": "crash_digest",
+      "api": "crashDigest",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/health.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
+      ]
+    },
+    {
       "command": "app_list_for_device",
       "api": "appListForDevice",
       "gate": "Free",
@@ -252,7 +341,8 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/launcher.rs",
       "callers": [
-        "src/screens/Launcher.svelte"
+        "src/screens/Launcher.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {
@@ -261,7 +351,8 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/launcher.rs",
       "callers": [
-        "src/screens/Launcher.svelte"
+        "src/screens/Launcher.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {
@@ -319,13 +410,80 @@
       ]
     },
     {
+      "command": "fire_os_launcher_status",
+      "api": "fireOsLauncherStatus",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte",
+        "src/screens/Optimize.svelte"
+      ]
+    },
+    {
+      "command": "enable_fire_os_launcher",
+      "api": "enableFireOsLauncher",
+      "gate": "LauncherTakeover",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
+      "command": "disable_fire_os_launcher",
+      "api": "disableFireOsLauncher",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/launcher.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
+      "command": "open_app_details",
+      "api": "openAppDetails",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/AppSheetHost.svelte",
+        "src/components/FireOsToolsSection.svelte",
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "open_fire_os_setting",
+      "api": "openFireOsSetting",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/FireOsToolsSection.svelte"
+      ]
+    },
+    {
+      "command": "list_fire_os_uninstallable_apps",
+      "api": "listFireOsUninstallableApps",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/fire_os.rs",
+      "callers": [
+        "src/components/FireOsToolsSection.svelte"
+      ]
+    },
+    {
       "command": "force_stop",
       "api": "forceStop",
       "gate": "Free",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
+        "src/components/DiagnosticReports.svelte",
         "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "clear_app_data",
+      "api": "clearAppData",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/DiagnosticReports.svelte"
       ]
     },
     {
@@ -335,6 +493,15 @@
       "backend": "../crates/core/src/commands/screenshot.rs",
       "callers": [
         "src/screens/Dashboard.svelte"
+      ]
+    },
+    {
+      "command": "capture_screen_frame",
+      "api": "captureScreenFrame",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/screenshot.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
       ]
     },
     {
@@ -374,7 +541,8 @@
       "callers": [
         "src/screens/Backups.svelte",
         "src/screens/Diagnostics.svelte",
-        "src/screens/Launcher.svelte"
+        "src/screens/Launcher.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {
@@ -413,7 +581,8 @@
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
-        "src/screens/Apps.svelte"
+        "src/screens/Apps.svelte",
+        "src/screens/Optimize.svelte"
       ]
     },
     {
@@ -444,13 +613,42 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
-        "src/screens/Dashboard.svelte"
+        "src/screens/Dashboard.svelte",
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "trim_memory",
+      "api": "trimMemory",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Dashboard.svelte",
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "list_disabled_system_updates",
+      "api": "listDisabledSystemUpdates",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Diagnostics.svelte"
+      ]
+    },
+    {
+      "command": "reclaim_disabled_system_updates",
+      "api": "reclaimDisabledSystemUpdates",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Diagnostics.svelte"
       ]
     },
     {
       "command": "disable_package",
       "api": "disablePackage",
-      "gate": "CuratedDebloat",
+      "gate": "conditional: 1 free disable for Safe non-launcher catalog apps when configured; otherwise CuratedDebloat",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
         "src/components/AppSheetHost.svelte",
@@ -526,6 +724,43 @@
       "callers": []
     },
     {
+      "command": "app_background_state",
+      "api": "appBackgroundState",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/AppDetailSheet.svelte"
+      ]
+    },
+    {
+      "command": "set_app_background_restriction",
+      "api": "setAppBackgroundRestriction",
+      "gate": "AppPermissionWrite",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/components/AppSheetHost.svelte",
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "boot_packages",
+      "api": "bootPackages",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
+      "command": "recent_background_packages",
+      "api": "recentBackgroundPackages",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/apps.rs",
+      "callers": [
+        "src/screens/Apps.svelte"
+      ]
+    },
+    {
       "command": "open_play_store",
       "api": "openPlayStore",
       "gate": "Free",
@@ -578,6 +813,24 @@
       ]
     },
     {
+      "command": "list_launchable_apps",
+      "api": "listLaunchableApps",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/input.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "launch_app",
+      "api": "launchApp",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/input.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
       "command": "remote_warm",
       "api": "remoteWarm",
       "gate": "Free",
@@ -608,7 +861,7 @@
     {
       "command": "prepare_optimize",
       "api": "prepareOptimize",
-      "gate": "OptimizeWizard",
+      "gate": "Free",
       "backend": "../crates/core/src/commands/optimize.rs",
       "callers": [
         "src/screens/Optimize.svelte"
@@ -678,6 +931,15 @@
       ]
     },
     {
+      "command": "set_performance_tuning",
+      "api": "setPerformanceTuning",
+      "gate": "TweaksWrite",
+      "backend": "../crates/core/src/commands/tuning.rs",
+      "callers": [
+        "src/screens/Tweaks.svelte"
+      ]
+    },
+    {
       "command": "delete_snapshot",
       "api": "deleteSnapshot",
       "gate": "Snapshot",
@@ -725,6 +987,15 @@
     {
       "command": "preview_apply",
       "api": "previewApply",
+      "gate": "Snapshot",
+      "backend": "../crates/core/src/commands/snapshot.rs",
+      "callers": [
+        "src/screens/Snapshots.svelte"
+      ]
+    },
+    {
+      "command": "check_snapshot_drift",
+      "api": "checkSnapshotDrift",
       "gate": "Snapshot",
       "backend": "../crates/core/src/commands/snapshot.rs",
       "callers": [
@@ -796,6 +1067,15 @@
       ]
     },
     {
+      "command": "list_storage_volumes",
+      "api": "listStorageVolumes",
+      "gate": "Free",
+      "backend": "src-tauri/src/file_commands.rs",
+      "callers": [
+        "src/screens/Files.svelte"
+      ]
+    },
+    {
       "command": "delete_path",
       "api": "deletePath",
       "gate": "Free",
@@ -820,6 +1100,7 @@
       "backend": "src-tauri/src/import_commands.rs",
       "callers": [
         "src/screens/Files.svelte",
+        "src/screens/Launcher.svelte",
         "src/screens/Sideload.svelte"
       ]
     },
@@ -830,6 +1111,7 @@
       "backend": "src-tauri/src/import_commands.rs",
       "callers": [
         "src/screens/Files.svelte",
+        "src/screens/Launcher.svelte",
         "src/screens/Sideload.svelte"
       ]
     },
@@ -870,6 +1152,15 @@
       ]
     },
     {
+      "command": "install_verified_launcher_apk",
+      "api": "installVerifiedLauncherApk",
+      "gate": "Free",
+      "backend": "src-tauri/src/import_commands.rs",
+      "callers": [
+        "src/screens/Launcher.svelte"
+      ]
+    },
+    {
       "command": "plugin:opener|open_url",
       "api": "openUrl",
       "gate": "Free",
@@ -881,6 +1172,7 @@
         "src/screens/Catalog.svelte",
         "src/screens/Launcher.svelte",
         "src/screens/More.svelte",
+        "src/screens/Optimize.svelte",
         "src/screens/Sideload.svelte"
       ]
     },
@@ -931,6 +1223,195 @@
       "callers": [
         "src/lib/api.ts",
         "src/main.ts"
+      ]
+    },
+    {
+      "command": "remote_volume_keys",
+      "api": "remoteVolumeKeys",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/remote-volume.ts"
+      ]
+    },
+    {
+      "command": "remote2_discover",
+      "api": "remote2Discover",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_list_saved",
+      "api": "remote2ListSaved",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_pair_start",
+      "api": "remote2PairStart",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_pair_finish",
+      "api": "remote2PairFinish",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_pair_cancel",
+      "api": "remote2PairCancel",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/RemoteSetup.svelte"
+      ]
+    },
+    {
+      "command": "remote2_connect",
+      "api": "remote2Connect",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_disconnect",
+      "api": "remote2Disconnect",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_status",
+      "api": "remote2Status",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_send_key",
+      "api": "remote2SendKey",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_send_text",
+      "api": "remote2SendText",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_launch_app",
+      "api": "remote2LaunchApp",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "remote2_rename",
+      "api": "remote2Rename",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_forget",
+      "api": "remote2Forget",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_verify_adb_link",
+      "api": "remote2VerifyAdbLink",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/lib/remote2.svelte.ts"
+      ]
+    },
+    {
+      "command": "remote2_take_launch_target",
+      "api": "remote2TakeLaunchTarget",
+      "gate": "Free",
+      "backend": "src-tauri/src/remote2_commands.rs",
+      "callers": [
+        "src/App.svelte"
+      ]
+    },
+    {
+      "command": "tv_runtime_info",
+      "api": "tvRuntimeInfo",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/tvMode.svelte.ts"
+      ]
+    },
+    {
+      "command": "wireless_connect_self",
+      "api": "wirelessConnectSelf",
+      "gate": "Free",
+      "backend": "src-tauri/src/wireless_commands.rs",
+      "callers": [
+        "src/lib/session.svelte.ts"
+      ]
+    },
+    {
+      "command": "install_companion_apk",
+      "api": "installCompanionApk",
+      "gate": "Free",
+      "backend": "src-tauri/src/import_commands.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
+      ]
+    },
+    {
+      "command": "companion_status",
+      "api": "companionStatus",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/tv_companion.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
+      ]
+    },
+    {
+      "command": "launch_companion_on_tv",
+      "api": "launchCompanionOnTv",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/tv_companion.rs",
+      "callers": [
+        "src/screens/Sideload.svelte"
       ]
     }
   ]

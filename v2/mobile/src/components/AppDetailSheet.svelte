@@ -9,13 +9,24 @@
   import { onDestroy } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import { reasonOf, tierOf, type SafetyStatus } from "../lib/safety";
+  import { canUseFreeDisable, reasonOf, tierOf, type SafetyStatus } from "../lib/safety";
   import { safetySourceLabel } from "../../../shared/safety";
   import { canOfferUninstall, recommendation, uninstallOutcome } from "../lib/recommendation";
   import { router } from "../lib/router.svelte";
   import { formatBytes, hasStorage, measuredAt, type AppMeasurements, type ApkReportMeasurement, type MeasureStatus } from "../lib/app-details";
   import type { AppItem } from "../lib/appsList";
-  import type { AppStorage, AppUsage, InstallSource, Safety } from "../lib/types";
+  import type {
+    AppStorage,
+    AppUsage,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionMode,
+    BackgroundRestrictionResult,
+    BackgroundRestrictionState,
+    InstallSource,
+    RecentBackgroundApp,
+    Safety,
+  } from "../lib/types";
+  import Unfurl from "./Unfurl.svelte";
 
   let {
     app,
@@ -29,15 +40,21 @@
     uninstalled = false,
     installSource = "unknown",
     canReport = false,
+    onFireOs = false,
     onClose,
     onToggle,
     onForceStop,
     onUninstall,
     onPlayStore,
+    onOpenAppInfo,
     onReinstall,
     onReport,
     onVerdict,
     onResearch,
+    startsAtBoot = null,
+    recentBackground = null,
+    onRestrict,
+    onBackgroundState,
   }: {
     app: AppItem | null;
     memoryMb: number | null;
@@ -53,17 +70,25 @@
     /// Whether this TV's user installed it; picks a review row's suggestion.
     installSource?: InstallSource;
     canReport?: boolean;
+    /// Confirmed Fire OS TV (no Google Play Store): hide Play Store links,
+    /// downgrade Play-only uninstalls to Disable, and offer native App Info.
+    onFireOs?: boolean;
     onClose: () => void;
     onToggle: (app: AppItem) => void;
     onForceStop: (app: AppItem) => void;
     onUninstall: (app: AppItem) => void;
     onPlayStore: (app: AppItem) => void;
+    onOpenAppInfo?: (app: AppItem) => void;
     onReinstall?: (app: AppItem) => void;
     onReport?: (app: AppItem, apk?: ApkReportMeasurement) => void;
     onResearch?: (packageId: string) => void;
     /// The verdict this sheet resolved, so a report opened from here carries
     /// the same one the user is looking at.
     onVerdict?: (pkg: string, verdict: Safety | null) => void;
+    startsAtBoot?: boolean | null;
+    recentBackground?: RecentBackgroundApp | null;
+    onRestrict?: (app: AppItem, mode: BackgroundRestrictionMode) => Promise<BackgroundRestrictionResult | null>;
+    onBackgroundState?: (pkg: string, state: BackgroundRestrictionState | null) => void;
   } = $props();
 
   let safety = $state<Safety | null>(null);
@@ -73,6 +98,67 @@
   let safetyRetry = $state(0);
   let tierOpen = $state(false);
   let sourcesOpen = $state(false);
+  let bgHelpOpen = $state(false);
+  let bgState = $state<BackgroundRestrictionState | null>(null);
+  let bgLoading = $state(false);
+  let bgError = $state(false);
+  let bgBusy = $state(false);
+  let bgStatus = $state<{ ok: boolean; text: string } | null>(null);
+  let bgRequest = 0;
+  let lastBgSessionKey = "";
+
+  function isValidBgState(raw: unknown): raw is BackgroundRestrictionState {
+    if (!raw || typeof raw !== "object") return false;
+    const candidate = raw as Record<string, unknown>;
+    return typeof candidate.level === "string" && Array.isArray(candidate.ops);
+  }
+
+  $effect(() => {
+    const pkg = app?.package ?? "";
+    const device = session.connectedDevice;
+    const liveness = session.liveness;
+    const generation = session.generation;
+    const present = !!app && !uninstalled && app.state !== "missing";
+    const batch = measurementId;
+    void batch;
+    const sessionKey = `${pkg}|${device?.serial ?? ""}|${generation}`;
+    if (sessionKey !== lastBgSessionKey) {
+      lastBgSessionKey = sessionKey;
+      bgStatus = null;
+      bgHelpOpen = false;
+      bgBusy = false;
+    }
+    const request = ++bgRequest;
+    bgState = null;
+    bgError = false;
+    bgLoading = present && device !== null && liveness === "live";
+    if (!present || !pkg || !device || liveness !== "live") return;
+    const serial = device.serial;
+    const current = () =>
+      request === bgRequest &&
+      app?.package === pkg &&
+      session.serial === serial &&
+      session.generation === generation &&
+      session.isConnected;
+    api
+      .appBackgroundState(serial, pkg)
+      .then((result) => {
+        if (!current()) return;
+        if (isValidBgState(result)) {
+          bgState = result;
+          onBackgroundState?.(pkg, result);
+        } else {
+          bgError = true;
+        }
+      })
+      .catch(() => {
+        if (!current()) return;
+        bgError = true;
+      })
+      .finally(() => {
+        if (current()) bgLoading = false;
+      });
+  });
 
   // Reload safety whenever the selected package changes.
   $effect(() => {
@@ -223,6 +309,7 @@
 
   onDestroy(() => {
     ++safetyRequest;
+    ++bgRequest;
     ++apkToken;
     ++backupToken;
   });
@@ -235,11 +322,15 @@
   const stateKnown = $derived(app?.state === "enabled" || app?.state === "disabled");
   const isEnabled = $derived(app?.state === "enabled");
   const disableBlocked = $derived(isEnabled && !uninstalled && (safetyUnavailable || blocked));
+  const freeDisableEligible = $derived(
+    isEnabled && !uninstalled && !disableBlocked && session.hasFreeDisable && canUseFreeDisable(safety),
+  );
   const uninstallBlocked = $derived(safetyUnavailable || blocked || !stateKnown);
   const missing = $derived(app?.state === "missing");
-  const offerUninstall = $derived(!!app && (!app.entry || canOfferUninstall(app.entry)));
-  const offerPlayStore = $derived(!!app && (!app.entry || app.entry.play_store));
-  const outcome = $derived(app ? uninstallOutcome(app.package, app.entry) : null);
+  const recCtx = $derived({ fireOs: onFireOs });
+  const offerUninstall = $derived(!!app && (!app.entry || canOfferUninstall(app.entry, recCtx)));
+  const offerPlayStore = $derived(!!app && !onFireOs && (!app.entry || app.entry.play_store));
+  const outcome = $derived(app ? uninstallOutcome(app.package, app.entry, recCtx) : null);
 
   const safetyStatus = $derived<SafetyStatus>(
     safety
@@ -277,36 +368,36 @@
   const memoryFigure = $derived.by((): Figure => {
     const m = measures.memory;
     const p = pending(m);
-    if (p) return { value: p, scope: "RAM in use, from dumpsys meminfo" };
+    if (p) return { value: p, scope: "RAM in use" };
     if (m.status === "unavailable") {
-      return { value: "Unavailable", scope: `dumpsys meminfo failed at ${measuredAt(m.at)}`, warn: true };
+      return { value: "Unavailable", scope: `Couldn't read RAM use at ${measuredAt(m.at)}`, warn: true };
     }
     if (m.status !== "ready") return { value: "", scope: "" };
     if (memoryMb != null && memoryMb > 0) {
       return {
         value: `${memoryMb.toFixed(memoryMb >= 100 ? 0 : 1)} MB`,
-        scope: `RAM in use at ${measuredAt(m.at)}, not a promise of what stopping it frees`,
+        scope: `In use at ${measuredAt(m.at)}. Stopping the app may free less.`,
       };
     }
-    return { value: "Not running", scope: `No process for this app at ${measuredAt(m.at)}` };
+    return { value: "Not running", scope: `Checked at ${measuredAt(m.at)}` };
   });
 
   const storageFigure = $derived.by((): Figure => {
     const m = measures.storage;
     if (m.status === "idle" || m.status === "loading") {
-      return { value: pending(m) ?? "", scope: "Disk space, from dumpsys diskstats" };
+      return { value: pending(m) ?? "", scope: "Storage used" };
     }
     if (m.status === "ready" && hasStorage(storage ?? undefined) && storage) {
       const cache = formatBytes(storage.cache_bytes);
       return {
         value: `App ${sized(storage.app_bytes)} · Data ${sized(storage.data_bytes)}${cache ? ` (incl. ${cache} cache)` : ""}`,
-        scope: `Disk space, not RAM · measured at ${measuredAt(m.at)} · Android refreshes these sizes on its own schedule, so they can be older than that`,
+        scope: `Storage, not RAM · read at ${measuredAt(m.at)} · Android updates these sizes on its own schedule, so they can be older than that`,
       };
     }
     const why =
       m.status === "unavailable"
-        ? `dumpsys diskstats failed at ${measuredAt(m.at)}`
-        : `No storage row for this app at ${measuredAt(m.at)}`;
+        ? `Couldn't read storage size at ${measuredAt(m.at)}`
+        : `Storage size not reported at ${measuredAt(m.at)}`;
     if (apk.status === "loading") return { value: "Reading APK size…", scope: why };
     if (apk.status === "ready") {
       return {
@@ -323,9 +414,9 @@
   const usageFigure = $derived.by((): Figure => {
     const m = measures.usage;
     const p = pending(m);
-    if (p) return { value: p, scope: "Last opened, from dumpsys usagestats" };
+    if (p) return { value: p, scope: "Last used" };
     if (m.status === "unavailable") {
-      return { value: "Unavailable", scope: `dumpsys usagestats failed at ${measuredAt(m.at)}`, warn: true };
+      return { value: "Unavailable", scope: `Couldn't read usage history at ${measuredAt(m.at)}`, warn: true };
     }
     if (m.status !== "ready") return { value: "", scope: "" };
     const history = "Android keeps about a year of history and clears it on a factory reset";
@@ -352,6 +443,64 @@
     if (a.state === "disabled") return { text: "Disabled", off: true };
     if (a.state === "missing") return { text: "Not installed", off: true };
     return { text: "State unavailable", off: true };
+  }
+
+  function bgLevelLabel(level: BackgroundRestrictionLevel): string {
+    switch (level) {
+      case "default":
+        return "Default";
+      case "keep_asleep":
+        return "Kept asleep";
+      case "strict":
+        return "Strict block";
+      case "custom":
+        return "Custom";
+      case "unsupported":
+        return "Unsupported";
+      case "unknown":
+        return "Unknown";
+    }
+  }
+
+  const bgProtected = $derived(blocked || app?.package === "android" || app?.package === "system");
+  const bgUnsupported = $derived(bgState !== null && !bgState.supported);
+  const bgReady = $derived(!bgLoading && !bgError && bgState !== null && !bgUnsupported);
+  const bgRestrictDisabled = $derived(
+    busy || bgBusy || !stateKnown || safetyUnavailable || bgProtected || !bgReady || !onRestrict,
+  );
+  const bgResetDisabled = $derived(busy || bgBusy || !stateKnown || !bgReady || !onRestrict);
+  const bgCueText = $derived.by(() => {
+    const parts: string[] = [];
+    if (startsAtBoot === true) parts.push("Starts at boot");
+    if (recentBackground) parts.push(`Ran recently (${recentBackground.summary})`);
+    return parts.join(" · ");
+  });
+
+  async function requestBgMode(mode: BackgroundRestrictionMode) {
+    if (!app || !onRestrict || bgBusy || busy || !stateKnown) return;
+    if (mode !== "reset" && (bgRestrictDisabled || bgProtected)) return;
+    const targetApp = app;
+    const serial = session.serial;
+    const generation = session.generation;
+    const request = ++bgRequest;
+    bgBusy = true;
+    bgStatus = null;
+    try {
+      const r = await onRestrict(targetApp, mode);
+      if (app?.package !== targetApp.package || session.serial !== serial || session.generation !== generation) return;
+      if (!r) return;
+      if (isValidBgState(r.state)) {
+        bgState = r.state;
+        bgError = false;
+        onBackgroundState?.(targetApp.package, r.state);
+      }
+      bgStatus = {
+        ok: r.ok,
+        text: r.message || (r.ok ? "Updated background behavior." : "Couldn't update background behavior."),
+      };
+    } finally {
+      if (request === bgRequest || app?.package === targetApp.package) bgBusy = false;
+    }
   }
 
   function requestToggle(a: AppItem) {
@@ -391,7 +540,7 @@
           <span class="tier-tag {tier.cls}">{tier.label}</span>
         {/if}
         {#if app.entry}
-          <span class="meta-tag recognised">Recognised</span>
+          <span class="meta-tag recognised">In catalog</span>
         {/if}
       </div>
 
@@ -421,7 +570,7 @@
       <div class="reversible">
         <span class="msr">restore</span>
         <span>
-          Disable is reversible with Enable.{#if offerUninstall && outcome && !uninstalled && !missing}{" "}After
+          Disable is reversible with Enable.{#if freeDisableEligible}{" "}Includes 1 free disable on a Safe to remove app.{/if}{#if offerUninstall && outcome && !uninstalled && !missing}{" "}After
             Uninstall: {outcome.short}.{/if}
         </span>
       </div>
@@ -446,6 +595,10 @@
             <button class="act-btn" disabled={busy} onclick={() => onPlayStore(app)}>
               <span class="msr">shop</span>Play Store
             </button>
+          {:else if onFireOs && onOpenAppInfo}
+            <button class="act-btn" disabled={busy} onclick={() => onOpenAppInfo(app)}>
+              <span class="msr">info</span>App info
+            </button>
           {/if}
         </div>
         <div class="sheet-actions">
@@ -455,7 +608,7 @@
             disabled={busy || !stateKnown || disableBlocked}
             onclick={() => requestToggle(app)}
           >
-            {#if app.state === "disabled"}Enable{:else}Disable{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}{/if}
+            {#if app.state === "disabled"}Enable{:else}Disable{#if !session.isPro}{#if freeDisableEligible}<span class="free-badge">1 FREE</span>{:else}<span class="pro-badge">PRO</span>{/if}{/if}{/if}
           </button>
           {#if offerUninstall}
             <button class="act-btn wide danger" disabled={busy || uninstallBlocked} onclick={() => requestUninstall(app)}>
@@ -468,14 +621,18 @@
       {#if !stateKnown && !missing && !uninstalled}
         <p class="blocked-note">This app's state couldn't be read. Refresh the list before changing it.</p>
       {:else if blocked}
-        <p class="blocked-note">This package is protected — it can't be disabled or uninstalled from here.</p>
+        <p class="blocked-note">This app is protected and can't be disabled or uninstalled from here.</p>
       {:else if safetyError}
         <p class="blocked-note">
-          Safety unavailable. Disable and uninstall stay locked.
+          Couldn't check safety, so Disable and Uninstall aren't available.
           <button class="retry-safety" onclick={() => ++safetyRetry}>Retry safety check</button>
         </p>
       {:else if app.entry && !offerUninstall && !missing && !uninstalled}
-        <p class="fine-note">Not offered for uninstall: the Play Store can't give this one back. Disable is reversible.</p>
+        <p class="fine-note">
+          {onFireOs
+            ? "Can't be uninstalled here: Fire TV has no Google Play Store. Use Disable instead."
+            : "Can't be uninstalled here: the Play Store can't reinstall it. Use Disable instead."}
+        </p>
       {/if}
       {#if onResearch}
         <button class="tier-toggle" disabled={busy} onclick={() => app && onResearch?.(app.package)}>Research sources</button>
@@ -520,6 +677,68 @@
             </div>
           {/each}
         </dl>
+
+        {#if onRestrict}
+          <section class="bg-box" aria-label="Background restriction">
+            <div class="bg-head">
+              <span class="reason-label">Background</span>
+              <span class="mono bg-state" class:warn={bgUnsupported || bgError}>
+                {#if bgLoading}
+                  Reading…
+                {:else if bgError}
+                  Unavailable
+                {:else if bgState}
+                  {bgLevelLabel(bgState.level)}
+                {/if}
+              </span>
+            </div>
+            {#if bgCueText}
+              <p class="bg-cues">{bgCueText}</p>
+            {/if}
+            {#if bgState?.note}
+              <p class="fine-note">{bgState.note}</p>
+            {/if}
+            <div class="sheet-actions">
+              <button
+                class="act-btn"
+                disabled={bgRestrictDisabled || bgState?.level === "keep_asleep"}
+                onclick={() => void requestBgMode("keep_asleep")}
+              >
+                Keep asleep{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+              <button
+                class="act-btn"
+                disabled={bgRestrictDisabled || bgState?.level === "strict"}
+                onclick={() => void requestBgMode("strict")}
+              >
+                Strict block{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+              <button
+                class="act-btn"
+                disabled={bgResetDisabled || bgState?.level === "default"}
+                onclick={() => void requestBgMode("reset")}
+              >
+                Wake up{#if !session.isPro}<span class="pro-badge">PRO</span>{/if}
+              </button>
+            </div>
+            {#if bgProtected}
+              <p class="blocked-note">Protected app — Keep asleep and Strict block are disabled. Wake up can still reset defaults.</p>
+            {/if}
+            {#if bgStatus}
+              <p class="fine-note" class:bg-err={!bgStatus.ok} role="status">{bgStatus.text}</p>
+            {/if}
+            <Unfurl
+              label="What these restrictions do"
+              context={fmtLabel(app)}
+              open={bgHelpOpen}
+              onToggle={() => (bgHelpOpen = !bgHelpOpen)}
+            >
+              <p class="bg-help-copy"><strong>Keep asleep</strong> sets <code>RUN_ANY_IN_BACKGROUND</code> to <code>ignore</code> (Android 9+).</p>
+              <p class="bg-help-copy"><strong>Strict background block</strong> also sets <code>RUN_IN_BACKGROUND</code>, <code>WAKE_LOCK</code>, and <code>START_FOREGROUND</code> to <code>ignore</code>, then stops background processes with <code>am kill</code>.</p>
+              <p class="bg-help-copy"><strong>Wake up</strong> sets those ops back to <code>default</code>.</p>
+            </Unfurl>
+          </section>
+        {/if}
       {/if}
 
       <div class="tools">
@@ -541,8 +760,8 @@
       </div>
       {#if backup.status === "saved"}
         <p class="backup-note" role="status">
-          Saved {backup.parts} APK part{backup.parts === 1 ? "" : "s"} to this phone, in ATV Optimizer's
-          private storage.
+          Saved {backup.parts} APK part{backup.parts === 1 ? "" : "s"} to ATV Optimizer's private
+          storage on this phone.
           <button class="inline-link" onclick={openBackups}>View in Backups</button>
         </p>
       {:else if backup.status === "failed"}
@@ -807,6 +1026,10 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .tier-tag.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .tier-tag.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -933,6 +1156,14 @@
     padding: 2px 5px;
     border-radius: 5px;
   }
+  .free-badge {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--teal);
+    background: color-mix(in srgb, var(--teal) 14%, transparent);
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
   .blocked-note {
     margin: 0;
     font-size: 11px;
@@ -949,6 +1180,42 @@
     font-weight: 700;
     text-decoration: underline;
     cursor: pointer;
+  }
+  .bg-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 13px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .bg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .bg-state {
+    font-size: 12px;
+    color: var(--text);
+  }
+  .bg-state.warn {
+    color: var(--amber);
+  }
+  .bg-cues {
+    margin: 0;
+    font-size: 11px;
+    color: var(--text-soft);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .bg-err {
+    color: var(--danger);
+  }
+  .bg-help-copy {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   @keyframes sheetUp {
     from {

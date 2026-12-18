@@ -92,6 +92,7 @@ fn is_read(args: &[String]) -> bool {
         "settings get",
         "settings list",
         "cmd package query-activities",
+        "cmd package query-receivers",
         "cmd package resolve-activity",
         "cmd role get-role-holders",
         "cmd appops get",
@@ -519,6 +520,7 @@ pub fn device_from_session(lines: &[SessionLine], serial_hint: Option<&str>) -> 
                 system: !third.contains(name),
                 enabled: !disabled.contains(name),
                 installed: !installed_observed || installed.contains(name),
+                updated_on_data: false,
             },
         ));
     }
@@ -602,6 +604,7 @@ pub fn write_profile(d: &Device, name: &str, dir: &std::path::Path) -> std::io::
         ("dumpsys meminfo", "dumpsys-meminfo.txt"),
         ("dumpsys diskstats", "dumpsys-diskstats.txt"),
         ("dumpsys activity settings", "dumpsys-activity-settings.txt"),
+        ("dumpsys webviewupdate", "dumpsys-webviewupdate.txt"),
         ("top -b -n 1", "top.txt"),
         ("wm size", "wm-size.txt"),
         ("wm density", "wm-density.txt"),

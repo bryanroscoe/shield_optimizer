@@ -1,8 +1,8 @@
 # v1 — PowerShell script (legacy)
 
-> **v1 is legacy.** The [ATV Optimizer desktop app](../README.md) is the official version and the
-> one getting new features. v1 still works and still gets fixes for serious bugs, but it won't get
-> new features. If you're new, use the desktop app.
+> **v1 is legacy.** Use the [ATV Optimizer Android or desktop app](../README.md) instead — those
+> are the active versions getting new features. v1 still works and still gets fixes for serious
+> bugs, but won't get new features.
 >
 > Stay on v1 only if you specifically need a terminal tool: scripting, a headless box, or Docker.
 

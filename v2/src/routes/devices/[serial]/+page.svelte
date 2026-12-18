@@ -19,9 +19,14 @@
     HealthReport,
     LauncherStatus,
     CurrentLauncher,
+    FireOsLauncherStatus,
     AppEntry,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionState,
+    RecentBackgroundApp,
     SnapshotFile,
     SnapshotApplyPlan,
+    SnapshotDriftReport,
     SnapshotSaveOutcome,
     ApplyResult,
     RecoveryResult,
@@ -31,10 +36,32 @@
     ResourceSample,
     Safety,
     DeviceType,
+    NetworkCheckReport,
+    CrashDigest,
+    AppCrashSummary,
+    DisabledSystemUpdate,
+    ReclaimUpdatesResult,
   } from "$lib/types";
   import { deviceTypeLabel } from "$lib/types";
-  import { failureOutcome, homeAlreadyMatches, launcherSkipReason, splitRestoreFailures } from "$lib/snapshot-restore";
+  import {
+    formatUptime,
+    connectionLabel,
+    formatPingSummary,
+    formatBytesMb,
+  } from "../../../../shared/diagnostics";
+  import {
+    countSelectedActions,
+    countTotalActions,
+    failureOutcome,
+    homeAlreadyMatches,
+    initialRestoreSelection,
+    launcherSkipReason,
+    splitRestoreFailures,
+    toRestoreSelection,
+    type RestoreSelectionDraft,
+  } from "$lib/snapshot-restore";
   import PackageOutcomeList from "$lib/components/PackageOutcomeList.svelte";
+  import SnapshotDriftPanel from "$lib/components/SnapshotDriftPanel.svelte";
   import type { MemoryEntry } from "$lib/types";
   import { getKeptPackages, setPackageKept, getShellAcknowledged, setShellAcknowledged, idKey } from "$lib/prefs";
   import Icon from "$lib/components/Icon.svelte";
@@ -43,6 +70,8 @@
   import SupportBanner from "$lib/components/SupportBanner.svelte";
   import { destructiveWarning } from "../../../../shared/support";
   import { metricNumber, temperatureContext } from "../../../../shared/health";
+  import { formatDeviceOsLabel, isFireOsProps } from "../../../../shared/fire-os";
+  import FireOsToolsPanel from "$lib/components/FireOsToolsPanel.svelte";
   import { onSupportTiersUpdated } from "$lib/support-updates";
   import {
     isBlocked,
@@ -227,19 +256,53 @@
 
   let trimBusy = $state(false);
   let trimMessage = $state("");
+  let trimMemBusy = $state(false);
+  let trimMemMessage = $state("");
+
+  let netCheck = $state<NetworkCheckReport | null>(null);
+  let netCheckLoading = $state(false);
+  let netCheckErr = $state<string | null>(null);
+  let netCheckRequest = 0;
+
+  let crashDigest = $state<CrashDigest | null>(null);
+  let crashLoading = $state(false);
+  let crashErr = $state<string | null>(null);
+  let crashActionBusy = $state<string | null>(null);
+  let crashActionMsg = $state("");
+  let crashRequest = 0;
+
+  let disabledUpdates = $state<DisabledSystemUpdate[]>([]);
+  let updatesLoaded = $state(false);
+  let updatesLoading = $state(false);
+  let updatesErr = $state<string | null>(null);
+  let updatesRequest = 0;
+  let reclaimBusy = $state(false);
+  let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
+  let reclaimErr = $state<string | null>(null);
 
   let launchers = $state<LauncherStatus[]>([]);
   // "Loaded" flags track load *attempts* — an empty result is a valid loaded
   // state. Guarding the lazy-load effect on `length === 0` instead re-fetches
   // forever when a list is legitimately empty (e.g. zero snapshots).
   let launchersLoaded = $state(false);
+  let launcherLoading = $state(false);
   let currentLauncher = $state<CurrentLauncher | null>(null);
+  let fireOsStatus = $state<FireOsLauncherStatus | null>(null);
+  let isFireOs = $derived(fireOsStatus?.fire_os === "fire_os");
+  let deviceIsFireOs = $derived(isFireOs || isFireOsProps(device?.properties));
+  let recCtx = $derived({ fireOs: deviceIsFireOs });
+  let isNotFireOs = $derived(fireOsStatus?.fire_os === "not_fire_os");
+  let isFireOsUnknown = $derived(
+    launchersLoaded && (fireOsStatus === null || fireOsStatus.fire_os === "unknown"),
+  );
+  // Unread accessibility settings claim nothing: no launcher is current, and
+  // only the free Turn off is offered.
+  let fireOsReadable = $derived(fireOsStatus?.settings_readable === true);
   // With Home unknown (unread, or the TV named none), any stock row could be
   // the only Home screen, so stock Disable stays off.
   let stockDisableBlocked = $derived(!currentLauncher?.package);
   const STOCK_DISABLE_BLOCKED = "Disable is off until the TV reports its current Home app. Refresh to try again.";
   let channelDisabled = $state<boolean | null>(null);
-  let launcherLoading = $state(false);
   let launcherErr = $state<string | null>(null);
   let launcherActionBusy = $state<string | null>(null); // package id currently being acted on
   let launcherActionMessage = $state("");
@@ -338,6 +401,27 @@
   /// Whether each of the three reads above landed, and when. An empty map
   /// beside an unavailable read means "we don't know", never "nothing".
   let appMeasures = $state<AppMeasurements>(idleMeasurements());
+  type ActivityFilter = "all" | "boot" | "background";
+  let appActivityFilter = $state<ActivityFilter>("all");
+  let bootPackages = $state<Set<string> | null>(null);
+  let bootReadError = $state(false);
+  let recentBgMap = $state<Record<string, RecentBackgroundApp>>({});
+  let recentBgReady = $state(false);
+  let recentBgError = $state(false);
+  let bgLevelMap = $state<Record<string, BackgroundRestrictionLevel>>({});
+
+  function handleBackgroundChanged(pkg: string, state: BackgroundRestrictionState | null) {
+    if (!state) return;
+    bgLevelMap = { ...bgLevelMap, [pkg]: state.level };
+  }
+
+  function matchesActivityFilter(pkg: string): boolean {
+    if (appActivityFilter === "boot") return bootPackages?.has(pkg) ?? false;
+    if (appActivityFilter === "background") {
+      return recentBgReady && Object.prototype.hasOwnProperty.call(recentBgMap, pkg);
+    }
+    return true;
+  }
 
   function appDetails(pkg: string): AppDetailInputs {
     return {
@@ -386,6 +470,7 @@
         const st = appStates[a.package];
         if (keptPackages.has(a.package) || st === "disabled" || st === "missing") return false;
       }
+      if (!matchesActivityFilter(a.package)) return false;
       return matchesSearch(a.name, a.package);
     }),
   );
@@ -393,6 +478,7 @@
     otherPackages.filter((o) => {
       if (packageStateFilter !== "all" && (o.enabled ? "enabled" : "disabled") !== packageStateFilter) return false;
       if (!showSystemOthers && o.system) return false;
+      if (!matchesActivityFilter(o.package)) return false;
       return matchesSearch(o.name ?? o.package, o.package);
     }),
   );
@@ -400,6 +486,9 @@
   let appActionMessage = $state("");
   /// The last failed app action, shown through ErrorNotice.
   let appActionError = $state<{ action: string; error: string } | null>(null);
+  /// A change that landed only in part (stock disabled, its setup helper left
+  /// on): shown as a warning, not a failure, while its message is current.
+  let appActionWarning = $state<{ heading: string; message: string } | null>(null);
 
   function showAppActionError(action: string, error: unknown, note = "") {
     appActionMessage = note;
@@ -427,8 +516,12 @@
   let saveResult = $state<string>("");
   let previewPath = $state<string | null>(null);
   let preview = $state<SnapshotApplyPlan | null>(null);
+  let previewSelection = $state<RestoreSelectionDraft | null>(null);
   let previewBusy = $state(false);
   let previewErr = $state<string | null>(null);
+  let driftBusyPath = $state<string | null>(null);
+  let driftByPath = $state<Record<string, SnapshotDriftReport>>({});
+  let driftErrByPath = $state<Record<string, string>>({});
 
   // Header actions: reboot menu visibility, disconnect/reboot status, recovery.
   let rebootMenuOpen = $state(false);
@@ -489,19 +582,189 @@
   }
 
   async function clearCaches() {
+    const context = capturePageContext();
     trimBusy = true;
     trimMessage = "";
     try {
-      const r = await api.trimCaches(serial);
-      trimMessage = r.ok ? "App caches cleared." : r.message.trim();
+      const r = await api.trimCaches(context.serial);
+      if (!pageContextIsCurrent(context)) return;
+      trimMessage = r.message.trim() || (r.ok ? "App caches cleared." : "Failed to clear caches.");
       if (r.ok) {
         refreshMeasurements();
         await loadHealth();
       }
     } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
       trimMessage = String(e);
     } finally {
       trimBusy = false;
+    }
+  }
+
+  async function trimMemory() {
+    const context = capturePageContext();
+    trimMemBusy = true;
+    trimMemMessage = "";
+    try {
+      const r = await api.trimMemory(context.serial);
+      if (!pageContextIsCurrent(context)) return;
+      trimMemMessage = r.message.trim();
+      if (r.ok) {
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      trimMemMessage = String(e);
+    } finally {
+      trimMemBusy = false;
+    }
+  }
+
+  async function runNetworkCheck() {
+    const context = capturePageContext();
+    const request = ++netCheckRequest;
+    netCheckLoading = true;
+    netCheckErr = null;
+    try {
+      const next = await api.networkCheck(context.serial);
+      if (!pageContextIsCurrent(context) || request !== netCheckRequest) return;
+      netCheck = next;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== netCheckRequest) return;
+      netCheckErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === netCheckRequest) {
+        netCheckLoading = false;
+      }
+    }
+  }
+
+  async function loadCrashDigest() {
+    const context = capturePageContext();
+    const request = ++crashRequest;
+    crashLoading = true;
+    crashErr = null;
+    crashActionMsg = "";
+    try {
+      const next = await api.crashDigest(context.serial);
+      if (!pageContextIsCurrent(context) || request !== crashRequest) return;
+      crashDigest = next;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== crashRequest) return;
+      crashErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === crashRequest) {
+        crashLoading = false;
+      }
+    }
+  }
+
+  async function forceStopCrasher(pkg: string) {
+    const context = capturePageContext();
+    crashActionBusy = pkg;
+    crashActionMsg = "";
+    try {
+      const r = await api.forceStop(context.serial, pkg);
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = r.message.trim() || (r.ok ? `Force-stopped ${pkg}.` : `Couldn't force-stop ${pkg}.`);
+      if (r.ok) {
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        crashActionBusy = null;
+      }
+    }
+  }
+
+  async function clearCrasherData(app: AppCrashSummary) {
+    // Defense-in-depth: UI only renders Clear Data for confirmed non-system,
+    // non-protected apps, and refuses again before confirming.
+    if (app.system || app.protected || !app.can_clear_data) return;
+    const context = capturePageContext();
+    const ok = await confirmAction(
+      `Clear app data for ${app.package}?\n\nThis permanently erases logins, settings, and downloaded files for this app. It cannot be undone (the app stays installed).`,
+    );
+    if (!ok || !pageContextIsCurrent(context)) return;
+    crashActionBusy = app.package;
+    crashActionMsg = "";
+    try {
+      const r = await api.clearAppData(context.serial, app.package);
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = r.message.trim();
+      if (r.ok) {
+        refreshMeasurements();
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      crashActionMsg = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        crashActionBusy = null;
+      }
+    }
+  }
+
+  async function scanDisabledUpdates(preserveReclaim = false) {
+    const context = capturePageContext();
+    const request = ++updatesRequest;
+    updatesLoading = true;
+    updatesErr = null;
+    if (!preserveReclaim) {
+      reclaimResult = null;
+      reclaimErr = null;
+    }
+    try {
+      const list = await api.listDisabledSystemUpdates(context.serial);
+      if (!pageContextIsCurrent(context) || request !== updatesRequest) return;
+      disabledUpdates = list;
+      updatesLoaded = true;
+    } catch (e) {
+      if (!pageContextIsCurrent(context) || request !== updatesRequest) return;
+      updatesErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context) && request === updatesRequest) {
+        updatesLoading = false;
+      }
+    }
+  }
+
+  async function reclaimUpdates() {
+    if (disabledUpdates.length === 0) return;
+    const context = capturePageContext();
+    const packages = disabledUpdates.map((u) => u.package);
+    const count = packages.length;
+    const ok = await confirmAction(
+      `Reclaim downloaded updates for ${count} disabled preinstalled app(s)?\n\n` +
+        `Warning: downgrading an updated system app back to its factory version permanently deletes its saved app data (logins, settings, and downloads) and cannot be undone by re-enabling it.\n\n` +
+        `Requires Android 10+. Runs pm uninstall-system-updates and immediately re-disables each app for user 0 so none come back enabled; Protected apps are excluded.`,
+    );
+    if (!ok || !pageContextIsCurrent(context)) return;
+    reclaimBusy = true;
+    reclaimErr = null;
+    reclaimResult = null;
+    try {
+      const r = await api.reclaimDisabledSystemUpdates(context.serial, packages);
+      if (!pageContextIsCurrent(context)) return;
+      reclaimResult = r;
+      if (r.reclaimed_count > 0 || r.ok) {
+        const reclaimedSet = new Set(r.packages.filter((p) => p.ok).map((p) => p.package));
+        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
+        await scanDisabledUpdates(true);
+        refreshMeasurements();
+        await loadHealth();
+      }
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      reclaimErr = String(e);
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        reclaimBusy = false;
+      }
     }
   }
 
@@ -645,12 +908,28 @@
       let installed: Set<string>;
       try {
         installed = new Set(
-          (await api.listInstalledPackages(context.serial)).map((p) => p.package),
+          (await api.listInstalledPackagesQuietly(context.serial)).map((p) => p.package),
         );
-      } catch {
-        // No installed list means nothing is confirmed; fall back to treating
-        // every row as an unverified process rather than guessing.
-        installed = new Set();
+      } catch (firstErr) {
+        if (!pageContextIsCurrent(context) || request !== healthRequest) return;
+        console.warn("[health] listInstalledPackages failed; retrying once:", firstErr);
+        try {
+          installed = new Set(
+            (await api.listInstalledPackages(context.serial)).map((p) => p.package),
+          );
+        } catch (secondErr) {
+          if (!pageContextIsCurrent(context) || request !== healthRequest) return;
+          console.warn(
+            "[health] listInstalledPackages retry failed; treating rows as unverified:",
+            secondErr,
+          );
+          void api
+            .logUiEvent("health_pkg_fallback", String(secondErr).slice(0, 120))
+            .catch(() => {});
+          // No installed list means nothing is confirmed; fall back to treating
+          // every row as an unverified process rather than guessing.
+          installed = new Set();
+        }
       }
       if (!pageContextIsCurrent(context) || request !== healthRequest) return;
       memoryConfirmed = installed;
@@ -739,16 +1018,18 @@
     launcherLoading = true;
     launcherErr = null;
     try {
-      const [list, cur, chan] = await Promise.all([
+      const [list, cur, chan, fireOs] = await Promise.all([
         api.listLaunchers(context.serial),
         // An unreadable Home app still shows the list, with stock Disable off.
         api.currentLauncher(context.serial).catch(() => null),
         api.channelProviderDisabled(context.serial),
+        api.fireOsLauncherStatus(context.serial).catch(() => null),
       ]);
       if (!pageContextIsCurrent(context) || request !== launcherRequest) return false;
       launchers = list;
       currentLauncher = cur;
       channelDisabled = chan;
+      fireOsStatus = fireOs;
       return cur !== null;
     } catch (e) {
       if (pageContextIsCurrent(context) && request === launcherRequest) launcherErr = String(e);
@@ -790,10 +1071,16 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     if (appMutationInFlight) appActionBusy = null;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const list = await api.appListForDevice(deviceType);
       if (!pageContextIsCurrent(context) || request !== appsRequest) return;
@@ -820,7 +1107,7 @@
       keptPackages = getKeptPackages(hardwareId);
       catalogInventoryVersion++;
       const unavailableCount = packages.length - Object.keys(appStates).length;
-      if (unavailableCount > 0) appsErr = `State unavailable for ${unavailableCount} package(s). Refresh before taking action.`;
+      if (unavailableCount > 0) appsErr = `Couldn't read status for ${unavailableCount} app(s). Refresh before making changes.`;
       packageSafety = {
         ...packageSafety,
         ...Object.fromEntries(packages.map((pkg, index) => {
@@ -833,7 +1120,7 @@
       appsLoaded = true;
     } catch (e) {
       if (!pageContextIsCurrent(context) || request !== appsRequest) return;
-      appsErr = `Inventory unavailable: ${e}. Refresh to retry.`;
+      appsErr = `Couldn't load the app list: ${e}. Refresh to try again.`;
       appsLoaded = true;
     } finally {
       if (pageContextIsCurrent(context) && request === appsRequest) appsLoading = false;
@@ -853,16 +1140,40 @@
     const context = capturePageContext();
     const request = ++enrichmentRequest;
     appMeasures = loadingMeasurements();
-    const [mem, usage, storage] = await Promise.allSettled([
+    const [mem, usage, storage, boot, recent] = await Promise.allSettled([
       api.appMemoryMap(context.serial),
       api.appUsageMap(context.serial),
       api.appStorageMap(context.serial),
+      api.bootPackages(context.serial),
+      api.recentBackgroundPackages(context.serial),
     ]);
     if (!pageContextIsCurrent(context) || request !== enrichmentRequest) return;
     const at = Date.now();
     appMemory = mem.status === "fulfilled" ? mem.value : {};
     appUsage = usage.status === "fulfilled" ? usage.value : {};
     appStorage = storage.status === "fulfilled" ? storage.value : {};
+    if (boot.status === "fulfilled" && Array.isArray(boot.value)) {
+      bootPackages = new Set(boot.value.filter((p): p is string => typeof p === "string"));
+      bootReadError = false;
+    } else {
+      bootPackages = null;
+      bootReadError = true;
+    }
+    if (recent.status === "fulfilled" && Array.isArray(recent.value)) {
+      const next: Record<string, RecentBackgroundApp> = {};
+      for (const item of recent.value) {
+        if (item && typeof item.package === "string" && typeof item.summary === "string") {
+          next[item.package] = item;
+        }
+      }
+      recentBgMap = next;
+      recentBgReady = true;
+      recentBgError = false;
+    } else {
+      recentBgMap = {};
+      recentBgReady = false;
+      recentBgError = true;
+    }
     appMeasures = {
       memory: settled(mem, at),
       usage: settled(usage, at),
@@ -881,7 +1192,7 @@
     otherInventoryVersion++;
     if (appMutationInFlight) appActionBusy = null;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     othersLoading = true;
     othersLoaded = false;
     othersErr = null;
@@ -909,7 +1220,7 @@
       packageSafety = resolved;
     } catch (e) {
       if (!pageContextIsCurrent(context) || request !== otherRequest) return;
-      othersErr = `Other-package inventory unavailable: ${e}. Refresh to retry.`;
+      othersErr = `Couldn't load other installed apps: ${e}. Refresh to try again.`;
     } finally {
       if (pageContextIsCurrent(context) && request === otherRequest) othersLoading = false;
     }
@@ -952,7 +1263,7 @@
     appMutationInFlight = true;
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const r = await api.enablePackage(context.serial, pkg);
       if (!pageContextIsCurrent(context) || request !== mutationRequest || !otherStateIsCurrent(pkg, false, inventoryVersion)) return;
@@ -1028,11 +1339,11 @@
         catalogInventoryVersion++;
         appsErr = Object.keys(next).length === packages.length
           ? null
-          : "Some package states are unavailable. Refresh before taking action.";
+          : "Couldn't read status for some apps. Refresh before making changes.";
       } catch (e) {
         if (!pageContextIsCurrent(context) || request !== appsRequest) return;
         appStates = {};
-        appsErr = `Inventory unavailable: ${e}. Refresh to retry.`;
+        appsErr = `Couldn't load the app list: ${e}. Refresh to try again.`;
       } finally {
         endStatesResync(resync);
       }
@@ -1040,6 +1351,10 @@
     // The Optimize wizard can disable launchers and many packages — mark the
     // Launcher and Health caches stale so they reload fresh on next visit.
     invalidateDeviceCaches();
+    // Rows from a CleanYourTV list are apps outside the catalog, so a run can
+    // change Everything else too: read it again, superseding a read still in
+    // flight, rather than offer stale actions.
+    if (othersLoaded || othersLoading) void loadOtherPackages();
   }
 
   type RemovalSource = "catalog" | "other";
@@ -1069,7 +1384,7 @@
     ]);
     const state = validatedPackageStates([pkg], rawStates)[pkg];
     if (state !== "enabled" && state !== "disabled") {
-      throw new Error("Current installed-state evidence is unavailable");
+      throw new Error("Couldn't verify whether this app is installed");
     }
     return { state, safety };
   }
@@ -1096,7 +1411,7 @@
     appMutationInFlight = true;
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const before = await readRemovalEvidence(context, pkg);
       if (!pageContextIsCurrent(context)
@@ -1133,7 +1448,7 @@
       }
       const entry = apps.find((a) => a.package === pkg) ?? null;
       const approved = await confirmAction(
-        removalConfirmation(action, pkg, name, before.safety, entry, destructiveWarning(device?.support)),
+        removalConfirmation(action, pkg, name, before.safety, entry, destructiveWarning(device?.support), recCtx),
       );
       if (!approved
         || !pageContextIsCurrent(context)
@@ -1159,7 +1474,15 @@
       // A not-ok result can still have landed (stock disabled but its setup
       // helper left on), so re-read the device rather than guess.
       if (!result.ok) {
-        showAppActionError(`${action === "disable" ? "Disable" : "Uninstall"} ${name}`, result.message.trim() || "failed");
+        if (result.partial) {
+          appActionMessage = result.message.trim();
+          appActionWarning = {
+            heading: `${action === "disable" ? "Disabled" : "Uninstalled"} ${name}, with a warning`,
+            message: appActionMessage,
+          };
+        } else {
+          showAppActionError(`${action === "disable" ? "Disable" : "Uninstall"} ${name}`, result.message.trim() || "failed");
+        }
         invalidateDeviceCaches();
         void resyncAfterBulkChange();
         return;
@@ -1212,7 +1535,7 @@
     appMutationInFlight = true;
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const r = await api.enablePackage(context.serial, pkg);
       if (!pageContextIsCurrent(context) || request !== mutationRequest || !catalogStateIsCurrent(pkg, "disabled", inventoryVersion)) return;
@@ -1252,13 +1575,13 @@
     const request = ++mutationRequest;
     const inventoryVersion = catalogInventoryVersion;
     if (!catalogStateIsCurrent(pkg, "missing", inventoryVersion)) {
-      appActionMessage = `${pkg}: current missing-state evidence is unavailable. Refresh to retry.`;
+      appActionMessage = `${pkg}: couldn't verify whether this app is missing. Refresh to try again.`;
       return;
     }
     appMutationInFlight = true;
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const r = await api.reinstallExisting(context.serial, pkg);
       if (!pageContextIsCurrent(context) || request !== mutationRequest || !catalogStateIsCurrent(pkg, "missing", inventoryVersion)) return;
@@ -1306,7 +1629,7 @@
     if (entry) {
       return {
         kind: "recommendation",
-        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled)),
+        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled), recCtx),
       };
     }
     return { kind: "verdict", status: memorySafety[m.process] };
@@ -1316,6 +1639,7 @@
   function openInAppList(pkg: string) {
     appSearch = pkg;
     packageStateFilter = "all";
+    appActivityFilter = "all";
     hideNotInstalled = false;
     hideDecided = false;
     showSystemOthers = true;
@@ -1333,7 +1657,7 @@
     if (!folder) return;
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const r = await api.backupApk(serial, pkg, folder as string);
       appActionMessage = r.message;
@@ -1346,7 +1670,7 @@
 
   async function startClone(pkg: string) {
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const all = await api.listDevices();
       cloneTargets = all.filter((d) => d.status === "device" && d.serial !== serial);
@@ -1365,37 +1689,56 @@
     if (!clonePkg) return;
     const pkg = clonePkg;
     if (cloneBusy) return;
+    const context = capturePageContext();
     if (
       !(await confirmAction(
         `Copy ${pkg} to ${target.name} (${target.serial})?\n\n• App data does not transfer.\n• DRM or licensed apps may refuse to run. Install paid apps from the Play Store instead.`,
       ))
       || cloneBusy
       || clonePkg !== pkg
+      || !pageContextIsCurrent(context)
     )
       return;
     cloneBusy = true;
     appActionBusy = pkg;
     appActionMessage = `Copying ${pkg} to ${target.serial}… (this pulls the APK and can take a minute)`;
     try {
-      const r = await api.cloneApp(serial, target.serial, pkg);
+      const r = await api.cloneApp(context.serial, target.serial, pkg);
+      if (!pageContextIsCurrent(context)) return;
       appActionMessage = r.hint ? `${r.message}\n→ ${r.hint}` : r.message;
       if (r.ok) clonePkg = null;
     } catch (e) {
-      appActionMessage = String(e);
+      if (pageContextIsCurrent(context)) appActionMessage = String(e);
     } finally {
       cloneBusy = false;
-      appActionBusy = null;
+      if (pageContextIsCurrent(context)) appActionBusy = null;
     }
   }
 
   async function openInPlayStore(pkg: string) {
     appActionBusy = pkg;
     appActionMessage = "";
-    appActionError = null;
+    appActionError = null; appActionWarning = null;
     try {
       const r = await api.openPlayStore(serial, pkg);
       appActionMessage = r.ok
         ? `Opened Play Store on device for ${pkg} — confirm install on the TV.`
+        : `${pkg}: ${r.message.trim()}`;
+    } catch (e) {
+      appActionMessage = `${pkg}: ${e}`;
+    } finally {
+      appActionBusy = null;
+    }
+  }
+
+  async function openAppDetailsOnTv(pkg: string) {
+    appActionBusy = pkg;
+    appActionMessage = "";
+    appActionError = null; appActionWarning = null;
+    try {
+      const r = await api.openAppDetails(serial, pkg);
+      appActionMessage = r.ok
+        ? r.message
         : `${pkg}: ${r.message.trim()}`;
     } catch (e) {
       appActionMessage = `${pkg}: ${e}`;
@@ -1425,7 +1768,7 @@
     try {
       await openUrl(url);
     } catch (e) {
-      launcherActionMessage = `Could not open ${url}: ${e}`;
+      launcherActionMessage = `Couldn't open ${url}: ${e}`;
     }
   }
 
@@ -1550,22 +1893,27 @@
       if (saved.kind !== "saved") {
         homePickerBusy = null;
         homePickerOk = false;
-        homePickerMessage = "The snapshot wasn't saved, so the stock launcher was left alone.";
+        homePickerMessage = "The snapshot wasn't saved, so the stock launcher wasn't changed.";
         return;
       }
     }
     homePickerBusy = "stock";
     homePickerMessage = "";
     try {
-      const wraithNote = takeoverTurnsOffSetupHelper
-        ? " Google TV's setup helper (Setup Wraith) was turned off too."
-        : "";
+      const expectWraithOff = takeoverTurnsOffSetupHelper;
       const r = await api.disableStockLauncher(context.serial, pkg);
       if (!pageContextIsCurrent(context)) return;
+      // A successful takeover carries `last_error` only as a follow-up note,
+      // such as a setup helper it had to leave on.
+      const wraithNote = r.last_error
+        ? ` ${r.last_error}`
+        : expectWraithOff
+          ? " Google TV's setup helper (Setup Wraith) was disabled too."
+          : "";
       homePickerOk = r.ok;
       homePickerMessage = r.ok
-        ? `The stock launcher is disabled and ${pkg} is Home.${wraithNote} Re-enable stock from the list above any time.`
-        : (r.last_error ?? "The stock launcher was left alone.");
+        ? `The stock launcher is disabled and ${pkg} is now Home.${wraithNote} You can re-enable the stock launcher from the list above at any time.`
+        : (r.last_error ?? "The stock launcher wasn't changed.");
       launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
       stockHoldsHomeFor = null;
       await loadLauncher();
@@ -1643,6 +1991,114 @@
     }
   }
 
+  async function installFireOsLauncherApk(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    const picked = await openDialog({
+      multiple: false,
+      filters: [{ name: "Android Package", extensions: ["apk"] }],
+      title: `Select official ${entry.name} APK`,
+    });
+    if (!picked || typeof picked !== "string" || !pageContextIsCurrent(context)) return;
+
+    launcherActionBusy = entry.package;
+    launcherProgress = "Verifying APK signature and installing";
+    try {
+      const r = await api.installVerifiedLauncherApk(context.serial, entry.package, picked);
+      if (!pageContextIsCurrent(context)) return;
+      if (r.ok) {
+        launcherSetResult = {
+          package: entry.package,
+          message: `${entry.name} verified and installed. Use Turn on when you're ready to turn on its accessibility service.`,
+        };
+        await loadLauncher();
+        invalidateDeviceCaches();
+      } else {
+        launcherSetResult = {
+          package: entry.package,
+          message: r.hint ? `${r.hint} (${r.message})` : r.message,
+        };
+      }
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
+  async function enableFireOsLauncher(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    const tierWarning = destructiveWarning(device?.support);
+    const question =
+      `Turn on ${entry.name}'s accessibility service on this Fire TV?\n\n` +
+      `An accessibility service can see what's on the TV screen and respond to your remote's buttons. ${entry.name} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.\n\n` +
+      `You can turn this off here at any time.`;
+    if (
+      !(await confirmAction(tierWarning ? `${question}\n\n${tierWarning}` : question)) ||
+      !pageContextIsCurrent(context)
+    ) {
+      return;
+    }
+
+    launcherActionBusy = entry.package;
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    launcherDiagnosticsCopied = false;
+    launcherProgress = "Enabling accessibility service";
+    try {
+      const r = await api.enableFireOsLauncher(context.serial, entry.package);
+      if (!pageContextIsCurrent(context)) return;
+      launcherSetResult = { package: entry.package, message: r.message };
+      launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
+      await loadLauncher();
+      invalidateDeviceCaches();
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
+  async function turnOffFireOsLauncher(entry: LauncherStatus["entry"]) {
+    const context = capturePageContext();
+    launcherActionBusy = entry.package;
+    launcherSetResult = null;
+    launcherActionMessage = "";
+    launcherDiagnostics = [];
+    launcherDiagnosticsCopied = false;
+    launcherProgress = "Turning off accessibility service";
+    try {
+      const r = await api.disableFireOsLauncher(context.serial, entry.package);
+      if (!pageContextIsCurrent(context)) return;
+      launcherSetResult = { package: entry.package, message: r.message };
+      launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
+      await loadLauncher();
+      invalidateDeviceCaches();
+    } catch (e) {
+      if (pageContextIsCurrent(context)) {
+        launcherSetResult = { package: entry.package, message: String(e) };
+      }
+    } finally {
+      if (pageContextIsCurrent(context)) {
+        launcherActionBusy = null;
+        launcherProgress = "";
+      }
+    }
+  }
+
   /// Google TV's setup helper (Setup Wraith), whenever it is installed. A
   /// disabled one no longer answers the HOME query, so the backend reads it
   /// from the package lists and it stays a row either way.
@@ -1677,12 +2133,12 @@
     const pkg = row.entry.package;
     launcherActionBusy = pkg;
     launcherActionMessage = "";
-    launcherProgress = "Turning off Google TV's setup helper";
+    launcherProgress = "Disabling Google TV's setup helper";
     try {
       const r = await api.disableSetupHelper(serial, pkg);
       launcherActionMessage = r.ok
-        ? "Setup Wraith is off. Press Home on the TV to check it lands on your launcher."
-        : `Couldn't turn off Setup Wraith: ${r.message.trim() || "failed"}`;
+        ? "Setup Wraith is disabled. Press Home on the TV to confirm your launcher opens."
+        : `Couldn't disable Setup Wraith: ${r.message.trim() || "failed"}`;
       await loadLauncher();
       invalidateDeviceCaches();
     } catch (e) {
@@ -1760,7 +2216,7 @@
     launcherSetResult = null;
     launcherDiagnostics = [];
     launcherDiagnosticsCopied = false;
-    launcherProgress = "Setting default launcher";
+    launcherProgress = "Setting the Home app";
     // The backend works through several strategies (enable → role → set-home-
     // activity → verify) that can take a few seconds; narrate each step so the
     // user knows it's working rather than hung.
@@ -1790,8 +2246,8 @@
       if (r.ok) {
         message =
           r.strategy === "disable_stock_takeover"
-            ? `${name} is now your default launcher.\nThe stock launcher was disabled to hand it over. Re-enable it from this list any time.`
-            : `${name} is now your default launcher.`;
+            ? `${name} is now your Home app.\nThe stock launcher was disabled to hand over Home. You can re-enable it from this list at any time.`
+            : `${name} is now your Home app.`;
         // A successful switch only carries `last_error` as a follow-up note
         // (e.g. the setup helper couldn't be re-enabled).
         if (r.last_error) message += `\n${r.last_error}`;
@@ -1800,7 +2256,7 @@
         // the change — press Home" case) — render them verbatim rather than
         // prefixing "Failed:".
         message =
-          r.last_error ?? `Android did not verify ${name} as default. No success was confirmed.`;
+          r.last_error ?? `Android didn't confirm ${name} as the Home app, so it may not have changed.`;
         // Only on failure: this is the record a reporter can paste back, and
         // it is the only thing that distinguishes "the device refused the
         // command" from "the device accepted it and ignored it".
@@ -1823,7 +2279,7 @@
       invalidateDeviceCaches();
     } catch (e) {
       if (pageContextIsCurrent(context)) {
-        launcherSetResult = { package: pkg, message: `Could not confirm whether ${name} became default: ${e}. Refresh the launcher list to check its current state.` };
+        launcherSetResult = { package: pkg, message: `Couldn't confirm whether ${name} is now the Home app: ${e}. Refresh the launcher list to check.` };
       }
     } finally {
       if (pageContextIsCurrent(context)) {
@@ -1865,7 +2321,7 @@
     saveResult = "";
     try {
       const result = await api.saveSnapshot(context.serial, device.name, label || null);
-      saveResult = `Saved ${result.label ?? result.filename} — ${result.disabled_count} disabled packages captured.`;
+      saveResult = `Saved ${result.label ?? result.filename} (${result.disabled_count} disabled apps).`;
       await loadSnapshots();
       return { kind: "saved", message: saveResult };
     } catch (e) {
@@ -1901,28 +2357,106 @@
     }));
   }
 
+  function snapshotMatchesThisHardware(snap: SnapshotFile): boolean {
+    const devHw = idKey(device?.properties?.serial_number);
+    const snapHw = idKey(snap.hardware_id);
+    return !!devHw && !!snapHw && devHw === snapHw;
+  }
+
+  async function checkSnapshotDrift(snap: SnapshotFile) {
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const context = capturePageContext();
+    driftBusyPath = snap.path;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[snap.path];
+    driftErrByPath = nextErr;
+    try {
+      const report = await api.checkSnapshotDrift(context.serial, snap.path);
+      if (!pageContextIsCurrent(context)) return;
+      driftByPath = { ...driftByPath, [snap.path]: report };
+    } catch (e) {
+      if (!pageContextIsCurrent(context)) return;
+      const nextReports = { ...driftByPath };
+      delete nextReports[snap.path];
+      driftByPath = nextReports;
+      driftErrByPath = { ...driftErrByPath, [snap.path]: String(e) };
+    } finally {
+      if (pageContextIsCurrent(context)) driftBusyPath = null;
+    }
+  }
+
+  function dismissDrift(path: string) {
+    const nextReports = { ...driftByPath };
+    delete nextReports[path];
+    driftByPath = nextReports;
+    const nextErr = { ...driftErrByPath };
+    delete nextErr[path];
+    driftErrByPath = nextErr;
+  }
+
+  function togglePreviewPkg(pkg: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.packages);
+    if (next.has(pkg)) next.delete(pkg);
+    else next.add(pkg);
+    previewSelection = { ...previewSelection, packages: next };
+  }
+
+  function togglePreviewLauncher() {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    previewSelection = { ...previewSelection, launcher: !previewSelection.launcher };
+  }
+
+  function togglePreviewWrite(key: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.writes);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    previewSelection = { ...previewSelection, writes: next };
+  }
+
+  function togglePreviewDelete(key: string) {
+    if (!previewSelection || applyBusy || applyResult !== null) return;
+    const next = new Set(previewSelection.deletes);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    previewSelection = { ...previewSelection, deletes: next };
+  }
+
+  function setAllPreviewSelected(select: boolean) {
+    if (!preview || applyBusy || applyResult !== null) return;
+    previewSelection = select
+      ? initialRestoreSelection(preview)
+      : { packages: new Set(), launcher: false, writes: new Set(), deletes: new Set() };
+  }
+
   async function previewSnapshot(path: string) {
-    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const context = capturePageContext();
     previewBusy = true;
     previewErr = null;
     preview = null;
+    previewSelection = null;
     previewPath = path;
     // Clear any previous apply result when switching snapshots.
     applyResult = null;
     applyErr = null;
     try {
-      preview = await api.previewApply(serial, path);
+      const plan = await api.previewApply(context.serial, path);
+      if (!pageContextIsCurrent(context)) return;
+      preview = plan;
+      previewSelection = initialRestoreSelection(plan);
     } catch (e) {
-      previewErr = String(e);
+      if (pageContextIsCurrent(context)) previewErr = String(e);
     } finally {
-      previewBusy = false;
+      if (pageContextIsCurrent(context)) previewBusy = false;
     }
   }
 
   async function deleteSnapshot(snap: SnapshotFile) {
-    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+    if (saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
     if (!(await confirmAction(`Delete snapshot "${snap.label ?? snap.device_name}"?\n\n${snap.filename}\n\nThis permanently deletes the saved file from this computer. It does not change the TV.`))
-      || saveBusy || previewBusy || applyBusy || snapshotDeletePath) return;
+      || saveBusy || previewBusy || applyBusy || snapshotDeletePath || driftBusyPath) return;
     const context = capturePageContext();
     snapshotDeletePath = snap.path;
     snapshotDeleteMsg = "";
@@ -1931,9 +2465,11 @@
       await api.deleteSnapshot(snap.path);
       if (!pageContextIsCurrent(context)) return;
       snapshots = snapshots.filter((s) => s.path !== snap.path);
+      dismissDrift(snap.path);
       if (previewPath === snap.path) {
         previewPath = null;
         preview = null;
+        previewSelection = null;
         previewErr = null;
         applyResult = null;
         applyErr = null;
@@ -1977,22 +2513,20 @@
   }
 
   async function applySnapshot() {
-    if (!previewPath || !preview || applyBusy || snapshotDeletePath) return;
-    const total =
-      preview.packages_to_disable.length +
-      Object.keys(preview.settings_to_write).length +
-      preview.settings_to_delete.length +
-      (preview.launcher_to_set ? 1 : 0);
+    if (!previewPath || !preview || !previewSelection || applyBusy || snapshotDeletePath || driftBusyPath) return;
+    const total = countSelectedActions(preview, previewSelection);
+    if (total === 0) return;
+    const selection = toRestoreSelection(preview, previewSelection);
     const tierWarning = destructiveWarning(device?.support);
     const path = previewPath;
     const plan = preview;
-    if (!(await confirmAction(`Restore this snapshot?\n\n${total} change(s) will be made to the device. Disabled packages can be re-enabled later via Recovery.${tierWarning ? `\n\n${tierWarning}` : ""}`))
+    if (!(await confirmAction(`Restore this snapshot?\n\n${total} change(s) will be applied to this device. Disabled apps can be re-enabled later with Emergency recovery.${tierWarning ? `\n\n${tierWarning}` : ""}`))
       || previewPath !== path || preview !== plan || applyBusy || snapshotDeletePath) return;
     applyBusy = true;
     applyErr = null;
     applyResult = null;
     try {
-      applyResult = await api.applySnapshot(serial, path);
+      applyResult = await api.applySnapshot(serial, path, selection);
     } catch (e) {
       applyErr = String(e);
     } finally {
@@ -2004,7 +2538,7 @@
   async function runRecovery() {
     if (recoveryBusy) return;
     const context = capturePageContext();
-    if (!(await confirmAction("Re-enable every disabled package on this device? This is the panic button — use it if something went wrong."))
+    if (!(await confirmAction("Re-enable every disabled app on this TV? This includes apps disabled on purpose or outside ATV Optimizer. You can run Optimize again afterward."))
       || recoveryBusy
       || !pageContextIsCurrent(context)) return;
     recoveryBusy = true;
@@ -2024,7 +2558,7 @@
     const label = mode === "normal" ? "" : ` into ${mode}`;
     if (rebootBusy) return;
     const context = capturePageContext();
-    if (!(await confirmAction(`Reboot the device${label}? You will lose ADB connection briefly.`))
+    if (!(await confirmAction(`Reboot this TV${label}? The connection drops until it restarts.`))
       || rebootBusy
       || !pageContextIsCurrent(context)) return;
     rebootMenuOpen = false;
@@ -2164,13 +2698,23 @@
     appMemory = {};
     appUsage = {};
     appStorage = {};
+    bootPackages = null;
+    bootReadError = false;
+    recentBgMap = {};
+    recentBgReady = false;
+    recentBgError = false;
+    bgLevelMap = {};
     appMeasures = idleMeasurements();
     appsLoaded = false;
     appsLoading = false;
     othersLoaded = false;
     othersLoading = false;
     preview = null;
+    previewSelection = null;
     previewPath = null;
+    driftByPath = {};
+    driftErrByPath = {};
+    driftBusyPath = null;
     optimizeResetToken++;
     visited.tweaks = false;
     void loadDevice();
@@ -2206,21 +2750,43 @@
     device = null; deviceErr = null;
     report = null; reportErr = null; reportLoading = false; reportLastRefreshed = null; memorySafety = {};
     memoryConfirmed = new Set();
-    launchers = []; launchersLoaded = false; currentLauncher = null; channelDisabled = null;
+    launchers = []; launchersLoaded = false; currentLauncher = null; fireOsStatus = null; channelDisabled = null;
     launcherErr = null; launcherActionMessage = ""; launcherSetResult = null;
     launcherActionBusy = null; launcherProgress = ""; launcherLoading = false; launcherDiagnostics = [];
     stopStorePoll(); storeOpened = null;
     homePickerPackages = []; homePickerLoading = false; homePickerBusy = null; homePickerErr = null; homePickerChoice = ""; homePickerActivity = "";
     homePickerMessage = ""; homePickerOk = false; stockConfirmOpen = false; stockHoldsHomeFor = null;
     appStatesResync++; appStatesResyncing = false; statesUnreadAfterRun = false; othersStaleAfterRun = false; optimizeRunActive = false;
-    apps = []; appsLoaded = false; appsErr = null; appStates = {}; packageSafety = {}; appActionBusy = null; appActionMessage = ""; appActionError = null;
-    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; hideNotInstalled = true; showSystemOthers = false;
+    apps = []; appsLoaded = false; appsErr = null; appStates = {}; packageSafety = {}; appActionBusy = null; appActionMessage = ""; appActionError = null; appActionWarning = null;
+    otherPackages = []; othersLoaded = false; othersErr = null; appMemory = {}; appUsage = {}; appStorage = {}; appMeasures = idleMeasurements(); appSearch = ""; packageStateFilter = "all"; appActivityFilter = "all"; bootPackages = null; bootReadError = false; recentBgMap = {}; recentBgReady = false; recentBgError = false; bgLevelMap = {}; hideNotInstalled = true; showSystemOthers = false;
     clonePkg = null; cloneTargets = [];
-    snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewPath = null; previewErr = null; saveResult = "";
+    snapshots = []; snapshotsLoaded = false; snapshotsErr = null; preview = null; previewSelection = null; previewPath = null; previewErr = null; saveResult = "";
+    driftBusyPath = null; driftByPath = {}; driftErrByPath = {};
     snapshotDeletePath = null; snapshotDeleteMsg = ""; snapshotDeleteErr = null;
     headerActionMsg = ""; recoveryResult = null; recoveryErr = null; screenshot = null;
     renaming = false; renameValue = "";
     trimMessage = "";
+    trimBusy = false;
+    trimMemBusy = false;
+    trimMemMessage = "";
+    netCheckRequest++;
+    netCheck = null;
+    netCheckLoading = false;
+    netCheckErr = null;
+    crashRequest++;
+    crashDigest = null;
+    crashLoading = false;
+    crashErr = null;
+    crashActionBusy = null;
+    crashActionMsg = "";
+    updatesRequest++;
+    disabledUpdates = [];
+    updatesLoaded = false;
+    updatesLoading = false;
+    updatesErr = null;
+    reclaimBusy = false;
+    reclaimResult = null;
+    reclaimErr = null;
     applyResult = null; applyErr = null;
   }
 
@@ -2289,7 +2855,7 @@
             <button
               class="small-action subtle rename-button"
               onclick={startRename}
-              title="Rename this device (settings put global device_name — what Cast / Google Home display)"
+              title="Rename this TV (the name Cast and Google Home show)"
             >
               Rename
             </button>
@@ -2318,7 +2884,7 @@
         <button
           onclick={takeScreenshot}
           disabled={screenshotBusy}
-          title="Capture the TV screen (screencap) and save it as a PNG on this computer"
+          title="Take a screenshot of the TV and save it as a PNG on this computer"
         >
           {screenshotBusy ? "Capturing…" : "Screenshot"}
         </button>
@@ -2336,8 +2902,8 @@
       <span>{deviceTypeLabel(device.device_type)}</span>
       {#if device.model}<span>· {device.model}</span>{/if}
       <span class="serial">· {device.serial}</span>
-      {#if device.properties?.android_release}
-        <span>· Android {device.properties.android_release}</span>
+      {#if formatDeviceOsLabel(device.properties)}
+        <span>· {formatDeviceOsLabel(device.properties)}</span>
       {/if}
       {#if device.properties}
         <SupportBadge support={device.support} />
@@ -2458,16 +3024,16 @@
               <span class="prop-value mono">{shown(device.properties.serial_number)}</span>
             </div>
             <div class="prop-row">
-              <span class="prop-label">Android version</span>
+              <span class="prop-label">{deviceIsFireOs ? "OS version" : "Android version"}</span>
               <span class="prop-value mono">
-                {shown(device.properties.android_release)} · SDK {shown(device.properties.sdk_level)}
+                {formatDeviceOsLabel(device.properties) || shown(device.properties.android_release)} · SDK {shown(device.properties.sdk_level)}
               </span>
             </div>
           </div>
           <HelpDetails label="Device details help">
             <p class="muted small prop-note">
-              Read-only — sourced from <code>getprop</code>. The friendly name is the
-              only field this app can change, with Rename above.
+              Read-only details reported by the device. The friendly name is the only
+              one this app can change, with Rename above.
             </p>
           </HelpDetails>
         {:else}
@@ -2489,17 +3055,17 @@
                is no per-app change log, so a package you disabled by hand
                elsewhere is re-enabled too. -->
           <p class="muted small">
-            Re-enables every package that is currently disabled on this TV — not
-            only the ones changed here. Use it when the TV boots to a black
-            screen, the launcher is gone, or an app you need has vanished.
+            Re-enables every disabled app on this TV, including ones disabled
+            outside ATV Optimizer. Use it if the TV boots to a black screen, the
+            launcher is gone, or an app you need has vanished.
           </p>
           <button
             class="danger-button recovery-run"
             onclick={runRecovery}
             disabled={recoveryBusy}
-            title="pm enable every package currently in `pm list packages -d`"
+            title="Re-enable every disabled app on this TV"
           >
-            {recoveryBusy ? "Restoring…" : "Run Emergency Recovery"}
+            {recoveryBusy ? "Restoring…" : "Run Emergency recovery"}
           </button>
           <p class="muted recovery-caption">Asks for confirmation · cannot be undone from here</p>
           {#if recoveryErr}
@@ -2510,7 +3076,7 @@
               <p><strong>{recoveryResult.message}</strong></p>
               {#if recoveryResult.failed.length > 0}
                 <details>
-                  <summary>{recoveryResult.failed.length} package(s) failed</summary>
+                  <summary>{recoveryResult.failed.length} app(s) failed</summary>
                   <ul class="mono small">
                     {#each recoveryResult.failed as f}
                       <li>{f.package}: {f.error}</li>
@@ -2521,13 +3087,6 @@
             </div>
           {/if}
         </div>
-        <div class="callout">
-          <Icon name="info" size={16} />
-          <span>
-            Recovery cannot tell which app disabled a package. Anything disabled
-            outside this app is re-enabled as well.
-          </span>
-        </div>
       </aside>
     </div>
   {:else if activeTab === "health"}
@@ -2536,7 +3095,7 @@
         <div class="header-title">
           <h2><Icon name="monitor_heart" size={20} /> Health</h2>
           <p class="muted small mono header-sub" data-tip={reportLastRefreshed?.toISOString() ?? undefined}>
-            {refreshLabel} · dumpsys meminfo, df, top
+            {refreshLabel}
           </p>
         </div>
         <div class="header-actions">
@@ -2582,8 +3141,14 @@
               </div>
             {/if}
             <div class="stat-foot mono">
-              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}</span>
-              {#if ramPct != null}<span>{100 - ramPct}% free</span>{/if}
+              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null} · {100 - ramPct}% free{/if}</span>
+              <button
+                class="small-action subtle"
+                onclick={trimMemory}
+                disabled={trimMemBusy}
+                data-tip="Asks background non-system apps to trim memory without closing the foreground app"
+                data-tip-align="end"
+              >{trimMemBusy ? "Trimming…" : "Trim RAM"}</button>
             </div>
           </div>
 
@@ -2676,7 +3241,7 @@
                   {#if thermal.value != null}
                     <p>Highest reported temperature: <strong>{metricNumber(thermal.value)} °C</strong></p>
                     <p>{thermal.sensor}{thermal.source ? ` · ${thermal.source}` : ""}</p>
-                    {#if thermal.cached}<p>No current sensor reading was supplied; showing a cached value.</p>{/if}
+                    {#if thermal.cached}<p>No live sensor reading available; showing the last cached value.</p>{/if}
                   {:else}
                     <p>Temperature unavailable.</p>
                   {/if}
@@ -2694,7 +3259,7 @@
                     {/if}
                     {#if thermal.shutdown != null}<p>Reported shutdown point: {metricNumber(thermal.shutdown)} °C</p>{/if}
                   {:else}
-                    <p>Sensor and thermal-status data were not supplied.</p>
+                    <p>This TV didn't report temperature or thermal status.</p>
                   {/if}
                 </HelpTip>
               </span>
@@ -2709,6 +3274,12 @@
             </div>
           </div>
         </div>
+        {#if trimMemMessage || trimMessage}
+          <div class="diag-feedback mono small" role="status">
+            {#if trimMemMessage}<span>{trimMemMessage}</span>{/if}
+            {#if trimMessage}<span>{trimMessage}</span>{/if}
+          </div>
+        {/if}
         {/if}
       </div>
 
@@ -2718,7 +3289,6 @@
           <div class="card">
             <h2><Icon name="speed" size={20} /> Network · per interface</h2>
             {#if resourceErr}<p class="error">Resource sample: {resourceErr}</p>{/if}
-            {#if trimMessage}<p class="muted small mono trim-note">{trimMessage}</p>{/if}
             <!-- Every interface as its own row, as the board has it. -->
             {#if resource?.interfaces.length}
               <table class="net-table">
@@ -2778,9 +3348,9 @@
           <h2><Icon name="memory" size={20} /> Top memory users</h2>
         <HelpDetails label="Memory report help">
           <p class="muted small consumers-note">
-            The suggestion for an app is the same one the App List gives it —
-            click a row to open it there. Names we cannot tie to an installed
-            package are processes, not apps, and there is nothing to remove.
+            Each app's suggestion matches the App List — click a row to open it
+            there. Names we can't tie to an installed app are processes, not
+            apps, so there's nothing to remove.
           </p>
         </HelpDetails>
         {#if report.top_memory.length === 0}
@@ -2824,7 +3394,7 @@
                       <span class="mem-process"><BreakableId text={m.process} /></span>
                       <span
                         class="unconfirmed"
-                        use:tip={"No installed package has this name, so this is a process we cannot tie to an app. The reviewed app list is not applied to unverified names."}
+                        use:tip={"No installed app has this name, so this is a process we can't tie to an app. The catalog isn't applied to unverified names."}
                       >not a package</span>
                     {/if}
                     {#if m.pid !== null}
@@ -2858,7 +3428,12 @@
               device={device?.properties?.model ?? device?.model ?? ""}
             />
           {/if}
-          {#if appActionMessage && !appActionError}
+          {#if appActionWarning && appActionWarning.message === appActionMessage}
+            <div class="warning action-warning" role="alert">
+              <strong>{appActionWarning.heading}.</strong> {appActionMessage}
+              <button class="dismiss" onclick={() => { appActionMessage = ""; appActionWarning = null; }} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={16} /></button>
+            </div>
+          {:else if appActionMessage && !appActionError}
             <p class="muted small mono">
               {appActionMessage}
               <button class="dismiss" onclick={() => (appActionMessage = "")} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={16} /></button>
@@ -2870,6 +3445,207 @@
         </div>
       </div>
 
+      <div class="diag-cards">
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="speed" size={20} /> Why is it buffering?</h2>
+            <button onclick={runNetworkCheck} disabled={netCheckLoading}>
+              {netCheckLoading ? "Checking…" : netCheck ? "Run again" : "Run check"}
+            </button>
+          </div>
+          <HelpDetails label="How the network check works">
+            <p class="muted small">
+              Runs one read-only probe batch over ADB: Wi-Fi link stats, default route,
+              5x ping to your router and 1.1.1.1, a DNS lookup, and Private DNS settings.
+              Pinpoints one primary bottleneck without leaving anything running on the TV.
+            </p>
+          </HelpDetails>
+          {#if netCheckErr}
+            <p class="error">{netCheckErr}</p>
+          {:else if netCheck}
+            <div class="diag-verdict diag-verdict--{netCheck.verdict.severity}" role="status">
+              <span class="diag-verdict-icon" aria-hidden="true">
+                <Icon
+                  name={netCheck.verdict.severity === "ok" ? "check_circle" : netCheck.verdict.severity === "unknown" ? "info" : "warning"}
+                  size={20}
+                />
+              </span>
+              <div class="diag-verdict-body">
+                <strong>{netCheck.verdict.headline}</strong>
+                <p class="small">{netCheck.verdict.detail}</p>
+              </div>
+            </div>
+            <dl class="diag-metrics mono small">
+              <div class="diag-metric">
+                <dt>Connection</dt>
+                <dd>{connectionLabel(netCheck.connection, netCheck.interface)}</dd>
+              </div>
+              {#if netCheck.wifi}
+                <div class="diag-metric">
+                  <dt>Wi-Fi link</dt>
+                  <dd>
+                    {netCheck.wifi.rssi_dbm} dBm{#if netCheck.wifi.link_speed_mbps != null} · {netCheck.wifi.link_speed_mbps} Mbps{/if}{#if netCheck.wifi.band} · {netCheck.wifi.band}{/if}
+                  </dd>
+                </div>
+              {/if}
+              <div class="diag-metric">
+                <dt>Router{netCheck.gateway_ip ? ` (${netCheck.gateway_ip})` : ""}</dt>
+                <dd>{formatPingSummary(netCheck.gateway_ping)}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>Internet (1.1.1.1)</dt>
+                <dd>{formatPingSummary(netCheck.internet_ping)}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>DNS ({netCheck.dns.host})</dt>
+                <dd>{netCheck.dns.resolved ? `Resolved${netCheck.dns.resolved_ip ? ` (${netCheck.dns.resolved_ip})` : ""}` : (netCheck.dns.error ?? "Failed")}</dd>
+              </div>
+              <div class="diag-metric">
+                <dt>Private DNS</dt>
+                <dd>{netCheck.private_dns_mode ?? "default"}{netCheck.private_dns_specifier ? ` (${netCheck.private_dns_specifier})` : ""}</dd>
+              </div>
+            </dl>
+          {/if}
+        </div>
+
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="bug_report" size={20} /> Crashes &amp; freezes</h2>
+            <button onclick={loadCrashDigest} disabled={crashLoading}>
+              {crashLoading ? "Scanning…" : crashDigest ? "Rescan" : "Scan crashes"}
+            </button>
+          </div>
+          <HelpDetails label="About crashes, freezes, and Clear Data">
+            <p class="muted small">
+              Summarizes Android dropbox crash and ANR (freeze) records alongside TV uptime.
+              Force Stop closes a misbehaving app right now; Clear Data is shown only for
+              confirmed non-system, non-protected apps and asks for confirmation before erasing
+              app logins and cache.
+            </p>
+          </HelpDetails>
+          {#if crashErr}
+            <p class="error">{crashErr}</p>
+          {:else if crashDigest}
+            <div class="diag-uptime-row small">
+              <span>
+                Uptime: <strong class="mono">{formatUptime(crashDigest.uptime_seconds)}</strong>
+              </span>
+              {#if crashDigest.oldest_dropbox_date}
+                <span class="muted">Records since <span class="mono">{crashDigest.oldest_dropbox_date}</span></span>
+              {/if}
+            </div>
+            {#if crashDigest.uptime_long}
+              <div class="diag-verdict diag-verdict--warn" role="status">
+                <span class="diag-verdict-icon" aria-hidden="true"><Icon name="info" size={18} /></span>
+                <div class="diag-verdict-body small">
+                  This TV has been running for {crashDigest.uptime_days ?? 14}+ days without a restart. A quick reboot from the header often clears lingering sluggishness or freezes.
+                </div>
+              </div>
+            {/if}
+            {#if !crashDigest.dropbox_available}
+              <p class="muted small">Dropbox crash history is unavailable on this TV (restricted permission or disabled service).</p>
+            {:else if crashDigest.apps.length === 0}
+              <p class="muted small">No recent app crashes or freezes recorded.</p>
+            {:else}
+              <div class="diag-crash-list">
+                {#each crashDigest.apps as app (app.package)}
+                  <div class="diag-crash-row">
+                    <div class="diag-crash-info">
+                      <span class="mono diag-pkg"><BreakableId text={app.package} /></span>
+                      <span class="muted small diag-counts">
+                        {app.crashes} crash{app.crashes === 1 ? "" : "es"} · {app.anrs} freeze{app.anrs === 1 ? "" : "s"}
+                        {#if app.system} · system{/if}
+                        {#if app.protected} · protected{/if}
+                        {#if app.last_seen} · <span class="mono">{app.last_seen}</span>{/if}
+                      </span>
+                    </div>
+                    <div class="diag-crash-actions">
+                      <button
+                        class="small-action"
+                        onclick={() => forceStopCrasher(app.package)}
+                        disabled={crashActionBusy !== null}
+                      >{crashActionBusy === app.package ? "Working…" : "Force Stop"}</button>
+                      {#if app.can_clear_data && !app.system && !app.protected}
+                        <button
+                          class="small-action danger"
+                          onclick={() => clearCrasherData(app)}
+                          disabled={crashActionBusy !== null}
+                        >Clear Data</button>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if crashActionMsg}
+              <p class="muted small mono diag-status" role="status">{crashActionMsg}</p>
+            {/if}
+          {/if}
+        </div>
+
+        <div class="card diag-card">
+          <div class="card-header">
+            <h2><Icon name="storage" size={20} /> Reclaim disabled app updates</h2>
+            <div class="diag-header-actions">
+              <button onclick={() => scanDisabledUpdates()} disabled={updatesLoading || reclaimBusy}>
+                {updatesLoading ? "Scanning…" : updatesLoaded ? "Rescan" : "Scan updates"}
+              </button>
+              {#if disabledUpdates.length > 0}
+                <button class="danger-button small-action" onclick={reclaimUpdates} disabled={reclaimBusy || updatesLoading}>
+                  {reclaimBusy ? "Reclaiming…" : `Reclaim (${disabledUpdates.length})`}
+                </button>
+              {/if}
+            </div>
+          </div>
+          <HelpDetails label="How reclaiming disabled updates works">
+            <p class="muted small">
+              Preinstalled apps disabled after updating can keep a large Play Store APK under
+              <code>/data/app/</code>. Reclaiming (Android 10+ only) downgrades each app back to its
+              factory version with <code>pm uninstall-system-updates</code> — which permanently deletes
+              its saved data (logins, settings, and downloads) — and immediately re-disables it for
+              user 0. Protected packages are never touched.
+            </p>
+          </HelpDetails>
+          {#if updatesErr}
+            <p class="error">{updatesErr}</p>
+          {:else if reclaimErr}
+            <p class="error">{reclaimErr}</p>
+          {/if}
+          {#if reclaimResult}
+            <p class="small mono diag-status" role="status">{reclaimResult.message}</p>
+            {#if reclaimResult.packages.length > 0}
+              <ul class="diag-outcome-list small">
+                {#each reclaimResult.packages as outcome (outcome.package)}
+                  <li class:error-text={!outcome.ok}>
+                    <span class="mono"><BreakableId text={outcome.package} /></span> — {outcome.message}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+          {#if updatesLoaded && disabledUpdates.length === 0 && !updatesErr}
+            <p class="muted small">No disabled preinstalled apps are carrying updates on /data.</p>
+          {:else if disabledUpdates.length > 0}
+            <div class="diag-crash-list">
+              {#each disabledUpdates as item (item.package)}
+                <div class="diag-crash-row">
+                  <div class="diag-crash-info">
+                    <span>
+                      <strong>{item.name ?? item.package}</strong>
+                      {#if item.name}
+                        <span class="muted small mono"> (<BreakableId text={item.package} />)</span>
+                      {/if}
+                    </span>
+                    <span class="muted small mono diag-path"><BreakableId text={item.apk_path} /></span>
+                  </div>
+                  <span class="mono small diag-size">{formatBytesMb(item.app_bytes)}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </div>
+
       {/if}
     </div>
   {:else if activeTab === "launcher"}
@@ -2878,7 +3654,7 @@
         <div class="header-title">
           <h2><Icon name="home" size={20} /> Launcher</h2>
           <p class="muted small header-sub launcher-sub">
-            <span class="mono">home app resolution · {launchers.length} known launcher{launchers.length === 1 ? "" : "s"}</span>
+            <span class="mono">{launchers.length} known launcher{launchers.length === 1 ? "" : "s"}</span>
             <button class="link-button" onclick={() => openInBrowser(launcherRequestUrl())}>
               Want another launcher listed? Open an issue
             </button>
@@ -2907,8 +3683,48 @@
       {:else}
         {#if channelDisabled}
           <div class="warning">
-            <Icon name="warning" size={16} /> <code>com.android.providers.tv</code> is disabled on this device. Watch Next / Continue
-            Watching rows from Apple TV, Netflix, Disney+ etc. will be empty until you re-enable it.
+            <Icon name="warning" size={16} /> <code>com.android.providers.tv</code> is disabled on this TV. Watch Next and Continue
+            Watching rows (Apple TV, Netflix, Disney+ and others) stay empty until you re-enable it.
+          </div>
+        {/if}
+        {#if isFireOs}
+          <div class="callout launcher-fire-os-callout" role="status">
+            <Icon name="info" size={16} />
+            <span>
+              Fire OS keeps Amazon's launcher enabled. Supported launchers use an accessibility
+              service instead.
+            </span>
+            <HelpTip label="How Fire OS launcher switching works">
+              <p>
+                Fire OS has no Play Store and blocks disabling Amazon's launcher, so ATV Optimizer
+                leaves Amazon's launcher untouched.
+              </p>
+              <p>
+                Download the official APK from the developer's release page, then install it here.
+                The app checks the APK's package name and signing certificate before installing and
+                never downloads APKs itself.
+              </p>
+              <p>
+                Turning on the launcher's accessibility service lets it open whenever Amazon's home
+                screen appears. This flow hasn't been tested on Fire TV hardware, and Snapshots
+                don't capture accessibility settings.
+              </p>
+            </HelpTip>
+          </div>
+          {#if !fireOsReadable && !launcherLoading}
+            <div class="callout callout-warn launcher-fire-os-unreadable" role="alert">
+              <Icon name="warning" size={16} />
+              <span>Couldn't read this TV's accessibility settings, so the active launcher is unknown.</span>
+              <button class="callout-link" onclick={() => loadLauncher()}>Retry</button>
+            </div>
+          {/if}
+        {:else if isFireOsUnknown}
+          <div class="callout callout-warn launcher-fire-os-unknown" role="alert">
+            <Icon name="warning" size={16} />
+            <span>Couldn't check whether this TV runs Fire OS, so launcher switching is paused.</span>
+            <button class="callout-link" disabled={launcherLoading} onclick={() => loadLauncher()}>
+              {launcherLoading ? "Checking…" : "Retry"}
+            </button>
           </div>
         {/if}
         {#if launchers.length === 0 && !launcherLoading}
@@ -2919,15 +3735,25 @@
           </div>
           <ul class="launcher-list">
             {#each launchers as l}
-              {@const isCurrent = currentLauncher?.package === l.entry.package}
+              {@const isFireOsActive = isFireOs && fireOsReadable && fireOsStatus?.active_launcher === l.entry.package}
+              {@const isFireOsRegistered = isFireOs && (fireOsStatus?.registered_launchers ?? []).includes(l.entry.package)}
+              {@const isFireOsRestorePending = isFireOs && (fireOsStatus?.restore_pending_launchers ?? []).includes(l.entry.package)}
+              {@const isCurrent = isFireOs
+                ? fireOsReadable && (isFireOsActive || (l.stock && !fireOsStatus?.active_launcher))
+                : isNotFireOs && currentLauncher?.package === l.entry.package}
               {@const busy = launcherActionBusy === l.entry.package}
-              {@const stockBlocked = l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
+              {@const stockBlocked = isNotFireOs && l.stock && l.installed && l.enabled && !isCurrent && stockDisableBlocked}
               <li class:is-current={isCurrent}>
                 <div class="launcher-ident">
                   <span class="launcher-icon" aria-hidden="true"><Icon name="home" size={18} /></span>
                   <div class="launcher-text">
                     <div class="launcher-name">{l.entry.name}</div>
                     <div class="muted small mono launcher-pkg">{l.entry.package}</div>
+                    {#if isFireOs && fireOsReadable && isFireOsRegistered && !isFireOsActive}
+                      <p class="small muted">Service registered · not active</p>
+                    {:else if isFireOs && fireOsReadable && isFireOsRestorePending}
+                      <p class="small muted">Accessibility is still on from an earlier enable</p>
+                    {/if}
                     {#if stockBlocked && !busy}
                       <p class="small launcher-blocked" id={`stock-blocked-${l.entry.package}`}>{STOCK_DISABLE_BLOCKED}</p>
                     {/if}
@@ -2960,7 +3786,141 @@
                   {/if}
                 </div>
                 <div class="row-actions">
-                  {#if !l.installed}
+                  {#if isFireOs}
+                    {#if l.stock}
+                      <span
+                        class="current-default"
+                        title="Fire OS keeps Amazon's launcher enabled; ATV Optimizer never disables or replaces it."
+                      >Kept enabled</span>
+                    {:else if l.entry.fire_os}
+                      {#if !fireOsReadable}
+                        {#if isFireOsRegistered || l.installed}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => turnOffFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Remove only this launcher's accessibility service and leave other services as they are"
+                          >{busy ? "Turning off…" : "Turn off"}</button>
+                        {:else if isFireOsRestorePending}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => turnOffFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Finish restoring accessibility_enabled to off if nothing else needs it"
+                          >{busy ? "Finishing undo…" : "Finish undo"}</button>
+                        {/if}
+                        {#if !l.installed}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if isFireOsActive}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Remove only this launcher's accessibility service and leave other services as they are"
+                        >{busy ? "Turning off…" : "Turn off"}</button>
+                      {:else if isFireOsRegistered}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Remove this registered accessibility service"
+                        >{busy ? "Turning off…" : "Turn off"}</button>
+                        {#if l.installed}
+                          <button
+                            class="small-action"
+                            onclick={() => enableFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                          >{busy ? "Turning on…" : "Turn on"}</button>
+                        {:else}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if isFireOsRestorePending}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => turnOffFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Finish restoring accessibility_enabled to off if nothing else needs it"
+                        >{busy ? "Finishing undo…" : "Finish undo"}</button>
+                        {#if l.installed}
+                          <button
+                            class="small-action"
+                            onclick={() => enableFireOsLauncher(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                          >{busy ? "Turning on…" : "Turn on"}</button>
+                        {:else}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                            data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                            data-tip-align="end"
+                          ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                          <button
+                            class="small-action"
+                            onclick={() => installFireOsLauncherApk(l.entry)}
+                            disabled={launcherActionBusy !== null}
+                            title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                          >{busy ? "Installing…" : "Install APK…"}</button>
+                        {/if}
+                      {:else if !l.installed}
+                        <button
+                          class="small-action subtle"
+                          onclick={() => openInBrowser(l.entry.fire_os?.release_url ?? "")}
+                          data-tip="Opens the developer's official release page in your browser. Nothing is downloaded by this app."
+                          data-tip-align="end"
+                        ><Icon name="open_in_new" size={14} /> <span>Get APK</span></button>
+                        <button
+                          class="small-action"
+                          onclick={() => installFireOsLauncherApk(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Pick the downloaded APK to verify its signing certificate and install it over ADB"
+                        >{busy ? "Installing…" : "Install APK…"}</button>
+                      {:else}
+                        {#if !l.enabled}
+                          <button
+                            class="small-action subtle"
+                            onclick={() => enableLauncher(l.entry.package)}
+                            disabled={launcherActionBusy !== null}
+                            title="pm enable {l.entry.package}"
+                          >{busy ? "Enabling…" : "Enable"}</button>
+                        {/if}
+                        <button
+                          class="small-action"
+                          onclick={() => enableFireOsLauncher(l.entry)}
+                          disabled={launcherActionBusy !== null}
+                          title="Turn on this launcher's accessibility service so it may open whenever Amazon's home screen appears"
+                        >{busy ? "Turning on…" : "Turn on"}</button>
+                      {/if}
+                    {:else}
+                      <span class="muted small">No Fire OS profile</span>
+                    {/if}
+                  {:else if !isNotFireOs}
+                    <span class="muted small">{launcherLoading ? "Checking…" : "Retry check above"}</span>
+                  {:else if !l.installed}
                     <button
                       class="small-action"
                       onclick={() => installLauncherFromStore(l.entry.package)}
@@ -2986,8 +3946,8 @@
                         onclick={() => setDefaultLauncher(l.entry.package)}
                         disabled={launcherActionBusy !== null}
                         title={l.enabled
-                          ? "Make this the default launcher (role API / set-home-activity)"
-                          : "Enable this launcher, then make it the default"}
+                          ? "Set this as the Home app"
+                          : "Enable this launcher, then set it as the Home app"}
                       >
                         {busy ? "Setting…" : l.enabled ? "Set as default" : "Enable & set default"}
                       </button>
@@ -3013,7 +3973,7 @@
                       >Current default</span>
                     {/if}
                   {/if}
-                  {#if l.entry.source_url}
+                  {#if isNotFireOs && l.entry.source_url}
                     <button
                       class="small-action subtle launcher-get"
                       onclick={() => openInBrowser(l.entry.source_url ?? "")}
@@ -3022,23 +3982,25 @@
                       aria-label="Open the developer's page for {l.entry.name} in your browser"
                     ><Icon name="open_in_new" size={14} /> <span>Source site</span></button>
                   {/if}
-                  {#each l.entry.other_sources ?? [] as url (url)}
-                    {@const host = sourcePageHost(url)}
-                    {#if host}
-                      <button
-                        class="small-action subtle launcher-get"
-                        onclick={() => openInBrowser(url)}
-                        data-tip="Another official page for {l.entry.name}. Opens in your browser; nothing is downloaded, uninstalled, or changed on the TV."
-                        data-tip-align="end"
-                        aria-label="Open {l.entry.name}'s page on {host} in your browser"
-                      ><Icon name="open_in_new" size={14} /> <span>{host}</span></button>
-                    {/if}
-                  {/each}
+                  {#if isNotFireOs}
+                    {#each l.entry.other_sources ?? [] as url (url)}
+                      {@const host = sourcePageHost(url)}
+                      {#if host}
+                        <button
+                          class="small-action subtle launcher-get"
+                          onclick={() => openInBrowser(url)}
+                          data-tip="Another official page for {l.entry.name}. Opens in your browser; nothing is downloaded, uninstalled, or changed on the TV."
+                          data-tip-align="end"
+                          aria-label="Open {l.entry.name}'s page on {host} in your browser"
+                        ><Icon name="open_in_new" size={14} /> <span>{host}</span></button>
+                      {/if}
+                    {/each}
+                  {/if}
                 </div>
               </li>
             {/each}
           </ul>
-          {#if setupHelper && setupHelperState}
+          {#if isNotFireOs && setupHelper && setupHelperState}
             <div
               class="callout setup-helper-callout"
               class:callout-warn={setupHelperState === "risk"}
@@ -3047,14 +4009,14 @@
               <Icon name={setupHelperState === "risk" ? "warning" : "info"} size={16} />
               <span role="status">
                 {#if setupHelperState === "off"}
-                  Setup Wraith is off. Turn this back on if Google asks you to sign in again or you
-                  need to pair a remote; turn it off again after.
+                  Setup Wraith is disabled. Re-enable it briefly if Google asks you to sign in again
+                  or you need to pair a remote, then disable it again.
                 {:else if setupHelperState === "on"}
-                  Google TV's setup helper (Setup Wraith) is on. It can take the Home button back
-                  after you switch launchers. Disable stock launcher turns it off too.
+                  Google TV's setup helper (Setup Wraith) is on and can take the Home button back
+                  after you switch launchers. Disable stock launcher disables it too.
                 {:else}
-                  Google TV's setup helper (Setup Wraith) is on while the stock launcher is off. It
-                  will likely grab the Home button.
+                  Google TV's setup helper (Setup Wraith) is on while the stock launcher is
+                  disabled. It will likely take the Home button.
                 {/if}
               </span>
               <span class="setup-helper-help">
@@ -3082,39 +4044,57 @@
                   class="small-action"
                   onclick={turnOffSetupHelper}
                   disabled={launcherActionBusy !== null}
-                  title="Turns it off only if a real launcher is still enabled, then checks Home still lands there"
-                >Turn it off</button>
+                  title="Disables it only if a real launcher is still enabled, then checks Home still lands there"
+                >Disable Setup Wraith</button>
               {/if}
             </div>
           {/if}
-          <!-- The board also promises an automatic snapshot here. This app does
-               not take one, so the callout says what is true and points at the
-               tab that does it. -->
-          <div class="callout callout-warn launcher-callout">
-            <Icon name="warning" size={16} />
-            <span>
-              Disabling the current home app without setting a replacement first leaves the
-              TV with no home screen. Save a snapshot before you change this.
-            </span>
-            <button class="callout-link" onclick={() => (activeTab = "snapshot")}>
-              Open snapshots
-            </button>
-          </div>
-          <div class="launcher-foot">
-            <div class="foot-card" data-tip="What the TV launches when you press Home" title={currentLauncher?.note ?? undefined}>
-              <span class="foot-label">Current home app</span>
-              <!-- The device reports a `package/activity` component and the
-                   command splits it; the activity alone (".MainActivity")
-                   names nothing, so put it back together. -->
-              <span class="mono foot-value">
-                {currentLauncher?.package
-                  ? currentLauncher.activity
-                    ? `${currentLauncher.package}/${currentLauncher.activity}`
-                    : currentLauncher.package
-                  : "—"}
+          {#if isNotFireOs}
+            <!-- The board also promises an automatic snapshot here. This app does
+                 not take one, so the callout says what is true and points at the
+                 tab that does it. -->
+            <div class="callout callout-warn launcher-callout">
+              <Icon name="warning" size={16} />
+              <span>
+                Disabling the current home app without setting a replacement first leaves the
+                TV with no home screen. Save a snapshot before you change this.
               </span>
+              <button class="callout-link" onclick={() => (activeTab = "snapshot")}>
+                Open snapshots
+              </button>
             </div>
+          {/if}
+          <div class="launcher-foot">
+            {#if isFireOs}
+              <div class="foot-card" data-tip="Catalog launcher active via Fire OS accessibility service">
+                <span class="foot-label">Active launcher (accessibility)</span>
+                <span class="mono foot-value">
+                  {fireOsReadable
+                    ? (fireOsStatus?.active_launcher
+                        ? (launchers.find((l) => l.entry.package === fireOsStatus?.active_launcher)?.entry.name ?? fireOsStatus.active_launcher)
+                        : "Amazon TV Launcher (stock)")
+                    : "Couldn't read"}
+                </span>
+              </div>
+            {:else}
+              <div class="foot-card" data-tip="What the TV launches when you press Home" title={currentLauncher?.note ?? undefined}>
+                <span class="foot-label">Current home app</span>
+                <!-- The device reports a `package/activity` component and the
+                     command splits it; the activity alone (".MainActivity")
+                     names nothing, so put it back together. -->
+                <span class="mono foot-value">
+                  {currentLauncher?.package
+                    ? currentLauncher.activity
+                      ? `${currentLauncher.package}/${currentLauncher.activity}`
+                      : currentLauncher.package
+                    : "—"}
+                </span>
+              </div>
+            {/if}
           </div>
+          {#if isFireOs}
+            <FireOsToolsPanel {serial} />
+          {/if}
           {#if storeOpened}
             <div class="callout callout-ok launcher-store-callout" role="status">
               <Icon name="check_circle" size={16} />
@@ -3127,6 +4107,7 @@
               </button>
             </div>
           {/if}
+          {#if isNotFireOs}
           {@const pickedStock = launchers.some((l) => l.stock && l.entry.package === homePickerChoice)}
           {@const enabledStock = launchers.some((l) => l.stock && l.enabled)}
           {@const pickedIsHome = homePickerChoice !== "" && currentLauncher?.package === homePickerChoice}
@@ -3149,9 +4130,9 @@
             <summary>Advanced: set another app as Home…</summary>
             <div class="home-picker-body">
               <p class="muted small">
-                Any installed app can be tried. Android only accepts an app that declares a
-                Home screen, and this says so when it doesn't. Setting an app never disables
-                anything; taking over from the stock launcher is the separate step below.
+                Try any installed app as Home. Android only accepts apps built to act as a
+                home screen, and you'll see a message if it refuses. Setting a Home app never
+                disables anything; disabling the stock launcher is a separate step below.
               </p>
               {#if homePickerErr}
                 <div class="error">{homePickerErr}</div>
@@ -3207,12 +4188,12 @@
                       Disable the stock launcher and hand Home to <span class="mono">{homePickerChoice}</span>?
                     </p>
                     <ul>
-                      <li>If Home doesn't land on it, the stock launcher is re-enabled straight away.</li>
+                      <li>If Home doesn't open it, the stock launcher is re-enabled right away.</li>
                       <li>You can re-enable it from the list above at any time.</li>
                       {#if takeoverTurnsOffSetupHelper}
                         <li>
-                          Also turns off Google TV's setup helper (Setup Wraith), or it takes the Home
-                          button back. You may need to turn it back on briefly to sign in to Google again
+                          Also disables Google TV's setup helper (Setup Wraith), or it takes the Home
+                          button back. You may need to re-enable it briefly to sign in to Google again
                           or pair a remote.
                         </li>
                       {/if}
@@ -3235,6 +4216,7 @@
               {/if}
             </div>
           </details>
+          {/if}
         {/if}
       {/if}
     </div>
@@ -3243,7 +4225,7 @@
       <div class="card-header">
         <h2><Icon name="apps" size={20} /> App List for {deviceTypeLabel(device.device_type)}</h2>
         <div class="header-actions">
-          <span class="muted">{visibleApps.length} of {apps.length} curated · {visibleOthers.length} of {otherPackages.length} other</span>
+          <span class="muted">{visibleApps.length} of {apps.length} catalog · {visibleOthers.length} of {otherPackages.length} other</span>
           <button onclick={loadApps} disabled={appsLoading}>
             {appsLoading ? "Loading…" : "Refresh"}
           </button>
@@ -3256,11 +4238,19 @@
           bind:value={appSearch}
         />
         <label class="app-state-filter">
-          Package state
+          Status
           <select bind:value={packageStateFilter}>
             <option value="all">All states</option>
             <option value="enabled">Enabled only</option>
             <option value="disabled">Disabled only</option>
+          </select>
+        </label>
+        <label class="app-state-filter">
+          Activity
+          <select aria-label="Background activity" bind:value={appActivityFilter}>
+            <option value="all">All activity</option>
+            <option value="boot">Starts at boot</option>
+            <option value="background">Ran in background</option>
           </select>
         </label>
         <label class="inline-check">
@@ -3273,17 +4263,27 @@
         </label>
         <label class="inline-check">
           <input type="checkbox" bind:checked={showSystemOthers} />
-          Show system packages
+          Show system apps
         </label>
         <RemovalHelp />
       </div>
+      {#if appActivityFilter === "boot" && bootReadError}
+        <p class="muted small">Couldn't read boot receivers from this TV, so "Starts at boot" is unavailable.</p>
+      {:else if appActivityFilter === "background" && recentBgError}
+        <p class="muted small">Couldn't read recent background process stats from this TV.</p>
+      {/if}
       {#if appsErr}
         <div class="error">{appsErr}</div>
       {/if}
       {#if appsLoading && apps.length === 0}
         <div class="muted">Loading…</div>
       {:else}
-        {#if appActionMessage}
+        {#if appActionWarning && appActionWarning.message === appActionMessage}
+          <div class="warning action-warning" role="alert">
+            <strong>{appActionWarning.heading}.</strong> {appActionMessage}
+            <button class="dismiss" onclick={() => { appActionMessage = ""; appActionWarning = null; }} data-tip="Dismiss" data-tip-align="end" aria-label="Dismiss"><Icon name="close" size={16} /></button>
+          </div>
+        {:else if appActionMessage}
           <p class="muted small mono action-message">
             {appActionMessage}
             <button class="dismiss" onclick={() => (appActionMessage = "")} data-tip="Dismiss" data-tip-align="end" aria-label="Dismiss"><Icon name="close" size={16} /></button>
@@ -3306,7 +4306,7 @@
           </div>
         {/if}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll this table.) -->
-        <div class="app-table-scroll" role="region" aria-label="Curated apps" tabindex="0">
+        <div class="app-table-scroll" role="region" aria-label="Catalog apps" tabindex="0">
         <table class="app-table">
           <thead>
             <tr>
@@ -3316,9 +4316,9 @@
                    one nowrap line and a paragraph in one line is a page-wide
                    strip. The short version rides alongside it. -->
               <th
-                title="Our verdict on removing it, and which list it came from — click a row's verdict for the full reason. Anything we can't vouch for needs an explicit tick before it can be removed."
+                title="Our safety verdict on removing it, and which list it came from — click a row's verdict for the full reason. Anything we can't vouch for needs your explicit confirmation before it can be removed."
                 data-tip="Click a row to read the full reason"
-              >Verdict &amp; source</th>
+              >Safety</th>
               <th class="right"><AppColumnHelp column="ram" /></th>
               <th class="right"><AppColumnHelp column="usage" /></th>
               <th class="controls-start">Actions</th>
@@ -3328,7 +4328,7 @@
             {#each visibleApps as a (a.package)}
               {@const state = appStates[a.package] ?? null}
               {@const safety = packageSafety[a.package]}
-              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled))}
+              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled), recCtx)}
               {@const kept = keptPackages.has(a.package) && rec.kind !== "restore"}
               {@const canRemove = (state === "enabled" || state === "disabled") && safety?.status === "ready" && !isBlocked(safety.verdict)}
               <AppRow
@@ -3349,6 +4349,10 @@
                 onToggleDetail={() =>
                   (expandedSafety = expandedSafety === a.package ? null : a.package)}
                 details={appDetails(a.package)}
+                startsAtBoot={bootPackages?.has(a.package) ?? false}
+                recentBackground={recentBgMap[a.package] ?? null}
+                backgroundLevel={bgLevelMap[a.package] ?? null}
+                onBackgroundChanged={handleBackgroundChanged}
               >
                 {#snippet actions()}
                 <td class="rec-cell controls-start">
@@ -3425,15 +4429,16 @@
                       data-tip="pm disable-user --user 0"
                     >Disable</button>
                   {/if}
-                  <!-- Ordinary store apps (not once Kept) and the named
-                       sideload recovery path. Defunct alone is not evidence
-                       of a working store route. -->
-                  {#if canRemove && ((canOfferStoreUninstall(a) && !keptPackages.has(a.package)) || (!isReinstallable(a) && canOfferUninstall(a))) && !((rec.kind === "act" || rec.kind === "review") && rec.action === "uninstall")}
+                  <!-- Ordinary store apps (not once Kept), apps the catalog
+                       recommends uninstalling (the default is still Disable),
+                       and the named sideload recovery path. Defunct alone is
+                       not evidence of a working store route. -->
+                  {#if canRemove && (((canOfferStoreUninstall(a, recCtx) || (a.uninstall_recommended && isReinstallable(a, recCtx))) && !keptPackages.has(a.package)) || (!isReinstallable(a, recCtx) && canOfferUninstall(a, recCtx))) && !((rec.kind === "act" || rec.kind === "review") && rec.action === "uninstall")}
                     <button
                       class="small-action subtle danger"
                       onclick={() => uninstallApp(a.package)}
                       disabled={appActionBusy === a.package || appMutationInFlight}
-                      data-tip={a.play_store ? uninstallOutcome(a.package, a).short : `Not on the Play Store — reinstall from ${sideloadSource(a.package)?.name ?? "its source"}`}
+                      data-tip={uninstallOutcome(a.package, a, recCtx).short}
                     >Uninstall</button>
                   {/if}
                   {#if state === "disabled"}
@@ -3479,7 +4484,16 @@
                       aria-label={`Copy ${a.name} to another TV`}
                     ><Icon name="swap_horiz" size={16} /></button>
                   {/if}
-                  {#if a.play_store}
+                  {#if deviceIsFireOs && state !== "missing"}
+                    <button
+                      class="tool-btn"
+                      onclick={() => openAppDetailsOnTv(a.package)}
+                      disabled={appActionBusy === a.package}
+                      data-tip="Open App Info on the TV (clear cache, permissions, or Amazon Uninstall)"
+                      data-tip-align="end"
+                      aria-label={`Open App Info for ${a.name} on the TV`}
+                    ><Icon name="info" size={16} /></button>
+                  {:else if !deviceIsFireOs && a.play_store}
                     <button
                       class="tool-btn"
                       onclick={() => openInPlayStore(a.package)}
@@ -3498,7 +4512,7 @@
               </AppRow>
             {/each}
             {#if visibleApps.length === 0}
-              <tr><td colspan="6" class="muted">No curated apps match your filters.</td></tr>
+              <tr><td colspan="6" class="muted">No catalog apps match your filters.</td></tr>
             {/if}
           </tbody>
         </table>
@@ -3517,23 +4531,23 @@
           <h3>Everything else {othersLoaded ? `(${visibleOthers.length})` : ""}</h3>
           <HelpDetails label="Other apps help">
             <p class="muted small">
-              Installed apps that aren't in the curated list — sideloaded apps (SmartTube etc.)
+              Installed apps that aren't in the catalog — sideloaded apps (SmartTube etc.)
               get the same <strong>Backup</strong> and <strong>Copy to…</strong> tools.
-              Removals here still go through the same safety checks as the curated list.
-              {showSystemOthers ? "Showing system packages too." : "System packages are hidden; tick \"Show system packages\" to include them."}
+              Removals here still go through the same safety checks as catalog apps.
+              {showSystemOthers ? "Showing system apps too." : "System apps are hidden; check \"Show system apps\" to include them."}
             </p>
           </HelpDetails>
           {#if othersErr}
             <div class="error">
               {othersErr}
-              <button class="small-action" onclick={loadOtherPackages} disabled={othersLoading}>Retry other packages</button>
+              <button class="small-action" onclick={loadOtherPackages} disabled={othersLoading}>Retry other apps</button>
             </div>
           {:else if othersLoading}
-            <div class="muted">Loading installed packages…</div>
+            <div class="muted">Loading installed apps…</div>
           {:else if !othersLoaded}
-            <p class="muted">Other-package inventory is unavailable. Retry to load it.</p>
+            <p class="muted">Couldn't load other installed apps. Retry to load them.</p>
           {:else if visibleOthers.length === 0}
-            <p class="muted">{otherPackages.length === 0 ? "No non-catalog packages found." : "Nothing matches your filters."}</p>
+            <p class="muted">{otherPackages.length === 0 ? "No other apps found." : "Nothing matches your filters."}</p>
           {:else}
             <!-- Same shape as the curated table above it. These are the same
                  kind of row about the same kind of thing, so a reader should
@@ -3546,7 +4560,7 @@
                 <tr>
                   <th><span class="sr-only">Details</span></th>
                   <th>App</th>
-                  <th>Verdict &amp; source</th>
+                  <th>Safety</th>
                   <th class="right"><AppColumnHelp column="ram" /></th>
                   <th class="right"><AppColumnHelp column="usage" /></th>
                   <th class="controls-start">Actions</th>
@@ -3576,6 +4590,10 @@
                     onToggleDetail={() =>
                       (expandedSafety = expandedSafety === o.package ? null : o.package)}
                     details={appDetails(o.package)}
+                    startsAtBoot={bootPackages?.has(o.package) ?? false}
+                    recentBackground={recentBgMap[o.package] ?? null}
+                    backgroundLevel={bgLevelMap[o.package] ?? null}
+                    onBackgroundChanged={handleBackgroundChanged}
                   >
                     {#snippet actions()}
                     <td class="rec-cell controls-start">
@@ -3641,10 +4659,9 @@
       </div>
       <HelpDetails label="Snapshot contents">
         <p class="muted small snap-explainer">
-          A snapshot records which apps are disabled, which known apps weren't installed, your Home app and a set of display, audio, HDMI-CEC and screensaver settings. Restore disables any of those apps it finds turned on; it never uninstalls.
+          A snapshot records which apps are disabled, which catalog apps weren't installed, your Home app and a set of display, audio, HDMI-CEC and screensaver settings. Restore disables any of those apps it finds enabled and restores settings. It never uninstalls, re-enables or reinstalls apps. Fire OS launcher accessibility settings aren't saved; turn them on again from Launcher after restoring. Delete removes only the saved file from this computer.
         </p>
       </HelpDetails>
-      <p class="muted small">Restore disables recorded apps and restores settings. It never re-enables or reinstalls apps. Delete removes only the saved file from this computer.</p>
       {#if saveResult}<p class="muted small">{saveResult}</p>{/if}
       {#if snapshotDeleteMsg}<p class="muted small" role="status">{snapshotDeleteMsg}</p>{/if}
       {#if snapshotDeleteErr}<div class="error" role="alert">{snapshotDeleteErr}</div>{/if}
@@ -3659,6 +4676,9 @@
         <ul class="snap-list">
           {#each snapshots as s (s.path)}
             {@const selected = previewPath === s.path}
+            {@const sameHw = snapshotMatchesThisHardware(s)}
+            {@const driftReport = driftByPath[s.path] ?? null}
+            {@const driftErr = driftErrByPath[s.path] ?? null}
             <li class:is-selected={selected}>
               <div class="snap-body">
                 <span class="snap-icon" aria-hidden="true"><Icon name="history" size={18} /></span>
@@ -3674,18 +4694,37 @@
                 </div>
               </div>
               <span class="snap-actions">
+                {#if sameHw}
+                  <button
+                    class="small-action"
+                    onclick={() => checkSnapshotDrift(s)}
+                    disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
+                    aria-label={`Check for drift on ${s.label ?? s.device_name}`}
+                  ><Icon name="compare_arrows" size={14} /> {driftBusyPath === s.path ? "Checking…" : "Check for drift"}</button>
+                {/if}
                 {#if selected}
                   <span class="tag installed">SELECTED</span>
                 {:else}
-                  <button class="small-action" onclick={() => previewSnapshot(s.path)} disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath}>Preview restore</button>
+                  <button class="small-action" onclick={() => previewSnapshot(s.path)} disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}>Preview restore</button>
                 {/if}
                 <button
                   class="small-action danger"
                   onclick={() => deleteSnapshot(s)}
-                  disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath}
+                  disabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
                   aria-label={`Delete ${s.filename}`}
                 ><Icon name="delete" size={14} /> {snapshotDeletePath === s.path ? "Deleting…" : "Delete"}</button>
               </span>
+              {#if driftReport || driftErr}
+                <div class="snap-drift-wrap">
+                  <SnapshotDriftPanel
+                    report={driftReport}
+                    error={driftErr}
+                    previewDisabled={saveBusy || previewBusy || applyBusy || !!snapshotDeletePath || !!driftBusyPath}
+                    onPreviewRestore={() => previewSnapshot(s.path)}
+                    onDismiss={() => dismissDrift(s.path)}
+                  />
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -3709,26 +4748,30 @@
 
         <div class="snap-col">
       {#if previewBusy}
-        <p class="muted">Computing plan…</p>
+        <p class="muted">Building preview…</p>
       {:else if previewErr}
         <div class="error">{previewErr}</div>
-      {:else if preview && previewPath}
+      {:else if preview && previewPath && previewSelection}
+        {@const draft = previewSelection}
         {@const settingsToWrite = Object.entries(preview.settings_to_write)}
         {@const nowValues = preview.current_values ?? {}}
         {@const snapLauncher = snapshots.find((s) => s.path === previewPath)?.launcher ?? null}
         {@const launcherUnchanged = homeAlreadyMatches(preview, snapLauncher)}
         {@const launcherSkip = launcherSkipReason(preview)}
-        {@const willChange =
-          preview.packages_to_disable.length +
-          settingsToWrite.length +
-          preview.settings_to_delete.length +
-          (preview.launcher_to_set ? 1 : 0)}
+        {@const totalActionable = countTotalActions(preview)}
+        {@const willChange = countSelectedActions(preview, draft)}
+        {@const skippedByUser = totalActionable - willChange}
+        {@const allSelected = totalActionable > 0 && willChange === totalActionable}
+        {@const someSelected = willChange > 0 && willChange < totalActionable}
+        {@const selectionLocked = applyBusy || applyResult !== null}
         {@const unchanged =
           preview.packages_already_disabled.length +
           preview.packages_not_installed.length +
           preview.settings_already_set.length +
           preview.packages_kept.length +
-          (launcherUnchanged || launcherSkip ? 1 : 0)}
+          (preview.packages_protected ?? []).length +
+          (launcherUnchanged || launcherSkip ? 1 : 0) +
+          skippedByUser}
         <p class="rail-label">Restore plan — preview before running</p>
         {#if preview.cross_device_warning}
           <div class="warning">{preview.cross_device_warning}</div>
@@ -3742,41 +4785,119 @@
         <div class="plan-box">
           <table class="plan-table">
             <thead>
-              <tr><th class="plan-item-col">Item</th><th class="plan-now-col">Now</th><th class="plan-next-col">Will become</th></tr>
+              <tr>
+                <th class="plan-check-col">
+                  {#if totalActionable > 0}
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      indeterminate={someSelected}
+                      disabled={selectionLocked}
+                      aria-label="Select all changes"
+                      onchange={() => setAllPreviewSelected(!allSelected)}
+                    />
+                  {/if}
+                </th>
+                <th class="plan-item-col">Item</th>
+                <th class="plan-now-col">Now</th>
+                <th class="plan-next-col">Will become</th>
+              </tr>
             </thead>
             <tbody>
               {#each preview.packages_to_disable as pkg (pkg)}
-                <tr><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">ENABLED</td><td class="plan-next change">→ DISABLED</td></tr>
+                {@const included = draft.packages.has(pkg)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply disable ${pkg}`}
+                      onchange={() => togglePreviewPkg(pkg)}
+                    />
+                  </td>
+                  <td class="mono"><BreakableId text={pkg} /></td>
+                  <td class="plan-now">ENABLED</td>
+                  {#if included}
+                    <td class="plan-next change">→ DISABLED</td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
+                </tr>
               {/each}
               {#if preview.launcher_to_set}
-                <tr data-plan-item="launcher">
+                {@const included = draft.launcher}
+                <tr class:plan-noop={!included} class:plan-skipped={!included} data-plan-item="launcher">
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply Home app ${preview.launcher_to_set}`}
+                      onchange={togglePreviewLauncher}
+                    />
+                  </td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
-                  <td class="plan-next change mono">→ <BreakableId text={preview.launcher_to_set} /></td>
+                  {#if included}
+                    <td class="plan-next change mono">→ <BreakableId text={preview.launcher_to_set} /></td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/if}
               {#each settingsToWrite as [key, value] (key)}
-                <tr>
+                {@const included = draft.writes.has(key)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply setting ${key}`}
+                      onchange={() => togglePreviewWrite(key)}
+                    />
+                  </td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "UNSET"} /></td>
-                  <td class="plan-next mono change">→ <BreakableId text={value} /></td>
+                  {#if included}
+                    <td class="plan-next mono change">→ <BreakableId text={value} /></td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/each}
               {#each preview.settings_to_delete as key (key)}
-                <tr>
+                {@const included = draft.deletes.has(key)}
+                <tr class:plan-noop={!included} class:plan-skipped={!included}>
+                  <td class="plan-check-col">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      disabled={selectionLocked}
+                      aria-label={`Apply reset ${key}`}
+                      onchange={() => togglePreviewDelete(key)}
+                    />
+                  </td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "—"} /></td>
-                  <td class="plan-next change">→ DEVICE DEFAULT</td>
+                  {#if included}
+                    <td class="plan-next change">→ DEVICE DEFAULT</td>
+                  {:else}
+                    <td class="plan-next">→ skipped</td>
+                  {/if}
                 </tr>
               {/each}
               {#if launcherUnchanged}
                 <tr class="plan-noop" data-plan-item="launcher">
+                  <td class="plan-check-col"></td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
                   <td class="plan-next">→ <BreakableId text={snapLauncher ?? "—"} /> (no change)</td>
                 </tr>
               {:else if launcherSkip}
                 <tr class="plan-noop" data-plan-item="launcher">
+                  <td class="plan-check-col"></td>
                   <td class="mono">Home app</td>
                   <td class="plan-now mono"><BreakableId text={preview.current_launcher ?? "—"} /></td>
                   <td class="plan-next">→ {launcherSkip}</td>
@@ -3784,23 +4905,33 @@
               {/if}
               {#each preview.packages_kept as kept (kept.package)}
                 <tr class="plan-noop" data-plan-item="kept">
+                  <td class="plan-check-col"></td>
                   <td class="mono"><BreakableId text={kept.package} /></td>
                   <td class="plan-now">ENABLED</td>
                   <td class="plan-next">→ kept on: {kept.reason}</td>
                 </tr>
               {/each}
+              {#each preview.packages_protected ?? [] as held (held.package)}
+                <tr class="plan-noop" data-plan-item="protected">
+                  <td class="plan-check-col"></td>
+                  <td class="mono"><BreakableId text={held.package} /></td>
+                  <td class="plan-now">ENABLED</td>
+                  <td class="plan-next">→ protected, left on: {held.reason}</td>
+                </tr>
+              {/each}
               {#each preview.settings_already_set as key (key)}
                 <tr class="plan-noop">
+                  <td class="plan-check-col"></td>
                   <td class="mono"><BreakableId text={key} /></td>
                   <td class="plan-now mono"><BreakableId text={nowValues[key] ?? "UNSET"} /></td>
                   <td class="plan-next mono">→ <BreakableId text={nowValues[key] ?? "DEVICE DEFAULT"} /> (no change)</td>
                 </tr>
               {/each}
               {#each preview.packages_already_disabled as pkg (pkg)}
-                <tr class="plan-noop"><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">DISABLED</td><td class="plan-next">→ DISABLED (no change)</td></tr>
+                <tr class="plan-noop"><td class="plan-check-col"></td><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">DISABLED</td><td class="plan-next">→ DISABLED (no change)</td></tr>
               {/each}
               {#each preview.packages_not_installed as pkg (pkg)}
-                <tr class="plan-noop"><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">NOT INSTALLED</td><td class="plan-next">→ skipped</td></tr>
+                <tr class="plan-noop"><td class="plan-check-col"></td><td class="mono"><BreakableId text={pkg} /></td><td class="plan-now">NOT INSTALLED</td><td class="plan-next">→ skipped</td></tr>
               {/each}
             </tbody>
           </table>
@@ -3819,12 +4950,18 @@
           <button
             class="primary apply-btn"
             onclick={applySnapshot}
-            disabled={applyBusy || !!snapshotDeletePath || applyResult !== null}
+            disabled={applyBusy || !!snapshotDeletePath || !!driftBusyPath || applyResult !== null || willChange === 0}
           >
-            {applyBusy ? "Restoring…" : applyResult ? "Restored" : "Restore this snapshot"}
+            {applyBusy
+              ? "Restoring…"
+              : applyResult
+                ? "Restored"
+                : skippedByUser > 0
+                  ? `Restore selected (${willChange} of ${totalActionable})`
+                  : "Restore this snapshot"}
           </button>
           <span class="muted small">
-            Disable is reversible via Emergency Recovery on the Overview tab.
+            You can re-enable disabled apps with Emergency recovery on the Overview tab.
           </span>
         </div>
         {#if applyErr || applyResult}
@@ -3842,9 +4979,12 @@
             <div class="apply-result">
               <p><strong>{applyResult.summary}</strong></p>
               <ul>
-                <li><strong>{applyResult.packages_disabled.length}</strong> packages disabled</li>
+                <li><strong>{applyResult.packages_disabled.length}</strong> apps disabled</li>
                 {#if outcome.kept.length > 0}
                   <li><PackageOutcomeList label="Kept on:" items={outcome.kept} reasonsLabel="Why they were kept on" /></li>
+                {/if}
+                {#if outcome.protected.length > 0}
+                  <li><PackageOutcomeList label="Protected, left on:" items={outcome.protected} reasonsLabel="Why they are protected" /></li>
                 {/if}
                 {#if outcome.failed.length > 0}
                   <li><PackageOutcomeList label={`${outcome.failed.length} failed:`} items={outcome.failed.map(failureOutcome)} warn reasonsLabel="Why they failed" /></li>
@@ -3852,7 +4992,7 @@
                 {#if applyResult.launcher_message}
                   <li>Launcher: {applyResult.launcher_message}</li>
                 {/if}
-                <li><strong>{applyResult.settings_written.length}</strong> settings written</li>
+                <li><strong>{applyResult.settings_written.length}</strong> settings updated</li>
                 {#if applyResult.settings_failed.length > 0}
                   <li><PackageOutcomeList label="Settings failed:" items={applyResult.settings_failed.map((entry) => ({ package: entry }))} warn /></li>
                 {/if}
@@ -3867,8 +5007,8 @@
           <Icon name="history" size={28} />
           <strong>No snapshot selected</strong>
           <span class="small">
-            Pick one on the left and this shows every package and setting it would
-            change, and every one it would leave alone, before anything runs.
+            Select one on the left to preview every app and setting it would change,
+            and every one it would leave alone, before anything runs.
           </span>
         </div>
       {/if}
@@ -3896,7 +5036,7 @@
   {/if}
   {#if visited.remote}
     <div hidden={activeTab !== "remote"}>
-      <RemoteTab {serial} active={activeTab === "remote"} deviceType={device?.device_type} />
+      <RemoteTab {serial} active={activeTab === "remote"} deviceType={device?.device_type} {hardwareId} />
     </div>
   {/if}
   {#if visited.media}
@@ -3929,6 +5069,7 @@
         {serial}
         deviceType={device.device_type}
         {appUsage}
+        usageStatus={appMeasures.usage.status}
         {appDetails}
         {keptPackages}
         resetToken={optimizeResetToken}
@@ -3939,6 +5080,13 @@
         onPlanLoaded={loadAppMemory}
         onSaveSnapshot={saveSnapshot}
         support={device.support ?? null}
+        {hardwareId}
+        tv={device.properties}
+        onOpenLauncher={() => (activeTab = "launcher")}
+        homeNow={currentLauncher?.package ?? null}
+        fireOsActiveLauncher={fireOsStatus?.active_launcher ?? null}
+        launcherRows={launchers}
+        isFireOs={deviceIsFireOs}
       />
     </div>
   {/if}
@@ -4260,10 +5408,155 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 0.6rem;
     margin-top: auto;
     font-size: 0.72rem;
     color: var(--fg-muted);
+  }
+  .diag-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-top: 0.6rem;
+    color: var(--fg-secondary);
+  }
+  .diag-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+    gap: 1.25rem;
+    align-items: start;
+  }
+  .diag-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .diag-card h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+  }
+  .diag-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+  .diag-verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-surface-2);
+  }
+  .diag-verdict-icon {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 0.08rem;
+  }
+  .diag-verdict-body {
+    min-width: 0;
+  }
+  .diag-verdict-body p {
+    margin: 0.2rem 0 0;
+  }
+  .diag-verdict--ok {
+    border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+    color: var(--fg-primary);
+  }
+  .diag-verdict--ok .diag-verdict-icon {
+    color: var(--ok);
+  }
+  .diag-verdict--warn {
+    border-color: var(--warn-border);
+    background: var(--warn-surface);
+  }
+  .diag-verdict--warn .diag-verdict-icon {
+    color: var(--warn);
+  }
+  .diag-verdict--problem {
+    border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  .diag-verdict--problem .diag-verdict-icon {
+    color: var(--danger-text);
+  }
+  .diag-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem 0.9rem;
+    margin: 0;
+  }
+  .diag-metric {
+    min-width: 0;
+  }
+  .diag-metric dt {
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .diag-metric dd {
+    margin: 0.15rem 0 0;
+    overflow-wrap: anywhere;
+  }
+  .diag-uptime-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1rem;
+    align-items: baseline;
+  }
+  .diag-crash-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .diag-crash-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-2);
+  }
+  .diag-crash-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    flex: 1 1 13rem;
+  }
+  .diag-pkg,
+  .diag-path {
+    overflow-wrap: anywhere;
+  }
+  .diag-crash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .diag-size {
+    white-space: nowrap;
+    color: var(--fg-secondary);
+  }
+  .diag-status {
+    margin: 0;
+  }
+  .diag-outcome-list {
+    margin: 0;
+    padding-left: 1.2rem;
+  }
+  .error-text {
+    color: var(--danger-text);
   }
   .net-table {
     width: 100%;
@@ -4902,7 +6195,7 @@
     letter-spacing: 0.04em;
   }
   .tag.installed { background: var(--ok-surface); color: var(--ok); }
-  .tag.review { background: var(--warn-surface-2); color: var(--warn); }
+  .tag.review { background: var(--bg-button); border: 1px solid var(--border); color: var(--fg-muted); }
   .tag.stock { background: var(--bg-muted); color: var(--accent); }
   .tag.missing { background: var(--bg-muted); color: var(--fg-faint); }
   .tag.disabled { background: var(--warn-surface-2); color: var(--warn); }
@@ -5031,11 +6324,30 @@
     border-collapse: collapse;
     font-size: 0.8rem;
   }
+  .plan-check-col {
+    width: 2.3rem;
+    text-align: center;
+    padding-inline: 0.4rem !important;
+  }
+  .plan-check-col input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent);
+    cursor: pointer;
+    vertical-align: middle;
+  }
   .plan-item-col {
-    width: 42%;
+    width: 40%;
   }
   .plan-now-col {
-    width: 25%;
+    width: 24%;
+  }
+  .plan-skipped td:nth-child(2) {
+    text-decoration: line-through;
+  }
+  .snap-drift-wrap {
+    flex: 1 0 100%;
+    min-width: 0;
   }
   .plan-table th {
     padding: 0.5rem 0.9rem;
@@ -5134,9 +6446,6 @@
     margin: 0.4rem 0;
     padding-left: 1.2rem;
   }
-  .preview-disclaimer {
-    margin-top: 0 !important;
-  }
   .header-actions {
     display: flex;
     gap: 0.8rem;
@@ -5204,11 +6513,11 @@
   .small-action.recommended.danger:hover:not(:disabled) {
     background: var(--danger-border);
   }
-  /* Review (remove-if-unused): optional, not a default — outlined in the warn
-     color so it reads as "consider this", lighter than a recommended action. */
+  /* Review (remove-if-unused): optional, not a default — calm neutral border
+     for safe apps so amber warns stay reserved for actual trade-offs. */
   .small-action.review-action {
-    border-color: var(--warn);
-    color: var(--warn);
+    border-color: var(--fg-muted);
+    color: var(--fg-primary);
   }
   .small-action.review-action.danger {
     border-color: var(--danger-strong);
@@ -5456,26 +6765,6 @@
     border-top: 1px solid var(--border);
   }
   .type-cell { white-space: nowrap; }
-  .checkbox-row {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
-    color: var(--fg-secondary);
-    cursor: pointer;
-  }
-
-  .install-output {
-    background: var(--bg-inset);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 0.7rem 1rem;
-    margin: 0.8rem 0;
-    font-family: var(--mono);
-    font-size: 0.82rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
   code {
     background: var(--bg-inset);
     border: 1px solid var(--border);

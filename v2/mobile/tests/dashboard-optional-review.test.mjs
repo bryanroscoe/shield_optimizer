@@ -18,10 +18,11 @@ after(async () => {
 });
 
 const entry = (name, options = {}) => ({
-  package: `com.example.${name.toLowerCase().replaceAll(" ", "-")}`,
+  package: options.package ?? `com.example.${name.toLowerCase().replaceAll(" ", "-")}`,
   name,
   method: options.method ?? "disable",
-  risk: "safe",
+  risk: options.risk ?? "safe",
+  category: options.category,
   optimize_description: `${name} is optional on this TV.`,
   restore_description: `Restore ${name}.`,
   default_optimize: options.defaultOptimize ?? false,
@@ -119,7 +120,8 @@ test("Dashboard counts enabled among installed recommended apps", async (t) => {
   await page.getByText("1 of 2 installed recommended apps are enabled.").waitFor();
   assert.equal(await page.getByText("Enabled", { exact: true }).count(), 1);
   assert.equal(await page.getByText("System optimized", { exact: true }).count(), 0);
-  const cta = page.getByRole("button", { name: /Review app choices PRO/ });
+  const cta = page.getByRole("button", { name: /Review app choices/ });
+  assert.equal(await cta.locator(".pro-marker").count(), 0);
   await cta.click();
   await page.getByRole("heading", { name: "Optimize" }).waitFor();
   assert.equal(
@@ -138,7 +140,7 @@ test("Dashboard treats incomplete package state replies as unavailable", async (
   });
   await openScreen(page, "dashboard");
   await page.getByRole("button", { name: /Retry/ }).waitFor();
-  assert.match(await page.locator(".health-card").innerText(), /incomplete/i);
+  assert.match(await page.locator(".health-card").innerText(), /Couldn't read status for all recommended apps/);
   assert.doesNotMatch(await page.locator(".health-card").innerText(), /0 of 0/);
 });
 
@@ -166,12 +168,14 @@ test("a stale same-serial count cannot overwrite a newer generation", async (t) 
 });
 
 test("zero recommended candidates opens Optional apps with Keep selected", async (t) => {
-  const prime = item("Prime Video");
+  const prime = item("Prime Video", { category: "streaming" });
   const page = await createPage(t, {
     plans: { optimize: { mode: "optimize", items: [prime] } },
+    safety: { [prime.entry.package]: { kind: "safe", reason: "Optional streaming app." } },
   });
   await openScreen(page, "optimize");
   await page.getByRole("button", { name: "Optional apps", exact: true }).waitFor();
+  await page.getByText("Prime Video", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Keep", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(await page.getByRole("button", { name: "Select all", exact: true }).count(), 0);
   assert.equal(await page.getByRole("button", { name: /Apply optimization/ }).isDisabled(), true);
@@ -269,6 +273,7 @@ test("a user's tab choice survives pending safety resolution", async (t) => {
   await page.evaluate(() => {
     for (const pending of window.pendingSafety) pending.resolve(pending.verdict);
   });
+  await page.getByRole("button", { name: /^TV features · Caution & High risk/ }).click();
   await page.locator(".optimize-item", { hasText: "Visible Optional" }).locator(".tier-chip.caution").waitFor();
   assert.match(await optionalTab.getAttribute("class"), /active/);
   assert.equal(await page.getByText("Late Caution", { exact: true }).count(), 0);
@@ -285,6 +290,10 @@ test("optional choices survive tabs and confirmation names every actual action",
   await openScreen(page, "optimize");
   await page.getByText("1 selected · 1 recommended · 0 optional", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  const tvGroup = page.getByRole("button", { name: /^TV features · Caution & High risk/ });
+  if ((await tvGroup.count()) > 0 && (await tvGroup.getAttribute("aria-expanded")) !== "true") {
+    await tvGroup.click();
+  }
   assert.equal(await page.getByText("Absent Optional", { exact: true }).count(), 0);
   await page.getByRole("group", { name: "Choice for Optional Disable" })
     .getByRole("button", { name: "Disable", exact: true }).click();
@@ -371,10 +380,10 @@ test("Restore keeps Recommended and All curated tabs with its prior defaults", a
   });
   await openScreen(page, "optimize");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await page.getByRole("button", { name: "All curated", exact: true }).waitFor();
+  await page.getByRole("button", { name: "All catalog", exact: true }).waitFor();
   assert.equal(await page.getByText("Default Restore", { exact: true }).count(), 1);
   assert.equal(await page.getByText("Other Restore", { exact: true }).count(), 0);
-  await page.getByRole("button", { name: "All curated", exact: true }).click();
+  await page.getByRole("button", { name: "All catalog", exact: true }).click();
   assert.equal(await page.getByText("Other Restore", { exact: true }).count(), 1);
   assert.match(await page.locator(".optimize-summary-card").innerText(), /1 selected/);
 });
@@ -536,7 +545,7 @@ test("after a run changes the TV, Optimize offers to save a snapshot", async (t)
   assert.deepEqual(saves, [{ serial: "A:5555", deviceName: "Living Room", label: "After Optimize" }]);
   // Switching to Restore drops the offer.
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await page.getByRole("button", { name: "All curated", exact: true }).waitFor();
+  await page.getByRole("button", { name: "All catalog", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /snapshot/i }).count(), 0);
 });
 
@@ -566,24 +575,87 @@ test("Apply and the mode switch wait while a snapshot is saving", async (t) => {
   assert.equal(await page.getByRole("button", { name: "Restore", exact: true }).isDisabled(), false);
 });
 
-test("choosing to remove a Safe app unfurls its reason, since the confirmation folds it", async (t) => {
-  const safeOptional = item("Safe Optional");
+test("choosing Disable keeps Safe rows folded while Caution unfurls; category groups and lazy No recent use filter respect read state", async (t) => {
+  const safeOptional = item("Safe Optional", { category: "streaming" });
+  const cautionTv = item("Ambient Mode", { category: "tv_features" });
+  const stalePkg = safeOptional.entry.package;
+  const recentPkg = "com.example.recentstream";
+  const recentOptional = item("Recent Stream", { package: recentPkg, category: "streaming" });
   const page = await createPage(t, {
-    plans: { optimize: { mode: "optimize", items: [safeOptional] } },
+    plans: {
+      optimize: { mode: "optimize", items: [safeOptional, recentOptional, cautionTv] },
+      restore: { mode: "restore", items: [] },
+    },
     safety: {
-      [safeOptional.entry.package]: {
+      [stalePkg]: {
         kind: "safe",
         reason: "Uninstalling can delete local downloads.",
         source: "reviewed_catalog",
       },
+      [recentPkg]: {
+        kind: "safe",
+        reason: "Optional streaming app.",
+        source: "reviewed_catalog",
+      },
+      [cautionTv.entry.package]: {
+        kind: "caution",
+        reason: "Ambient Mode screensaver — stops slideshow.",
+        source: "reviewed_catalog",
+      },
     },
+  });
+  // Fail app_usage_map first so No recent use stays disabled and unavailable.
+  await page.evaluate(() => {
+    window.handlers.app_usage_map = () => {
+      throw "usage unavailable";
+    };
   });
   await openScreen(page, "optimize");
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  const unavailableBtn = page.getByRole("button", { name: "Usage unavailable", exact: true });
+  await unavailableBtn.waitFor();
+  assert.equal(await unavailableBtn.isDisabled(), true);
+
+  // TV features starts collapsed while Streaming & partner apps starts open.
+  const tvHeading = page.getByRole("button", { name: /^TV features · Caution & High risk \(1\)/ });
+  assert.equal(await tvHeading.getAttribute("aria-expanded"), "false");
+  const streamingHeading = page.getByRole("button", { name: /^Streaming & partner apps \(2\)/ });
+  assert.equal(await streamingHeading.getAttribute("aria-expanded"), "true");
+
+  // Safe keeps folded on Disable tap; tapping "If you remove it" opens it.
   const toggle = page.getByRole("button", { name: "If you remove it, Safe Optional", exact: true });
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await page.getByRole("group", { name: "Choice for Safe Optional" })
     .getByRole("button", { name: "Disable", exact: true }).click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.click();
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   await page.getByText("Uninstalling can delete local downloads.", { exact: true }).first().waitFor();
+
+  // Opening TV features reveals Ambient Mode and Caution unfurls on Disable tap.
+  await tvHeading.click();
+  assert.equal(await tvHeading.getAttribute("aria-expanded"), "true");
+  await page.getByRole("group", { name: "Choice for Ambient Mode" })
+    .getByRole("button", { name: "Disable", exact: true }).click();
+  assert.equal(
+    await page.getByRole("button", { name: "If you remove it, Ambient Mode", exact: true }).getAttribute("aria-expanded"),
+    "true",
+  );
+
+  // Now return real usage data on reload and test the lazy No recent use chip.
+  const nowStr = new Date().toISOString().slice(0, 10) + " 12:00:00";
+  await page.evaluate(({ recentPkg, nowStr }) => {
+    window.handlers.app_usage_map = () => ({
+      [recentPkg]: { last_used: nowStr, launch_count: 12 },
+    });
+  }, { recentPkg, nowStr });
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await page.getByRole("button", { name: "Optimize", exact: true }).click();
+  await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  const noRecentChip = page.getByRole("button", { name: "No recent use", exact: true });
+  await noRecentChip.waitFor();
+  assert.equal(await noRecentChip.isDisabled(), false);
+  await noRecentChip.click();
+  await page.getByText("Safe Optional", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Recent Stream", { exact: true }).count(), 0);
 });

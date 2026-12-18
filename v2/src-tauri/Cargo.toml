@@ -1,6 +1,6 @@
 [package]
 name = "atv-optimizer"
-version = "2.5.0"
+version = "2.6.1"
 description = "ATV Optimizer — desktop app for debloating and tuning Android TV devices"
 authors = ["Bryan Roscoe"]
 edition = "2021"
@@ -35,6 +35,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# 2.5 requires tauri 2.12; move with the next tauri upgrade.
+tauri-plugin-window-state = "~2.4.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -77,6 +79,10 @@ axmldecoder = "0.5"
 # "scan found nothing" report. Addresses and names never leave the process.
 if-addrs = "0.15"
 
+# Private staging copy of a picked launcher APK, so the verified bytes are
+# the installed bytes.
+tempfile = "3"
+
 # Sends the Local Network probe out of a chosen interface (IP_MULTICAST_IF).
 # Already in the tree through tokio.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -87,7 +93,6 @@ atv-optimizer-core = { path = "../crates/core", features = ["test-support"] }
 pretty_assertions = "1"
 # Test keys for the platform-tools key loader; never the user's own key.
 rsa = { version = "0.9", features = ["std", "pem", "getrandom"] }
-tempfile = "3"
 # `start_paused` — lets the reconnect-backoff tests advance time instantly
 # instead of really sleeping through it.
 tokio = { version = "1", features = ["test-util"] }
@@ -96,7 +101,7 @@ tokio = { version = "1", features = ["test-util"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices", "Win32_System_Threading"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_IO", "Win32_System_Ioctl"] }

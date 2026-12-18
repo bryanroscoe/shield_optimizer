@@ -2,6 +2,9 @@
 # from the telemetry Worker's admin device report. It shows each TV's current
 # tier (from the repo's rules) and a suggested tier. Suggestions only: this
 # never edits a tier. Criteria and the change process: docs/DEVICE-SUPPORT.md.
+# The issue ends with the preinstalled apps people sent from the phone in the
+# last 30 days (telemetry-worker/scripts/apps-report-lib.ts, same admin token);
+# if those can't be loaded the section says so and the issue still updates.
 
 name: Device support report
 

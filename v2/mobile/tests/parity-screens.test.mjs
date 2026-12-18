@@ -195,6 +195,7 @@ test("an Optimize row folds its explanation behind a toggle that works by tap an
   await page.setViewportSize({ width: 320, height: 720 });
   await openScreen(page, "optimize");
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  await page.getByRole("button", { name: /^TV features · Caution & High risk/ }).click();
   const row = page.locator(".optimize-item", { has: page.getByText("System Updater", { exact: true }) });
   const toggle = row.getByRole("button", { name: "If you remove it, System Updater", exact: true });
   const consequence = row.getByText(/stops security updates/);
@@ -234,9 +235,15 @@ test("an Optimize row folds its explanation behind a toggle that works by tap an
   // The removal choice is described by the consequence even while folded.
   const describedBy = await row.getByRole("button", { name: "Disable", exact: true }).getAttribute("aria-describedby");
   assert.match(await page.locator(`[id="${describedBy}"]`).textContent(), /stops security updates/);
+  // Measure both controls in one layout pass; the earlier details box can be
+  // stale after scrolling or font loading between browser calls.
   // The trailing controls center on the name / status block, not on the explanation.
-  const choice = await row.getByRole("group", { name: "Choice for System Updater" }).boundingBox();
-  assert.ok(Math.abs((details.y + details.height / 2) - (choice.y + choice.height / 2)) <= 2, "controls are centered");
+  const centers = await row.locator(".row-main").evaluate((el) => {
+    const details = el.querySelector(".item-details").getBoundingClientRect();
+    const choice = el.querySelector(".choice-group").getBoundingClientRect();
+    return { details: details.y + details.height / 2, choice: choice.y + choice.height / 2 };
+  });
+  assert.ok(Math.abs(centers.details - centers.choice) <= 2, `controls are centered: ${JSON.stringify(centers)}`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   // Choosing to remove a Caution app unfurls what it costs, and the confirmation repeats it.
   await row.getByRole("button", { name: "Disable", exact: true }).click();
@@ -268,10 +275,12 @@ test("a Caution app the plan selects starts unfurled; a Safe one stays folded; a
   assert.equal(await cautionToggle.getAttribute("aria-expanded"), "true");
   assert.equal(await page.getByText("Disabling stops crash reports from the TV.").isVisible(), true);
   assert.equal(await safeToggle.getAttribute("aria-expanded"), "false");
-  // Choosing a Safe app yourself unfurls it: the Apply confirmation folds
-  // every reason, so the row is where its cost is seen.
+  // Choosing a Safe app keeps it folded so lists stay steady while scanning,
+  // and one tap on "If you remove it" opens its reason cleanly.
   await page.getByRole("button", { name: "Toggle Selected Safe" }).click();
   await page.getByRole("button", { name: "Toggle Selected Safe" }).click();
+  assert.equal(await safeToggle.getAttribute("aria-expanded"), "false");
+  await safeToggle.click();
   assert.equal(await safeToggle.getAttribute("aria-expanded"), "true");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await page.getByRole("button", { name: "Optimize", exact: true }).click();
@@ -286,11 +295,11 @@ test("when safety can't be loaded, a row's toggle says what the app does and tha
     plans: { optimize: { mode: "optimize", items: [row] } },
   });
   await openScreen(page, "optimize");
-  await page.getByText("Couldn't check what's safe to change", { exact: false }).waitFor();
+  await page.getByText("Couldn't run the safety checks", { exact: false }).waitFor();
   assert.equal(await page.getByRole("button", { name: "If you remove it, Unchecked App" }).count(), 0);
   const toggle = page.getByRole("button", { name: "What it does, Unchecked App", exact: true });
   await toggle.click();
-  await page.getByText("Safety guidance could not be loaded. Retry before selecting this action.").waitFor();
+  await page.getByText("Couldn't load safety details. Retry before selecting this action.").waitFor();
   await page.getByText("Unchecked App is optional on this TV.").waitFor();
 });
 
@@ -310,6 +319,7 @@ test("Safe to remove and review chips stay on one line at 384px", async (t) => {
   const box = await chip.boundingBox();
   assert.ok(box.height < 22, `chip wrapped: ${box.height}px tall`);
   await page.getByRole("button", { name: "Optional apps", exact: true }).click();
+  await page.getByRole("button", { name: /^TV features · Caution & High risk/ }).click();
   const pill = page.locator(".tier-chip.review", { hasText: "Review: disable if unused" });
   await pill.waitFor();
   assert.ok((await pill.boundingBox()).height < 22);

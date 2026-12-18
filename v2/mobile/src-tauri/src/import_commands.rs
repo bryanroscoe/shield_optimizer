@@ -3,12 +3,12 @@
 //!
 //! Android's open-document picker (Storage Access Framework, through the atv-adb Kotlin plugin)
 //! copies the documents the user picks into a fresh `<cache>/imports/import-<n>/` folder, under
-//! [`MAX_IMPORT_FILES`] / [`MAX_IMPORT_FILE_BYTES`] / [`MAX_IMPORT_TOTAL_BYTES`]. No storage
+//! [`MAX_IMPORT_FILES`] and [`ImportPurpose::caps`]. No storage
 //! permission and no persistable URI grant is involved, and no URI outlives its copy. The
 //! frontend gets an opaque batch id, never a path, and every later step looks the batch up here.
 //!
-//! - **Upload to TV** pushes one staged file at a time into the current TV folder, `/sdcard`
-//!   confined like delete. An existing file is replaced only after the user said so; a folder of
+//! - **Upload to TV** pushes one staged file at a time into the current TV folder, confined to
+//!   `/sdcard` and USB drives like delete. An existing file is replaced only after the user said so; a folder of
 //!   the same name is never replaced. The pushed size is checked on the TV when it can be read.
 //! - **Install APK** installs a staged `.apk` set with `install -r` / `install-multiple -r` and
 //!   core's install check, the path Backups restore uses ([`install_local_apks`]).
@@ -23,7 +23,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use atv_optimizer_core::commands::files::validate_sdcard_path;
+use atv_optimizer_core::commands::files::{
+    drive_fs_type_with, fat32_refusal, user_storage_root, validate_user_storage_path,
+    FAT32_MAX_FILE,
+};
 use atv_optimizer_core::commands::AppState;
 use atv_optimizer_core::engine::apk_abis;
 use atv_optimizer_core::engine::install_outcome::decode_install_error;
@@ -38,24 +41,73 @@ pub const IMPORTS_DIR: &str = "imports";
 const BATCH_PREFIX: &str = "import-";
 /// At most this many documents per pick (a split APK set fits easily).
 pub const MAX_IMPORT_FILES: u32 = 32;
-/// One picked document, and all of one pick together: the same 2 GiB as one pull from the TV.
-pub const MAX_IMPORT_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-pub const MAX_IMPORT_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// One picked document, and all of one pick together. Large enough for long videos; the phone's
+/// free space (checked before copying when the provider reports a size) is the real bound.
+pub const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+pub const MAX_IMPORT_TOTAL_BYTES: u64 = MAX_IMPORT_FILE_BYTES;
+/// Install APK keeps 2 GiB: an APK can't reach 4 GiB (no zip64), and installs keep a flat
+/// deadline.
+pub const MAX_APK_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// A batch nobody used or discarded is dropped after this.
 pub const IMPORT_TTL: Duration = Duration::from_secs(60 * 60);
-/// The picker can stay open while the user browses, and the copy can be slow from a cloud
-/// provider; past this the pick is given up and its folder removed.
-const PICK_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The picker can stay open while the user browses, and copying a large video can be slow from
+/// a cloud provider; past this the pick is given up and its folder removed.
+const PICK_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 /// Longest staged name kept from a provider's display name, in bytes.
 const MAX_NAME_BYTES: usize = 180;
 
+impl ImportPurpose {
+    /// The byte caps for one file and for one pick.
+    pub fn caps(self) -> (u64, u64) {
+        match self {
+            ImportPurpose::Upload => (MAX_IMPORT_FILE_BYTES, MAX_IMPORT_TOTAL_BYTES),
+            ImportPurpose::Apk => (MAX_APK_IMPORT_BYTES, MAX_APK_IMPORT_BYTES),
+            ImportPurpose::LauncherApk => {
+                let cap = atv_optimizer_core::commands::launcher::MAX_LAUNCHER_APK_BYTES;
+                (cap, cap)
+            }
+            ImportPurpose::CompanionApk => {
+                let cap = atv_optimizer_core::engine::tv_companion::MAX_COMPANION_APK_BYTES;
+                (cap, cap)
+            }
+        }
+    }
+
+    /// Maximum number of files accepted for one pick.
+    pub fn max_files(self) -> u32 {
+        match self {
+            ImportPurpose::LauncherApk | ImportPurpose::CompanionApk => 1,
+            ImportPurpose::Upload | ImportPurpose::Apk => MAX_IMPORT_FILES,
+        }
+    }
+
+    fn requires_apk(self) -> bool {
+        matches!(
+            self,
+            ImportPurpose::Apk | ImportPurpose::LauncherApk | ImportPurpose::CompanionApk
+        )
+    }
+}
+
+fn format_byte_limit(bytes: u64) -> String {
+    if bytes >= (1 << 30) && bytes.is_multiple_of(1 << 30) {
+        format!("{} GiB", bytes >> 30)
+    } else {
+        format!("{} MiB", bytes >> 20)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ImportPurpose {
     /// Files › Upload to TV: any file.
     Upload,
     /// Install APK: `.apk` files only.
     Apk,
+    /// Fire OS verified launcher APK: one `.apk` file, capped at 512 MiB.
+    LauncherApk,
+    /// ATV Optimizer on-TV companion APK: one `.apk` file, capped at 512 MiB.
+    CompanionApk,
 }
 
 /// One staged copy of a picked document.
@@ -217,14 +269,18 @@ pub fn stage_picked(
     picked: &[PickedDocument],
     purpose: ImportPurpose,
 ) -> Result<Vec<StagedFile>, String> {
-    if picked.is_empty() || picked.len() > MAX_IMPORT_FILES as usize {
-        return Err(format!(
-            "Pick between 1 and {MAX_IMPORT_FILES} files. Nothing was imported."
-        ));
+    let max_files = purpose.max_files();
+    if picked.is_empty() || picked.len() > max_files as usize {
+        return Err(if max_files == 1 {
+            "Pick a single .apk file. Nothing was imported.".into()
+        } else {
+            format!("Pick between 1 and {max_files} files. Nothing was imported.")
+        });
     }
     let root = dir
         .canonicalize()
         .map_err(|e| format!("open import folder: {e}"))?;
+    let (max_file, max_total) = purpose.caps();
     let mut total: u64 = 0;
     let mut staged: Vec<StagedFile> = Vec::with_capacity(picked.len());
     for (index, document) in picked.iter().enumerate() {
@@ -234,7 +290,7 @@ pub fn stage_picked(
             &safe_import_name(&document.name, index),
             staged.iter().map(|f| f.name.as_str()),
         );
-        if purpose == ImportPurpose::Apk && !is_apk_name(&name) {
+        if purpose.requires_apk() && !is_apk_name(&name) {
             return Err(format!(
                 "{name} isn't an .apk file. Pick only .apk files to install. Nothing was imported."
             ));
@@ -251,18 +307,20 @@ pub fn stage_picked(
                 "The copy of {name} doesn't match what was picked. Nothing was imported."
             ));
         }
-        if meta.len() > MAX_IMPORT_FILE_BYTES {
+        if meta.len() > max_file {
             return Err(format!(
-                "{name} is over the 2 GiB limit. Nothing was imported."
+                "{name} is over the {} limit. Nothing was imported.",
+                format_byte_limit(max_file)
             ));
         }
         total = total.saturating_add(meta.len());
-        if total > MAX_IMPORT_TOTAL_BYTES {
-            return Err(
-                "These files are over the 2 GiB limit together. Nothing was imported.".into(),
-            );
+        if total > max_total {
+            return Err(format!(
+                "These files are over the {} limit together. Nothing was imported.",
+                format_byte_limit(max_total)
+            ));
         }
-        if purpose == ImportPurpose::Apk && meta.len() == 0 {
+        if purpose.requires_apk() && meta.len() == 0 {
             return Err(format!("{name} is empty. Nothing was imported."));
         }
         let path = root.join(format!("{index:03}-{name}"));
@@ -356,18 +414,15 @@ pub async fn import_pick(
     let guard = DirGuard(Some(dir.clone()));
     let handle = app.clone();
     let target = dir.to_string_lossy().into_owned();
+    let (max_file, max_total) = purpose.caps();
+    let max_files = purpose.max_files();
     let reply = blocking(
         PICK_TIMEOUT,
         "The file picker didn't finish in time. Nothing was imported.",
         move || {
             handle
                 .adb()
-                .pick_documents(
-                    &target,
-                    MAX_IMPORT_FILES,
-                    MAX_IMPORT_FILE_BYTES,
-                    MAX_IMPORT_TOTAL_BYTES,
-                )
+                .pick_documents(&target, max_files, max_file, max_total)
                 .map_err(|e| e.to_string())
         },
     )
@@ -422,18 +477,18 @@ pub async fn discard_import(store: State<'_, ImportStore>, batch: String) -> Res
     Ok(())
 }
 
-/// `/sdcard`-confined `<dir>/<name>` for an upload: the same bound as delete, and never
-/// `/sdcard` itself.
+/// `<dir>/<name>` for an upload, confined to user storage (`/sdcard` or a USB drive): the
+/// same bound as delete, and never a storage root itself.
 pub fn remote_target(remote_dir: &str, name: &str) -> Result<String, String> {
-    let dir = validate_sdcard_path(remote_dir)?;
+    let dir = validate_user_storage_path(remote_dir)?;
     let dir = dir.trim_end_matches('/');
-    let dir = if dir.is_empty() { "/sdcard" } else { dir };
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         return Err(format!("Not a file name: {name:?}"));
     }
-    let target = validate_sdcard_path(&format!("{dir}/{name}"))?;
-    if target.trim_end_matches('/') == "/sdcard" {
-        return Err("Pick a folder under /sdcard.".into());
+    let target = validate_user_storage_path(&format!("{dir}/{name}"))?;
+    let trimmed = target.trim_end_matches('/');
+    if user_storage_root(trimmed).as_deref() == Some(trimmed) {
+        return Err("Pick a folder under /sdcard or on a USB drive.".into());
     }
     Ok(target)
 }
@@ -593,6 +648,10 @@ pub async fn upload_imported_impl(
     let file = batch.files.get(index).ok_or(BATCH_GONE)?;
     let target = remote_target(remote_dir, &file.name)?;
     let adb = state.adb_snapshot().await;
+    if file.size_bytes >= FAT32_MAX_FILE {
+        let fs = drive_fs_type_with(adb.as_ref(), serial, &target).await;
+        fat32_refusal(&file.name, file.size_bytes, fs.as_deref())?;
+    }
     match adb
         .upload_file(
             serial,
@@ -652,7 +711,7 @@ pub fn read_native_abis(path: &Path) -> Option<Vec<String>> {
 
 fn apk_batch(store: &ImportStore, batch: &str) -> Result<Arc<StagedBatch>, String> {
     let batch = store.get(batch)?;
-    if batch.purpose != ImportPurpose::Apk || !batch.files.iter().all(|f| is_apk_name(&f.name)) {
+    if !batch.purpose.requires_apk() || !batch.files.iter().all(|f| is_apk_name(&f.name)) {
         return Err("Those picked files aren't an APK set.".into());
     }
     Ok(batch)
@@ -766,6 +825,207 @@ pub async fn install_imported_apks_impl(
     })
 }
 
+/// `install_verified_launcher_apk` — Fire OS launcher sideload path on mobile.
+/// Takes a single staged `.apk`, verifies its package id and APK Signature
+/// Scheme v2/v3 signing certificate against `launchers.json`, and installs it
+/// over ADB only on an exact match. The staged batch is always discarded.
+#[tauri::command]
+pub async fn install_verified_launcher_apk(
+    state: State<'_, AppState>,
+    store: State<'_, ImportStore>,
+    serial: String,
+    package: String,
+    batch: String,
+) -> Result<InstallApkResult, String> {
+    install_verified_launcher_apk_impl(state.inner(), store.inner(), &serial, &package, &batch)
+        .await
+}
+
+pub async fn install_verified_launcher_apk_impl(
+    state: &AppState,
+    store: &ImportStore,
+    serial: &str,
+    package: &str,
+    batch_id: &str,
+) -> Result<InstallApkResult, String> {
+    let batch = apk_batch(store, batch_id)?;
+    store.take(batch_id);
+    if batch.files.len() != 1 {
+        return Ok(InstallApkResult {
+            ok: false,
+            message: "Pick a single official launcher APK file. Nothing was installed.".into(),
+            hint: None,
+        });
+    }
+    let apk_path = batch.files[0].path.clone();
+    let verify_path = apk_path.clone();
+    let verify_pkg = package.to_string();
+    let verified = tokio::task::spawn_blocking(move || {
+        atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            &verify_path,
+            &verify_pkg,
+        )
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}"))?;
+
+    if let Err(reason) = verified {
+        return Ok(InstallApkResult {
+            ok: false,
+            message: reason,
+            hint: None,
+        });
+    }
+
+    let adb = state.adb_snapshot().await;
+    let (ok, message) = install_local_apks(adb.as_ref(), serial, &[apk_path])
+        .await
+        .map_err(|e| format!("install: {e}"))?;
+    let hint = if ok {
+        None
+    } else {
+        decode_install_error(&message)
+    };
+    Ok(InstallApkResult {
+        ok,
+        message: if !ok && message.is_empty() {
+            "The TV did not confirm that the app was installed.".into()
+        } else {
+            message
+        },
+        hint,
+    })
+}
+
+/// `install_companion_apk` — one-tap "Install companion on this TV" push on mobile.
+/// Takes a single staged `.apk`, verifies its full-file SHA-256 (when provided)
+/// and confirms its binary `AndroidManifest.xml` declares `com.atvoptimizer.mobile`,
+/// installs via `raw_transfer` (`install -r`), and optionally launches on the TV.
+#[tauri::command]
+pub async fn install_companion_apk(
+    state: State<'_, AppState>,
+    store: State<'_, ImportStore>,
+    serial: String,
+    batch: String,
+    expected_sha256: Option<String>,
+    launch_after: Option<bool>,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    install_companion_apk_impl(
+        state.inner(),
+        store.inner(),
+        &serial,
+        &batch,
+        expected_sha256.as_deref(),
+        launch_after.unwrap_or(true),
+    )
+    .await
+}
+
+pub async fn install_companion_apk_impl(
+    state: &AppState,
+    store: &ImportStore,
+    serial: &str,
+    batch_id: &str,
+    expected_sha256: Option<&str>,
+    launch_after: bool,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    use atv_optimizer_core::commands::tv_companion::{
+        launch_companion_on_tv_impl, verify_companion_apk_file, CompanionInstallResult,
+    };
+    use atv_optimizer_core::engine::tv_companion::COMPANION_PACKAGE_ID;
+
+    let batch = apk_batch(store, batch_id)?;
+    store.take(batch_id);
+    if batch.files.len() != 1 {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: COMPANION_PACKAGE_ID.into(),
+            sha256: None,
+            message: "Pick a single ATV Optimizer TV companion APK file. Nothing was installed."
+                .into(),
+            hint: None,
+            launch_message: None,
+        });
+    }
+
+    let apk_path = batch.files[0].path.clone();
+    let verify_path = apk_path.clone();
+    let expected = expected_sha256.map(str::to_string);
+    let verified = tokio::task::spawn_blocking(move || {
+        verify_companion_apk_file(&verify_path, expected.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Companion APK verification failed: {e}"))?;
+
+    let verified = match verified {
+        Ok(v) => v,
+        Err(reason) => {
+            return Ok(CompanionInstallResult {
+                ok: false,
+                installed: false,
+                launched: false,
+                package_id: COMPANION_PACKAGE_ID.into(),
+                sha256: None,
+                message: reason,
+                hint: None,
+                launch_message: None,
+            });
+        }
+    };
+
+    let adb = state.adb_snapshot().await;
+    let (installed, raw_message) = install_local_apks(adb.as_ref(), serial, &[apk_path])
+        .await
+        .map_err(|e| format!("install companion: {e}"))?;
+    let hint = if installed {
+        None
+    } else {
+        decode_install_error(&raw_message)
+    };
+    if !installed {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: verified.package_id,
+            sha256: Some(verified.sha256),
+            message: if raw_message.is_empty() {
+                "The TV did not confirm that the companion APK was installed.".into()
+            } else {
+                raw_message
+            },
+            hint,
+            launch_message: None,
+        });
+    }
+
+    let (launched, launch_message) = if launch_after {
+        match launch_companion_on_tv_impl(state, serial).await {
+            Ok(res) => (res.ok, Some(res.message)),
+            Err(err) => (false, Some(err)),
+        }
+    } else {
+        (false, None)
+    };
+
+    Ok(CompanionInstallResult {
+        ok: true,
+        installed: true,
+        launched,
+        package_id: verified.package_id,
+        sha256: Some(verified.sha256),
+        message: if launched {
+            "Installed and opened ATV Optimizer on this TV.".into()
+        } else {
+            "Installed ATV Optimizer on this TV.".into()
+        },
+        hint: None,
+        launch_message,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -787,6 +1047,7 @@ mod tests {
         transfer: fn() -> AdbResult<AdbOutput>,
         abilist: String,
         mv_fails: bool,
+        mounts: String,
         calls: Mutex<Vec<String>>,
     }
 
@@ -798,6 +1059,7 @@ mod tests {
                 transfer: || output(""),
                 abilist: "arm64-v8a,armeabi-v7a,armeabi\n".into(),
                 mv_fails: false,
+                mounts: String::new(),
                 calls: Mutex::default(),
             }
         }
@@ -885,6 +1147,8 @@ mod tests {
                 output("atvopt-moved\n")
             } else if command == "getprop ro.product.cpu.abilist" {
                 output(&self.abilist)
+            } else if command == "cat /proc/mounts" {
+                output(&self.mounts)
             } else {
                 panic!("unexpected shell command: {command}")
             }
@@ -1091,13 +1355,23 @@ mod tests {
     }
 
     #[test]
-    fn uploads_stay_under_sdcard_like_delete() {
+    fn uploads_stay_in_user_storage_like_delete() {
         assert_eq!(
             remote_target("/sdcard/Movies/", "clip.mp4").unwrap(),
             "/sdcard/Movies/clip.mp4"
         );
         assert_eq!(remote_target("/sdcard", "a.txt").unwrap(), "/sdcard/a.txt");
+        assert_eq!(
+            remote_target("/storage/1A2B-3C4D", "clip.mp4").unwrap(),
+            "/storage/1A2B-3C4D/clip.mp4"
+        );
+        assert_eq!(
+            remote_target("/storage/1A2B-3C4D/Movies/", "clip.mp4").unwrap(),
+            "/storage/1A2B-3C4D/Movies/clip.mp4"
+        );
         for (dir, name) in [
+            ("/storage", "1A2B-3C4D"),
+            ("/storage/1A2B-3C4D", ".."),
             ("/storage/emulated/0", "a.txt"),
             ("/data/local/tmp", "a.txt"),
             ("/sdcard/../data", "a.txt"),
@@ -1236,6 +1510,79 @@ mod tests {
                 .unwrap_err();
         assert!(error.contains("A folder named a.txt"), "{error}");
         assert!(!folder.calls().iter().any(|c| c.contains(" push ")));
+    }
+
+    /// A batch whose one staged file claims `size` bytes, without writing that many.
+    fn claimed(root: &Path, size: u64) -> (ImportStore, String) {
+        let (store, id, dir) = staged(root, ImportPurpose::Upload, &[("movie.mkv", b"x")]);
+        let mut files = store.get(&id).unwrap().files.clone();
+        files[0].size_bytes = size;
+        store.insert(
+            id.clone(),
+            StagedBatch {
+                dir,
+                purpose: ImportPurpose::Upload,
+                files,
+                created: Instant::now(),
+            },
+        );
+        (store, id)
+    }
+
+    #[test]
+    fn uploads_take_large_videos_but_apks_keep_two_gib() {
+        assert_eq!(ImportPurpose::Upload.caps(), (64 << 30, 64 << 30));
+        assert_eq!(ImportPurpose::Apk.caps(), (2 << 30, 2 << 30));
+    }
+
+    #[tokio::test]
+    async fn a_big_upload_to_a_fat32_drive_is_refused_before_any_byte() {
+        let root = tempfile::tempdir().unwrap();
+        let (store, id) = claimed(root.path(), FAT32_MAX_FILE);
+        let mut tv = Tv::new();
+        tv.mounts = "/dev/block/vold/public:8,1 /mnt/media_rw/1A2B-3C4D vfat rw 0 0\n".into();
+        let tv = Arc::new(tv);
+        let state = state(tv.clone(), root.path());
+        let error = upload_imported_impl(
+            &state,
+            &store,
+            "TV",
+            "fixture-tv",
+            &id,
+            0,
+            "/storage/1A2B-3C4D/Movies",
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("formatted as FAT32"), "{error}");
+        assert!(!tv.calls().iter().any(|c| c.contains(" push ")));
+
+        // exFAT holds it, and internal storage never asks.
+        let mut tv = Tv::new();
+        tv.mounts = "/dev/block/vold/public:8,1 /mnt/media_rw/1A2B-3C4D exfat rw 0 0\n".into();
+        tv.stat = FAT32_MAX_FILE.to_string();
+        let tv = Arc::new(tv);
+        let state = super::tests::state(tv.clone(), root.path());
+        upload_imported_impl(
+            &state,
+            &store,
+            "TV",
+            "fixture-tv",
+            &id,
+            0,
+            "/storage/1A2B-3C4D/Movies",
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(tv.calls().iter().any(|c| c.contains(" push ")));
+
+        let tv = Arc::new(Tv::new());
+        let state = super::tests::state(tv.clone(), root.path());
+        let _ = upload_imported_impl(&state, &store, "TV", "fixture-tv", &id, 0, "/sdcard", false)
+            .await;
+        assert!(!tv.calls().iter().any(|c| c == "cat /proc/mounts"));
     }
 
     #[tokio::test]
@@ -1498,5 +1845,89 @@ mod tests {
             serde_json::from_str::<ImportPurpose>(r#""apk""#).unwrap(),
             ImportPurpose::Apk
         );
+        assert_eq!(
+            serde_json::from_str::<ImportPurpose>(r#""launcher_apk""#).unwrap(),
+            ImportPurpose::LauncherApk
+        );
+        assert_eq!(
+            ImportPurpose::LauncherApk.caps(),
+            (512 * 1024 * 1024, 512 * 1024 * 1024)
+        );
+        assert_eq!(ImportPurpose::LauncherApk.max_files(), 1);
+    }
+
+    #[tokio::test]
+    async fn verified_launcher_apk_refuses_unpinned_or_multi_file_batch_without_adb() {
+        let root = tempfile::tempdir().unwrap();
+        // Multi-file LauncherApk pick refused at staging time.
+        let stage_dir = root.path().join("stage-multi");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        let p0 = stage_dir.join("0.part");
+        let p1 = stage_dir.join("1.part");
+        std::fs::write(&p0, b"a").unwrap();
+        std::fs::write(&p1, b"b").unwrap();
+        assert!(stage_picked(
+            &stage_dir,
+            &[
+                PickedDocument {
+                    name: "base.apk".into(),
+                    file: p0.to_string_lossy().into(),
+                    size: 1,
+                },
+                PickedDocument {
+                    name: "split.apk".into(),
+                    file: p1.to_string_lossy().into(),
+                    size: 1,
+                },
+            ],
+            ImportPurpose::LauncherApk,
+        )
+        .is_err());
+
+        // Multi-file batch refused before touching ADB.
+        let (store, id, _) = staged(
+            root.path(),
+            ImportPurpose::Apk,
+            &[("base.apk", b"a"), ("split.apk", b"b")],
+        );
+        let tv = Arc::new(Tv::new());
+        let app_state = state(Arc::clone(&tv), root.path());
+        let res = install_verified_launcher_apk_impl(
+            &app_state,
+            &store,
+            "TV",
+            "com.spocky.projengmenu",
+            &id,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(res.message.contains("single official launcher APK"));
+        assert!(tv.calls().is_empty());
+
+        // Single bogus LauncherApk refused before touching ADB.
+        let (store, id, _) = staged(
+            root.path(),
+            ImportPurpose::LauncherApk,
+            &[("bad.apk", b"not a zip")],
+        );
+        let tv = Arc::new(Tv::new());
+        let app_state = state(Arc::clone(&tv), root.path());
+        let res = install_verified_launcher_apk_impl(
+            &app_state,
+            &store,
+            "TV",
+            "com.spocky.projengmenu",
+            &id,
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("not a readable APK"),
+            "{}",
+            res.message
+        );
+        assert!(tv.calls().is_empty());
     }
 }

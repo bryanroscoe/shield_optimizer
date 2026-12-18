@@ -184,7 +184,7 @@ async function restorePreview(page, base, width) {
     return {
       tableWidth: t.getBoundingClientRect().width,
       boxWidth: box.width,
-      itemWidth: t.querySelector("thead th").getBoundingClientRect().width,
+      itemWidth: (t.querySelector("thead th.plan-item-col") ?? t.querySelector("thead th")).getBoundingClientRect().width,
       cells,
     };
   });

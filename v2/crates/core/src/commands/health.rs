@@ -4,14 +4,18 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    batch_command, kb_to_mb, package_for_process, parse_active_audio_device, parse_display_mode,
-    parse_display_modes, parse_hardware_properties_reading, parse_meminfo_summary, parse_net_dev,
-    parse_proc_stat, parse_pss_by_process, parse_storage_info, parse_thermal_reading,
-    parse_thermal_status, split_batch, DisplayMode, RamInfo, StorageInfo, TemperatureReading,
+    kb_to_mb, package_for_process, parse_active_audio_device, parse_checked_batch_raw,
+    parse_display_mode, parse_display_modes, parse_hardware_properties_reading,
+    parse_installed_packages_output, parse_meminfo_summary, parse_net_dev, parse_proc_stat,
+    parse_pss_by_process, parse_storage_info, parse_thermal_reading, parse_thermal_status,
+    shell_batch, shell_checked_batch, split_batch, AdbError, DisplayMode, RamInfo, StorageInfo,
+    TemperatureReading,
 };
+use crate::engine::crashes::{build_crash_digest, CrashDigest};
 use crate::engine::media::{
     build_capabilities, parse_media_codecs, surround_mode, MediaCapabilities,
 };
+use crate::engine::net_check::{analyze_network_check, NetworkCheckInput, NetworkCheckReport};
 
 use super::AppState;
 
@@ -88,19 +92,22 @@ async fn media_report_for(state: &AppState, serial: &str) -> Result<MediaCapabil
     use tokio::time::timeout;
 
     let adb = state.adb_snapshot().await;
-    let cmd = crate::adb::batch::checked_batch_command(&[
+    let cmd = [
         "dumpsys display",
         MEDIA_CODECS_GLOB,
         "settings get global encoded_surround_output",
         "settings get global encoded_surround_output_enabled_formats",
         "settings get secure match_content_frame_rate",
-    ]);
+    ];
 
-    let batched = timeout(Duration::from_secs(30), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "Playback report timed out after 30 seconds.".to_string())?
-        .map_err(|e| format!("media report: {e}"))?
-        .stdout;
+    let batched = timeout(
+        Duration::from_secs(30),
+        crate::adb::shell_checked_batch(&*adb, serial, &cmd),
+    )
+    .await
+    .map_err(|_| "Playback report timed out after 30 seconds.".to_string())?
+    .map_err(|e| format!("media report: {e}"))?
+    .stdout;
 
     let sections = crate::adb::batch::parse_checked_batch(&batched, 5, &[2, 3, 4])?;
 
@@ -159,6 +166,8 @@ async fn resource_sample_for(state: &AppState, serial: &str) -> Result<ResourceS
     use tokio::time::timeout;
 
     let adb = state.adb_snapshot().await;
+    // One call so the two samples are one second apart; seven short reads
+    // fit [`crate::adb::MAX_BATCH_COMMAND_BYTES`] with room to spare.
     let cmd = crate::adb::checked_batch_command(&[
         "cat /proc/uptime",
         "cat /proc/stat",
@@ -220,6 +229,140 @@ async fn resource_sample_for(state: &AppState, serial: &str) -> Result<ResourceS
     })
 }
 
+const NET_CHECK_READS: [&str; 7] = [
+    "dumpsys wifi | grep -E 'RSSI: -?[0-9]+, Link speed' | head -n 10",
+    "ip route get 1.1.1.1 2>&1",
+    "gw=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* via \\([0-9][0-9.]*\\).*/\\1/p' | head -n 1); [ x$gw != x ] && ping -c 5 -i 0.2 -W 2 $gw 2>&1",
+    "ping -c 5 -i 0.2 -W 2 1.1.1.1 2>&1",
+    "ping -c 1 -W 2 www.google.com 2>&1",
+    "settings get global private_dns_mode",
+    "settings get global private_dns_specifier",
+];
+
+/// `network_check` — one-click "Why is it buffering?" diagnostic over pure
+/// stateless ADB: Wi-Fi status, default gateway, router ping, internet ping,
+/// DNS resolution, and Private DNS config.
+#[tauri::command]
+pub async fn network_check(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<NetworkCheckReport, String> {
+    network_check_for(state.inner(), &serial).await
+}
+
+pub async fn network_check_for(
+    state: &AppState,
+    serial: &str,
+) -> Result<NetworkCheckReport, String> {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let batched = timeout(
+        Duration::from_secs(40),
+        shell_checked_batch(&*adb, serial, &NET_CHECK_READS),
+    )
+    .await
+    .map_err(|_| "Network check timed out after 40 seconds.".to_string())?
+    .map_err(|e| format!("network check: {e}"))?;
+
+    let sections = parse_checked_batch_raw(&batched.stdout, NET_CHECK_READS.len())?;
+    let setting = |idx: usize| -> Option<&str> {
+        let (status, body) = &sections[idx];
+        if *status != 0 {
+            return None;
+        }
+        let v = body.trim();
+        (!v.is_empty() && v != "null").then_some(v)
+    };
+
+    Ok(analyze_network_check(&NetworkCheckInput {
+        wifi_output: &sections[0].1,
+        route_output: &sections[1].1,
+        gateway_ping_output: &sections[2].1,
+        internet_ping_output: &sections[3].1,
+        dns_ping_output: &sections[4].1,
+        private_dns_mode: setting(5),
+        private_dns_specifier: setting(6),
+    }))
+}
+
+const CRASH_DIGEST_READS: [&str; 7] = [
+    "cat /proc/uptime",
+    "dumpsys dropbox 2>&1 | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} |Permission Denial|SecurityException|Can.t find service' | head -n 1",
+    "dumpsys dropbox --print data_app_crash 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print data_app_anr 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print system_app_crash 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    "dumpsys dropbox --print system_app_anr 2>&1 | grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2} |Process:|Package:)|Permission Denial|SecurityException|Can.t find service'",
+    super::LIST_THIRD_PARTY_PACKAGES,
+];
+
+fn dropbox_section_unavailable(body: &str) -> bool {
+    body.contains("Permission Denial")
+        || body.contains("Can't find service")
+        || body.contains("SecurityException")
+}
+
+/// `crash_digest` — summarize recent crashes/ANRs from `dumpsys dropbox --print`
+/// alongside device uptime and oldest dropbox date.
+#[tauri::command]
+pub async fn crash_digest(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<CrashDigest, String> {
+    crash_digest_for(state.inner(), &serial).await
+}
+
+pub async fn crash_digest_for(state: &AppState, serial: &str) -> Result<CrashDigest, String> {
+    use std::collections::HashSet;
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let adb = state.adb_snapshot().await;
+    let batched = timeout(
+        Duration::from_secs(30),
+        shell_checked_batch(&*adb, serial, &CRASH_DIGEST_READS),
+    )
+    .await
+    .map_err(|_| "Crash digest timed out after 30 seconds.".to_string())?
+    .map_err(|e| format!("crash digest: {e}"))?;
+
+    let sections = parse_checked_batch_raw(&batched.stdout, CRASH_DIGEST_READS.len())?;
+    let uptime_raw = if sections[0].0 == 0 {
+        sections[0].1.as_str()
+    } else {
+        ""
+    };
+    let dropbox_available = !sections[1..=5]
+        .iter()
+        .any(|(_, body)| dropbox_section_unavailable(body));
+
+    let third_party: Option<HashSet<String>> = {
+        let (status, body) = &sections[6];
+        if *status == 0
+            && !body.lines().any(|line| {
+                let l = line.trim();
+                l.starts_with("Error") || l.starts_with("Failure") || l.contains("Exception")
+            })
+        {
+            Some(parse_installed_packages_output(body).into_iter().collect())
+        } else {
+            None
+        }
+    };
+
+    Ok(build_crash_digest(
+        uptime_raw,
+        &sections[1].1,
+        &sections[2].1,
+        &sections[3].1,
+        &sections[4].1,
+        &sections[5].1,
+        third_party.as_ref(),
+        dropbox_available,
+    ))
+}
+
 /// `app_list_for_device` — return the merged app list for a given device type.
 /// Read-only; doesn't touch the device. Used by the Profile view.
 #[tauri::command]
@@ -252,7 +395,7 @@ pub async fn report_all(state: State<'_, AppState>) -> Result<Vec<DeviceReport>,
                 serial: d.serial.clone(),
                 name: d.name.clone(),
                 report: None,
-                error: Some(format!("device not authorized (state: {:?})", d.status)),
+                error: Some(format!("device not ready (state: {:?})", d.status)),
             });
             continue;
         }
@@ -276,6 +419,20 @@ pub async fn report_all(state: State<'_, AppState>) -> Result<Vec<DeviceReport>,
     Ok(out)
 }
 
+/// Every Health read, in one round trip: the mobile transport serializes
+/// everything behind one connection, so separate reads would buy no
+/// concurrency and cost 6-7 × Wi-Fi RTT. `/proc/meminfo` is tiny, so it rides
+/// along unconditionally and serves as the RAM fallback.
+const HEALTH_READS: [&str; 7] = [
+    "dumpsys display",
+    "dumpsys meminfo",
+    "dumpsys thermalservice",
+    "df -h /data",
+    "dumpsys audio",
+    "dumpsys hardware_properties",
+    "cat /proc/meminfo",
+];
+
 /// Shared implementation for `health_report` and `report_all`. Takes
 /// `&AppState` so both callers avoid juggling Tauri's State lifetime.
 async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthReport, String> {
@@ -284,28 +441,31 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
 
     let adb = state.adb_snapshot().await;
 
-    // One round-trip for the whole report: the mobile transport serializes
-    // everything behind one connection, so separate reads would buy no
-    // concurrency and cost 6-7 × Wi-Fi RTT. `/proc/meminfo` is tiny, so it
-    // rides along unconditionally and serves as the RAM fallback without an
-    // extra round-trip.
-    let cmd = batch_command(&[
-        "dumpsys display",
-        "dumpsys meminfo",
-        "dumpsys thermalservice",
-        "df -h /data",
-        "dumpsys audio",
-        "dumpsys hardware_properties",
-        "cat /proc/meminfo",
-    ]);
+    let read = timeout(
+        Duration::from_secs(30),
+        shell_batch(&*adb, serial, &HEALTH_READS),
+    )
+    .await
+    .map_err(|_| "Health report timed out after 30 seconds.".to_string())?;
+    // A shell that ends early (some TVs drop the stream partway, and adb then
+    // exits 255) still sent the sections it finished. Those are shown and the
+    // rest read as unavailable, rather than failing the whole report.
+    let (batched, partial_failure) = match read {
+        Ok(out) => (out.stdout, None),
+        Err(AdbError::NonZeroExit { code, stderr }) if stderr.trim().is_empty() => {
+            return Err(format!(
+                "The TV closed the connection before sending the health report (exit code \
+                 {code:?}). Retry the report."
+            ));
+        }
+        Err(AdbError::NonZeroExit { code, stderr }) => {
+            let error = format!("health report: adb process failed (exit code {code:?})");
+            (stderr, Some(error))
+        }
+        Err(e) => return Err(format!("health report: {e}")),
+    };
 
-    let batched = timeout(Duration::from_secs(30), adb.shell(serial, &cmd))
-        .await
-        .map_err(|_| "Health report timed out after 30 seconds.".to_string())?
-        .map_err(|e| format!("health report: {e}"))?
-        .stdout;
-
-    let sections = split_batch(&batched, 7);
+    let sections = split_batch(&batched, HEALTH_READS.len());
     if sections.iter().all(|section| section.trim().is_empty()) {
         return Err("The TV returned no health data. Retry the report.".into());
     }
@@ -379,7 +539,7 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
         })
         .collect();
 
-    Ok(HealthReport {
+    let report = HealthReport {
         display,
         ram,
         storage,
@@ -388,7 +548,38 @@ async fn health_report_for(state: &AppState, serial: &str) -> Result<HealthRepor
         thermal_status,
         audio_device,
         top_memory,
-    })
+    };
+    if let Some(error) = partial_failure {
+        // What came back may be adb's own complaint ("error: closed") rather
+        // than any section: with nothing readable, the failure stands.
+        if !report.has_readings() {
+            // Its first line says what went wrong; the rest may be a dump.
+            let first: String = batched
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(200)
+                .collect();
+            return Err(format!("{error}: {first}"));
+        }
+        tracing::warn!(serial, %error, "health report: showing the sections that arrived");
+    }
+    Ok(report)
+}
+
+impl HealthReport {
+    fn has_readings(&self) -> bool {
+        self.display.resolution.is_some()
+            || self.display.refresh_hz.is_some()
+            || self.ram.total_mb.is_some()
+            || self.storage.total.is_some()
+            || self.temperature_c.is_some()
+            || self.thermal_status.is_some()
+            || self.audio_device.is_some()
+            || !self.top_memory.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -611,6 +802,49 @@ mod tests {
         assert_eq!(report.display.resolution, None);
         assert_eq!(report.ram.total_mb, Some(3000));
         assert_eq!(report.storage.used_percent, Some(78));
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_ends_early_still_shows_the_sections_that_arrived() {
+        // Seen on TVs: adb exits 255 partway through, after the display and
+        // meminfo sections. The report shows those; the rest is unavailable.
+        let partial = batched(&["", MEMINFO, THERMAL]);
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, &partial));
+        let report = health_report_for(&state, "serial")
+            .await
+            .unwrap_or_else(|e| panic!("report: {e}"));
+        assert_eq!(report.ram.total_mb, Some(3000));
+        assert_eq!(report.temperature_c, Some(42.0));
+        assert_eq!(report.storage.used_percent, None);
+        assert_eq!(report.audio_device, None);
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_ends_with_nothing_readable_is_still_an_error() {
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, ""));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("closed the connection"), "{err}");
+
+        // adb's own complaint is not a section of the report.
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, "error: closed"));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(err.contains("error: closed"), "{err}");
+
+        // An unreadable dump is cut to its first line, not quoted whole.
+        let dump = format!("{}\n  mOnlyCode=false\n  mSafeMode=false", "D".repeat(500));
+        let state = state_with(MockAdb::default().on_shell_err(BATCH_SEPARATOR, &dump));
+        let err = health_report_for(&state, "serial")
+            .await
+            .err()
+            .expect("an error");
+        assert!(!err.contains("mOnlyCode"), "{err}");
+        assert!(err.len() < 300, "{err}");
     }
 
     #[tokio::test]
@@ -928,5 +1162,108 @@ fps=59.94006}], HdrCapabilities{mSupportedHdrTypes=[1, 2, 3]}}";
             .err()
             .expect("must fail");
         assert!(error.contains("device offline"));
+    }
+
+    #[test]
+    fn net_check_batch_fits_one_round_trip_without_double_quotes() {
+        let calls = crate::adb::checked_batch_commands(&NET_CHECK_READS);
+        assert_eq!(calls.len(), 1, "network check should be one round-trip");
+        for cmd in NET_CHECK_READS.iter().chain(CRASH_DIGEST_READS.iter()) {
+            assert!(!cmd.contains('"'), "must avoid double quotes: {cmd}");
+        }
+    }
+
+    #[tokio::test]
+    async fn network_check_runs_one_batch_and_identifies_private_dns_culprit() {
+        let wifi = "mWifiInfo SSID: \"TV\", Supplicant state: COMPLETED, RSSI: -54, Link speed: 866Mbps, Frequency: 5180MHz";
+        let route = "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.42 uid 2000";
+        let gw_ping = "PING 192.168.1.1 (192.168.1.1) 56(84) bytes of data.\n5 packets transmitted, 5 received, 0% packet loss\nrtt min/avg/max/mdev = 1.0/1.5/2.1/0.3 ms";
+        let inet_ping = "PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.\n5 packets transmitted, 5 received, 0% packet loss\nrtt min/avg/max/mdev = 10.0/12.0/15.0/1.2 ms";
+        let mock = MockAdb::default().on_checked_reads(
+            &NET_CHECK_READS,
+            &[
+                (wifi, 0),
+                (route, 0),
+                (gw_ping, 0),
+                (inet_ping, 0),
+                ("ping: unknown host www.google.com", 2),
+                ("hostname", 0),
+                ("bad.dot.example", 0),
+            ],
+        );
+        let log = mock.shell_log();
+        let state = state_with(mock);
+
+        let report = network_check_for(&state, "serial").await.unwrap();
+        assert_eq!(
+            report.verdict.culprit,
+            crate::engine::net_check::NetworkCulprit::PrivateDns
+        );
+        assert!(!report.dns.resolved);
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn network_check_rejects_truncated_batch() {
+        let state = state_with(MockAdb::default().on_shell(BATCH_SEPARATOR, "partial"));
+        assert!(network_check_for(&state, "serial").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn crash_digest_aggregates_repeat_crashers_and_guards_clear_data() {
+        let mock = MockAdb::default().on_checked_reads(
+            &CRASH_DIGEST_READS,
+            &[
+                ("1468800.00 0.00", 0),
+                ("2026-12-01 10:00:00 event_log (text, 100 bytes)", 0),
+                (
+                    "2026-12-10 12:00:00 data_app_crash\nPackage: com.example.badapp v10\n2026-12-11 08:00:00 data_app_crash\nProcess: com.example.badapp:bg",
+                    0,
+                ),
+                (
+                    "2026-12-11 09:00:00 data_app_anr\nPackage: com.example.badapp v10",
+                    0,
+                ),
+                (
+                    "2026-12-09 04:00:00 system_app_crash\nPackage: com.android.systemui v30",
+                    0,
+                ),
+                ("", 1),
+                ("package:com.example.badapp", 0),
+            ],
+        );
+        let state = state_with(mock);
+        let digest = crash_digest_for(&state, "serial").await.unwrap();
+        assert!(digest.dropbox_available);
+        assert!(digest.uptime_long);
+        assert_eq!(digest.uptime_days, Some(17));
+        assert_eq!(digest.oldest_dropbox_date.as_deref(), Some("2026-12-01"));
+        assert_eq!(digest.total_crashes, 3);
+        assert_eq!(digest.total_anrs, 1);
+        assert_eq!(digest.apps[0].package, "com.example.badapp");
+        assert!(digest.apps[0].can_clear_data);
+        assert!(!digest.apps[1].can_clear_data);
+        assert!(digest.apps[1].protected);
+    }
+
+    #[tokio::test]
+    async fn crash_digest_handles_permission_denial_honestly() {
+        let mock = MockAdb::default().on_checked_reads(
+            &CRASH_DIGEST_READS,
+            &[
+                ("86400.0 0.0", 0),
+                ("Permission Denial: can't dump DropBoxManagerService", 0),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+                ("", 1),
+            ],
+        );
+        let state = state_with(mock);
+        let digest = crash_digest_for(&state, "serial").await.unwrap();
+        assert!(!digest.dropbox_available);
+        assert!(!digest.uptime_long);
+        assert!(digest.apps.is_empty());
     }
 }

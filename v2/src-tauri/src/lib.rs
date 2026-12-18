@@ -20,8 +20,8 @@ use std::sync::Arc;
 use adb::SubprocessAdb;
 use atv_optimizer_core::adb::{AdbDriver, AdbError, AdbOutput, AdbResult, Leases};
 use atv_optimizer_core::commands::{
-    apps, devices, health, input, launcher, loader, logcat, optimize, reboot, recovery, screenshot,
-    shell, snapshot, telemetry, tuning,
+    apps, devices, fire_os, health, input, launcher, loader, logcat, mac_address, optimize, reboot,
+    recovery, screenshot, shell, snapshot, telemetry, tuning, tv_companion,
 };
 use atv_optimizer_core::engine::telemetry::AppKind;
 use atv_optimizer_core::license::Entitlement;
@@ -32,7 +32,7 @@ use atv_optimizer_core::telemetry::{
 use commands::adb_engine::{self, AdbEngineControl, EngineStarter};
 use commands::quit::{self, AdbQuitControl};
 use commands::{
-    app_report, backup, diagnostics, files, install, local_network, scan, sideload, update,
+    app_report, backup, diagnostics, files, install, local_network, scan, sideload, update, wake,
     AppState,
 };
 use tauri::Manager;
@@ -130,7 +130,7 @@ fn identity_app_data(
 ) -> Result<PathBuf, String> {
     match local_data {
         Some(root) if data_dir.starts_with(&root) => Ok(data_dir.to_path_buf()),
-        _ => Err("Rust ADB could not find the app storage folder. Reopen the app after restoring access to your user profile. Existing identities were not replaced.".to_string()),
+        _ => Err("Built-in ADB could not find the app storage folder. Reopen the app after restoring access to your user profile. Existing identities were not replaced.".to_string()),
     }
 }
 
@@ -262,9 +262,13 @@ pub fn invoke_handler<R: tauri::Runtime>(
         devices::connect_paired,
         scan::local_address_for,
         devices::rename_device,
+        mac_address::device_mac_address,
+        wake::wake_device,
         health::health_report,
         health::media_report,
         health::resource_sample,
+        health::network_check,
+        health::crash_digest,
         health::app_list_for_device,
         health::report_all,
         install::adb_status,
@@ -277,6 +281,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         quit::get_stop_adb_on_quit,
         quit::set_stop_adb_on_quit,
         scan::scan_network,
+        scan::list_scan_networks,
         launcher::list_launchers,
         launcher::current_launcher,
         launcher::channel_provider_disabled,
@@ -285,10 +290,18 @@ pub fn invoke_handler<R: tauri::Runtime>(
         launcher::set_home_any,
         launcher::disable_stock_launcher,
         launcher::disable_setup_helper,
+        launcher::fire_os_launcher_status,
+        launcher::enable_fire_os_launcher,
+        launcher::disable_fire_os_launcher,
+        fire_os::open_app_details,
+        fire_os::open_fire_os_setting,
+        fire_os::list_fire_os_uninstallable_apps,
         apps::disable_package,
         apps::enable_package,
         apps::force_stop,
+        apps::clear_app_data,
         screenshot::take_screenshot,
+        screenshot::capture_screen_frame,
         apps::uninstall_package,
         apps::reinstall_existing,
         apps::open_play_store,
@@ -303,22 +316,36 @@ pub fn invoke_handler<R: tauri::Runtime>(
         apps::safety_info,
         apps::process_safety_info,
         apps::trim_caches,
+        apps::trim_memory,
+        apps::list_disabled_system_updates,
+        apps::reclaim_disabled_system_updates,
         apps::app_permission_state,
         apps::set_app_permission,
         apps::set_app_op,
         apps::get_app_op,
+        apps::app_background_state,
+        apps::set_app_background_restriction,
+        apps::boot_packages,
+        apps::recent_background_packages,
         input::remote_open,
         input::remote_close,
         input::send_text,
         input::send_key,
         input::open_settings,
+        input::list_launchable_apps,
+        input::launch_app,
         input::find_remote,
         sideload::install_apk,
+        sideload::install_verified_launcher_apk,
+        sideload::install_companion_apk,
+        tv_companion::companion_status,
+        tv_companion::launch_companion_on_tv,
         sideload::list_apks_in_folder,
         sideload::inspect_apk,
         backup::backup_apk,
         backup::clone_app,
         files::list_dir,
+        files::list_storage_volumes,
         files::pull_file,
         files::push_file,
         files::delete_path,
@@ -327,6 +354,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         snapshot::list_snapshots,
         snapshot::save_snapshot,
         snapshot::preview_apply,
+        snapshot::check_snapshot_drift,
         snapshot::apply_snapshot,
         snapshot::delete_snapshot,
         snapshot::snapshot_dir_path,
@@ -340,6 +368,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         tuning::get_display_scaling,
         tuning::get_private_dns,
         tuning::set_private_dns,
+        tuning::set_performance_tuning,
         optimize::prepare_optimize,
         optimize::apply_performance_settings,
         update::check_for_update,
@@ -381,6 +410,7 @@ pub fn run() {
     let migration = rename::migrate_host();
     let data_dir = migration.data_dir.clone();
     rename::set_session_data_dir(data_dir.clone());
+    let _ = sideload::clean_sideload_staging_at_startup(&data_dir);
 
     // stdout *and* a rolling daily file under the data dir. A packaged app has
     // nowhere for stdout to go, so the file is the only copy that survives on
@@ -425,6 +455,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(window_state_plugin())
         .manage(state)
         .manage(log_control)
         .manage(AdbQuitControl::default())
@@ -466,6 +497,15 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+/// Reopens the window at its last size, position and maximized or full-screen
+/// state (#419). Visibility is left out: the window always opens shown.
+fn window_state_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    use tauri_plugin_window_state::StateFlags;
+    tauri_plugin_window_state::Builder::default()
+        .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+        .build()
 }
 
 /// Give a bundle the updater left at `Shield Optimizer.app` the new name.
@@ -713,7 +753,8 @@ mod builtin_key_tests {
     }
 
     /// One adbd connection that wants `signers` to sign its AUTH tokens in
-    /// that order, then answers the liveness `echo ok`.
+    /// that order, then answers the hardware id read at connect and the
+    /// liveness `echo ok`.
     fn adbd(listener: TcpListener, signers: Vec<rsa::RsaPrivateKey>) {
         let (mut socket, _) = listener.accept().unwrap();
         socket
@@ -738,18 +779,21 @@ mod builtin_key_tests {
             1 << 20,
             b"device::features=shell_v2\0",
         );
-        let (command, local, destination) = receive(&mut socket);
-        assert_eq!(&command, b"OPEN");
-        assert_eq!(destination, b"shell,v2,raw:echo ok\0");
-        send(&mut socket, b"OKAY", 1, local, &[]);
-        for packet in [
-            [&[1, 3, 0, 0, 0][..], b"ok\n"].concat(),
-            vec![3, 1, 0, 0, 0, 0],
+        for (shell, stdout) in [
+            ("getprop ro.serialno", &b"1324619053514\n"[..]),
+            ("echo ok", b"ok\n"),
         ] {
-            send(&mut socket, b"WRTE", 1, local, &packet);
-            assert_eq!(&receive(&mut socket).0, b"OKAY");
+            let (command, local, destination) = receive(&mut socket);
+            assert_eq!(&command, b"OPEN");
+            assert_eq!(destination, format!("shell,v2,raw:{shell}\0").as_bytes());
+            send(&mut socket, b"OKAY", 1, local, &[]);
+            let length = (stdout.len() as u32).to_le_bytes();
+            for packet in [[&[1][..], &length, stdout].concat(), vec![3, 1, 0, 0, 0, 0]] {
+                send(&mut socket, b"WRTE", 1, local, &packet);
+                assert_eq!(&receive(&mut socket).0, b"OKAY");
+            }
+            send(&mut socket, b"CLSE", 1, local, &[]);
         }
-        send(&mut socket, b"CLSE", 1, local, &[]);
         let _ = std::io::copy(&mut socket, &mut std::io::sink());
     }
 

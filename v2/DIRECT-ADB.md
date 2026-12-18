@@ -41,11 +41,10 @@ built-in engine sends it from one place only.
   and its failure messages never mention a prompt.
 - **Dedicated connections are quiet too.** Downloads, installs, bounded shells (Device
   Logs, Expert shell) and the identity-bound services Remote and screen use open their
-  own connections. On desktop they sign only (`WirelessAdb::with_dedicated_connections`,
+  own connections. Both apps sign only by default (`WirelessAdb::with_dedicated_connections`,
   `PreferredKeys::signing_only` in the vendored crate). A TV that no longer allows the
   key there (trust revoked, or Allow chosen without "Always allow" and the session since
-  reconnected) fails the operation with "This TV no longer allows this computer. In
-  Devices, use Request approval on its row, then tick “Always allow from this computer”".
+  reconnected) fails the operation with approval guidance rather than displaying a prompt.
 - **Not allowed yet.** Such an endpoint is listed by `adb devices` as `unauthorized`
   under its exact `host:port`, with the time it last refused. It has no verified hardware
   id, so it is never merged with another row and claims nothing about the device. For 5
@@ -194,13 +193,51 @@ there is a usable one, then the app's key (`<data folder>/native-adb/identity.pk
   A server another tool started keeps its keys; nothing restarts one for this.
 - The Android app is unchanged: it offers only its own key.
 
+## Parallel commands
+
+Platform-tools' adb server runs commands to one TV side by side over one connection. The
+vendored client reads one stream at a time, so both apps give each TV up to three extra
+connections (`PARALLEL_COMMANDS` and `crates/direct-adb/src/lanes.rs`).
+A shell command or screenshot that finds the main connection busy runs on a free extra
+connection, opens a new one if fewer than three are open, and otherwise takes whichever
+connection is freed first. Without them, a screen that loads several readings at once took the
+sum of their times: `dumpsys meminfo` alone takes about 3 seconds on a Shield, and everything
+else waited behind it. On a 2019 Shield Pro (2026-11-25), the nine commands the Health tab sends
+at once took 7.6 s one at a time and 3.7 s with extra connections, as long as under
+platform-tools; five quick `settings get` reads took 160 ms, 56 ms and 85 ms.
+
+- **Same TV only.** Connecting reads the TV's hardware id (`getprop ro.serialno`). A new extra
+  connection must report that same verified id before anything runs on it; a TV that reports
+  none (or doesn't answer within 5 seconds) gets no extra connections, and its commands run one
+  at a time.
+- **No prompts.** Extra connections sign with the keys the TV already allows and never offer a
+  public key. One the TV refuses, or that doesn't open within 2 seconds, is closed, the command
+  waits for the main connection, and no new one is opened for a minute; the open ones stay in use.
+- **Owned by the main connection.** Replacing, dropping or disconnecting the main connection
+  closes the idle ones (logged as "closed extra connections to the TV"). A command already
+  running on one finishes and its connection is then closed; one taken or being opened when that
+  happens runs nothing. One idle for two minutes is closed rather than reused, and one idle for
+  more than 10 seconds is checked with `echo` first, so a connection the TV dropped meanwhile
+  never fails a command. Quit closes them with the rest.
+- **Failures stay local.** A command whose extra connection stops answering reports that its
+  outcome is unknown and closes that connection; it does not mark the TV disconnected, which
+  the main connection's own checks decide.
+- Reboot, the liveness probe, hardware-id checks and the dedicated connections (downloads,
+  installs, uploads, Device Logs, Expert shell, Remote) are unchanged. The Android app uses the
+  same extra connections; they sign only, so its own approval flow is unchanged.
+
 ## Limits
 
 Built-in is network-only: a TV connected by USB needs Google platform-tools, and the
-connection help on Devices says so. Fast Remote uses the scrcpy control channel over its
-own verified connections to the TV, and shell input only if the channel fails before any
-input (see `NATIVE-REMOTE-ACCEPTANCE.md`); Android's keymap drops CJK and emoji text on
-both engines. A TV that allows neither key approves the platform-tools key once, through Request
+connection help on Devices says so. Fast Remote uses the pinned scrcpy v3.1 control channel over its
+own hardware-bound connections to the TV (measured on two Android 11 Shields at network RTT versus
+~690 ms per `adb shell input keyevent` JVM cold start), falling back to shell input only if the
+channel fails before any input is attempted; once input is attempted, failure reports uncertainty
+and never replays through shell. Remote sessions renew before their 5-minute stream lifetime, cap
+pending queued work at 128 actions and 64 KiB (including buffered text), and release held keys /
+clean up helpers by exact session token; Android's keymap drops CJK and emoji text on both engines
+(archived emulator and hardware receipts: `v2/NATIVE-REMOTE-ACCEPTANCE.md` and
+`v2/REMOTE-LATENCY-PLAN.md` in `docs/ARCHIVE-INDEX.md`). A TV that allows neither key approves the platform-tools key once, through Request
 approval (the app key when there is no platform-tools key); neither key is ever imported or
 replaced. Nothing the built-in engine opens by itself, including the dedicated connections
 for downloads, installs, shells and Remote, ever offers a key; a TV that stops allowing it
@@ -210,8 +247,8 @@ N1–N18; transport-level device results are in `vendor/adb_client/SHIELD-OPTIMI
 
 **Deadlines and size limits** (`crates/direct-adb/src/lib.rs`, `streamed_install.rs`,
 `bound_service.rs`). Ordinary shell output is capped at 512 KiB per stream and screenshots at
-64 MiB; hitting a cap is an error, never a silent truncation. Shell and screenshots on the owned
-connection have a 30-second budget that includes queue wait (180 seconds for slow shell).
+64 MiB; hitting a cap is an error, never a silent truncation. Shell and screenshots have a 30-second budget
+that includes waiting for a connection or opening an extra one (180 seconds for slow shell).
 Push, pull, limited downloads and installs have fifteen minutes, and identity-bound services a
 fifteen-minute stream lifetime. Device Logs and Expert shell use a dedicated shell-v2 stream
 with a 30-second deadline and 256 KiB kept per stream; a peer without shell v2 fails instead of
@@ -226,13 +263,18 @@ TV connected, lost framing drops it.
 
 **Discovery** recognizes `_adb._tcp`, `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`
 separately and keeps their exact ports. An advertisement is not a verified TV: names, addresses
-and service instances never merge rows. Cached or stale records are never dialled, numeric IPv6
-scope is kept, and unusable routes are rejected rather than guessed.
+and service instances never merge device rows, which merge only on `ro.serialno`. Cached or stale
+records are never dialled, numeric IPv6 scope is kept on link-local fe80:: addresses only (a zone
+on a ULA or global address makes Windows refuse the connect, so it is dropped), and unusable
+routes are rejected rather than guessed. An advertisement groups routes, never devices: its
+addresses are tried IPv4 first, then routable IPv6, then link-local, and a failed route is
+forgotten when another route of the same advertisement answered or is still connecting. Forgetting
+drops only that failed scan attempt; it never cancels a pending route or closes a connection.
 
 **Not yet verified on hardware**, beyond Bryan's 2026-11-08 macOS run (scans, Request approval,
-engine switch; see `NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN
-pairing on a real TV, uploads and installs, sleep/wake and DHCP changes, and packaged Windows
-and Linux builds. Those are the remaining N1–N18 steps.
+engine switch; archived in `docs/ARCHIVE-INDEX.md` under `v2/NATIVE-ADB-HANDOFF.md`): legacy STLS, TLS PIN
+pairing on a real TV, uploads and installs, packaged Remote Wi-Fi latency/sleep/wake/reboot/IME,
+DHCP changes, and packaged Windows and Linux builds. Those are the remaining N1–N18 steps.
 
 ---
 
@@ -285,7 +327,7 @@ subprocess build does not acquire this dependency. No Rust toolchain was install
 | File push/pull and bounded downloads | Shared sync transfer over a dedicated, hardware-id-checked connection (the selected session stays free), streaming size limit, finite inactivity timeouts; no hardware evidence |
 | Screenshots and reboot | Shared binary screenshot/reboot services; no hardware evidence |
 | APK installer | Single local APK with optional replacement, streamed through the native package service; requires verified hardware-ID agreement between the current control session and new install connection. Unknown IDs or unsupported shell-v2 identity queries refuse installation. Split APKs remain unavailable; no replay or cross-driver fallback |
-| Remote | Existing shell-input fallback remains in this backend. Desktop fast Remote is explicitly declined before pushing a jar; forwarding/spawn are unavailable (since 2026-11-06 fast Remote runs natively; see `NATIVE-REMOTE-ACCEPTANCE.md`) |
+| Remote | Existing shell-input fallback remains in this backend. Desktop fast Remote is explicitly declined before pushing a jar; forwarding/spawn are unavailable (since 2026-11-06 fast Remote runs natively; archived receipt `v2/NATIVE-REMOTE-ACCEPTANCE.md` in `docs/ARCHIVE-INDEX.md`) |
 | Expert shell and Device Logs | Dedicated shell-v2 connection, 30-second total deadline, 256 KiB retained per stream, partial timeout output and cancellation cleanup; shell-v1-only peers fail without replay |
 | Restart ADB / install platform-tools | Explicitly refused in direct mode; neither resets a host server nor silently changes the selected backend |
 | Quit | Blocking workers and owned streams hold the same operation counter adopted by AppState; after work drains, only owned direct sockets close |

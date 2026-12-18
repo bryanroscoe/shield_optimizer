@@ -70,8 +70,32 @@ try {
       ["LOCKED:curated_debloat", "locked"],
       ["could not locate an adb binary. Tried PATH", "adb_missing"],
       ["something nobody has seen", "unknown"],
+      // Shapes seen in reports from real TVs.
+      ["device profile: adb process failed (exit code Some(1)): error: closed", "connection_lost"],
+      ["health_report: adb process failed (exit code Some(1)): error: closed", "connection_lost"],
+      ["The TV closed the connection before sending the health report (exit code Some(255)). Retry the report.", "connection_lost"],
+      ["* daemon not running; starting now at tcp:5037\n* daemon started successfully\nerror: closed", "connection_lost"],
+      ["adb process failed (exit code Some(1)): error: device still authorizing", "device_unauthorized"],
+      ["Command failed: exit status 1: Warning! com.tcl.x is a core application in the system, it can not be uninstalled!", "permission_denied"],
+      ["Command failed: exit status 1: Warning! This command is illegal!", "permission_denied"],
+      ["Command failed: exit status 224: cmd: Failure calling service package: Broken pipe (32)", "pm_failure"],
+      ["Command failed: exit status 255: java.lang.SecurityException: Shell cannot change component state for null to 1", "permission_denied"],
+      ["This firmware explicitly rejected changing protected package com.amazon.tv.launcher.", "protected_package"],
+      ["Couldn't apply: com.a.b (protected: core system UI)", "protected_package"],
     ];
     for (const [raw, code] of cases) assert.equal(classifyError(raw), code, raw);
+    // A device dump in an error is not a refusal, whatever words it contains;
+    // nor do its later lines decide the code.
+    const dump = [
+      "health report: adb process failed (exit code Some(255)): DISPLAY MANAGER (dumpsys display)",
+      "  mOnlyCode=false",
+      "  mSafeMode=false",
+      "  mPendingTraversal=false",
+      "  mGlobalDisplayState=ON",
+      "  DisplayDeviceInfo{FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS}",
+      "  mDisplayGroups offline=0 timeout=10",
+    ].join("\n");
+    assert.equal(classifyError(dump), "unknown");
     assert.equal(classifyError(new Error("adb command timed out after 5s")), "timeout");
 
     const fire = { tier: "not_supported", note: "Fire OS blocks the changes this app makes." };
@@ -88,7 +112,7 @@ try {
     assert.equal(presentError(typo).message, typo);
     assert.equal(presentError("").message, "Something went wrong.");
 
-    const serverFailure = presentError("Log upload failed: the server answered 404 Not Found.", fire);
+    const serverFailure = presentError("Log upload failed: the server responded with 404 Not Found.", fire);
     assert.equal(serverFailure.code, "upload_failed");
     assert.equal(serverFailure.tierHint, null);
     assert.doesNotMatch(serverFailure.message, /internet connection/i);
@@ -164,6 +188,49 @@ try {
     assert.equal(resolvedOutcome("apply_snapshot", { packages_failed: [], settings_failed: [] }).ok, true);
     sent.length = 0;
 
+    // A launcher switch that stops to ask before disabling the stock launcher
+    // is a question, not a failure; the confirmed retry reports the outcome.
+    const ask = {
+      ok: false,
+      strategy: null,
+      current_launcher: "com.google.android.tvlauncher",
+      last_error: "Switching to com.spocky.projengmenu means disabling the stock launcher",
+      stock_takeover_available: true,
+      diagnostics: [],
+    };
+    assert.equal(resolvedOutcome("set_default_launcher", ask), null);
+    observeCall(send, "set_default_launcher", { serial: "s1", package: "com.spocky.projengmenu" }, ask);
+    await flush();
+    assert.equal(sent.length, 0, JSON.stringify(sent));
+    // A real launcher failure reads its reason from `last_error` and always
+    // carries a code.
+    const stuck = {
+      ...ask,
+      stock_takeover_available: false,
+      last_error: "The device accepted the launcher change but still reports com.google.android.tvlauncher as the active Home app.",
+    };
+    observeCall(send, "set_default_launcher", { serial: "s1" }, stuck);
+    observeCall(send, "disable_stock_launcher", { serial: "s1" }, { ...stuck, last_error: null });
+    observeCall(send, "set_home_any", { serial: "s1" }, {
+      ok: false,
+      message: "Android didn't accept com.x as Home; it doesn't declare a Home screen",
+    });
+    observeCall(send, "set_default_launcher", { serial: "s1" }, { ...stuck, last_error: "Couldn't enable com.x: Connection to the TV was lost" });
+    // Disabling a launcher isn't a Home switch, so its unknown stays unknown.
+    observeCall(send, "disable_launcher", { serial: "s1" }, { ok: false, message: "something new" });
+    await flush();
+    assert.deepEqual(
+      sent.map((s) => [s.args.action, s.args.errorCode, s.args.message]),
+      [
+        ["launcher", "launcher_not_switched", stuck.last_error],
+        ["launcher", "launcher_not_switched", null],
+        ["launcher", "launcher_not_switched", "Android didn't accept com.x as Home; it doesn't declare a Home screen"],
+        ["launcher", "connection_lost", "Couldn't enable com.x: Connection to the TV was lost"],
+        ["launcher", "unknown", "something new"],
+      ],
+    );
+    sent.length = 0;
+
     // A broken backend never surfaces to the caller.
     assert.doesNotThrow(() => observeCall(() => { throw new Error("no backend"); }, "disable_package", {}, { ok: false }));
     assert.doesNotThrow(() => observeCall(async () => { throw new Error("rejected"); }, "disable_package", {}, { ok: false }));
@@ -211,7 +278,7 @@ try {
       ["Log upload limit reached for today. Try again tomorrow, or attach the bug report instead.", "upload_limited"],
       ["Log upload failed: the request timed out.", "upload_failed"],
       ["Log upload failed: couldn't reach the server. Check your internet connection.", "upload_failed"],
-      ["Log upload failed: the server answered 503 Service Unavailable.", "upload_failed"],
+      ["Log upload failed: the server responded with 503 Service Unavailable.", "upload_failed"],
     ]) {
       assert.equal(classifyError(raw), code, raw);
       const p = presentError(raw, { tier: "not_supported", note: "Fire OS blocks the changes this app makes." });
@@ -228,7 +295,7 @@ try {
     }
     assert.match(NOTICE_TEXT, /No serial numbers, IP addresses, TV names or app lists\./);
     assert.match(NOTICE_TEXT, /excerpt of the app's connection log/);
-    assert.match(NOTICE_TEXT, /support ID/);
+    assert.match(NOTICE_TEXT, /Support ID/);
     // The phone app sends no logs, and its notice says so.
     assert.doesNotMatch(MOBILE_NOTICE_TEXT, /log excerpt|excerpt of/);
     assert.match(MOBILE_NOTICE_TEXT, /No serial numbers, IP addresses, TV names, logs or app lists\./);

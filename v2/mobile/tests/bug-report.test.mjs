@@ -60,7 +60,8 @@ async function openMore(t, { telemetry } = {}) {
             return args.note.trim() ? `[scrubbed] ${args.note.trim()}` : null;
           case "send_bug_report":
             return { support_id: "7d0b0b9e-1f43-4e43-9b47-3a5d6f0f9c11", bytes: 60, report_id: 42 };
-          case "collect_diagnostics": return "## ATV Optimizer diagnostics\n\n- App version: 0.1.4\n";
+          case "collect_diagnostics":
+            return "## ATV Optimizer diagnostics\n\n- App version: 0.1.4\n" + (args.publicReport ? "" : "- TV serial: PRIVATE-TV-ID\n");
           case "plugin:opener|open_url": window.__OPENED__.push(args.url); return null;
           case "telemetry_action":
           case "telemetry_error":
@@ -91,7 +92,7 @@ const calls = (page, command) =>
 test("Send needs a description, previews the backend's text, and names the report it became", async (t) => {
   const { page, sheet } = await openMore(t);
   const send = sheet.getByRole("button", { name: "Send", exact: true });
-  await sheet.getByText("Send shares your description", { exact: false }).waitFor();
+  await sheet.getByText("Your description and a short summary", { exact: false }).waitFor();
   assert.equal(await send.isDisabled(), true, "nothing to send yet");
 
   const note = sheet.getByLabel("What went wrong?");
@@ -102,18 +103,18 @@ test("Send needs a description, previews the backend's text, and names the repor
   await sheet.getByRole("button", { name: /Show exactly what's sent/ }).click();
   const preview = sheet.getByLabel("Report preview");
   await preview.waitFor();
-  const shown = await preview.inputValue();
+  const shown = await preview.innerText();
   assert.match(shown, /### Description\n\n\[scrubbed\] Remote stops after a minute/);
   assert.ok(shown.includes(PREVIEW_TEXT), shown);
 
   // Typing with the preview open redacts the description again and nothing else.
   await note.fill("Remote stops after two minutes");
   await page.waitForFunction(() =>
-    document.querySelector('textarea[aria-label="Report preview"]')?.value.includes("[scrubbed] Remote stops after two minutes"),
+    document.querySelector('pre[aria-label="Report preview"]')?.textContent.includes("[scrubbed] Remote stops after two minutes"),
   );
   await note.fill("Remote stops after three minutes");
   await page.waitForFunction(() =>
-    document.querySelector('textarea[aria-label="Report preview"]')?.value.includes("[scrubbed] Remote stops after three minutes"),
+    document.querySelector('pre[aria-label="Report preview"]')?.textContent.includes("[scrubbed] Remote stops after three minutes"),
   );
   const redactions = await calls(page, "redact_bug_note");
   assert.ok(redactions.length >= 3, JSON.stringify(redactions));
@@ -174,7 +175,7 @@ test("a build without an endpoint offers GitHub only, and GitHub opens the bug f
   assert.equal(await sheet.getByRole("button", { name: /Show exactly what's sent/ }).count(), 0);
 
   await sheet.getByLabel("What went wrong?").fill("Apps tab is empty");
-  await sheet.getByRole("button", { name: /Report on GitHub instead/ }).click();
+  await sheet.getByRole("button", { name: "Open GitHub issue" }).click();
   await sheet.getByText("The GitHub form opened.", { exact: false }).waitFor();
   const opened = await page.evaluate(() => window.__OPENED__);
   const url = new URL(opened.at(-1));
@@ -185,4 +186,105 @@ test("a build without an endpoint offers GitHub only, and GitHub opens the bug f
   const [diag] = await calls(page, "collect_diagnostics");
   assert.equal(diag.publicReport, true, "only the allowlisted public report goes to GitHub");
   assert.equal((await calls(page, "send_bug_report")).length, 0);
+});
+
+test("Email opens a draft to the support address with the private report", async (t) => {
+  const { page, sheet } = await openMore(t);
+  await sheet.getByText("bryanroscoe+atv@gmail.com", { exact: false }).waitFor();
+  await sheet.getByText(/can include TV names, addresses and serial numbers/).waitFor();
+  await sheet.getByLabel("What went wrong?").fill("Remote & keys stop");
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  await sheet.getByText("Your mail app opened.", { exact: false }).waitFor();
+  const url = new URL((await page.evaluate(() => window.__OPENED__)).at(-1));
+  assert.equal(url.protocol, "mailto:");
+  assert.equal(url.pathname, "bryanroscoe+atv@gmail.com");
+  assert.match(url.searchParams.get("subject"), /ATV Optimizer/);
+  const body = url.searchParams.get("body");
+  assert.match(body, /^Remote & keys stop\n\n## ATV Optimizer diagnostics/);
+  assert.match(body, /PRIVATE-TV-ID/, "the private report, for the developer's eyes only");
+  assert.deepEqual((await calls(page, "collect_diagnostics")).map((c) => c.publicReport === true), [false]);
+  assert.equal((await calls(page, "send_bug_report")).length, 0);
+});
+
+test("with no mail app, Copy full report offers the email text and the address is named", async (t) => {
+  const { page, sheet } = await openMore(t);
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => { window.copied.push(text); } },
+    });
+    window.handlers["plugin:opener|open_url"] = () => { throw "No Activity found to handle Intent"; };
+  });
+  await sheet.getByLabel("What went wrong?").fill("Apps tab is empty");
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  const alert = sheet.getByRole("alert");
+  await alert.waitFor();
+  assert.match(await alert.innerText(), /No mail app opened\. Copy the full report and email it to bryanroscoe\+atv@gmail\.com\./);
+  assert.deepEqual(await page.evaluate(() => window.copied), [], "the private report is never copied without a tap");
+  await sheet.getByRole("button", { name: "Copy full report" }).click();
+  await sheet.getByText(/Full report copied/).waitFor();
+  const [copied] = await page.evaluate(() => window.copied);
+  assert.match(copied, /^Apps tab is empty\n\n## ATV Optimizer diagnostics[\s\S]*PRIVATE-TV-ID/);
+});
+
+test("a shortened email link offers Copy full report; a whole one doesn't", async (t) => {
+  const { page, sheet } = await openMore(t);
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => { window.copied.push(text); } },
+    });
+  });
+  await sheet.getByLabel("What went wrong?").fill("Short one");
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  await sheet.getByText("Your mail app opened. Review the email there, then send it.").waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Copy full report" }).count(), 0);
+  await sheet.getByLabel("What went wrong?").fill("x".repeat(3900));
+  await page.evaluate(() => { window.handlers.collect_diagnostics = () => `## ATV Optimizer diagnostics\n${"- line: value\n".repeat(800)}`; });
+  await sheet.getByRole("button", { name: "Open email" }).click();
+  await sheet.getByText(/shortened report/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.copied), [], "nothing copied by itself");
+  await sheet.getByRole("button", { name: "Copy full report" }).click();
+  await sheet.getByText(/Full report copied/).waitFor();
+  assert.match((await page.evaluate(() => window.copied))[0], /- line: value\n- line: value/);
+});
+
+test("the mailto builder keeps links short, cuts at a line, and never splits a character", async (t) => {
+  const { page } = await openMore(t);
+  const result = await page.evaluate(async () => {
+    const { bugEmailUrl, bugEmailText, SUPPORT_EMAIL } = await import("/src/lib/bug-report.ts");
+    const short = bugEmailUrl("  hi  ", "## Report\n- a: b");
+    const long = bugEmailUrl("Описание 🧪", Array.from({ length: 2000 }, (_, i) => `- line ${i}: 🧪 value`).join("\n"));
+    const lone = bugEmailUrl("bad \uD800 surrogate", "r");
+    return { SUPPORT_EMAIL, short, long, lone, decoded: decodeURIComponent(long.url.split("&body=")[1]),
+      text: bugEmailText("  hi  ", "## Report\n- a: b") };
+  });
+  assert.equal(result.short.shortened, false);
+  assert.equal(result.short.url,
+    `mailto:${result.SUPPORT_EMAIL}?subject=ATV%20Optimizer%20(Android)%20bug%20report&body=hi%0A%0A%23%23%20Report%0A-%20a%3A%20b%0A`);
+  assert.equal(result.text, "hi\n\n## Report\n- a: b\n");
+  assert.equal(result.long.shortened, true);
+  assert.ok(result.long.url.length <= 7000, String(result.long.url.length));
+  assert.match(result.decoded, /^Описание 🧪\n\n- line 0: 🧪 value\n/);
+  assert.match(result.decoded, /value\n\n\[Report shortened to fit in an email link\.\]$/, "cut at the end of a line");
+  assert.equal(result.lone.shortened, false);
+  assert.match(decodeURIComponent(result.lone.url.split("&body=")[1]), /bad \uFFFD surrogate/);
+});
+
+test("only the support address gets past the web-link check", async (t) => {
+  const { page } = await openMore(t);
+  const outcomes = await page.evaluate(async () => {
+    const { api } = await import("/src/lib/api.ts");
+    const tryOpen = (url) => api.openUrl(url).then(() => "opened", (e) => String(e));
+    return Promise.all([
+      tryOpen("mailto:bryanroscoe+atv@gmail.com?subject=x&body=y"),
+      tryOpen("mailto:someone@example.com?body=y"),
+      tryOpen("tel:5551234"),
+    ]);
+  });
+  assert.equal(outcomes[0], "opened");
+  assert.match(outcomes[1], /Only web links/);
+  assert.match(outcomes[2], /Only web links/);
 });

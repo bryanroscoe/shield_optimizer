@@ -1,3 +1,8 @@
+import { parseShellBookmarks, type ShellBookmark } from "../../shared/shell";
+import { idKey } from "./hardware-id";
+
+export { idKey };
+
 const KEY = "shieldopt.autoUpdate";
 
 // Opt-in: off unless the user explicitly enables it. The build is unsigned, so
@@ -45,12 +50,51 @@ export function setRemoteForceShell(enabled: boolean): void {
   }
 }
 
+const SCREEN_VIEW_KEY = "shieldopt.screenView";
+
+/// Experimental, opt-in: the Remote tab's live picture of the TV screen. Off
+/// unless the user turns it on in Settings, since it keeps the TV capturing
+/// its screen about once a second while the tab is open.
+export function getScreenView(): boolean {
+  try {
+    return localStorage.getItem(SCREEN_VIEW_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setScreenView(enabled: boolean): void {
+  try {
+    localStorage.setItem(SCREEN_VIEW_KEY, String(enabled));
+  } catch {
+    /* storage unavailable — the choice lasts until the app restarts */
+  }
+}
+
+const PERFORMANCE_TUNING_KEY = "shieldopt.performanceTuning";
+
+/// Experimental / Beta, opt-in: shows Android 10+ memory and background tuning
+/// controls on the Tweaks tab (`device_config`, `activity_manager_constants`,
+/// `alarm_manager_constants`, and `jobscheduler`). Off by default.
+export function getPerformanceTuning(): boolean {
+  try {
+    return localStorage.getItem(PERFORMANCE_TUNING_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setPerformanceTuning(enabled: boolean): void {
+  try {
+    localStorage.setItem(PERFORMANCE_TUNING_KEY, String(enabled));
+  } catch {
+    /* storage unavailable — the choice lasts until the app restarts */
+  }
+}
+
 const SHELL_BOOKMARKS_KEY = "shieldopt.shellBookmarks";
 
-export interface ShellBookmark {
-  label: string;
-  command: string;
-}
+export type { ShellBookmark };
 
 /// Bookmarks are local-only and shared across devices on purpose: the useful
 /// ones ("list disabled packages", "dump the launcher") are about Android, not
@@ -59,15 +103,7 @@ export interface ShellBookmark {
 export function getShellBookmarks(): ShellBookmark[] {
   if (typeof localStorage === "undefined") return [];
   try {
-    const raw = JSON.parse(localStorage.getItem(SHELL_BOOKMARKS_KEY) ?? "[]");
-    if (!Array.isArray(raw)) return [];
-    // Hand-edited or older localStorage payloads reach this unchecked, so each
-    // row is validated rather than trusted into the UI.
-    return raw.filter(
-      (b): b is ShellBookmark =>
-        !!b && typeof b.label === "string" && typeof b.command === "string",
-    ).map((b) => ({ label: b.label.trim(), command: b.command.trim() }))
-      .filter((b) => b.label && b.command);
+    return parseShellBookmarks(JSON.parse(localStorage.getItem(SHELL_BOOKMARKS_KEY) ?? "[]"));
   } catch {
     return [];
   }
@@ -146,11 +182,6 @@ function readKeepMap(): KeepMap {
   }
 }
 
-/// Placeholder serials identify nothing, so they are never a storage key.
-export function idKey(hardwareId: string | null | undefined): string | null {
-  const id = hardwareId?.trim() ?? "";
-  return id && id.toLowerCase() !== "unknown" ? id : null;
-}
 
 export function getKeptPackages(raw: string | null | undefined): Set<string> {
   const hardwareId = idKey(raw);
@@ -260,4 +291,18 @@ export function setOpenNonTv(hardwareId: string | null | undefined, open: boolea
     /* storage unavailable — the choice lasts until the app restarts */
   }
   return set;
+}
+
+const SCAN_NETWORK_KEY = "shieldopt.scanNetwork";
+
+/// The subnet Scan LAN sweeps ("192.168.15"), or null for every network.
+export function getScanNetwork(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  return localStorage.getItem(SCAN_NETWORK_KEY);
+}
+
+export function setScanNetwork(subnet: string | null): void {
+  if (typeof localStorage === "undefined") return;
+  if (subnet) localStorage.setItem(SCAN_NETWORK_KEY, subnet);
+  else localStorage.removeItem(SCAN_NETWORK_KEY);
 }

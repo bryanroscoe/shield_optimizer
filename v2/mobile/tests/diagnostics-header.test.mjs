@@ -45,20 +45,21 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await header.evaluate(el => el.scrollWidth <= el.clientWidth), true);
     const back = header.getByRole("button", { name: "Back", exact: true });
-    const find = header.getByRole("button", { name: "Find remote", exact: true }); const live = header.locator(".live-refresh-btn");
+    const live = header.locator(".live-refresh-btn");
     assert.equal(await live.getAttribute("aria-pressed"), "false");
-    for (const control of [back, find, live]) {
+    // Find remote lives on the tab screens only (find-remote-placement.test.mjs).
+    assert.equal(await header.getByRole("button", { name: "Find remote" }).count(), 0);
+    for (const control of [back, live]) {
       assert.equal(await withinViewport(control), true);
       const rect = await control.boundingBox(); assert.ok(rect.width >= 44 && rect.height >= 44);
     }
     assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => getComputedStyle(el).fontSize), `${22 * scale}px`);
     assert.equal(await live.evaluate(el => getComputedStyle(el).fontSize), `${11 * scale}px`);
     const names = await header.locator("button").allTextContents();
-    assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "settings_remote", "refreshlive"]);
+    assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "refreshlive"]);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");
     await back.focus(); await page.keyboard.press("Tab");
-    assert.equal(await find.evaluate(el => document.activeElement === el), true);
-    await page.keyboard.press("Tab"); assert.equal(await live.evaluate(el => document.activeElement === el), true);
+    assert.equal(await live.evaluate(el => document.activeElement === el), true);
     if (process.env.HEADER_EVIDENCE === "1") {
       await mkdir(dir, { recursive: true });
       await page.screenshot({ path: `${dir}/header-${width}-${scale * 100}-simulated.png`, animations: "disabled" });
@@ -66,9 +67,6 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
     const before = await page.evaluate(() => calls.filter(c => c.command === "health_report").length);
     await live.click(); await page.waitForFunction(before => calls.filter(c => c.command === "health_report").length > before, before);
     assert.equal(await live.getAttribute("aria-pressed"), "true"); await live.click(); assert.equal(await live.getAttribute("aria-pressed"), "false");
-    await find.click(); const confirm = page.getByRole("dialog", { name: "Ring the remote?", exact: true }); await confirm.waitFor();
-    await confirm.getByRole("button", { name: "Cancel", exact: true }).click(); await confirm.waitFor({ state: "detached" });
-    assert.equal(await page.evaluate(() => calls.some(c => c.command === "find_remote")), false);
     await back.click(); await page.locator(".actions-grid").waitFor();
   });
 }
@@ -91,11 +89,6 @@ if (process.env.HEADER_EVIDENCE === "1") test("capture synthetic header layout a
   }
   const live = page.locator(".live-refresh-btn"); await live.click(); assert.equal(await live.getAttribute("aria-pressed"), "true");
   await page.screenshot({ path: `${dir}/live-on-simulated.png`, animations: "disabled" }); await page.waitForTimeout(700); await live.click();
-  await page.getByRole("button", { name: "Find remote", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "Ring the remote?", exact: true }); await confirm.waitFor();
-  await page.screenshot({ path: `${dir}/remote-confirm-cancel-only-simulated.png`, animations: "disabled" }); await page.waitForTimeout(700);
-  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
-  assert.equal(await page.evaluate(() => calls.some(c => c.command === "find_remote")), false);
   const video = page.video(); await page.close(); await video.saveAs(`${dir}/header-layout-controls-simulated.webm`);
 });
 

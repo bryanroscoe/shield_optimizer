@@ -3,7 +3,12 @@
   import { version as appVersion } from "../../src-tauri/tauri.conf.json";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
-  import { setLocalBack } from "../lib/router.svelte";
+  import { router, setLocalBack } from "../lib/router.svelte";
+  import { setRemoteLaunchMode } from "../lib/launchMode";
+  import { remote2 } from "../lib/remote2.svelte";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
+  import { tvMode } from "../lib/tvMode.svelte";
+  import type { Remote2SavedTv } from "../lib/remote2Types";
   import {
     autoConnectEnabled,
     lastUsedLabel,
@@ -21,9 +26,12 @@
   import BrandMark from "../components/BrandMark.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import HelpSheet from "../components/HelpSheet.svelte";
+  import BrandSetupGuide from "../components/BrandSetupGuide.svelte";
   import SupportReports from "../components/SupportReports.svelte";
   import SupportStatus from "../components/SupportStatus.svelte";
   import TelemetryNotice from "../components/TelemetryNotice.svelte";
+  import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
+  import PaywallSheet from "../components/PaywallSheet.svelte";
 
   let {
     intent = "launch",
@@ -55,24 +63,56 @@
   let connectionAttempt = 0;
   const primarySaved = $derived(savedDevices[0] ?? null);
 
+  // Buy Pro and Restore purchases need Google Play, not a TV, so they are
+  // reachable before the first pairing and after a saved TV doesn't answer.
+  let paywallOpen = $state(false);
+
   onMount(() => {
+    void phoneNetwork.refresh();
+    void remote2.load();
     savedDevices = listSavedDevices();
     if (intent !== "launch" || savedDevices.length === 0) return;
     step = "reconnect";
     if (shouldAutoDialSavedDevices(savedDevices, autoConnectEnabled())) {
-      attemptReconnect(savedDevices[0]);
+      attemptReconnect(savedDevices[0], false);
     }
   });
 
-  async function attemptReconnect(d: SavedDevice) {
+  async function openRemoteQuick() {
+    cancelSelfConnect();
+    const list = remote2.saved.length ? remote2.saved : await remote2.load();
+    if (list.length > 0) {
+      const first = list[0];
+      setRemoteLaunchMode(first.id, first.name, true);
+      router.reset("remote");
+      void remote2.activate(first.id);
+    } else {
+      router.push("remotesetup");
+    }
+  }
+
+  function openSavedRemote(tv: Remote2SavedTv) {
+    cancelReconnect();
+    setRemoteLaunchMode(tv.id, tv.name, true);
+    router.reset("remote");
+    void remote2.activate(tv.id);
+  }
+
+  async function attemptReconnect(d: SavedDevice, allowWake = true) {
     if (connectingKey) return;
+    cancelSelfConnect();
+    cancelPendingConnect();
     const attempt = ++connectionAttempt;
     reconnectError = "";
     reconnectErrorKey = "";
     connectingKey = savedDeviceKey(d);
     connectingName = d.name;
     try {
-      const r = await session.connectSaved(d, (generation) => (pendingConnectGeneration = generation));
+      const r = await session.connectSaved(
+        d,
+        (generation) => (pendingConnectGeneration = generation),
+        { allowWake },
+      );
       // Cancelled attempts resolve later; ignore them.
       if (attempt !== connectionAttempt) return;
       if (r.ok) {
@@ -111,6 +151,7 @@
   function cancelReconnect() {
     ++connectionAttempt;
     cancelPendingConnect();
+    selfBusy = false;
     connectingKey = "";
     connectingName = "";
     reconnectError = "";
@@ -142,11 +183,57 @@
   let pairedHost = $state("");
   const pairingSucceeded = $derived(pairedHost !== "" && pairedHost === host.trim());
   const manualPaired = $derived(pairedHost !== "" && pairedHost === manualHost.trim());
-  const pairedDirections = "Pairing succeeded. Scan for the TV or enter the connect port shown on its Wireless debugging page.";
+  const pairedDirections = "Paired. Scan for the TV or enter the connection port shown on its Wireless debugging screen.";
   let expectedId: string | undefined;
   let connectAfterPair = $state<number | null>(null);
   let notice = $state("");
   let scanGeneration = 0;
+
+  let selfPort = $state(5555);
+  let selfBusy = $state(false);
+  let selfError = $state("");
+
+  function cancelSelfConnect() {
+    if (!selfBusy) return;
+    ++connectionAttempt;
+    cancelPendingConnect();
+    selfBusy = false;
+    selfError = "";
+  }
+
+  async function connectThisTv() {
+    if (selfBusy || busy) return;
+    if (!tvMode.selfAdbSupported) {
+      selfError = tvMode.selfAdbNote;
+      return;
+    }
+    const port = Number(selfPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      selfError = "Enter a valid local ADB port (1–65535), such as 5555.";
+      return;
+    }
+    const attempt = ++connectionAttempt;
+    selfBusy = true;
+    selfError = "";
+    try {
+      const r = await session.connectSelf(port, (gen) => (pendingConnectGeneration = gen));
+      if (attempt !== connectionAttempt) return;
+      if (r.ok) {
+        pendingConnectGeneration = 0;
+        savedDevices = listSavedDevices();
+        onConnected();
+      } else {
+        selfError = r.message || "Couldn't connect to local adbd on 127.0.0.1.";
+      }
+    } catch (e) {
+      if (attempt === connectionAttempt) selfError = String(e);
+    } finally {
+      if (attempt === connectionAttempt) {
+        pendingConnectGeneration = 0;
+        selfBusy = false;
+      }
+    }
+  }
 
   const codeReady = $derived(code.length === 6);
   const validPort = (port: number | undefined) => port !== undefined && Number.isInteger(port) && port > 0 && port <= 65535;
@@ -164,7 +251,7 @@
   const newRows = $derived(found.filter((row) => row.status === "found"));
   const knownRows = $derived(found.filter((row) => row.status !== "found"));
   const newLabel = $derived(
-    newRows.length === 1 ? "1 new TV" : `${newRows.length} new TVs`,
+    newRows.length === 1 ? "1 new device" : `${newRows.length} new devices`,
   );
 
   /// The single connect port a row offers when there is no choice to make.
@@ -179,6 +266,7 @@
 
   async function scan() {
     const generation = ++scanGeneration;
+    void phoneNetwork.refresh();
     error = "";
     notice = pairingSucceeded ? pairedDirections : "";
     busy = true;
@@ -197,6 +285,7 @@
   function leaveScan() {
     ++scanGeneration;
     busy = false;
+    cancelSelfConnect();
   }
 
   function selectedName(row: DiscoveryRow): string {
@@ -237,7 +326,7 @@
     if (!row.savedTarget) return;
     leaveScan();
     step = "reconnect";
-    attemptReconnect(row.savedTarget);
+    attemptReconnect(row.savedTarget, true);
   }
 
   function openDashboard() {
@@ -300,6 +389,8 @@
   }
 
   async function startConnect() {
+    cancelSelfConnect();
+    cancelPendingConnect();
     const attempt = ++connectionAttempt;
     error = "";
     notice = "";
@@ -360,6 +451,7 @@
     ++connectionAttempt;
     cancelPendingConnect();
     busy = false;
+    selfBusy = false;
     error = "";
     code = "";
     step = needsPairing ? "pair" : "scan";
@@ -372,6 +464,7 @@
       step === "pair" ? backToScan
       : step === "connecting" ? (error ? backToScan : cancelConnecting)
       : step === "reconnect" && connectingKey ? cancelReconnect
+      : step === "scan" && selfBusy ? cancelSelfConnect
       : null;
     untrack(() => setLocalBack(handler));
   });
@@ -387,6 +480,7 @@
     ++connectionAttempt;
     cancelPendingConnect();
     busy = false;
+    selfBusy = false;
     error = "";
     notice = pairingSucceeded ? pairedDirections : "";
     code = "";
@@ -410,9 +504,19 @@
         <BrandMark size={30} />
         <span class="wordmark">ATV&nbsp;Optimizer</span>
       </div>
-      <span class="statuspill" class:live={connectingKey !== ""}>
-        <span class="pdot" class:blink={connectingKey !== ""}></span>{connectingKey ? "Connecting" : "Ready"}
-      </span>
+      <div class="topline-right">
+        <button
+          class="iconbtn"
+          aria-label="Open remote"
+          title="Open remote"
+          onclick={openRemoteQuick}
+        >
+          <span class="msr">settings_remote</span>
+        </button>
+        <span class="statuspill" class:live={connectingKey !== ""}>
+          <span class="pdot" class:blink={connectingKey !== ""}></span>{connectingKey ? "Connecting" : "Ready"}
+        </span>
+      </div>
     </div>
 
     <p class="eyebrow">Welcome back</p>
@@ -431,20 +535,21 @@
           <span class="soft">{connectingName || "That TV"}</span> isn't reachable right now.
         {:else if connectingKey}
           {savedDevices.length === 1
-            ? "Your only saved TV — no code needed. Cancel to pick a different one."
+            ? "Reconnecting to your only saved TV — no code needed. Cancel to choose a different one."
             : "Connecting only to the saved entry you selected."}
         {:else}
           Nothing connects until you choose.
         {/if}
       </p>
     {/if}
+    <CellularOnlyNotice />
 
     <div class="devices">
       {#each savedDevices as d, i (savedDeviceKey(d))}
         <button
           class="device"
           class:dialing={connectingKey === savedDeviceKey(d)}
-          onclick={() => attemptReconnect(d)}
+          onclick={() => attemptReconnect(d, true)}
           disabled={connectingKey !== ""}
         >
           <span class="device-icon"><span class="msr">{d.deviceType === "shield" ? "cast" : "tv"}</span></span>
@@ -452,7 +557,7 @@
             <span class="device-name">{d.name}</span>
             <span class="mono device-addr">{d.host}:{d.connectPort} · {deviceTypeLabel(d.deviceType)} · {lastUsedLabel(d.lastUsed)}</span>
             {#if connectingKey === savedDeviceKey(d)}
-              <span class="device-tag">Handshaking…</span>
+              <span class="device-tag">Connecting…</span>
             {:else if reconnectError && reconnectErrorKey === savedDeviceKey(d)}
               <span class="device-tag warn">Couldn't reconnect</span>
             {:else if savedHostHasMultipleIdentities(savedDevices, d.host)}
@@ -471,7 +576,7 @@
         <div class="callout accent" role="status">
           <span class="msr">tv_gen</span>
           <span>
-            If the TV shows <span class="soft">"Allow debugging?"</span>, tick
+            If the TV shows <span class="soft">"Allow debugging?"</span>, check
             <span class="soft">Always allow from this computer</span>, select
             <span class="soft">Allow</span>, and retry.
           </span>
@@ -480,12 +585,45 @@
       <ErrorNotice error={reconnectError} guidance={connectFailureGuidance(reconnectError)} action="Reconnect to a saved TV" support={null} />
     {/if}
 
+    {#if remote2.saved.length > 0}
+      <p class="section-label">Remotes</p>
+      <div class="devices">
+        {#each remote2.saved as tv (tv.id)}
+          <button class="device" onclick={() => openSavedRemote(tv)}>
+            <span class="device-icon"><span class="msr">settings_remote</span></span>
+            <span class="device-body">
+              <span class="device-name">{tv.name}</span>
+              <span class="mono device-addr">{tv.lastHost} · {lastUsedLabel(tv.lastUsed)}</span>
+              <span class="device-tag">Remote</span>
+            </span>
+            <span class="msr device-go">arrow_forward</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
     <div class="spacer"></div>
 
     {#if connectingKey}
       <button class="ghost cancel" onclick={cancelReconnect}>Cancel</button>
     {/if}
     <button class="ghost-link" onclick={goScan}>Scan for a different TV</button>
+    <div class="remote-entry">
+      <button class="ghost small remote-entry-btn" onclick={openRemoteQuick}>
+        <span class="msr">settings_remote</span>
+        <span>
+          <span class="remote-entry-title">Use as a remote</span>
+          <span class="remote-entry-sub">No Developer options needed</span>
+        </span>
+      </button>
+      <HelpSheet title="What works without ADB">
+        <p class="card-desc">
+          Control navigation, media playback, volume, app launch links, wake/power, and text entry
+          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
+          screen view, debloating, and tweaks still need ADB.
+        </p>
+      </HelpSheet>
+    </div>
   {:else if step === "scan"}
     <div class="topline">
       <div class="brand">
@@ -498,19 +636,74 @@
         {/if}
         <span class="wordmark">{intent === "add" ? "Add a TV" : "ATV\u00a0Optimizer"}</span>
       </div>
-      <span class="statuspill" class:live={busy}>
-        <span class="pdot" class:blink={busy}></span>{busy ? "Scanning" : "Ready"}
-      </span>
+      <div class="topline-right">
+        <button
+          class="iconbtn"
+          aria-label="Open remote"
+          title="Open remote"
+          onclick={openRemoteQuick}
+        >
+          <span class="msr">settings_remote</span>
+        </button>
+        <span class="statuspill" class:live={busy}>
+          <span class="pdot" class:blink={busy}></span>{busy ? "Scanning" : "Ready"}
+        </span>
+      </div>
     </div>
 
     <p class="eyebrow">Step 1 of 2</p>
     <h1>Find your TV</h1>
     <p class="lede">
-      On the TV, turn on <span class="soft">Wireless debugging</span> (Android 11 and later) or
-      <span class="soft">Network debugging</span> (Shield and older TVs). Both are in
-      <span class="soft">Developer options</span>: Settings › System on Google TV, or Settings ›
-      Device Preferences on Shield and older Android TVs.
+      On the TV, turn on debugging in <span class="soft">Developer options</span>, then scan.
     </p>
+    <HelpSheet title="How to turn on debugging">
+      <BrandSetupGuide />
+    </HelpSheet>
+    <CellularOnlyNotice />
+
+    {#if tvMode.active}
+      <div class="self-adb-card" role="region" aria-label="Local on-TV connection">
+        <div class="self-adb-head">
+          <span class="msr" aria-hidden="true">tv</span>
+          <div class="self-adb-copy">
+            <span class="self-adb-title">This TV (local ADB)</span>
+            <span class="mono self-adb-addr">{tvMode.selfAdbHost}:{selfPort || tvMode.selfAdbDefaultPort}</span>
+          </div>
+        </div>
+        {#if tvMode.selfAdbSupported}
+          <p class="self-adb-note">{tvMode.selfAdbNote}</p>
+          <div class="self-adb-controls">
+            <label class="self-adb-port-label">
+              <span>Port</span>
+              <input
+                type="number"
+                min="1"
+                max="65535"
+                inputmode="numeric"
+                class="self-adb-port"
+                aria-label="Local ADB port"
+                bind:value={selfPort}
+                disabled={selfBusy}
+              />
+            </label>
+            <button
+              type="button"
+              class="primary small"
+              onclick={connectThisTv}
+              disabled={selfBusy || busy}
+            >
+              <span class="msr" aria-hidden="true">bolt</span>
+              {selfBusy ? "Connecting to this TV…" : "Connect to this TV"}
+            </button>
+          </div>
+        {:else}
+          <p class="error" role="alert">{tvMode.selfAdbNote}</p>
+        {/if}
+        {#if selfError && tvMode.selfAdbSupported}
+          <p class="error" role="alert">{selfError}</p>
+        {/if}
+      </div>
+    {/if}
 
     <div class="radar" class:compact={scanned} aria-hidden="true">
       <span class="ring"></span>
@@ -538,7 +731,7 @@
           {:else if row.status === "saved-other-port"}
             <span class="device-tag">Answered on a different port</span>
           {:else if row.status === "saved-missing"}
-            <span class="device-tag">Didn't answer this scan</span>
+            <span class="device-tag">Didn't respond to this scan</span>
           {/if}
         </span>
       {/snippet}
@@ -596,7 +789,7 @@
       <details class="help-disclosure" open>
         <summary>Connection help</summary>
         <ul class="help-list">
-          <li>Keep the phone and TV on the same Wi-Fi network, and the TV awake.</li>
+          <li>Keep your phone and TV on the same Wi-Fi network, and keep the TV awake.</li>
           <li>
             Shield and older TVs use <span class="soft">Network debugging</span>, which may not show up here.
             Choose <span class="soft">Enter IP address manually</span> and connect on port 5555.
@@ -622,6 +815,22 @@
     <button class="primary" disabled={busy} onclick={scan}>
       <span class="msr">wifi_tethering</span>{scanned ? "Scan again" : "Scan network"}
     </button>
+    <div class="remote-entry">
+      <button class="ghost small remote-entry-btn" onclick={openRemoteQuick}>
+        <span class="msr">settings_remote</span>
+        <span>
+          <span class="remote-entry-title">Use as a remote</span>
+          <span class="remote-entry-sub">No Developer options needed</span>
+        </span>
+      </button>
+      <HelpSheet title="What works without ADB">
+        <p class="card-desc">
+          Control navigation, media playback, volume, app launch links, wake/power, and text entry
+          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
+          screen view, debloating, and tweaks still need ADB.
+        </p>
+      </HelpSheet>
+    </div>
     <button class="ghost-link" onclick={() => (manual = !manual)}>
       {manual ? "Hide manual entry" : "Enter IP address manually"}
     </button>
@@ -630,7 +839,7 @@
       <div class="manual">
         <label>
           TV IP address
-          <input class="mono" value={manualHost} oninput={(event) => setManualHost(event.currentTarget.value)} placeholder="192.168.1.42" inputmode="decimal" />
+          <input class="mono" value={manualHost} oninput={(event) => setManualHost(event.currentTarget.value)} placeholder="192.168.1.42" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </label>
         <div class="grid2">
           <label>
@@ -638,7 +847,7 @@
             <input class="mono" bind:value={manualPairPort} placeholder="Shown on TV" type="number" min="1" max="65535" />
           </label>
           <label>
-            Connect port (optional for pairing)
+            Connection port (optional for pairing)
             <input class="mono" bind:value={manualConnectPort} placeholder={manualPaired ? "Shown on TV" : "5555 for Network debugging"} type="number" min="1" max="65535" />
           </label>
         </div>
@@ -658,6 +867,7 @@
 
     <p class="eyebrow">Step 2 of 2</p>
     <h1>Enter pairing code</h1>
+    <CellularOnlyNotice />
     <div class="callout accent" role="status">
       <span class="msr">info</span>
       <span>
@@ -710,7 +920,7 @@
 
       <div class="connect-copy">
         <h1>{error ? "Couldn't connect" : "Connecting…"}</h1>
-        {#if pairingSucceeded && error}<p class="lede">Pairing succeeded. Check the connect port shown on the TV.</p>{/if}
+        {#if pairingSucceeded && error}<p class="lede">Paired. Check the connection port shown on the TV.</p>{/if}
         <p class="lede">
           {#if error}
             The connection to <span class="soft">{connectionTargetLabel}</span> didn't complete.
@@ -720,10 +930,11 @@
         </p>
         {#if !error}
           <span class="handshake">
-            <span class="hdot blink"></span>{needsPairing ? "Pairing…" : "Handshaking…"}
+            <span class="hdot blink"></span>{needsPairing ? "Pairing…" : "Connecting…"}
           </span>
         {/if}
       </div>
+      <CellularOnlyNotice />
 
       {#if error}
         {#if approvalPromptMayExplain(error)}
@@ -731,7 +942,7 @@
             <span class="msr">tv_gen</span>
             <span>
               Try again, then look at the TV for <span class="soft">"Allow debugging?"</span>.
-              Tick <span class="soft">Always allow from this computer</span> and select
+              Check <span class="soft">Always allow from this computer</span> and select
               <span class="soft">Allow</span> within 30 seconds.
             </span>
           </div>
@@ -741,7 +952,7 @@
         <div class="callout accent">
           <span class="msr">tv_gen</span>
           <span>
-            Look at your TV. If <span class="soft">"Allow debugging?"</span> appears, tick
+            Look at your TV. If <span class="soft">"Allow debugging?"</span> appears, check
             <span class="soft">Always allow from this computer</span>, then select
             <span class="soft">Allow</span>, so the TV doesn't ask again next time.
           </span>
@@ -786,19 +997,98 @@
       Open dashboard<span class="msr">arrow_forward</span>
     </button>
   {/if}
+  {#if intent === "launch" && (step === "scan" || step === "reconnect")}
+    <button class="ghost-link pro-link" aria-haspopup="dialog" onclick={() => (paywallOpen = true)}>
+      <span class="msr" aria-hidden="true">bolt</span>{session.isPro ? "Pro is active" : "Buy Pro or restore a purchase"}
+    </button>
+  {/if}
   {#if step !== "connected"}
     <HelpSheet title="Support and privacy">
       <p>App version <span class="mono">{appVersion}</span></p>
-      <SupportReports />
+      <SupportReports reportBug />
     </HelpSheet>
   {/if}
 </div>
+<PaywallSheet open={paywallOpen} navigate={(screen) => router.push(screen)} onClose={() => (paywallOpen = false)} keyEntryInMore={false} />
 
 <style>
   /* The radar rings scale past a narrow viewport (large text sizes); they
      fade out at the edge instead of scrolling the page sideways. */
   .screen {
     overflow-x: clip;
+  }
+  .self-adb-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .self-adb-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .self-adb-head .msr {
+    font-size: 28px;
+    color: var(--accent);
+  }
+  .self-adb-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .self-adb-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .self-adb-addr {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .self-adb-note {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-soft);
+  }
+  .self-adb-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+  }
+  .self-adb-port-label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .self-adb-port {
+    width: 112px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    box-sizing: border-box;
+  }
+  /* Stacked cards (the mobile-data warning, saved TVs, the error) keep a gap instead of touching. */
+  .screen > :global(:is(.callout, .devices, .error-notice) + :is(.callout, .devices, .error-notice)) {
+    margin-top: 12px;
+  }
+  /* In the centered connecting column a callout still reads as a left-aligned card. */
+  .center > .callout {
+    align-self: stretch;
+    text-align: left;
   }
   /* Six boxes must fit a 275px-wide screen (150% text) without clipping. */
   .code-row {
@@ -822,10 +1112,57 @@
     display: grid;
     gap: 6px;
   }
+  .pro-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .pro-link .msr {
+    font-size: 18px;
+  }
   .device-advertised {
     color: var(--muted);
     font-size: 13px;
     line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+  .topline-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .remote-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .remote-entry-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: flex-start;
+    text-align: left;
+    min-height: 54px;
+    padding: 10px 14px;
+    border-radius: 14px;
+  }
+  .remote-entry-btn .msr {
+    font-size: 22px;
+    color: var(--accent);
+    flex: none;
+  }
+  .remote-entry-title {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .remote-entry-sub {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
   }
 </style>

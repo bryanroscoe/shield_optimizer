@@ -14,13 +14,22 @@
     type InstalledState,
   } from "../lib/memorySuggestion";
   import { catalogItem, otherItem, type AppItem } from "../lib/appsList";
-  import type { MemoryEntry, OtherPackage, ResourceSample } from "../lib/types";
+  import type {
+    DisabledSystemUpdate,
+    MemoryEntry,
+    OtherPackage,
+    ReclaimUpdatesResult,
+    ResourceSample,
+  } from "../lib/types";
+  import { formatBytesMb } from "../../../shared/diagnostics";
   import AppSheetHost from "../components/AppSheetHost.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Toast from "../components/Toast.svelte";
   import DiagnosticReports from "../components/DiagnosticReports.svelte";
   import { type MediaCapabilities } from "../../../shared/media";
-  import { memoryUsage, storageUsage, temperatureContext, metricNumber } from "../lib/healthPresentation";
-  import FindRemoteButton from "../components/FindRemoteButton.svelte";
+  import { memoryUsage, storageUsage, temperatureContext, metricNumber, formatTemperature } from "../lib/healthPresentation";
+  import { preferences } from "../lib/preferences.svelte";
+  import { parseFireOsVersion } from "../../../shared/fire-os";
 
   let { navigate, back }: {
     navigate: (screen: Screen) => void;
@@ -76,18 +85,47 @@
   let resourceBusy = $state(false);
   let resourceRequest = 0;
 
+  let ramTrimBusy = $state(false);
+  let ramTrimMessage = $state("");
+  let cacheTrimBusy = $state(false);
+  let cacheTrimMessage = $state("");
+  let disabledUpdates = $state<DisabledSystemUpdate[]>([]);
+  let updatesLoaded = $state(false);
+  let updatesBusy = $state(false);
+  let updatesError = $state("");
+  let updatesRequest = 0;
+  let reclaimBusy = $state(false);
+  let reclaimConfirmOpen = $state(false);
+  let reclaimTarget = $state<{ serial: string; generation: number; packages: string[] } | null>(null);
+  let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
+  let reclaimError = $state("");
+
   $effect(() => {
     void session.serial;
     void session.generation;
     void session.liveness;
     ++playbackRequest;
     ++resourceRequest;
+    ++updatesRequest;
     playback = null;
     resources = null;
     playbackError = "";
     resourceError = "";
     playbackBusy = false;
     resourceBusy = false;
+    ramTrimBusy = false;
+    ramTrimMessage = "";
+    cacheTrimBusy = false;
+    cacheTrimMessage = "";
+    disabledUpdates = [];
+    updatesLoaded = false;
+    updatesBusy = false;
+    updatesError = "";
+    reclaimBusy = false;
+    reclaimConfirmOpen = false;
+    reclaimTarget = null;
+    reclaimResult = null;
+    reclaimError = "";
   });
 
   async function readPlayback() {
@@ -125,6 +163,134 @@
       if (current()) resourceError = String(error);
     } finally {
       if (current()) resourceBusy = false;
+    }
+  }
+
+  async function trimRam() {
+    if (ramTrimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
+    ramTrimBusy = true;
+    ramTrimMessage = "";
+    try {
+      const res = await api.trimMemory(serial);
+      if (!current()) return;
+      ramTrimMessage = res.message;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.ok) {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }
+    } catch (error) {
+      if (current()) {
+        ramTrimMessage = String(error);
+        showToast(ramTrimMessage, "error");
+      }
+    } finally {
+      if (!destroyed && serial === session.serial && generation === session.generation) ramTrimBusy = false;
+    }
+  }
+
+  async function trimStorageCaches() {
+    if (cacheTrimBusy || reclaimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
+    cacheTrimBusy = true;
+    cacheTrimMessage = "";
+    try {
+      const res = await api.trimCaches(serial);
+      if (!current()) return;
+      cacheTrimMessage = res.message;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.ok) {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }
+    } catch (error) {
+      if (current()) {
+        cacheTrimMessage = String(error);
+        showToast(cacheTrimMessage, "error");
+      }
+    } finally {
+      if (!destroyed && serial === session.serial && generation === session.generation) cacheTrimBusy = false;
+    }
+  }
+
+  async function scanDisabledUpdates(preserveReclaim = false) {
+    if (updatesBusy || reclaimBusy || !session.isConnected) return;
+    const serial = session.serial;
+    const generation = session.generation;
+    const request = ++updatesRequest;
+    const current = () =>
+      !destroyed &&
+      request === updatesRequest &&
+      serial === session.serial &&
+      generation === session.generation &&
+      session.isConnected;
+    updatesBusy = true;
+    updatesError = "";
+    if (!preserveReclaim) {
+      reclaimResult = null;
+      reclaimError = "";
+    }
+    try {
+      const list = await api.listDisabledSystemUpdates(serial);
+      if (!current()) return;
+      disabledUpdates = list;
+      updatesLoaded = true;
+    } catch (error) {
+      if (current()) updatesError = String(error);
+    } finally {
+      if (current()) updatesBusy = false;
+    }
+  }
+
+  function askReclaimUpdates() {
+    if (reclaimBusy || updatesBusy || disabledUpdates.length === 0 || !session.isConnected) return;
+    reclaimTarget = {
+      serial: session.serial,
+      generation: session.generation,
+      packages: disabledUpdates.map((u) => u.package),
+    };
+    reclaimConfirmOpen = true;
+  }
+
+  async function confirmReclaimUpdates() {
+    const target = reclaimTarget;
+    reclaimConfirmOpen = false;
+    reclaimTarget = null;
+    if (!target || reclaimBusy || target.packages.length === 0 || target.serial !== session.serial || target.generation !== session.generation || !session.isConnected) {
+      return;
+    }
+    const current = () =>
+      !destroyed &&
+      target.serial === session.serial &&
+      target.generation === session.generation &&
+      session.isConnected;
+    reclaimBusy = true;
+    reclaimError = "";
+    reclaimResult = null;
+    try {
+      const res = await api.reclaimDisabledSystemUpdates(target.serial, target.packages);
+      if (!current()) return;
+      reclaimResult = res;
+      showToast(res.message, res.ok ? "success" : "error");
+      if (res.reclaimed_count > 0 || res.ok) {
+        const reclaimedSet = new Set(res.packages.filter((p) => p.ok).map((p) => p.package));
+        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
+        session.invalidateHealth();
+        void session.loadHealth(true);
+        await scanDisabledUpdates(true);
+      }
+    } catch (error) {
+      if (current()) {
+        reclaimError = String(error);
+        showToast(reclaimError, "error");
+      }
+    } finally {
+      if (!destroyed && target.serial === session.serial && target.generation === session.generation) reclaimBusy = false;
     }
   }
 
@@ -280,6 +446,7 @@
     ++catalogRequest;
     ++playbackRequest;
     ++resourceRequest;
+    ++updatesRequest;
     stopLive();
     clearTimeout(toastTimer);
   });
@@ -291,7 +458,7 @@
   // Both capacity bars represent USED space, with neutral color (not severity).
   const memory = $derived(memoryUsage(health?.ram));
   const storagePercent = $derived(storageUsage(health?.storage));
-  const thermal = $derived(temperatureContext(health));
+  const thermal = $derived(temperatureContext(health, preferences.temperatureUnit));
   /// The status sentence stays on the card when it asks the person to act (the
   /// device or the selected sensor reports throttling) or points at the limits
   /// shown under it; otherwise it is routine and sits behind help.
@@ -320,6 +487,7 @@
     const trimmed = value?.trim() ?? "";
     return trimmed === "" || trimmed === "unknown" ? "—" : trimmed;
   };
+  const fireOsVersion = $derived(parseFireOsVersion(deviceProps?.build_version_name));
   const androidText = $derived.by(() => {
     const release = shown(deviceProps?.android_release);
     const sdk = shown(deviceProps?.sdk_level);
@@ -331,6 +499,7 @@
   );
   const totalStorageText = $derived(shown(health?.storage?.total));
   const aboutRows = $derived([
+    ...(fireOsVersion ? [{ label: "Fire OS", value: fireOsVersion }] : []),
     { label: "Android version", value: androidText },
     { label: "Manufacturer", value: shown(deviceProps?.manufacturer || deviceProps?.brand) },
     { label: "Model", value: shown(deviceProps?.model) },
@@ -352,7 +521,6 @@
       <button class="iconbtn" onclick={back} aria-label="Back">
         <span class="msr">arrow_back</span>
       </button>
-      <FindRemoteButton />
     </div>
     <h3 class="header-title">Diagnostics</h3>
     {#if session.connectedDevice}
@@ -389,7 +557,7 @@
     {#if session.healthError}
       <div class="stale-warning" role="alert">
         <span class="msr">cloud_off</span>
-        <span>Refresh failed. Showing the last successful metrics for this TV.</span>
+        <span>Couldn't refresh. Showing the last readings from this TV.</span>
       </div>
     {/if}
     <div class="diagnostics-content">
@@ -405,8 +573,17 @@
           <p class="metric-detail mono">{metricNumber(memory.used)} / {metricNumber(memory.total)} MB used</p>
           <p class="metric-detail">{memory.free == null ? "Free/available RAM not reported" : `${metricNumber(memory.free)} MB reported free/available`}</p>
         {/if}
+        <div class="card-actions">
+          <button class="inline-action" disabled={ramTrimBusy || !session.isConnected} onclick={trimRam}>
+            <span class="msr" aria-hidden="true">sync_alt</span>
+            <span>{ramTrimBusy ? "Trimming RAM…" : "Trim background RAM"}</span>
+          </button>
+        </div>
+        {#if ramTrimMessage}
+          <p class="metric-detail mono" role="status">{ramTrimMessage}</p>
+        {/if}
         <HelpSheet title="About RAM use">
-          <p>Android can reclaim cached memory. High RAM use alone does not establish memory pressure.</p>
+          <p>Android can reclaim cached memory, so high RAM use alone doesn't mean the TV is low on memory. Trim background RAM asks background third-party apps to trim memory without closing the active app.</p>
         </HelpSheet>
       </section>
 
@@ -422,6 +599,60 @@
         {/if}
         <p class="metric-detail mono">{health.storage?.used != null && health.storage?.total != null ? `${health.storage.used} / ${health.storage.total} used` : "Used size not reported"}</p>
         <p class="metric-detail">{health.storage?.available != null ? `${health.storage.available} available on /data` : "Available storage not reported"}</p>
+        <div class="card-actions">
+          <button class="inline-action" disabled={cacheTrimBusy || reclaimBusy || !session.isConnected} onclick={trimStorageCaches}>
+            <span class="msr" aria-hidden="true">cleaning_services</span>
+            <span>{cacheTrimBusy ? "Clearing…" : "Clear caches"}</span>
+          </button>
+          <button class="inline-action" disabled={updatesBusy || reclaimBusy || !session.isConnected} onclick={() => scanDisabledUpdates()}>
+            <span class="msr" aria-hidden="true">refresh</span>
+            <span>{updatesBusy ? "Scanning…" : updatesLoaded ? "Rescan updates" : "Scan disabled app updates"}</span>
+          </button>
+          {#if disabledUpdates.length > 0}
+            <button class="inline-action danger-action" disabled={reclaimBusy || updatesBusy || !session.isConnected} onclick={askReclaimUpdates}>
+              <span class="msr" aria-hidden="true">delete</span>
+              <span>{reclaimBusy ? "Reclaiming…" : `Reclaim (${disabledUpdates.length})`}</span>
+            </button>
+          {/if}
+        </div>
+        {#if cacheTrimMessage}
+          <p class="metric-detail mono" role="status">{cacheTrimMessage}</p>
+        {/if}
+        {#if updatesError}
+          <p class="error-note" role="alert">{updatesError}</p>
+        {:else if reclaimError}
+          <p class="error-note" role="alert">{reclaimError}</p>
+        {/if}
+        {#if reclaimResult}
+          <p class="metric-detail mono" role="status">{reclaimResult.message}</p>
+          {#if reclaimResult.packages.length > 0}
+            <ul class="update-list">
+              {#each reclaimResult.packages as outcome (outcome.package)}
+                <li class:error-note={!outcome.ok}>
+                  <span class="mono">{outcome.package}</span> — {outcome.message}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+        {#if updatesLoaded && disabledUpdates.length === 0 && !updatesError}
+          <p class="metric-detail">No disabled preinstalled apps are carrying updates on /data.</p>
+        {:else if disabledUpdates.length > 0}
+          <ul class="update-list">
+            {#each disabledUpdates as item (item.package)}
+              <li class="update-item">
+                <div>
+                  <strong>{item.name ?? item.package}</strong>
+                  {#if item.name}<div class="mono muted-line">{item.package}</div>{/if}
+                </div>
+                <span class="mono update-size">{formatBytesMb(item.app_bytes)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <HelpSheet title="About storage cleanup">
+          <p>Clear caches trims app cache across the TV and runs fstrim when supported. Scanning finds disabled preinstalled apps still carrying downloaded updates under /data/app/; reclaiming (Android 10+ only) downgrades them back to factory versions — permanently deleting saved app data (logins, settings, and downloads) — and immediately re-disables each app for user 0 (Protected apps are excluded).</p>
+        </HelpSheet>
       </section>
 
       <section class="diagnostic-card" aria-label="Temperature context">
@@ -430,12 +661,12 @@
           {#if thermal.source}<span class="mono card-value">{thermal.source}</span>{/if}
         </div>
         {#if thermal.value != null}
-          <div class="temp-readout"><span class="mono temp-value">{metricNumber(thermal.value)} °C</span></div>
+          <div class="temp-readout"><span class="mono temp-value">{formatTemperature(thermal.value, preferences.temperatureUnit)}</span></div>
         {:else}
           <p class="metric-detail">Temperature unavailable</p>
         {/if}
         {#if thermal.value != null}<p class="metric-detail">{thermal.sensor}</p>{/if}
-        {#if thermal.cached}<p class="temp-note">No current sensor reading was supplied; showing a cached value.</p>{/if}
+        {#if thermal.cached}<p class="temp-note">No live sensor reading available; showing a cached value.</p>{/if}
         {#if thermal.value != null || thermal.status != null}
         <p class="thermal-status" class:thermal-warning={thermal.status != null && thermal.status >= 2} class:thermal-critical={thermal.status != null && thermal.status >= 4}>
           {thermal.status == null ? thermal.statusLabel : `${thermal.statusScope}: ${thermal.statusLabel}`}
@@ -445,17 +676,17 @@
         {/if}
         {#if statusHelpInline}<p class="temp-note">{thermal.statusHelp}</p>{/if}
         {#if thermal.value != null && thermal.throttle != null}
-          <p class="metric-detail">Reported sensor threshold: <strong>{metricNumber(thermal.throttle)} °C</strong></p>
+          <p class="metric-detail">Reported sensor threshold: <strong>{formatTemperature(thermal.throttle, preferences.temperatureUnit)}</strong></p>
           <p class="metric-detail" class:threshold-exceeded={thermal.value != null && thermal.value >= thermal.throttle}>{thermal.comparison}</p>
           <p class="temp-note">{thermal.thresholdHelp}</p>
         {:else if thermal.value != null}
           <p class="metric-detail">Matching sensor threshold not reported</p>
         {/if}
-        {#if thermal.shutdown != null}<p class="metric-detail">Reported shutdown point: {metricNumber(thermal.shutdown)} °C</p>{/if}
+        {#if thermal.shutdown != null}<p class="metric-detail">Reported shutdown point: {formatTemperature(thermal.shutdown, preferences.temperatureUnit)}</p>{/if}
         {#if !statusHelpInline}
           <HelpSheet title="About temperature readings"><p>{thermal.statusHelp}</p></HelpSheet>
         {/if}
-        {:else}<p class="temp-note">Sensor and thermal-status data were not supplied.</p>{/if}
+        {:else}<p class="temp-note">Temperature and thermal status weren't reported.</p>{/if}
       </section>
 
       <!-- Display & Audio -->
@@ -488,7 +719,7 @@
         {:else}
           <p class="lede empty">
             The TV hasn't reported its details. Reconnect, and if the TV shows
-            "Allow debugging?", tick Always allow from this computer and select Allow.
+            "Allow debugging?", check Always allow from this computer and select Allow.
           </p>
         {/if}
       </div>
@@ -498,9 +729,9 @@
         <span class="section-label">Top memory consumers</span>
         <HelpSheet title="About process suggestions">
           <p class="consumers-note">
-            The suggestion for an app is the same one the Apps and Optimize screens give it — tap it
-            for details. Names we can't tie to an installed package are processes, not apps, and
-            there is nothing to remove.
+            An app's suggestion matches the one in Apps and Optimize — tap it for details. Names we
+            can't match to an installed app are processes, not apps, so there's nothing to
+            remove.
           </p>
         </HelpSheet>
         {#if installed.status === "failed"}
@@ -558,8 +789,40 @@
   {/if}
 
   {#if session.connectedDevice}
-    <DiagnosticReports {playback} {resources} {playbackBusy} {resourceBusy} {playbackError} {resourceError} connected={session.isConnected} onReadPlayback={readPlayback} onSampleResources={sampleResources} />
+    <DiagnosticReports
+      {playback}
+      {resources}
+      {playbackBusy}
+      {resourceBusy}
+      {playbackError}
+      {resourceError}
+      serial={session.serial}
+      generation={session.generation}
+      connected={session.isConnected}
+      onReadPlayback={readPlayback}
+      onSampleResources={sampleResources}
+      onDeviceChanged={() => {
+        session.invalidateHealth();
+        void session.loadHealth(true);
+      }}
+      onToast={showToast}
+    />
   {/if}
+
+  <ConfirmDialog
+    open={reclaimConfirmOpen}
+    icon="delete"
+    danger
+    title="Reclaim disabled app updates?"
+    warning="Downgrading updated system apps back to factory versions permanently deletes their saved data (logins, settings, and downloads) and cannot be undone by re-enabling them."
+    message={`Requires Android 10+. Removes downloaded /data/app/ updates for ${reclaimTarget?.packages.length ?? disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
+    confirmLabel="Reclaim updates"
+    onConfirm={confirmReclaimUpdates}
+    onCancel={() => {
+      reclaimConfirmOpen = false;
+      reclaimTarget = null;
+    }}
+  />
 
   <AppSheetHost
     app={sheetApp}
@@ -846,6 +1109,10 @@
     color: var(--amber);
     background: color-mix(in srgb, var(--amber) 14%, transparent);
   }
+  .risk-badge.high-risk {
+    color: var(--high-risk);
+    background: color-mix(in srgb, var(--high-risk) 14%, transparent);
+  }
   .risk-badge.blocked {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -874,5 +1141,75 @@
     font: inherit;
     font-weight: 700;
     cursor: pointer;
+  }
+  .card-actions {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .inline-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .inline-action .msr {
+    font-size: 17px;
+  }
+  .inline-action.danger-action {
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  }
+  .inline-action:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .error-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--danger);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .update-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .update-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+    overflow-wrap: anywhere;
+  }
+  .muted-line {
+    font-size: 11px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .update-size {
+    flex: none;
+    color: var(--text-soft);
   }
 </style>

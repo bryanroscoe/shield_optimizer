@@ -1,20 +1,35 @@
 # v2 — current state
 
-Built-in desktop ADB (PR #268, merged 2026-11-09): see [NATIVE-ADB-HANDOFF.md](NATIVE-ADB-HANDOFF.md)
-for its history and remaining hardware acceptance, and [DIRECT-ADB.md](DIRECT-ADB.md) for how it works.
+Built-in desktop ADB (PR #268, merged 2026-11-09, shipped as default in 2.6.0): see
+[DIRECT-ADB.md](DIRECT-ADB.md) for how it works, its limits and remaining hardware acceptance
+(historical pre-2.6.0 notes are archived as `v2/NATIVE-ADB-HANDOFF.md` in `docs/ARCHIVE-INDEX.md`).
 
-v2 is a shipping desktop app. Latest **published** version: **2.5.1** (2026-11-20), cut from `release/2.5.x`: 2.5.0 plus the
-confirmations fix and the AppImage update-signature fix, nothing else from `main`. The `v2-2.4.0` tag's build
-failed, so 2.4.0 was never published.
+v2 is a shipping desktop app. Latest **published** version: **2.6.1** (2026-12-15). Before it, 2.6.0
+(2026-11-30) shipped built-in Rust ADB as the default desktop engine, and 2.5.1 (2026-11-20) was cut
+from `release/2.5.x`: 2.5.0 plus the confirmations fix and the AppImage update-signature fix. The
+`v2-2.4.0` tag's build failed, so 2.4.0 was never published.
 
 Installers for macOS/Linux/Windows are built on every `v2-*` tag push via
 `.github/workflows/v2-release.yml`; macOS is also distributed via the Homebrew tap
 (`bryanroscoe/homebrew-shield-optimizer`, cask `atv-optimizer`).
 
-## Unreleased on `main`
+## 2.6.1 (2026-12-15)
 
-`v2/CHANGELOG.md`'s `## Unreleased` section is the full list. The changes with consequences for
-the next release:
+**2.6.1 shipped without the hands-on device script, at Bryan's direction (2026-12-15).** It brings
+multi-network and IPv6 Scan LAN (#491, #492), Ubuntu/Debian built-in ADB key and Linux AppImage
+symlink fixes (#457, #464), 537 bundled CleanYourTV profiles, hardened core-package and Home-handler
+guards, the in-app debugging-off reminder (#471), Health retry (#452), experimental screen view on
+Remote (#473), 9 reviewed optional apps (#489, #496, #497), and 32 additional Beta TV rules (#273,
+#478) into the shipped desktop build. The physical script gaps from 2.6.0 below remain open.
+
+## 2.6.0 (2026-11-30)
+
+**2.6.0 shipped without the hands-on device script, at Bryan's direction (2026-11-30).** `npm run
+e2e` passed locally and on CI, and a backend smoke test of the built-in engine on two Shields
+(no prompts; connect, the parallel Health burst, package lists, a disable and re-enable, file
+round-trips, screenshot and logs) gave evidence for N2, N6, N9, N10 and S10 without the UI. The
+rest of N1–N18 and S1–S10 in `../docs/DEVICE-TEST-SCRIPT.md` is unverified on hardware. New
+changelog entries go under `## Unreleased`. The changes with consequences for this release:
 
 - **Built-in ADB is the default desktop engine** (PR #268, merged 2026-11-09); Settings › ADB ›
   ADB engine switches to platform-tools. See below and `DIRECT-ADB.md`.
@@ -47,13 +62,13 @@ the previous version is cut off from the network once the new version opens; the
 when it can reach a TV that adb can't (`src-tauri/src/adb/server_repair.rs`). The subprocess driver
 was the desktop default through 2.5.0. PR #268 (merged 2026-11-09) made the built-in Rust ADB (the
 mobile transport, `crates/direct-adb` and vendored `adb_client`) the default engine, with Settings ›
-ADB › ADB engine switching back to platform-tools (Bryan, 2026-11-05). Its handoff is
-`NATIVE-ADB-HANDOFF.md`; the release that ships it waits for Bryan's hardware batch,
-`../docs/DEVICE-TEST-SCRIPT.md` N1–N18. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
+ADB › ADB engine switching back to platform-tools (Bryan, 2026-11-05). Bryan ran the packaged macOS app on 2026-11-08 for scans,
+Request approval and engine switch; 2.6.0 shipped on 2026-11-30 without the rest of Bryan's
+hardware batch, `../docs/DEVICE-TEST-SCRIPT.md` N1–N18 and S1–S10, which is still open. Bryan's decisions (2026-11-05): 2.5.0 shipped without #268 on purpose, and
 `server_repair.rs` stays for the platform-tools path and its fallback even once native is the
 default. Reporter #235 has not
-confirmed a fix. Put the next change under `## Unreleased` in `v2/CHANGELOG.md`;
-`tests/notes-seen.mjs` expects that heading to stay. Before tagging, run the physical script in
+confirmed a fix. Put a change's entry under `## Unreleased` in `v2/CHANGELOG.md`; `tests/notes-seen.mjs` expects
+that heading to stay. Before tagging, run the physical script in
 [`../docs/DEVICE-TEST-SCRIPT.md`](../docs/DEVICE-TEST-SCRIPT.md) and `npm run e2e`.
 
 Native Scan LAN now separates discovery from TV approval: owned, bounded connection
@@ -136,9 +151,11 @@ of being labeled "ADB not found".
 
 ## Things the next reader needs that the code does not say
 
-- **Optimize catalog expansion**: twenty-three source leads reviewed for identity and purpose now live in `crates/core/data/app-lists/common.json`. They appear as optional Disable-if-unused suggestions on both apps, with Caution verdicts, default Keep and no automatic Restore. See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` and `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-06.md` and `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-07.md` and `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-08-BATCH.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-11-10 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-10.md) adds the exact Spotify music-app and unofficial SmartTV Twitch-client IDs with optional Caution/default Keep, explicit connection/channel effects and recovery limits.
+- **Optimize catalog expansion**: reviewed source leads live in `crates/core/data/app-lists/common.json` as optional Disable-if-unused suggestions on both apps, with default Keep and no automatic Restore (97 reviewed fixture entries across `v2/tests/fixtures/reviewed-optimize-packages.json`). See `../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-05-BATCH-2.md` through `../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md` for the two-agent reviews and `../docs/OPTIMIZE-CATALOG-REVIEW-PROCESS.md` for the continuing batch process. The imported source catalog remains unreviewed; it is not loaded into the action planner. Latest [2026-12-17 batch](../docs/OPTIMIZE-CATALOG-REVIEW-2026-12-17.md) adds exact optional Caution Disable suggestions for Browser (browser-app.com) (`com.internet.tvbrowser`), ZEE5 (`com.graymatrix.did`), Mercado Play (`com.mercadolibre.android.mplay_tv`), Instagram for TV (`com.instagram.airwave`), and WeTV (`com.tencent.qqlivei18n`), and holds `org.droidtv.candeebug`, `com.android.hotspot2.osulogin`, and `com.tiktok.tv`.
 
-- **Source catalog** (`shared/components/ProfileCatalog.svelte`, desktop `/catalog`, mobile More → Device & package catalog) exposes the MIT source snapshot under `catalogs/cleanyourtv/`. It is research information with original source/profile context and the full MIT notice. Package-detail links prefill an identity but require explicit source-profile selection. The view never reads or matches the connected device and has no action or safety-classification imports. Core app lists, safety and support tiers remain the action authorities. `test:profile-catalog` and mobile `profile-catalog.test.mjs` cover source isolation and navigation.
+- **Source catalog** (`shared/components/ProfileCatalog.svelte`, desktop `/catalog`, mobile More → Device & app catalog) exposes the MIT source snapshot under `catalogs/cleanyourtv/`. It is research information with original source/profile context and the full MIT notice. Package-detail links prefill an identity but require explicit source-profile selection. The view never reads or matches the connected device and has no action or safety-classification imports. Core app lists, safety and support tiers remain the action authorities. `test:profile-catalog` and mobile `profile-catalog.test.mjs` cover source isolation and navigation.
+
+- **Connection setup by brand** (`catalogs/connection-setup/connection-setup.json`, read by `shared/connection-setup.ts`; desktop `BrandSetupHelp.svelte` inside Connection help and Pair PIN's Help with pairing, mobile `BrandSetupGuide.svelte` in Find your TV's "How to turn on debugging" sheet). Menu paths adapted from CleanYourTV owners' notes (MIT, notice beside the data). Every model group names its sources; a step no source gives falls back to the generic steps, and Fire OS opts out of Android TV's generic unlock. Edit rules are in that folder's README; `test:connection-setup` and mobile `connection-setup.test.mjs` check them. tellyscope-devices was checked and has no menu paths.
 
 - **RojasNet requests** (#258–#262): Shell bookmarks can be edited and include the requested user-0 package presets; App List has enabled/disabled filtering; both snapshot lists expose confirmed local deletion; app-report notes prefill GitHub Details from the redacted preview. App inventory and post-disable verification target user 0, matching package actions (#233). These changes are unreleased. Focused regressions are `test:shell-bookmarks`, `test:app-state-filter`, `test:snapshot-delete`, and `test:app-report`.
 
@@ -195,15 +212,73 @@ of being labeled "ADB not found".
   stock. Disabling stock is the separate `disable_stock_launcher` command behind its own
   confirmed button. Both stay gated by `is_last_enabled_home_handler`, so the TV always keeps a
   Home screen.
+- **Fire OS launcher switching (#499, untested on Fire TV hardware).** Pure Fire OS detection
+  (`engine/detection.rs`: `fire_os_evidence`) counts a model starting `AFT` or
+  `com.amazon.tv.launcher` installed; maker `Amazon` alone is not evidence (Fire tablets and
+  Echo devices are Amazon-made). Unreadable properties or a failed/empty package read return
+  `Unknown`, never `NotFireOs`. When Fire OS detection fails or returns `Unknown`, both apps
+  show a Retry notice and withhold Play Store / stock-disable / Advanced launcher controls until
+  detection succeeds. Telemetry keeps its own stricter `is_fire_tv` (maker Amazon AND model
+  `AFT*`). `launchers.json` carries a `fire_os` block (currently Projectivy only) with its exact
+  accessibility service component, pinned APK signing certificate SHA-256 digest(s), and
+  official release page URL. The app never downloads APKs itself: the user picks the APK,
+  `engine/apk_verify.rs` verifies every present APK Signature Scheme block (v2, v3, v3.1;
+  duplicate scheme IDs are rejected) against the pinned certificate digest **before** lazily
+  parsing `AndroidManifest.xml` for the package ID (bounded pre-copy staging on desktop and
+  single-file 512 MiB `launcher_apk` SAF import on mobile; desktop sweeps abandoned staging
+  files at startup). Before enabling, `enable_fire_os_launcher` also pulls `base.apk` from the
+  TV via `pm path` and runs the same signature/package check so a repackaged sideload cannot
+  receive an accessibility grant. Amazon's stock launcher (`com.amazon.tv.launcher`) and core
+  Fire OS packages (`com.amazon.tv.settings.v2`, `com.amazon.firehomestarter`,
+  `com.amazon.tv.ime`, `com.amazon.webview.chromium`) are on `NEVER_DISABLE`. Fire OS enable
+  and undo serialize per TV (`fire_os_mutation_lock`), persist `accessibility_enabled`
+  ownership exclusively under verified hardware IDs (never an IP/transport address), fail
+  closed if the tracking file is corrupt/unwritable, re-read live services on rollback so
+  intervening services are preserved, re-disable the package on rollback if enable ran
+  `pm enable`, and expose `registered_launchers` and `restore_pending_launchers` alongside
+  `active_launcher` so registered-but-inactive and pending-global-restore states always offer a
+  free **Turn off** / **Finish undo** action. `disable_fire_os_launcher` removes only the
+  launcher component, skips redundant writes when already absent, permits component-only
+  removal even when `accessibility_enabled` is unreadable or the TV has no verified hardware
+  ID, and restores `accessibility_enabled 0` only when we turned it on for that verified
+  hardware ID, no other services remain, and none of the system accessibility features
+  (magnification, color correction, inversion, high-contrast text, captions, accessibility
+  shortcut + target) reads on or unreadable. Fire TV stays `not_supported` in
+  `device-support.json` until hardware evidence exists. Snapshots never capture or restore
+  accessibility settings and skip ordinary Home switching on confirmed Fire OS targets.
+- **Fire OS tools, safety, and Play Store / animation guards.** Pure helpers live in
+  `crates/core/src/engine/fire_os.rs` and `v2/shared/fire-os.ts`; host commands live in
+  `crates/core/src/commands/fire_os.rs` (`open_app_details`, `open_fire_os_setting`,
+  `list_fire_os_uninstallable_apps`, all Free). `NEVER_DISABLE` also protects
+  `com.amazon.tv.settings`, `com.amazon.device.settings`, `com.amazon.tv.oobe` (owns Wi-Fi
+  provisioning), and `com.amazon.tv.keypolicy`; `HIGH_RISK` covers Amazon Appstore
+  (`venezia`/`tigris`), Alexa voice (`vizzini`), `notificationcenter`, `logan`, `dcp`, `tcomm`,
+  `whisperlink.core.android`, and OTA packages. `devices.rs` reads `ro.build.version.name` so
+  Fire TVs display their `Fire OS` version without guessing from Android SDK level. On confirmed
+  Fire OS TVs (no Google Play Store), `Optimize` and App List downgrade Play-Store-only
+  `Uninstall` to reversible `Disable`, replace Play Store links with native App Info on TV
+  (`APPLICATION_DETAILS_SETTINGS`), keep Optimize animation scales at `1×` (avoiding the Fire OS
+  8 `0.5×` side-menu bug), and surface allowlisted Fire TV Settings shortcuts plus Fire OS 8's
+  `SystemAppUninstall` list on the Launcher screen (`FireOsToolsPanel.svelte` /
+  `FireOsToolsSection.svelte`). Untested on physical Fire TV hardware (`docs/DEVICE-TEST-SCRIPT.md`
+  F1–F9).
 - **Launcher setting on old Android.** Android 8 has neither `cmd package query-activities` (9+)
   nor `cmd role` (10+), so every way of setting Home shares one setter ladder that falls back
   past them (#87).
-- **Snapshot semantics.** `engine/snapshot.rs` receives the current launcher in
-  `ApplyPlanInputs` and sets `launcher_to_set` only when the snapshot's launcher differs from
-  it; `apply_snapshot` skips the launcher ladder entirely when it is `None`. Settings already at
+- **Snapshot semantics.** `engine/snapshot.rs` keeps `schema_version == 4` and now records the TV's
+  verified `hardware_id` (`ro.serialno`, optional additive field; older v4 files load with `None`).
+  `compute_snapshot_drift` / `check_snapshot_drift` strictly require matching verified hardware IDs
+  (never IP addresses or transport serials), reporting re-enabled apps, reverted tracked settings,
+  and Home app changes plus TV update context (`ro.build.date.utc` / `ro.build.version.security_patch`)
+  when present. `engine/snapshot.rs` receives the current launcher in `ApplyPlanInputs` and sets
+  `launcher_to_set` only when the snapshot's launcher differs from it; `apply_snapshot` skips the
+  launcher ladder entirely when it is `None`. Editable restore previews (#459) pass an optional
+  `SnapshotRestoreSelection` filtered through `filter_apply_plan`, which re-verifies every disable
+  against `safety::classify` / `is_never_disable` / `ActiveRoles` and Home-screen guards (treating
+  user-skipped packages as staying enabled so paired setup helpers stay on too). Settings already at
   the snapshot's value are carried as "already set", so the preview's Now column is real. A
-  restore disables the recorded apps and writes the settings back; it never re-enables or
-  reinstalls anything.
+  restore disables the selected recorded apps and writes the selected settings back; it never
+  uninstalls, re-enables, or reinstalls anything, and `absent_packages` remain skipped.
 - **One label source, one recommendation source.** `src/lib/safety.ts` owns every verdict label
   (Protected, Caution, Safe to remove, Unknown, Checking…, Safety unavailable).
   `src/lib/recommendation.ts` owns `effectiveMethod`, `recommendation`, `canOfferUninstall` and
@@ -278,17 +353,36 @@ of being labeled "ADB not found".
   file with today's `updated` date and a `support.rs` test (`../docs/DEVICE-SUPPORT.md`).
 - **TV evidence** is a three-way value (`tv | not_tv | unknown`); only `not_tv` blocks a row. Do
   not re-introduce "unknown means phone" — that was #120.
+- **5-tier safety & package guidance (2026-12)**: `engine::safety` classifies apps across five
+  tiers (`NeverDisable`, `HighRisk`, `Caution`, `Safe`, `Unknown`), and every entry in
+  `crates/core/data/app-lists/*.json` carries an explicit `AppCategory`. Both desktop and mobile
+  group TV features separately (`Caution & High risk`, collapsed by default on mobile), use calm
+  neutral badges on `Caution`, and compute a lazy `"No recent use"` chip from `dumpsys usagestats`
+  (`v2/shared/usage.ts`).
+- **Android TV Remote v2, mDNS & Wake-on-LAN (2026-12, mobile)** — mobile adds
+  `v2/crates/atv-remote2` for no-ADB Remote-only setup/control (`mobile/HANDOFF.md`), mDNS
+  rediscovery on verified `ro.serialno`, and offline Wake-on-LAN (`wake_device`).
+- **On-TV Companion APK Phase 1 (#490, untested on physical TV hardware)** — pure engine rules
+  live in `crates/core/src/engine/tv_companion.rs` (zero I/O) and shared commands in
+  `crates/core/src/commands/tv_companion.rs` (`companion_status`, `launch_companion_on_tv`,
+  `verify_companion_apk_file`). Desktop `SideloadTab.svelte` (`install_companion_apk` with TOCTOU-safe
+  staging, full-file SHA-256 verification, and `com.atvoptimizer.mobile` manifest check) and mobile
+  `Sideload.svelte` offer one-tap companion install and launch on a connected TV. Android
+  `ATVOPT_DISTRIBUTION=tv-sideload` merges `src/tvSideload/AndroidManifest.xml` (optional Leanback,
+  `LEANBACK_LAUNCHER`, 320×180 `tv_banner.png`) while leaving `ATVOPT_DISTRIBUTION=play` untouched.
+  Mobile detects `UI_MODE_TYPE_TELEVISION` (`DeviceFormFactor.kt` + `tv_runtime_info`), activates
+  the 10-foot landscape D-pad UI (`tvMode.svelte.ts` + `TvNavRail.svelte`), and wires local self-ADB
+  (`wireless_connect_self` on `127.0.0.1:5555` / Wireless Debugging port; explicitly refused on Fire
+  OS). Architecture notes: [`docs/TV-COMPANION-RESEARCH.md`](../docs/TV-COMPANION-RESEARCH.md).
 
 ## Roadmap
 
-- Feature gaps against aTV Tools: [`ATVTOOLS-PARITY.md`](ATVTOOLS-PARITY.md).
-- ATV Optimizer for Android: [`mobile/HANDOFF.md`](mobile/HANDOFF.md) and
-  [`mobile/BACKLOG.md`](mobile/BACKLOG.md).
+- Open backlog and feature ideas: [GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues) (including [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459) and [#460](https://github.com/bryanroscoe/shield_optimizer/issues/460)).
+- ATV Optimizer for Android: [`mobile/HANDOFF.md`](mobile/HANDOFF.md).
 
 ## Known deferred items
 
-- **Screen recording and mouse mode** — the aTV Tools capabilities still absent; see
-  [`ATVTOOLS-PARITY.md`](ATVTOOLS-PARITY.md).
+- **Screen recording and mouse mode** — tracked in [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459).
 - **Code signing and update-key custody** — builds are unsigned on macOS and Windows. The
   reasoning is in the root `CLAUDE.md`; setup notes are at the top of
   `.github/workflows/v2-release.yml`.
@@ -300,5 +394,3 @@ of being labeled "ADB not found".
 
 See **`CLAUDE.md`** (or `AGENTS.md`, a symlink to it) at the repo root — architecture
 invariants, safety-gate rules, release script usage, and MSI versioning notes are all there.
-
-Latest bounded catalog batch: [2026-11-09](../docs/OPTIMIZE-CATALOG-REVIEW-2026-11-09.md) adds AccuWeather as optional Caution with initial Keep and holds the separate Tubi Fire TV ID. Weather alerts/widgets and recovery limits are disclosed.

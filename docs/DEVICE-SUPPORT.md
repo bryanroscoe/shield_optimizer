@@ -47,6 +47,7 @@ list. Everything else is a copy of it:
   the embedded file's. The [Support tiers sync](../.github/workflows/support-tiers-sync.yml)
   workflow pushes the file there on every merge to `main` that touches it, then reads it back and
   fails unless the served rules are exactly the file's.
+- **The public compatibility table** ([`docs/COMPATIBILITY.md`](COMPATIBILITY.md)) is generated directly from `device-support.json` via `cd v2 && npm run compatibility:write` and checked in CI by `npm run compatibility:check`.
 - **The Worker's seed migration** (`v2/telemetry-worker/migrations/0001_init.sql`) holds the list as
   it was on 2026-10-31. It only matters for a fresh database; the sync overwrites it.
 
@@ -87,6 +88,13 @@ for the last 30 days, applies the repo's rules, and rewrites one standing issue 
 support report**. Comments on the issue are kept; only the body is replaced. It never changes a
 tier.
 
+The issue ends with **Unreviewed preinstalled apps people sent (last 30 days)**: the app reports
+the phone app's More › Unreviewed system apps › Send to developer uploaded, one row per package
+with how many installs and reports named it, the device families and Android versions, and the
+verdict `v2/crates/core/data/app-lists/` gives it today. They are leads for catalog review, not
+evidence that an app is safe. If the reports can't be loaded, the section says so and the rest of
+the issue still updates.
+
 Columns:
 
 - **Manufacturer, Model, Device**: exactly as TVs reported them (`ro.product.*`; Device is the
@@ -117,9 +125,9 @@ together.
 | `unknown` → **beta** | ≥ 3 installs, ≥ 5 actions, ≥ 80% of actions succeeded (all time). |
 | `beta` → **supported** | ≥ 10 installs, and in the last 30 days ≥ 20 actions, ≥ 95% succeeded and no unexplained error code on more than 5% of actions. |
 | **fully_supported candidate** | A `supported` TV that still meets the bar with ≥ 25 installs. Only the owner's physical test makes it `fully_supported`; the report never suggests the tier itself. |
-| **not_supported?** | ≥ 5 installs and ≥ 5 actions, and either ≤ 30% succeeded or one unexplained code is on ≥ 50% of actions. Needs the owner to confirm the cause first. |
+| **not_supported?** | ≥ 5 installs and ≥ 5 actions, and either ≤ 30% succeeded or at least 50% of actions can be proven to have failed with one unexplained code (`min(action_fail, max(0, count - errors)) / (action_ok + action_fail) ≥ 0.5`). Needs the owner to confirm the cause first. |
 | **review** | A `supported` or `fully_supported` TV under 80% success over ≥ 10 actions in 30 days, or a `not_supported` TV that now meets the beta bar. |
-| none | The TV didn't report a manufacturer and model (or the server redacted them). It never gets a tier. |
+| none | The TV didn't report a manufacturer and model (or the server/client redacted them to `[redacted]`, `<id>`, `<pkg>`, etc.). It never gets a tier. |
 
 An "unexplained" code is anything outside the setup list: `permission_denied`, `pm_failure`,
 `unsupported`, `partial_failure`, `unknown`, `panic` and anything new. Setup failures don't count
@@ -127,7 +135,10 @@ against a TV: the action counts and success rates in the criteria leave out fail
 carried a setup code, so five timeouts are no actions at all rather than 0% success. The Worker
 stores a failed action's code together with error events' codes, so the report subtracts every
 listed setup code from the failures (never more than there were). That can only flatter the TV,
-never blame it; splitting the two in the Worker's aggregates would make it exact. The Worker
+never blame it; splitting the two in the Worker's aggregates would make it exact. For the same
+reason, `not_supported?` uses the proven failed-action lower bound (`min(action_fail, max(0, count - errors))`)
+so standalone `error` events never make a working TV look broken, while `beta` → `supported` still
+holds back on the overall unexplained error share. The Worker
 lists only a TV's top five codes, so when that list is full a low success rate may still hide setup
 failures: it can hold back a promotion, but never alone suggests `not_supported` or a review. A TV
 that a `brand` rule might decide gets no suggestion, since the report can't see brand. An error rate
@@ -164,9 +175,10 @@ A tier changes by a pull request that edits `device-support.json`. Nothing else.
    ```
 
    Keep the existing tests passing; if one breaks, the change moved a TV you didn't mean to move.
-4. **Check locally** (optional; CI runs the same):
+4. **Regenerate the compatibility table and check locally** (CI runs the same):
 
    ```sh
+   cd v2 && npm run compatibility:write && npm run compatibility:check
    node v2/telemetry-worker/scripts/support-tiers.ts check v2/crates/core/data/device-support.json
    cd v2 && cargo test -p atv-optimizer-core support
    ```
@@ -187,6 +199,10 @@ To undo a change, revert the PR. The revert is a change too, so it needs today's
   evidence, but says so plainly in the body and leaves the merge to the owner.
 - Don't touch the live Worker directly and don't widen a rule beyond the TVs the report shows
   (a bare `manufacturer` rule covers every model that brand ever makes).
+- To dig into raw events beyond the report, copy them with `v2/telemetry-worker/scripts/telemetry-mirror.ts` and
+  query the copy. Don't run analysis queries against the live D1: each one scans the whole
+  `events` table, and a day of them used up the account's read quota on 2026-12-07 and stopped
+  ingest ([details](../v2/telemetry-worker/README.md#analysis-queries-use-a-local-copy)).
 - Don't create the issue by hand or edit its body; comment on it instead.
 - `updated` is today's date (UTC), the test uses the report's exact strings, and the PR follows the
   repo's evidence checklist.
@@ -198,6 +214,7 @@ To undo a change, revert the PR. The revert is a change too, so it needs today's
 | The list | `v2/crates/core/data/device-support.json` |
 | Matching (apps) | `v2/crates/core/src/engine/support.rs`, cached fetch in `v2/crates/core/src/telemetry.rs` |
 | User-facing wording | `v2/shared/support.ts` |
+| Public compatibility table | `docs/COMPATIBILITY.md`, generated by `v2/scripts/render-compatibility-table.mjs` |
 | File check and sync | `v2/telemetry-worker/scripts/support-tiers.ts`, `scripts/tiers-lib.ts`, `.github/workflows/support-tiers-sync.yml` |
 | Weekly report | `v2/telemetry-worker/scripts/report.ts --issue`, `scripts/report-lib.ts`, `.github/workflows/device-support-report.yml` |
 | Backend, secrets, redeploy | [`v2/telemetry-worker/README.md`](../v2/telemetry-worker/README.md#production) |

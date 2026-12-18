@@ -35,6 +35,9 @@ fn ms(n: u128) -> u64 {
 pub enum DiagReason {
     /// Scan LAN found no device on the network.
     ScanEmpty,
+    AdbAuthOffer,
+    AdbAuthResult,
+    AdbAuthReauthorization,
     /// Scan LAN found devices but connected to none of them.
     ScanConnectFailed,
     /// Wireless debugging discovery (mobile) found no service.
@@ -42,15 +45,55 @@ pub enum DiagReason {
     /// adb lists a device but it gave no usable details: unauthorized,
     /// offline, `getprop` failed, or make and model came back blank.
     DeviceDetailsEmpty,
+    /// `dumpsys usagestats` had no per-app rows ([`USAGE_STATS_EMPTY`]).
+    UsageStatsEmpty,
+    /// `dumpsys diskstats` had no per-app sizes ([`DISK_STATS_EMPTY`]).
+    DiskStatsEmpty,
+    /// `dumpsys meminfo` listed no processes ([`MEMINFO_EMPTY`]).
+    MeminfoEmpty,
+}
+
+/// The errors the App List's per-app reads return when the TV answered with
+/// nothing to parse. Some TVs always do, so the reports treat them as a
+/// state of the TV ([`expected_empty_read`]), not as an app failure.
+pub const USAGE_STATS_EMPTY: &str = "dumpsys usagestats reported no usage rows";
+pub const DISK_STATS_EMPTY: &str = "dumpsys diskstats reported no per-app sizes";
+pub const MEMINFO_EMPTY: &str = "dumpsys meminfo reported no processes";
+
+/// The reason to report an error message as instead, when it is one of the
+/// expected empty reads above. The frontend prefixes the command name, so
+/// the text is matched anywhere in the message.
+pub fn expected_empty_read(message: &str) -> Option<DiagReason> {
+    [
+        (USAGE_STATS_EMPTY, DiagReason::UsageStatsEmpty),
+        (DISK_STATS_EMPTY, DiagReason::DiskStatsEmpty),
+        (MEMINFO_EMPTY, DiagReason::MeminfoEmpty),
+    ]
+    .into_iter()
+    .find(|(text, _)| message.contains(text))
+    .map(|(_, reason)| reason)
 }
 
 impl DiagReason {
+    pub fn is_auth(self) -> bool {
+        matches!(
+            self,
+            Self::AdbAuthOffer | Self::AdbAuthResult | Self::AdbAuthReauthorization
+        )
+    }
+
     pub fn code(self) -> &'static str {
         match self {
+            Self::AdbAuthOffer => "adb_auth_offer",
+            Self::AdbAuthResult => "adb_auth_result",
+            Self::AdbAuthReauthorization => "adb_auth_reauthorization",
             Self::ScanEmpty => "scan_empty",
             Self::ScanConnectFailed => "scan_connect_failed",
             Self::DiscoverEmpty => "discover_empty",
             Self::DeviceDetailsEmpty => "device_details_empty",
+            Self::UsageStatsEmpty => "usage_stats_empty",
+            Self::DiskStatsEmpty => "disk_stats_empty",
+            Self::MeminfoEmpty => "meminfo_empty",
         }
     }
 
@@ -59,8 +102,50 @@ impl DiagReason {
             Self::ScanEmpty | Self::ScanConnectFailed | Self::DiscoverEmpty => {
                 TelemetryAction::Scan
             }
-            Self::DeviceDetailsEmpty => TelemetryAction::Connect,
+            Self::DeviceDetailsEmpty
+            | Self::AdbAuthOffer
+            | Self::AdbAuthResult
+            | Self::AdbAuthReauthorization => TelemetryAction::Connect,
+            Self::UsageStatsEmpty | Self::DiskStatsEmpty | Self::MeminfoEmpty => {
+                TelemetryAction::Other
+            }
         }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            Self::AdbAuthOffer,
+            Self::AdbAuthResult,
+            Self::AdbAuthReauthorization,
+            Self::ScanEmpty,
+            Self::ScanConnectFailed,
+            Self::DiscoverEmpty,
+            Self::DeviceDetailsEmpty,
+            Self::UsageStatsEmpty,
+            Self::DiskStatsEmpty,
+            Self::MeminfoEmpty,
+        ]
+        .into_iter()
+        .find(|r| r.code() == code)
+    }
+
+    /// Whether the desktop attaches a log excerpt (first one per install per
+    /// day only). The `diag` already holds what the others need, and they
+    /// are mostly states of the network or the TV rather than failures: an
+    /// unauthorized TV, an empty subnet, a TV whose `dumpsys` is empty. A
+    /// scan that found TVs and reached none is a connection failure, where
+    /// the log says why.
+    pub fn carries_excerpt(self) -> bool {
+        matches!(self, Self::ScanConnectFailed)
+    }
+
+    /// Reported at most once per install per UTC day (per TV model), since
+    /// every App List visit repeats the same read.
+    pub fn once_a_day(self) -> bool {
+        matches!(
+            self,
+            Self::UsageStatsEmpty | Self::DiskStatsEmpty | Self::MeminfoEmpty
+        )
     }
 }
 
@@ -169,6 +254,9 @@ pub struct SweepDiag {
     pub timeouts: u32,
     pub refused: u32,
     pub ms: u64,
+    /// How many /24s the sweep covered.
+    #[serde(default)]
+    pub networks: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,10 +289,146 @@ pub struct DiscoveryDiag {
     pub found: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthOrigin {
+    Connect,
+    SavedConnect,
+    Recovery,
+    Transfer,
+    BoundShell,
+    Service,
+    Install,
+    ExtraCommand,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthStage {
+    Offer,
+    Complete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthKeyContinuity {
+    FirstObserved,
+    Same,
+    Changed,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthKeyFile {
+    Existing,
+    Created,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthPrior {
+    NotRequired,
+    Unknown,
+    None,
+    Signature,
+    PublicKey,
+    Tls,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthTarget {
+    Unspecified,
+    Expected,
+    Verified,
+    Mismatch,
+    Unverified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthOutcome {
+    NotRequired,
+    Pending,
+    Signature,
+    PublicKey,
+    Tls,
+    Rejected,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthConnection {
+    Pending,
+    Connected,
+    Failed,
+    Cancelled,
+    IdentityMismatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthFailure {
+    None,
+    KeyRejected,
+    TlsRejected,
+    Timeout,
+    ConnectionClosed,
+    Other,
+}
+
+/// Fixed diagnostic values only. Key digests and remembered TV identities stay local.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthDiag {
+    pub origin: AuthOrigin,
+    pub stage: AuthStage,
+    pub key: AuthKeyContinuity,
+    pub key_file: AuthKeyFile,
+    pub prior: AuthPrior,
+    pub target: AuthTarget,
+    pub auth: AuthOutcome,
+    pub connection: AuthConnection,
+    pub failure: AuthFailure,
+    pub public_key_offered: bool,
+    pub public_key_offers: u32,
+    pub history_available: bool,
+    pub attempt: u32,
+    pub ms: u64,
+}
+
+impl AuthDiag {
+    pub fn reason(&self) -> DiagReason {
+        if self.stage == AuthStage::Offer {
+            DiagReason::AdbAuthOffer
+        } else if self.public_key_offered
+            || self.connection != AuthConnection::Connected
+            || self.key == AuthKeyContinuity::Changed
+        {
+            DiagReason::AdbAuthReauthorization
+        } else {
+            DiagReason::AdbAuthResult
+        }
+    }
+    /// Deduplicate routine successes without using any TV or key identifier.
+    pub fn routine_key(&self) -> Option<String> {
+        (self.reason() == DiagReason::AdbAuthResult).then(|| {
+            format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}",
+                self.origin, self.key, self.prior, self.target, self.auth
+            )
+        })
+    }
+}
+
 /// The structured half of a diagnostic report. Every part is optional: a
 /// report carries what the path that sent it could see.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diag {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<AuthDiag>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adb: Option<AdbDiag>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -507,6 +731,7 @@ pub fn sweep_diag(
     timeouts: usize,
     refused: usize,
     elapsed: std::time::Duration,
+    networks: usize,
 ) -> SweepDiag {
     SweepDiag {
         probed: count(probed),
@@ -514,6 +739,7 @@ pub fn sweep_diag(
         timeouts: count(timeouts),
         refused: count(refused),
         ms: ms(elapsed.as_millis()),
+        networks: count(networks),
     }
 }
 
@@ -924,8 +1150,10 @@ mod tests {
             250,
             1,
             std::time::Duration::from_secs(86_400),
+            2,
         );
         assert_eq!(s.probed, MAX_COUNT as u32);
+        assert_eq!(s.networks, 2);
         assert_eq!(s.ms, MAX_MS);
         let many: Vec<String> = (0..50).map(|i| format!("error {i} timed out")).collect();
         assert!(error_codes(many.iter().map(String::as_str)).len() <= MAX_CODES);
@@ -950,5 +1178,58 @@ mod tests {
             DiagReason::DeviceDetailsEmpty.action(),
             TelemetryAction::Connect
         );
+    }
+
+    #[test]
+    fn empty_app_list_reads_are_expected_states_not_errors() {
+        assert_eq!(
+            expected_empty_read("app_usage_map: dumpsys usagestats reported no usage rows"),
+            Some(DiagReason::UsageStatsEmpty)
+        );
+        assert_eq!(
+            expected_empty_read("app_storage_map: dumpsys diskstats reported no per-app sizes"),
+            Some(DiagReason::DiskStatsEmpty)
+        );
+        assert_eq!(
+            expected_empty_read("app_memory_map: dumpsys meminfo reported no processes"),
+            Some(DiagReason::MeminfoEmpty)
+        );
+        // A read that failed outright is still an error.
+        for message in [
+            "app_usage_map: dumpsys usagestats: device offline",
+            "app_storage_map: dumpsys diskstats timed out",
+            "app_memory_map: dumpsys meminfo: closed",
+            "uncaught TypeError",
+            "",
+        ] {
+            assert_eq!(expected_empty_read(message), None, "{message}");
+        }
+        for reason in [
+            DiagReason::UsageStatsEmpty,
+            DiagReason::DiskStatsEmpty,
+            DiagReason::MeminfoEmpty,
+        ] {
+            assert!(reason.once_a_day());
+            assert!(!reason.carries_excerpt());
+            assert_eq!(reason.action(), TelemetryAction::Other);
+        }
+    }
+
+    #[test]
+    fn only_a_failed_connection_after_a_scan_carries_an_excerpt() {
+        for (reason, excerpt) in [
+            (DiagReason::ScanEmpty, false),
+            (DiagReason::ScanConnectFailed, true),
+            (DiagReason::DiscoverEmpty, false),
+            (DiagReason::DeviceDetailsEmpty, false),
+            (DiagReason::UsageStatsEmpty, false),
+            (DiagReason::DiskStatsEmpty, false),
+            (DiagReason::MeminfoEmpty, false),
+        ] {
+            assert_eq!(reason.carries_excerpt(), excerpt, "{}", reason.code());
+            assert_eq!(DiagReason::from_code(reason.code()), Some(reason));
+            assert!(!reason.once_a_day() || !excerpt);
+        }
+        assert_eq!(DiagReason::from_code("unknown"), None);
     }
 }

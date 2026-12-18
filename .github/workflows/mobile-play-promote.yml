@@ -31,6 +31,10 @@ on:
         type: choice
         options: [draft, completed]
         default: draft
+      cancel_review:
+        description: 'Commit even while something is in Google review (a production release, a listing change). Play withdraws it and sends it again with this upload, so its review starts over. Off: the run fails and commits nothing'
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -52,6 +56,7 @@ jobs:
       QA_RUN: ${{ inputs.runtime_run_id }}
       CI_RUN: ${{ inputs.ci_run_id }}
       RELEASE_STATUS: ${{ inputs.status }}
+      CANCEL_REVIEW: ${{ inputs.cancel_review }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -121,8 +126,10 @@ jobs:
           account="$RUNNER_TEMP/promotion-account.json"
           trap 'rm -f "$account"' EXIT
           printf '%s' "$SERVICE_ACCOUNT" > "$account"
+          cancel=()
+          if [[ "$CANCEL_REVIEW" == true ]]; then cancel=(--cancel-review); fi
           python3 v2/mobile/scripts/play-publish.py upload \
-            --service-account "$account" \
+            --service-account "$account" "${cancel[@]}" \
             --aab "$PROMOTION/candidate/bundle/universalRelease/app-universal-release.aab" \
             --track internal --status "$RELEASE_STATUS" --version-code "$VERSION_CODE" --expected-aab-sha256 "$AAB_SHA" \
             --release-name "Internal candidate $VERSION_CODE" | tee "$PROMOTION/publish.json"

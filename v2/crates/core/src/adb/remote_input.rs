@@ -139,6 +139,22 @@ fn forward_remove_args(serial: &str, port: u16) -> Vec<String> {
     ]
 }
 
+/// Windows resource paths can come back as `\\?\C:\...`, which Google's
+/// adb.exe can't open. A drive path means the same without the prefix; any
+/// other verbatim path (UNC, device) is left alone.
+fn without_verbatim_prefix(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest)
+            if rest.len() >= 3
+                && rest.as_bytes()[0].is_ascii_alphabetic()
+                && rest.as_bytes()[1..3] == *b":\\" =>
+        {
+            rest
+        }
+        _ => path,
+    }
+}
+
 /// `adb -s <serial> push <jar> <device-path>` argument vector.
 fn push_args(serial: &str, local_jar: &str) -> Vec<String> {
     vec![
@@ -207,6 +223,7 @@ impl RemoteInputSession {
     ) -> Result<Self, String> {
         let local_jar = jar_path
             .to_str()
+            .map(without_verbatim_prefix)
             .ok_or_else(|| "scrcpy: server jar path is not valid UTF-8".to_string())?;
         let push = push_args(serial, local_jar);
         let pushed = adb
@@ -485,7 +502,7 @@ struct ForwardedControlStream {
 fn control_cancelled() -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::ConnectionAborted,
-        "Remote control cancelled",
+        "Remote control canceled",
     )
 }
 
@@ -584,12 +601,13 @@ impl RemoteInputSession {
     ) -> Result<Self, String> {
         if !adb.uses_host_server() {
             return Err(
-                "The forwarded Remote channel needs the platform-tools adb server; the built-in engine opens its own."
+                "The forwarded Remote channel needs the Google platform-tools ADB server; the built-in engine opens its own."
                     .into(),
             );
         }
         let local_jar = jar_path
             .to_str()
+            .map(without_verbatim_prefix)
             .ok_or_else(|| "scrcpy: server jar path is not valid UTF-8".to_string())?;
 
         let push = push_args(serial, local_jar);
@@ -765,6 +783,22 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    #[test]
+    fn the_jar_path_drops_a_verbatim_drive_prefix_for_adb() {
+        assert_eq!(
+            without_verbatim_prefix(r"\\?\C:\Program Files\ATV Optimizer\scrcpy-server"),
+            r"C:\Program Files\ATV Optimizer\scrcpy-server"
+        );
+        for kept in [
+            r"C:\Program Files\x.jar",
+            r"\\?\UNC\server\share\x.jar",
+            r"\\?\Volume{1234}\x.jar",
+            "/Applications/ATV Optimizer.app/x.jar",
+        ] {
+            assert_eq!(without_verbatim_prefix(kept), kept);
+        }
+    }
+
     #[cfg(not(target_os = "android"))]
     async fn forwarded_fixture() -> (
         ForwardedControlStream,
@@ -877,7 +911,7 @@ mod tests {
             RemoteInputSession::start(Arc::new(Direct), Path::new("not-opened"), "192.0.2.1:5555")
                 .await;
         assert!(
-            matches!(result, Err(message) if message.contains("needs the platform-tools adb server"))
+            matches!(result, Err(message) if message.contains("needs the Google platform-tools ADB server"))
         );
     }
 

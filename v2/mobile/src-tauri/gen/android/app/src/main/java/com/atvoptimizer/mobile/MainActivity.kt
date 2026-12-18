@@ -1,9 +1,13 @@
 package com.atvoptimizer.mobile
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import app.tauri.atvadb.LaunchTargetStore
+import app.tauri.atvadb.RemoteVolumeKeys
 import android.view.View
 import android.view.WindowInsetsController
 import android.webkit.WebView
@@ -13,6 +17,16 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (RemoteVolumeKeys.dispatch(event, hasWindowFocus())) return true
+    return super.dispatchKeyEvent(event)
+  }
+
+  override fun onPause() {
+    RemoteVolumeKeys.clear()
+    super.onPause()
+  }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
@@ -34,6 +48,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    recordLaunchIntent(intent)
     super.onCreate(savedInstanceState)
 
     // Android 15+ enforces edge-to-edge for this target SDK. Older Android
@@ -42,11 +57,11 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
 
     // Android WebView versions do not consistently expose system-bar/cutout
-    // insets through CSS env(). Keep the entire web surface inside those bars.
-    // Consume only those insets so WebView cannot apply them a second time;
-    // keyboard insets and accessibility/text scaling remain untouched.
+    // insets through CSS env(). Keep the entire web surface inside those bars
+    // and above the soft keyboard, consuming both so WebView doesn't apply them twice.
     val content = findViewById<View>(android.R.id.content)
     val protectedTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+    val imeType = WindowInsetsCompat.Type.ime()
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       // The bars are transparent. Draw their background under the padded
       // WebView and keep the icons readable after a system theme change.
@@ -57,11 +72,26 @@ class MainActivity : TauriActivity() {
       view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
 
       val bars = insets.getInsets(protectedTypes)
-      view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      val ime = insets.getInsets(imeType)
+      view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
       WindowInsetsCompat.Builder(insets)
-        .setInsets(protectedTypes, Insets.NONE)
+        .setInsets(protectedTypes or imeType, Insets.NONE)
         .build()
     }
     ViewCompat.requestApplyInsets(content)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    recordLaunchIntent(intent)
+  }
+
+  private fun recordLaunchIntent(intent: Intent?) {
+    if (intent == null) return
+    LaunchTargetStore.recordFromExtras(
+      intent.getStringExtra("atv.launch"),
+      intent.getStringExtra("atv.remoteId"),
+    )
   }
 }

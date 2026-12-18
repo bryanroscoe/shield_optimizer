@@ -14,13 +14,16 @@
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { normalizeHardwareId } from "../lib/identity";
+  import { preferences } from "../lib/preferences.svelte";
   import { session } from "../lib/session.svelte";
   import type { Screen } from "../lib/router.svelte";
   import type {
     CurrentDisplayScaling,
     DisplayScalePreset,
+    PerformanceTuningAction,
     PermissionState,
     PrivateDnsState,
+    TuningToggleState,
     TweaksState,
     WriteResult,
   } from "../lib/types";
@@ -194,8 +197,9 @@
   // never fabricate the new value (we re-read the device instead).
   async function apply(
     key: string,
-    fn: (targetSerial: string) => Promise<{ ok: boolean; message: string; reverted?: boolean }>,
+    fn: (targetSerial: string) => Promise<{ ok: boolean; message: string; reverted?: boolean; unsupported?: boolean }>,
     successMsg: string,
+    useBackendMessage = false,
   ) {
     if (busy) return;
     const targetSerial = session.serial;
@@ -210,7 +214,7 @@
       if (!current()) return;
       session.invalidateHealth();
       if (r.ok) {
-        showToast(successMsg, "success");
+        showToast(useBackendMessage ? (r.message || successMsg) : successMsg, r.unsupported ? "info" : "success");
         await load();
       } else {
         showToast(r.message || "Change failed.", "error");
@@ -257,7 +261,7 @@
     apply(
       enabled ? "hooks-on" : "hooks-off",
       (target) => enabled ? api.enablePackage(target, HOOKS_PKG) : api.disablePackage(target, HOOKS_PKG),
-      enabled ? "Nvidia System Hooks turned on." : "Nvidia System Hooks turned off.",
+      enabled ? "Nvidia System Hooks enabled." : "Nvidia System Hooks disabled.",
     );
   }
   function setAssistant(grant: boolean) {
@@ -365,8 +369,6 @@
   const longPress = $derived(
     tweaks?.long_press_timeout != null ? parseInt(tweaks.long_press_timeout, 10) : null,
   );
-  const bgLimit = $derived(tweaks?.background_process_limit ?? null);
-  const cachedLimit = $derived(tweaks?.cached_process_limit ?? null);
   const dnsMode = $derived(dns?.mode ?? null);
 
   const ssComponent = $derived(tweaks?.screensaver_components ?? null);
@@ -526,13 +528,6 @@
       "Long-press timeout reset to the device default.",
     );
   }
-  function removeBgLimit() {
-    apply(
-      "bg-remove",
-      (target) => api.writeSetting(target, "global", "background_process_limit", ""),
-      "Old setting removed.",
-    );
-  }
 
   // Configure the component before enabling Daydream so a failed component
   // write cannot activate the previous/default dream. Off disables first.
@@ -549,15 +544,15 @@
           return {
             ok: false,
             message: turningOff
-              ? `The TV refused the screensaver switch (${first.message.trim() || "no reason given"}). The screensaver was left unchanged.`
-              : `The TV refused the screensaver component (${first.message.trim() || "no reason given"}). The screensaver switch was not written.`,
+              ? `The TV refused the screensaver change (${first.message.trim() || "no reason given"}). Nothing changed.`
+              : `The TV refused the screensaver choice (${first.message.trim() || "no reason given"}). Nothing changed.`,
           };
         }
         if (connection !== session.generation || !session.isConnected || target !== session.serial) throw new Error("TV connection changed.");
         const second = await api.writeSetting(target, "secure", secondKey, turningOff ? component : enabled);
         if (!second.ok) return {
           ok: false,
-          message: `${second.message.trim() || "The second screensaver write failed."} The ${turningOff ? "switch" : "component"} was written, but the ${turningOff ? "component" : "switch"} was not confirmed. Recheck current settings.`,
+          message: `${second.message.trim() || "Couldn't finish updating the screensaver."} The ${turningOff ? "on/off setting" : "screensaver choice"} was saved, but the ${turningOff ? "screensaver choice" : "on/off setting"} wasn't confirmed. Refresh to check the current settings.`,
         };
         return second;
       },
@@ -616,13 +611,30 @@
 
   const scaleConfirmMessage = $derived(
     scaleConfirm === "reset"
-      ? "Clears the size and density override so the TV goes back to its own defaults. The screen will flicker while it re-lays out."
+      ? "Clears the size and density override so the TV goes back to its own defaults. The screen will flicker while it redraws."
       : scaleConfirm === "uhd_4k"
-        ? "Sets the UI to 3839x2160 at density 640. The screen will flicker and some apps re-layout; use Reset if anything looks wrong."
+        ? "Sets the UI to 4K (3839×2160, density 640). The screen will flicker and some apps redraw; use Reset if anything looks wrong."
         : scaleConfirm === "hd_720p"
-          ? "Sets the UI to 1280x720 at density 213. Lightest on the TV, but menus look soft. Use Reset if anything looks wrong."
-          : "Sets the UI to 1920x1080 at density 320. The screen will flicker and some apps re-layout; use Reset if anything looks wrong.",
+          ? "Sets the UI to 720p (1280×720, density 213). Lightest on the TV, but menus look softer. Use Reset if anything looks wrong."
+          : "Sets the UI to 1080p (1920×1080, density 320). The screen will flicker and some apps redraw; use Reset if anything looks wrong.",
   );
+
+  const perf = $derived(tweaks?.performance ?? null);
+  const dcSupported = $derived(perf?.device_config_supported ?? false);
+  const wakeupsUnsupported = $derived(
+    perf != null && perf.alarm_backend === "unsupported" && perf.jobscheduler_backend === "unsupported",
+  );
+  const cachedCap = $derived(tweaks?.cached_process_limit ?? null);
+  const capOverride = $derived(perf?.max_cached_processes_override ?? null);
+  const legacyBgLimit = $derived(tweaks?.background_process_limit ?? null);
+  function toggleLabel(state: TuningToggleState | null | undefined): string {
+    if (state === "on") return "On";
+    if (state === "custom") return "Custom";
+    return "Default (off)";
+  }
+  function runPerformance(key: string, action: PerformanceTuningAction, fallbackMsg: string) {
+    apply(key, (target) => api.setPerformanceTuning(target, action), fallbackMsg, true);
+  }
 
   const showHooks = $derived(
     hooks === "enabled" || hooks === "disabled" ||
@@ -647,7 +659,6 @@
       <span class="device-subtitle">{session.deviceLabel}</span>
     </div>
     <div class="header-actions">
-      <FindRemoteButton />
       <button
         class="iconbtn"
         aria-label="Re-read settings"
@@ -656,13 +667,14 @@
       >
         <span class="msr">refresh</span>
       </button>
+      <FindRemoteButton />
     </div>
   </div>
 
   <HelpSheet title="About these settings">
     <p class="intro">
-      Settings Android hides or buries, read straight from the TV. Reset puts a setting back to the
-      TV's default.
+      Settings Android hides or buries, read directly from the TV. Reset puts a setting back to
+      the TV's default.
     </p>
   </HelpSheet>
 
@@ -703,10 +715,10 @@
             </div>
             <HelpSheet title="About System Hooks">
               <p class="t-note">
-                The hooks make the Xbox Guide button act as Home. Turning the hooks off can fix
-                Guide button conflicts in Steam Link and Moonlight. This doesn't change the Shield
-                remote's Netflix button, which is handled in firmware; use a button remapper app for
-                that. Turning the hooks back on is always free.
+                The hooks make the Xbox Guide button act as Home. Disabling them can fix Guide
+                button conflicts in Steam Link and Moonlight. They don't control the Shield remote's
+                Netflix button, which is handled in firmware; use a button remapper app for that.
+                Re-enabling the hooks is always free.
               </p>
             </HelpSheet>
             {#if hooksError}
@@ -739,7 +751,7 @@
             <div class="t-row-head">
               <span class="msr t-icon" aria-hidden="true">settings_remote</span>
               <div class="t-info">
-                <span class="t-title">Remote Assistant Button</span>
+                <span class="t-title">Remote Assistant button</span>
                 <span class="t-desc">
                   {#if assistantError}
                     Couldn't read the microphone permission
@@ -755,7 +767,7 @@
             {#if assistantError}
               {@render readError(assistantError)}
             {:else}
-              <div class="segmented" role="group" aria-label="Remote Assistant Button">
+              <div class="segmented" role="group" aria-label="Remote Assistant button">
                 <button
                   class="seg"
                   class:active={assistant === "granted"}
@@ -918,8 +930,8 @@
             <p class="t-note">Manual overrides can cause silence on unsupported equipment.</p>
             <HelpSheet title="About audio passthrough">
               <p class="t-note">
-                Actual playback depends on receiver and app support. In Manual, of the formats listed,
-                only the ones you tick are enabled; encodings this list doesn't show are left as they are.
+                Actual playback depends on your receiver and app. In Manual, only the formats you
+                check are enabled; formats this list doesn't show are left as they are.
               </p>
             </HelpSheet>
             <div class="segmented">
@@ -952,16 +964,25 @@
           <div class="t-row-head">
             <span class="msr t-icon" aria-hidden="true">aspect_ratio</span>
             <div class="t-info">
-              <span class="t-title">Display scaling</span>
+              <span class="t-title">Display scaling (advanced)</span>
               <span class="t-desc mono">{scalingError ? "Couldn't read the current size" : scaleLine}{scalingCustom ? " · Custom size / density" : ""}</span>
             </div>
           </div>
           <p class="t-note">Restarting the TV does not undo this; use Reset.</p>
           <HelpSheet title="About display scaling">
             <p class="t-note">
-              The resolution Android draws its menus at. The TV's output resolution doesn't change
-              and video still decodes at full resolution. Lower is lighter on the TV but looks
-              softer.
+              The resolution and size Android draws its menus at. The TV's output resolution doesn't
+              change, and video still plays at its own resolution.
+            </p>
+            <p class="t-note">
+              Most Android TV devices, the Shield included, draw menus at 1080p and upscale them on a
+              4K TV. 4K draws them natively for sharper text, mostly useful with a third-party launcher
+              built for it, at the cost of more load on the TV.
+            </p>
+            <p class="t-note">
+              This is an advanced setting. The stock launcher and many apps are designed for their
+              device's default, so other sizes can look too small, cropped or oddly spaced. If you
+              don't have a reason to change it, leave it on Reset.
             </p>
           </HelpSheet>
           <div class="segmented scaling-presets">
@@ -997,9 +1018,9 @@
             </div>
             <HelpSheet title="About screensavers">
               <p class="t-note">
-                Which screensaver (Daydream) runs when the TV is idle. Basic Daydream is the plain one
-                built into Android. Names come from the app catalog; Restore previous also brings
-                back a custom screensaver this app can't name.
+                Chooses the screensaver (Daydream) that runs when the TV is idle. Basic Daydream is
+                Android's built-in one. Names come from the app catalog; Restore previous also
+                brings back a custom screensaver this app can't name.
               </p>
               <p class="t-note">
                 Previous is what was set when Tweaks first read this TV.
@@ -1024,7 +1045,7 @@
               >
             </div>
             {#if !ssIsBasic && !ssIsOff}
-              <span class="t-desc">{ssComponent ? "A different screensaver is configured; neither option above matches it." : "No explicit screensaver is configured; the TV may use its default."}</span>
+              <span class="t-desc">{ssComponent ? "Another screensaver is set; neither option above matches it." : "No explicit screensaver is configured; the TV may use its default."}</span>
             {/if}
             {#if screensaverOriginal}
               <button
@@ -1081,39 +1102,6 @@
               {/each}
             </div>
           </div>
-
-          <div class="tweak-row column" data-tweak="cached-processes">
-            <div class="t-row-head">
-              <span class="msr t-icon" aria-hidden="true">memory</span>
-              <div class="t-info">
-                <span class="t-title">Cached background processes</span>
-                <span class="t-desc">
-                  <span class="state">{cachedLimit != null ? `Reported cached-process cap: ${cachedLimit}` : "Not reported by this TV"}</span>
-                </span>
-              </div>
-            </div>
-            <HelpSheet title="About cached processes">
-              <p class="t-note">
-                Android’s reported cap on cached processes, not a count of running apps. Apps may use
-                multiple processes. This app does not change this cap; Developer options on the TV
-                can, and that behavior varies by Android version. The legacy
-                global.background_process_limit key had no effect on the tested Shield TV running
-                Android 11; vendor behavior may differ.
-              </p>
-            </HelpSheet>
-            {#if bgLimit != null}
-              <p class="t-desc">Legacy stored value: global.background_process_limit = {bgLimit}. Removing this deletes only the stored value; it does not set the reported cap.</p>
-                <button
-                  class="reset-btn"
-                  class:busy={busy === "bg-remove"}
-                  disabled={busy !== ""}
-                  onclick={removeBgLimit}
-                >
-                  <span class="msr">delete</span>Remove legacy value
-                </button>
-
-            {/if}
-          </div>
         {/if}
       </div>
 
@@ -1158,6 +1146,243 @@
           {/if}
         </div>
       </div>
+
+      {#if preferences.performanceTuning}
+        <span class="section-label">Performance &amp; memory <span class="beta-tag">Beta</span></span>
+        <div class="tweak-group">
+        {#if tweaksError}
+          {@render readError(tweaksError)}
+        {:else}
+          <div class="tweak-row column" data-tweak="cached-process-cap">
+            <div class="t-row-head">
+              <span class="msr t-icon" aria-hidden="true">memory</span>
+              <div class="t-info">
+                <span class="t-title">Background process cap</span>
+                <span class="t-desc">
+                  Current: <span class="state">{cachedCap != null ? `Up to ${cachedCap} cached apps` : "Not reported"}</span>{capOverride ? ` · override ${capOverride}` : ""}
+                </span>
+              </div>
+              <button
+                class="reset-btn"
+                class:busy={busy === "perf-cap-reset"}
+                disabled={busy !== "" || !dcSupported}
+                onclick={() => runPerformance("perf-cap-reset", { kind: "background_process_cap", preset: "reset" }, "Background process cap reset.")}
+                aria-label="Reset background process cap"
+              >
+                <span class="msr">restart_alt</span>Reset
+              </button>
+            </div>
+            <HelpSheet title="About background process cap">
+              <p class="t-note">
+                Caps how many idle apps Android keeps cached in RAM using <code>device_config</code>
+                (<code>activity_manager/max_cached_processes</code>). Lower caps free RAM on 2–3 GB
+                devices, though background apps may cold-start more often.
+              </p>
+              <p class="t-note">
+                Requires Android 10 or newer. On some Google TV builds, Google Play Services
+                background flag sync (Phenotype) may reset <code>device_config</code> overrides back
+                to defaults after a sync or reboot.
+              </p>
+            </HelpSheet>
+            {#if !dcSupported}
+              <p class="t-note">Requires Android 10 or newer (<code>device_config</code> unavailable).</p>
+            {/if}
+            <div class="segmented" role="group" aria-label="Background process cap">
+              <button
+                class="seg"
+                class:active={capOverride === "8"}
+                aria-pressed={capOverride === "8"}
+                class:busy={busy === "perf-cap-8"}
+                disabled={busy !== "" || !dcSupported}
+                onclick={() => runPerformance("perf-cap-8", { kind: "background_process_cap", preset: "moderate" }, "Background process cap set to 8 apps.")}
+              >8 apps</button>
+              <button
+                class="seg"
+                class:active={capOverride === "4"}
+                aria-pressed={capOverride === "4"}
+                class:busy={busy === "perf-cap-4"}
+                disabled={busy !== "" || !dcSupported}
+                onclick={() => runPerformance("perf-cap-4", { kind: "background_process_cap", preset: "strict" }, "Background process cap set to 4 apps.")}
+              >4 apps</button>
+            </div>
+            {#if legacyBgLimit != null}
+              <p class="t-note">Old setting <code>global.background_process_limit = {legacyBgLimit}</code> is ignored on Android 11.</p>
+              <button
+                class="restore-btn"
+                class:busy={busy === "legacy-bg-clear"}
+                disabled={busy !== ""}
+                onclick={() => apply("legacy-bg-clear", (target) => api.writeSetting(target, "global", "background_process_limit", ""), "Old background process setting removed.", true)}
+              >
+                <span class="msr">delete</span>
+                <span class="restore-copy">
+                  <span>Remove old setting</span>
+                </span>
+              </button>
+            {/if}
+          </div>
+
+          <div class="tweak-row column" data-tweak="app-compaction">
+            <div class="t-row-head">
+              <span class="msr t-icon" aria-hidden="true">cleaning_services</span>
+              <div class="t-info">
+                <span class="t-title">App compaction</span>
+                <span class="t-desc">
+                  Current: <span class="state">{perf?.use_compaction_live === true ? "Enabled" : perf?.use_compaction_live === false ? "Disabled" : perf?.use_compaction_override === "true" ? "Override set" : "Not reported"}</span>
+                </span>
+              </div>
+            </div>
+            <HelpSheet title="About app compaction">
+              <p class="t-note">
+                Enables Android's <code>CachedAppOptimizer</code> (<code>activity_manager/use_compaction</code>)
+                to compress inactive background app memory pages, at the cost of slight background CPU work.
+              </p>
+              <p class="t-note">
+                Requires Android 10 or newer. On some Google TV builds, Play Services Phenotype sync
+                may reset <code>device_config</code> flags.
+              </p>
+            </HelpSheet>
+            {#if !dcSupported}
+              <p class="t-note">Requires Android 10 or newer (<code>device_config</code> unavailable).</p>
+            {/if}
+            <div class="segmented" role="group" aria-label="App compaction">
+              <button
+                class="seg"
+                class:active={perf?.use_compaction_live === true || perf?.use_compaction_override === "true"}
+                aria-pressed={perf?.use_compaction_live === true || perf?.use_compaction_override === "true"}
+                class:busy={busy === "perf-compaction-on"}
+                disabled={busy !== "" || !dcSupported}
+                onclick={() => runPerformance("perf-compaction-on", { kind: "app_compaction", enabled: true }, "App compaction enabled.")}
+              >On</button>
+              <button
+                class="seg"
+                class:active={dcSupported && perf?.use_compaction_override == null && perf?.use_compaction_live === false}
+                aria-pressed={dcSupported && perf?.use_compaction_override == null && perf?.use_compaction_live === false}
+                class:busy={busy === "perf-compaction-off"}
+                disabled={busy !== "" || !dcSupported}
+                onclick={() => runPerformance("perf-compaction-off", { kind: "app_compaction", enabled: false }, "App compaction reset.")}
+              >Default</button>
+            </div>
+          </div>
+
+          <div class="tweak-row column" data-tweak="slow-service-restarts">
+            <div class="t-row-head">
+              <span class="msr t-icon" aria-hidden="true">history</span>
+              <div class="t-info">
+                <span class="t-title">Slow service restarts</span>
+                <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.slow_service_restarts)}</span></span>
+              </div>
+            </div>
+            <HelpSheet title="About slow service restarts">
+              <p class="t-note">
+                Increases background service restart backoff in <code>global.activity_manager_constants</code>
+                (<code>service_restart_duration=30000</code>, <code>service_min_restart_time_between=60000</code>)
+                so killed services wait longer before respawning. Preserves all other keys in
+                <code>activity_manager_constants</code>.
+              </p>
+            </HelpSheet>
+            <div class="segmented" role="group" aria-label="Slow service restarts">
+              <button
+                class="seg"
+                class:active={perf?.slow_service_restarts === "on"}
+                aria-pressed={perf?.slow_service_restarts === "on"}
+                class:busy={busy === "perf-restarts-on"}
+                disabled={busy !== ""}
+                onclick={() => runPerformance("perf-restarts-on", { kind: "slow_service_restarts", enabled: true }, "Slow service restarts enabled.")}
+              >On</button>
+              <button
+                class="seg"
+                class:active={perf?.slow_service_restarts === "off"}
+                aria-pressed={perf?.slow_service_restarts === "off"}
+                class:busy={busy === "perf-restarts-off"}
+                disabled={busy !== ""}
+                onclick={() => runPerformance("perf-restarts-off", { kind: "slow_service_restarts", enabled: false }, "Slow service restarts reset.")}
+              >Default</button>
+            </div>
+          </div>
+
+          <div class="tweak-row column" data-tweak="bg-cpu-limit">
+            <div class="t-row-head">
+              <span class="msr t-icon" aria-hidden="true">bolt</span>
+              <div class="t-info">
+                <span class="t-title">Background CPU limit</span>
+                <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.bg_cpu_limit)}</span></span>
+              </div>
+            </div>
+            <HelpSheet title="About background CPU limit">
+              <p class="t-note">
+                Tightens background CPU checks in <code>global.activity_manager_constants</code>
+                (<code>power_check_interval=60000</code>, <code>power_check_max_cpu_1..4=10/10/5/2</code>).
+                Background downloads or library scans may be throttled faster. Preserves all other
+                keys in <code>activity_manager_constants</code>.
+              </p>
+            </HelpSheet>
+            <div class="segmented" role="group" aria-label="Background CPU limit">
+              <button
+                class="seg"
+                class:active={perf?.bg_cpu_limit === "on"}
+                aria-pressed={perf?.bg_cpu_limit === "on"}
+                class:busy={busy === "perf-cpu-on"}
+                disabled={busy !== ""}
+                onclick={() => runPerformance("perf-cpu-on", { kind: "bg_cpu_limit", enabled: true }, "Background CPU limit enabled.")}
+              >On</button>
+              <button
+                class="seg"
+                class:active={perf?.bg_cpu_limit === "off"}
+                aria-pressed={perf?.bg_cpu_limit === "off"}
+                class:busy={busy === "perf-cpu-off"}
+                disabled={busy !== ""}
+                onclick={() => runPerformance("perf-cpu-off", { kind: "bg_cpu_limit", enabled: false }, "Background CPU limit reset.")}
+              >Default</button>
+            </div>
+          </div>
+
+          <div class="tweak-row column" data-tweak="fewer-wakeups">
+            <div class="t-row-head">
+              <span class="msr t-icon" aria-hidden="true">cloud_sync</span>
+              <div class="t-info">
+                <span class="t-title">Fewer background wake-ups</span>
+                <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.fewer_wakeups)}</span></span>
+              </div>
+            </div>
+            <HelpSheet title="About fewer wake-ups">
+              <p class="t-note">
+                Widens Alarm Manager interval limits and caps JobScheduler background concurrency
+                (verified against live <code>dumpsys alarm</code> and <code>dumpsys jobscheduler</code>).
+                Background sync and notifications may arrive less often.
+              </p>
+              <p class="t-note">
+                Backend follows the TV's Android version: Android 10–11 use
+                <code>global.alarm_manager_constants</code> and <code>global.job_scheduler_constants</code>;
+                Android 12+ use <code>device_config</code> (<code>alarm_manager</code> and
+                <code>jobscheduler</code>), where Play Services Phenotype sync may reset flags on
+                some Google TV builds. Android 8–9 update Alarm Manager only.
+              </p>
+            </HelpSheet>
+            {#if wakeupsUnsupported}
+              <p class="t-note">Unavailable on this TV (Android version could not be confirmed).</p>
+            {/if}
+            <div class="segmented" role="group" aria-label="Fewer background wake-ups">
+              <button
+                class="seg"
+                class:active={perf?.fewer_wakeups === "on"}
+                aria-pressed={perf?.fewer_wakeups === "on"}
+                class:busy={busy === "perf-wakeups-on"}
+                disabled={busy !== "" || wakeupsUnsupported}
+                onclick={() => runPerformance("perf-wakeups-on", { kind: "fewer_wakeups", enabled: true }, "Fewer background wake-ups enabled.")}
+              >On</button>
+              <button
+                class="seg"
+                class:active={perf?.fewer_wakeups === "off"}
+                aria-pressed={perf?.fewer_wakeups === "off"}
+                class:busy={busy === "perf-wakeups-off"}
+                disabled={busy !== "" || wakeupsUnsupported}
+                onclick={() => runPerformance("perf-wakeups-off", { kind: "fewer_wakeups", enabled: false }, "Background wake-ups reset.")}
+              >Default</button>
+            </div>
+          </div>
+        {/if}
+      </div>
+      {/if}
     </div>
     <div class="spacer"></div>
   {/if}
@@ -1602,5 +1827,17 @@
     font-size: 13px;
     border-radius: 10px;
     flex: none;
+  }
+  .beta-tag {
+    margin-left: 4px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+    color: var(--amber);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: middle;
   }
 </style>

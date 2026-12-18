@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { AppUsage, Safety } from "$lib/types";
+  import type {
+    AppUsage,
+    BackgroundRestrictionLevel,
+    BackgroundRestrictionState,
+    RecentBackgroundApp,
+    Safety,
+  } from "$lib/types";
   import { safetySourceLabel } from "../../../shared/safety";
   import {
     safetyLabel as sharedSafetyLabel,
@@ -42,6 +48,10 @@
     columns = 6,
     rowClass,
     details,
+    startsAtBoot = false,
+    recentBackground = null,
+    backgroundLevel = null,
+    onBackgroundChanged,
     actions,
   }: {
     name: string;
@@ -85,6 +95,10 @@
     /// set of measurements, each with when it was read. Every table passes the
     /// same object so the panel reads the same everywhere.
     details?: AppDetailInputs;
+    startsAtBoot?: boolean;
+    recentBackground?: RecentBackgroundApp | null;
+    backgroundLevel?: BackgroundRestrictionLevel | null;
+    onBackgroundChanged?: (pkg: string, state: BackgroundRestrictionState | null) => void;
     actions: Snippet;
   } = $props();
 
@@ -124,7 +138,7 @@
       // Not an upgrade of the verdict — the kind stays Unknown. This only
       // says which kind of unknown it is, which is the part that decides
       // whether you can reason about it at all.
-      return "Not in any reviewed list · you installed this, not the system";
+      return "Not in the catalog · installed by you, not the system";
     }
     return safetySourceLabel(safety.source);
   }
@@ -134,6 +148,9 @@
   }
 
   let pkgCopied = $state(false);
+  // An app with no label is named by its package id, so the id line below
+  // would only repeat the title.
+  let unnamed = $derived(name.trim() === pkg);
 
   async function copyPkgFromMenu(): Promise<string> {
     await navigator.clipboard.writeText(pkg);
@@ -159,6 +176,7 @@
 <tr
   class={rowClass}
   class:row-open={detailOpen}
+  data-package={pkg}
   onclick={onRowClick}
   oncontextmenu={(e) => openContextMenu(e, [{ label: "Copy package name", run: copyPkgFromMenu }])}
 >
@@ -187,10 +205,21 @@
         <span class="state-unavailable">STATE UNAVAILABLE</span>
       {/if}
       {#if review}
-        <span class="tag review" use:tip={{ text: "Check whether you actually use this app", row: true }}>REVIEW</span>
+        <span class="tag review" use:tip={{ text: "Check if you use this app", row: true }}>REVIEW</span>
       {/if}
       {#if extraTag}
         <span class={`tag tag-${extraTagKind}`}>{extraTag}</span>
+      {/if}
+      {#if startsAtBoot}
+        <span class="tag tag-neutral" use:tip={{ text: "Declares a BOOT_COMPLETED receiver (can start at boot)", row: true }}>BOOT</span>
+      {/if}
+      {#if recentBackground}
+        <span class="tag tag-neutral" use:tip={{ text: `Recent background activity (3h): ${recentBackground.summary}`, row: true }}>BG</span>
+      {/if}
+      {#if backgroundLevel === "keep_asleep"}
+        <span class="tag tag-asleep" use:tip={{ text: "Kept asleep in background (RUN_ANY_IN_BACKGROUND = ignore)", row: true }}>ASLEEP</span>
+      {:else if backgroundLevel === "strict"}
+        <span class="tag tag-strict" use:tip={{ text: "Strict background block (background, wake lock, and foreground start ops ignored)", row: true }}>STRICT</span>
       {/if}
     </div>
     {#if description}
@@ -199,11 +228,11 @@
       <div class="muted app-desc" title={description}>{description}</div>
     {/if}
     <div class="pkg-line">
-      <span class="mono pkg-id">{pkg}</span>
+      {#if !unnamed}<span class="mono pkg-id">{pkg}</span>{/if}
       <button
         class="pkg-copy"
-        data-tip={pkgCopied ? "Copied" : "Copy the package id"}
-        aria-label={`Copy package id ${pkg}`}
+        data-tip={pkgCopied ? "Copied" : "Copy package name"}
+        aria-label={`Copy package name ${pkg}`}
         onclick={copyPkg}
       >
         <Icon name={pkgCopied ? "check" : "content_copy"} size={14} />
@@ -274,6 +303,9 @@
         appState={details?.liveState !== undefined ? details.liveState : pkgState}
         verdict={lookup.status === "ready" ? lookup.verdict : null}
         reportDevice={details?.report}
+        {startsAtBoot}
+        {recentBackground}
+        {onBackgroundChanged}
       />
     </td>
   </tr>
@@ -473,6 +505,9 @@
   .safety-caution {
     color: var(--warn);
   }
+  .safety-high_risk {
+    color: var(--high-risk);
+  }
   .safety-safe {
     color: var(--ok);
   }
@@ -554,8 +589,9 @@
     letter-spacing: 0.04em;
   }
   .tag.review {
-    background: var(--warn-surface-2);
-    color: var(--warn);
+    background: var(--bg-button);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
   }
   .tag-neutral {
     background: var(--bg-button);
@@ -564,6 +600,14 @@
   .tag-ok {
     background: var(--ok-surface);
     color: var(--ok);
+  }
+  .tag-asleep {
+    background: var(--accent-surface);
+    color: var(--accent);
+  }
+  .tag-strict {
+    background: var(--warn-surface-2);
+    color: var(--warn);
   }
   .mono {
     font-family: var(--mono);

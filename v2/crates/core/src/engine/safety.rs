@@ -31,7 +31,12 @@ pub enum Safety {
         reason: String,
         source: SafetySource,
     },
-    /// Recoverable, but the UI should surface a loud confirm.
+    /// Major feature trade-off. Recoverable, but the UI should surface a strong warning.
+    HighRisk {
+        reason: String,
+        source: SafetySource,
+    },
+    /// Recoverable feature trade-off, surfaced with a caution confirmation.
     Caution {
         reason: String,
         source: SafetySource,
@@ -56,7 +61,9 @@ pub enum Safety {
 pub enum SafetySource {
     /// The do-not-disable list in this module.
     ProtectedList,
-    /// The caution list in this module.
+    /// The high-risk rule list in this module.
+    HighRiskList,
+    /// Legacy caution list source preserved for wire compatibility.
     CautionList,
     /// The curated app lists under `crates/core/data/app-lists/`.
     ReviewedCatalog,
@@ -67,9 +74,9 @@ pub enum SafetySource {
     NoRecord,
 }
 
-const LAUNCHER_REASON: &str = "A third-party Home screen you installed. Nothing else on the TV depends on it, so removing it only matters if it is your current Home app. The app refuses to disable or uninstall the last enabled launcher; to stop using this one, switch Home in the Launcher tab first.";
+const LAUNCHER_REASON: &str = "A third-party Home screen you installed. Nothing else on the TV depends on it, so removing it only matters if it is your current Home app. ATV Optimizer refuses to disable or uninstall the last enabled launcher; to stop using this one, switch Home in Launcher first.";
 
-const UNKNOWN_REASON: &str = "No reviewed app list covers this package, so what it does and what removing it would break are both unknown. Check it yourself before removing it.";
+const UNKNOWN_REASON: &str = "This app isn't in the catalog, so what it does and what removing it would break are both unknown. Check it yourself before removing it.";
 
 /// Classify a package using only the rule tables in this module.
 ///
@@ -96,10 +103,11 @@ pub struct CatalogVerdict<'a> {
 /// Precedence is deliberate and the order matters:
 ///
 /// 1. **Protected list** — bricking tier, always wins.
-/// 2. **Caution list** — a hand-written reason about this exact package beats a
-///    risk tier, which is why the seven packages in both stay Caution.
+/// 2. **High-risk list** — a hand-written reason about this exact package beats
+///    a catalog risk tier.
 /// 3. **Reviewed catalog** — a curated entry means somebody assessed it.
-/// 4. **Unknown** — nothing covers it, and we say so plainly.
+/// 4. **Launcher list** — custom Home screens get a feature trade-off caution.
+/// 5. **Unknown** — nothing covers it, and we say so plainly.
 pub fn classify_with_catalog(package: &str, catalog: Option<CatalogVerdict<'_>>) -> Safety {
     classify_with_sources(package, catalog, false)
 }
@@ -118,10 +126,10 @@ pub fn classify_with_sources(
             source: SafetySource::ProtectedList,
         };
     }
-    if let Some(reason) = caution_reason(package) {
-        return Safety::Caution {
+    if let Some(reason) = high_risk_reason(package) {
+        return Safety::HighRisk {
             reason: reason.to_string(),
-            source: SafetySource::CautionList,
+            source: SafetySource::HighRiskList,
         };
     }
     if let Some(entry) = catalog {
@@ -141,21 +149,14 @@ pub fn classify_with_sources(
 
 /// Map a reviewed risk tier onto a verdict.
 ///
-/// Only `Safe` yields `Safety::Safe`. Everything above it is `Caution`: the
-/// tiers above safe exist precisely because removing those has consequences,
-/// and the catalog's own sentence explains what they are, so it leads the
-/// reason rather than being replaced by a generic one.
+/// The chip itself distinguishes Safe, Caution, and High risk, so every tier
+/// leads straight with the catalog's own consequence sentence rather than
+/// repeating a boilerplate tier preamble. Only `Advanced` keeps a short
+/// `"Advanced — "` lead.
 fn from_catalog(entry: CatalogVerdict<'_>) -> Safety {
     use crate::engine::types::RiskTier;
     let description = entry.description.trim();
-    let detail = if description.is_empty() {
-        String::new()
-    } else {
-        format!(" {description}")
-    };
     match entry.risk {
-        // The label already says "Safe to remove", so the reason is the
-        // catalog's own sentence about the app rather than a restatement.
         RiskTier::Safe => Safety::Safe {
             reason: if description.is_empty() {
                 "Reviewed for Android TV.".to_string()
@@ -165,19 +166,27 @@ fn from_catalog(entry: CatalogVerdict<'_>) -> Safety {
             source: SafetySource::ReviewedCatalog,
         },
         RiskTier::Medium => Safety::Caution {
-            reason: format!(
-                "Reviewed and rated medium risk — removable, but you may notice it go.{detail}"
-            ),
+            reason: if description.is_empty() {
+                "Removable feature trade-off — you may notice it gone.".to_string()
+            } else {
+                description.to_string()
+            },
             source: SafetySource::ReviewedCatalog,
         },
-        RiskTier::High => Safety::Caution {
-            reason: format!("Reviewed and rated high risk — read this before removing it.{detail}"),
+        RiskTier::High => Safety::HighRisk {
+            reason: if description.is_empty() {
+                "High risk — removing this breaks a core TV capability.".to_string()
+            } else {
+                description.to_string()
+            },
             source: SafetySource::ReviewedCatalog,
         },
-        RiskTier::Advanced => Safety::Caution {
-            reason: format!(
-                "Reviewed and rated advanced — for people who already know what this does.{detail}"
-            ),
+        RiskTier::Advanced => Safety::HighRisk {
+            reason: if description.is_empty() {
+                "Advanced — for people who already know what this does.".to_string()
+            } else {
+                format!("Advanced — {description}")
+            },
             source: SafetySource::ReviewedCatalog,
         },
     }
@@ -186,6 +195,67 @@ fn from_catalog(entry: CatalogVerdict<'_>) -> Safety {
 /// True if the host layer should refuse to disable/uninstall this package.
 pub fn is_never_disable(package: &str) -> bool {
     never_disable_reason(package).is_some()
+}
+
+/// Whether a package qualifies for the Free tier's one-time trial disable.
+///
+/// Tightly scoped on purpose: only packages the reviewed catalog rates
+/// [`Safety::Safe`] (never `NeverDisable`, `Caution`, `Unknown`, or any stock
+/// or custom launcher / paired setup helper). Reversible `disable` only —
+/// uninstall always stays Pro.
+pub fn eligible_for_free_disable(verdict: &Safety, is_launcher: bool) -> bool {
+    !is_launcher && matches!(verdict, Safety::Safe { .. })
+}
+
+/// Which packages hold the keyboard and WebView roles right now, read from the
+/// device just before a disable or uninstall. The read happens in the command
+/// layer; this module only decides.
+///
+/// `None` is unknown: the read failed or the device named nobody. Unknown
+/// refuses nothing. The lists below already hold the stock keyboards and
+/// WebView packages, and the last-Home guard sets the precedent that an
+/// unrelated app is never blocked on a read that failed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActiveRoles {
+    /// The package of the selected keyboard (`default_input_method`).
+    pub keyboard: Option<String>,
+    /// The package Android uses as WebView now.
+    pub webview: Option<String>,
+}
+
+impl ActiveRoles {
+    /// A later read within the same action. A role it names replaces what
+    /// `earlier` found; a role it couldn't read keeps `earlier`'s answer, so
+    /// a failed re-read never lifts a refusal a successful one established.
+    pub fn read_after(self, earlier: &ActiveRoles) -> ActiveRoles {
+        ActiveRoles {
+            keyboard: self.keyboard.or_else(|| earlier.keyboard.clone()),
+            webview: self.webview.or_else(|| earlier.webview.clone()),
+        }
+    }
+}
+
+const ACTIVE_KEYBOARD_REASON: &str = "The TV reports it as the keyboard in use. Removing it may leave you no way to type. Choose another keyboard in Settings first.";
+
+const ACTIVE_WEBVIEW_REASON: &str = "The TV reports it as the WebView in use. Removing it may break apps that show web pages or sign-in screens. Choose another WebView in Developer options first.";
+
+/// Why `package` must stay because of a role it holds right now, or `None`.
+/// Checked after the protected list, so it only ever adds a refusal.
+pub fn active_role_reason(package: &str, roles: &ActiveRoles) -> Option<&'static str> {
+    if roles.keyboard.as_deref() == Some(package) {
+        return Some(ACTIVE_KEYBOARD_REASON);
+    }
+    if roles.webview.as_deref() == Some(package) {
+        return Some(ACTIVE_WEBVIEW_REASON);
+    }
+    None
+}
+
+/// Why `package` must not be disabled or uninstalled: it is on the protected
+/// list, or the TV reports it holds the keyboard or WebView role. The one
+/// decision every typed removal path asks.
+pub fn removal_refusal_reason(package: &str, roles: &ActiveRoles) -> Option<&'static str> {
+    never_disable_reason(package).or_else(|| active_role_reason(package, roles))
 }
 
 /// Destructive package verbs. Each one takes a package away from the user in a
@@ -260,14 +330,27 @@ pub fn shell_command_blocked(command: &str) -> Option<(String, &'static str)> {
     })
 }
 
+const MAINLINE_OVERLAY_PREFIX: &str = "com.google.android.overlay.modules.";
+const MAINLINE_OVERLAY_REASON: &str =
+    "Mainline module overlay. Core Android module configuration; disabling can prevent Android from booting.";
+
 // Bricking-tier: framework, system UI, settings, ADB-adjacent, package +
-// permission infrastructure, base Google services.
+// permission infrastructure, mainline core modules, TV middleware, and base
+// Google services.
 fn never_disable_reason(package: &str) -> Option<&'static str> {
-    reason_in(NEVER_DISABLE, package)
+    if let Some(reason) = reason_in(NEVER_DISABLE, package) {
+        return Some(reason);
+    }
+    if package == "com.google.android.overlay.modules"
+        || package.starts_with(MAINLINE_OVERLAY_PREFIX)
+    {
+        return Some(MAINLINE_OVERLAY_REASON);
+    }
+    None
 }
 
-fn caution_reason(package: &str) -> Option<&'static str> {
-    reason_in(CAUTION, package)
+fn high_risk_reason(package: &str) -> Option<&'static str> {
+    reason_in(HIGH_RISK, package)
 }
 
 fn reason_in(table: &[(&str, &'static str)], package: &str) -> Option<&'static str> {
@@ -287,18 +370,22 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "com.android.systemui",
         "System UI — the launcher's host process. Disabling makes the device unusable.",
     ),
+    (
+        "com.android.phone",
+        "Android telephony core service. Required by the framework; disabling can prevent Android from booting.",
+    ),
     // --- Settings + recovery surface ---
     (
         "com.android.settings",
-        "Settings app. Disabling removes your recovery surface.",
+        "Settings app. Disabling removes the Settings screen you need for recovery.",
     ),
     (
         "com.android.tv.settings",
-        "TV Settings — the emergency HOME fallback on Android TV. Never disable.",
+        "TV Settings — the emergency Home fallback on Android TV. Never disable.",
     ),
     (
         "com.android.providers.settings",
-        "Settings provider. Disabling breaks settings persistence across reboot.",
+        "Settings provider. Disabling stops settings from saving across reboots.",
     ),
     // --- ADB / shell — disabling kills our connection to the device ---
     (
@@ -308,11 +395,11 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     // --- Package install / permission infrastructure ---
     (
         "com.android.packageinstaller",
-        "Package Installer. Disabling makes ALL future installs (including ADB ones) fail.",
+        "Package Installer. Disabling makes all future installs (including ADB ones) fail.",
     ),
     (
         "com.google.android.packageinstaller",
-        "Google Package Installer. Disabling makes installs fail on Google-flavor builds.",
+        "Google Package Installer. Disabling makes installs fail on Google builds.",
     ),
     (
         "com.android.permissioncontroller",
@@ -332,17 +419,25 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "Media provider. Disabling breaks media discovery for every player on the device.",
     ),
     (
+        "com.android.providers.media.module",
+        "Media provider module. Core Android media storage service; disabling breaks media access.",
+    ),
+    (
+        "com.android.providers.telephony",
+        "Telephony provider. Core Android system provider.",
+    ),
+    (
         "com.android.providers.downloads",
         "Downloads provider. Required for in-app downloads (Play Store, sideload).",
     ),
     (
         "com.android.providers.downloads.ui",
-        "Downloads UI. Pair with the provider — disabling breaks visible downloads.",
+        "Downloads UI. Works with the Downloads provider — disabling breaks visible downloads.",
     ),
     // --- Connectivity that the remote relies on ---
     (
         "com.android.bluetooth",
-        "Bluetooth stack. TV remotes pair over BT — disabling can leave the device unreachable.",
+        "Bluetooth stack. TV remotes pair over Bluetooth — disabling can leave the device unreachable.",
     ),
     (
         "com.android.bluetoothmidiservice",
@@ -351,6 +446,28 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     (
         "com.android.inputdevices",
         "Input subsystem. Disabling breaks the remote.",
+    ),
+    // --- Networking: network ADB rides on it, so breaking it strands the
+    //     TV from this app as well as from the internet ---
+    (
+        "com.android.networkstack.inprocess",
+        "Network Stack. Runs Wi-Fi and Ethernet connections; disabling can take the TV offline and cut this app's connection.",
+    ),
+    (
+        "com.google.android.networkstack",
+        "Network Stack. Runs Wi-Fi and Ethernet connections; disabling can take the TV offline and cut this app's connection.",
+    ),
+    (
+        "com.android.networkstack",
+        "Network Stack. Runs Wi-Fi and Ethernet connections; disabling can take the TV offline and cut this app's connection.",
+    ),
+    (
+        "com.android.wifi.resources",
+        "Wi-Fi Resources. The Wi-Fi service's configuration; disabling can break Wi-Fi and cut this app's connection.",
+    ),
+    (
+        "com.google.android.wifi.resources",
+        "Wi-Fi Resources. The Wi-Fi service's configuration; disabling can break Wi-Fi and cut this app's connection.",
     ),
     // --- Certs / keychain ---
     (
@@ -364,7 +481,7 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     // --- Google base layer — disabling these on Google-flavor TVs is a brick ---
     (
         "com.google.android.gms",
-        "Google Play Services. Disabling breaks every Google app + most third-party apps.",
+        "Google Play Services. Disabling breaks every Google app and most third-party apps.",
     ),
     (
         "com.google.android.gsf",
@@ -374,9 +491,76 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
         "com.google.android.gsf.login",
         "Google login bridge. Disabling logs you out of every Google service.",
     ),
+    // --- Core updatable modules & AOSP bare equivalents: disabling any of
+    //     these can prevent Android from booting (e.g. CleanYourTV #884, #1711,
+    //     #2557, #3881) ---
     (
         "com.google.android.ext.services",
-        "Android extension services. Disabling breaks notifications and ranking.",
+        "Android extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.ext.services",
+        "Android extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "android.ext.services",
+        "AOSP extension services. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.google.android.ext.shared",
+        "Android shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.ext.shared",
+        "Android shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "android.ext.shared",
+        "AOSP shared extension library. Core system module; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.google.android.modulemetadata",
+        "Android module metadata. Tracks core updatable modules; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.modulemetadata",
+        "Android module metadata. Tracks core updatable modules; disabling can prevent Android from booting.",
+    ),
+    (
+        "com.android.sdksandbox",
+        "Android SDK Sandbox. PackageManager can crash at boot if disabled on affected builds.",
+    ),
+    (
+        "com.google.android.sdksandbox",
+        "Google SDK Sandbox. PackageManager can crash at boot if disabled on affected builds.",
+    ),
+    // --- TV middleware: disabling these causes boot loops on affected sets
+    //     (e.g. MediaTek / Haier, CleanYourTV #1578) ---
+    (
+        "com.cltv.mal",
+        "MediaTek TV middleware (MAL). Disabling causes boot loops on affected Android TV sets.",
+    ),
+    (
+        "com.mediatek.tis",
+        "MediaTek TV Input Service. Required for TV inputs and stable boot on MediaTek sets.",
+    ),
+    (
+        "com.mediatek.tv.service",
+        "MediaTek TV system service. Required for TV hardware and stable boot on MediaTek sets.",
+    ),
+    (
+        "com.mediatek.tv.agent",
+        "MediaTek TV system agent. Required for TV middleware and stable boot on MediaTek sets.",
+    ),
+    // --- WebView provider: apps use it to draw web pages and sign-in
+    //     screens, and Android has nothing to fall back to without it ---
+    (
+        "com.google.android.webview",
+        "Android System WebView. Apps use it for web pages and sign-in screens; disabling may break them.",
+    ),
+    (
+        "com.android.webview",
+        "Android System WebView. Apps use it for web pages and sign-in screens; disabling may break them.",
     ),
     // --- Persistent system bridges ---
     (
@@ -385,7 +569,7 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     ),
     (
         "com.android.providers.calendar",
-        "Calendar provider. Required by apps that reminder-schedule.",
+        "Calendar provider. Required by apps that schedule reminders.",
     ),
     (
         "com.android.providers.contacts",
@@ -399,18 +583,60 @@ const NEVER_DISABLE: &[(&str, &str)] = &[
     ),
     (
         "com.google.android.leanbackkeyboard",
-        "Leanback Keyboard — the Android TV system IME. Disabling removes on-screen text input.",
+        "Leanback Keyboard — the Android TV system keyboard. Disabling removes on-screen text input.",
+    ),
+    (
+        "com.google.android.leanback.ime",
+        "Leanback Keyboard, an Android TV system keyboard. Disabling may remove on-screen text input.",
     ),
     (
         "com.android.inputmethod.latin",
-        "AOSP keyboard. Disabling can remove on-screen text input on builds that ship it as the IME.",
+        "AOSP keyboard. Disabling can remove on-screen text input on builds that use it as the system keyboard.",
+    ),
+    // --- Amazon Fire OS core packages: protected by Fire OS or required for
+    //     Settings, text input, WebView, and booting into Home ---
+    (
+        "com.amazon.tv.launcher",
+        "Amazon Fire TV Launcher. Protected by Fire OS and owns the Home screen and Settings entry points; leave it enabled and use a custom launcher's accessibility service instead.",
+    ),
+    (
+        "com.amazon.tv.settings.v2",
+        "Fire TV Settings. Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
+    ),
+    (
+        "com.amazon.tv.settings",
+        "Fire TV Settings (legacy builds). Disabling removes the Settings screen needed for Wi-Fi, ADB debugging, and recovery.",
+    ),
+    (
+        "com.amazon.device.settings",
+        "Fire OS Device Settings service. Required for Fire TV Settings and device configuration.",
+    ),
+    (
+        "com.amazon.tv.oobe",
+        "Fire TV Setup & Wi-Fi provisioning. Owns Wi-Fi setup and device registration on Fire OS; disabling can lock out network configuration and recovery.",
+    ),
+    (
+        "com.amazon.tv.keypolicy",
+        "Fire TV remote key routing policy. Disabling can break remote button handling on Fire OS.",
+    ),
+    (
+        "com.amazon.firehomestarter",
+        "Fire TV Home starter. Bootstraps the Fire OS home screen at startup and is protected by Fire OS.",
+    ),
+    (
+        "com.amazon.tv.ime",
+        "Fire TV system keyboard. Disabling removes on-screen text input on Fire OS.",
+    ),
+    (
+        "com.amazon.webview.chromium",
+        "Amazon Fire OS System WebView. Apps use it for web pages and sign-in screens on Fire OS; disabling may break them.",
     ),
 ];
 
-const CAUTION: &[(&str, &str)] = &[
+const HIGH_RISK: &[(&str, &str)] = &[
     (
         "com.android.providers.tv",
-        "Live Channels provider — disabling breaks Watch Next / Continue Watching rows for Netflix, Apple TV, Disney+, etc. and the Live Channels app.",
+        "Live Channels provider — disabling breaks Watch Next / Continue Watching rows (Netflix, Apple TV, Disney+ and others) and the Live Channels app.",
     ),
     (
         "com.google.android.tts",
@@ -418,7 +644,7 @@ const CAUTION: &[(&str, &str)] = &[
     ),
     (
         "com.google.android.katniss",
-        "Google app / Assistant — provides the device's voice RecognitionService. Disabling kills the remote mic button AND in-app voice search (SmartTube, etc.).",
+        "Google app / Assistant — provides the device's voice recognition service. Disabling breaks the remote mic button and in-app voice search (such as SmartTube).",
     ),
     (
         "com.google.android.speech.pumpkin",
@@ -430,20 +656,94 @@ const CAUTION: &[(&str, &str)] = &[
     ),
     (
         "com.android.vending",
-        "Google Play Store. Disabling removes your install path for everything not yet on disk.",
+        "Google Play Store. Disabling removes your way to install apps that aren't already on the device.",
+    ),
+    // --- Network stack companions: not the stack itself, but nobody has
+    //     shown that removing them leaves networking intact ---
+    (
+        "com.android.networkstack.tethering.inprocess",
+        "Tethering, part of Android's network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
     ),
     (
-        "com.google.android.feedback",
-        "Disabling stops crash reports. Recoverable but it's how Google fixes Android bugs.",
+        "com.google.android.networkstack.tethering",
+        "Tethering, part of Android's network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
     ),
     (
-        "com.android.printspooler",
-        "Print Spooler. Unused on TV but listed so users don't think it's hidden bloat.",
+        "com.android.networkstack.tethering.nvidia",
+        "NVIDIA's tethering settings for the network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
+    ),
+    (
+        "com.android.networkstack.permissionconfig",
+        "Permission settings for the network stack. Its effect on the TV's own connection hasn't been verified, so leave it on.",
+    ),
+    // --- Amazon Fire OS companions: recoverable, but disabling removes core
+    //     Fire TV store, voice, account, casting, or update plumbing ---
+    (
+        "com.amazon.venezia",
+        "Amazon Appstore. Disabling removes Fire TV's app store and can break app installs, updates, and Appstore app licensing.",
+    ),
+    (
+        "com.amazon.tigris",
+        "Amazon Appstore storefront UI on Fire OS. Disabling can break browsing and installing apps from the Amazon Appstore.",
+    ),
+    (
+        "com.amazon.vizzini",
+        "Alexa voice service on Fire TV. Disabling breaks the remote mic button and voice search, and many Fire OS builds re-enable it automatically at reboot.",
+    ),
+    (
+        "com.amazon.tv.notificationcenter",
+        "Fire TV Notification Center. Handles system alerts and pairing prompts on Fire OS.",
+    ),
+    (
+        "com.amazon.logan",
+        "Fire TV accessibility / VoiceView helper. Disabling can break screen readers and accessibility controls on Fire OS.",
+    ),
+    (
+        "com.amazon.dcp",
+        "Amazon Device Client Platform. Account registration and Fire OS device services depend on it.",
+    ),
+    (
+        "com.amazon.tcomm",
+        "Amazon device messaging service. Account sign-in, sync, and remote/companion communication depend on it.",
+    ),
+    (
+        "com.amazon.whisperlink.core.android",
+        "Amazon Whisperlink service. Handles local device discovery and casting handoffs on Fire OS (protected on several builds).",
+    ),
+    (
+        "com.amazon.device.software.ota",
+        "Fire OS System Updates. Fire OS marks this package as protected and refuses disabling; stopping updates prevents security patches.",
+    ),
+    (
+        "com.amazon.device.software.ota.override",
+        "Fire OS System Update override helper. Protected on many Fire OS builds; stopping updates prevents security patches.",
+    ),
+    (
+        "com.amazon.tv.forcedotaupdater.v2",
+        "Fire OS forced system update companion. Stopping updates prevents security patches.",
     ),
 ];
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_later_read_replaces_named_roles_and_keeps_unread_ones() {
+        use super::ActiveRoles;
+        let earlier = ActiveRoles {
+            keyboard: Some("com.example.stock".into()),
+            webview: Some("com.android.webview".into()),
+        };
+        let failed = ActiveRoles::default().read_after(&earlier);
+        assert_eq!(failed, earlier, "a failed re-read keeps both");
+        let moved = ActiveRoles {
+            keyboard: Some("com.example.other".into()),
+            webview: None,
+        }
+        .read_after(&earlier);
+        assert_eq!(moved.keyboard.as_deref(), Some("com.example.other"));
+        assert_eq!(moved.webview.as_deref(), Some("com.android.webview"));
+    }
+
     use super::*;
 
     #[test]
@@ -604,11 +904,11 @@ mod tests {
     }
 
     #[test]
-    fn channel_provider_is_caution_not_never() {
-        // v1 lets users disable this with a warning; we mirror that.
+    fn channel_provider_is_high_risk_not_never() {
+        // v1 lets users disable this with a strong warning; we classify it as HighRisk.
         assert!(matches!(
             classify("com.android.providers.tv"),
-            Safety::Caution { .. }
+            Safety::HighRisk { .. }
         ));
     }
 
@@ -649,6 +949,193 @@ mod tests {
     }
 
     #[test]
+    fn the_shield_leanback_keyboard_is_never_disable() {
+        // The Shield ships the Leanback keyboard as `leanback.ime`, and lists
+        // it among the enabled keyboards. The older ID stays protected too.
+        assert!(is_never_disable("com.google.android.leanback.ime"));
+        assert!(is_never_disable("com.google.android.leanbackkeyboard"));
+    }
+
+    #[test]
+    fn webview_providers_are_never_disable() {
+        assert!(is_never_disable("com.google.android.webview"));
+        assert!(is_never_disable("com.android.webview"));
+        // Trichrome is a library a provider can depend on, not a provider.
+        assert!(!is_never_disable("com.google.android.trichromelibrary"));
+    }
+
+    #[test]
+    fn the_network_stack_is_never_disable_and_its_companions_are_high_risk() {
+        for package in [
+            "com.android.networkstack.inprocess",
+            "com.google.android.networkstack",
+            "com.android.networkstack",
+            "com.android.wifi.resources",
+            "com.google.android.wifi.resources",
+        ] {
+            assert!(is_never_disable(package), "{package}");
+        }
+        for package in [
+            "com.android.networkstack.tethering.inprocess",
+            "com.android.networkstack.tethering.nvidia",
+            "com.google.android.networkstack.tethering",
+            "com.android.networkstack.permissionconfig",
+        ] {
+            assert!(
+                matches!(
+                    classify(package),
+                    Safety::HighRisk {
+                        source: SafetySource::HighRiskList,
+                        ..
+                    }
+                ),
+                "{package}"
+            );
+        }
+    }
+
+    #[test]
+    fn core_android_modules_sandboxes_and_tv_middleware_are_never_disable() {
+        for package in [
+            "com.android.phone",
+            "com.google.android.ext.services",
+            "com.android.ext.services",
+            "android.ext.services",
+            "com.google.android.ext.shared",
+            "com.android.ext.shared",
+            "android.ext.shared",
+            "com.google.android.modulemetadata",
+            "com.android.modulemetadata",
+            "com.google.android.overlay.modules.ext.services",
+            "com.google.android.overlay.modules.modulemetadata.forframework",
+            "com.google.android.overlay.modules.permissioncontroller",
+            "com.google.android.overlay.modules.permissioncontroller.forframework",
+            "com.google.android.overlay.modules.something.new",
+            "com.android.sdksandbox",
+            "com.google.android.sdksandbox",
+            "com.android.location.fused",
+            "com.android.providers.media.module",
+            "com.android.providers.telephony",
+            "com.cltv.mal",
+            "com.mediatek.tis",
+            "com.mediatek.tv.service",
+            "com.mediatek.tv.agent",
+        ] {
+            assert!(
+                matches!(
+                    classify(package),
+                    Safety::NeverDisable {
+                        source: SafetySource::ProtectedList,
+                        ..
+                    }
+                ),
+                "expected NeverDisable for {package}"
+            );
+            assert!(is_never_disable(package), "{package}");
+            assert!(
+                shell_command_blocked(&format!("pm disable-user {package}")).is_some(),
+                "shell gate missed {package}"
+            );
+        }
+        // Look-alike packages that tested TV lists intentionally disable stay
+        // unblocked (not over-matched by prefix).
+        for package in [
+            "com.google.android.networkstack.example",
+            "com.android.wifi.resources.example",
+            "com.android.settings.intelligence",
+            "com.android.tv.settings.overlay",
+            "com.android.phone.extra",
+            "com.android.shell2",
+            "com.example.android.ext.services",
+            "android.ext.services.overlay",
+            "android.ext.sharedlib",
+            "android.extservices",
+            "com.cltv.fast",
+            "com.cltv.hybrid",
+            "com.mediatek.tv.settings",
+            "com.mediatek.tis.overlay",
+            "com.android.sdksandbox.overlay",
+            "com.android.sdksandbox2",
+            "com.example.sdksandbox",
+            "com.google.android.sdksandbox.overlay",
+            "com.android.location.fused.overlay",
+            "com.android.providers.userdictionary",
+            "com.android.providers.blockednumber",
+        ] {
+            assert!(
+                !is_never_disable(package),
+                "look-alike must not be NeverDisable: {package}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_shield_capture_has_no_unguarded_keyboard_webview_or_network_stack() {
+        // Every package on the captured Shield that is the keyboard, the
+        // WebView or the network stack must reach a hand-written verdict, not
+        // Unknown behind a single confirm.
+        let list =
+            include_str!("../../tests/fixtures/devices/shield-tv-pro/pm-list-packages-s.txt");
+        let installed: Vec<&str> = list
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("package:"))
+            .collect();
+        for package in [
+            "com.google.android.leanback.ime",
+            "com.google.android.webview",
+            "com.android.networkstack.inprocess",
+            "com.android.wifi.resources",
+        ] {
+            assert!(installed.contains(&package), "{package} not in capture");
+            assert!(is_never_disable(package), "{package}");
+        }
+        for package in installed.iter().filter(|p| {
+            p.contains("networkstack")
+                || p.contains("webview")
+                || p.contains("wifi.resources")
+                || p.contains("leanback.ime")
+                || p.starts_with("com.google.android.overlay.modules.")
+        }) {
+            assert!(
+                !matches!(classify(package), Safety::Unknown { .. }),
+                "{package} is still Unknown"
+            );
+        }
+    }
+
+    #[test]
+    fn an_active_role_refuses_only_its_holder() {
+        let roles = ActiveRoles {
+            keyboard: Some("com.example.keyboard".into()),
+            webview: Some("com.android.chrome".into()),
+        };
+        assert_eq!(
+            active_role_reason("com.example.keyboard", &roles),
+            Some(ACTIVE_KEYBOARD_REASON)
+        );
+        assert_eq!(
+            active_role_reason("com.android.chrome", &roles),
+            Some(ACTIVE_WEBVIEW_REASON)
+        );
+        assert_eq!(active_role_reason("com.example.other", &roles), None);
+        // The shared decision puts the protected list first.
+        assert_eq!(
+            removal_refusal_reason("com.example.keyboard", &roles),
+            Some(ACTIVE_KEYBOARD_REASON)
+        );
+        assert!(
+            removal_refusal_reason("com.google.android.webview", &ActiveRoles::default())
+                .is_some_and(|r| r.starts_with("Android System WebView"))
+        );
+        assert_eq!(removal_refusal_reason("com.example.other", &roles), None);
+        // Unknown roles refuse nothing.
+        assert_eq!(
+            active_role_reason("com.example.keyboard", &ActiveRoles::default()),
+            None
+        );
+    }
+
+    #[test]
     fn every_protected_rule_keeps_its_reason_and_membership() {
         for &(package, reason) in NEVER_DISABLE {
             assert_eq!(
@@ -663,16 +1150,16 @@ mod tests {
     }
 
     #[test]
-    fn caution_rules_keep_their_reasons_unless_protected_precedence_wins() {
-        for &(package, caution_reason) in CAUTION {
+    fn high_risk_rules_keep_their_reasons_unless_protected_precedence_wins() {
+        for &(package, high_risk_reason) in HIGH_RISK {
             let expected = match never_disable_reason(package) {
                 Some(reason) => Safety::NeverDisable {
                     reason: reason.to_string(),
                     source: SafetySource::ProtectedList,
                 },
-                None => Safety::Caution {
-                    reason: caution_reason.to_string(),
-                    source: SafetySource::CautionList,
+                None => Safety::HighRisk {
+                    reason: high_risk_reason.to_string(),
+                    source: SafetySource::HighRiskList,
                 },
             };
             assert_eq!(classify(package), expected);
@@ -681,14 +1168,15 @@ mod tests {
                 never_disable_reason(package).is_some()
             );
         }
-        assert_eq!(
+        // feedback and printspooler were dropped from the rule table so catalog verdicts apply cleanly.
+        assert!(matches!(
             classify("com.google.android.feedback"),
-            Safety::Caution {
-                reason: "Disabling stops crash reports. Recoverable but it's how Google fixes Android bugs."
-                    .to_string(),
-                source: SafetySource::CautionList,
-            }
-        );
+            Safety::Unknown { .. }
+        ));
+        assert!(matches!(
+            classify("com.android.printspooler"),
+            Safety::Unknown { .. }
+        ));
     }
 
     #[test]
@@ -734,24 +1222,59 @@ mod tests {
     }
 
     #[test]
-    fn a_risky_reviewed_app_is_caution_and_says_why() {
+    fn a_risky_reviewed_app_keeps_its_distinct_tier_and_description() {
         use crate::engine::types::RiskTier;
+        let medium = classify_with_catalog(
+            "com.google.android.backdrop",
+            Some(catalog(
+                RiskTier::Medium,
+                "Ambient Mode screensaver — disabling stops backdrop slideshows.",
+            )),
+        );
+        match medium {
+            Safety::Caution { reason, source } => {
+                assert_eq!(source, SafetySource::ReviewedCatalog);
+                assert_eq!(
+                    reason,
+                    "Ambient Mode screensaver — disabling stops backdrop slideshows."
+                );
+            }
+            other => panic!("expected Caution, got {other:?}"),
+        }
+
         // com.google.android.tvlauncher: risk "high", and the app has a whole
         // guarded wizard for it. Reporting "effects unknown" would be false.
-        let verdict = classify_with_catalog(
+        let high = classify_with_catalog(
             "com.google.android.tvlauncher",
             Some(catalog(
                 RiskTier::High,
                 "Requires custom launcher first! Use Launcher Wizard.",
             )),
         );
-        match verdict {
-            Safety::Caution { reason, source } => {
+        match high {
+            Safety::HighRisk { reason, source } => {
                 assert_eq!(source, SafetySource::ReviewedCatalog);
-                assert!(reason.contains("high risk"), "{reason}");
-                assert!(reason.contains("Launcher Wizard"), "{reason}");
+                assert_eq!(
+                    reason,
+                    "Requires custom launcher first! Use Launcher Wizard."
+                );
             }
-            other => panic!("expected Caution, got {other:?}"),
+            other => panic!("expected HighRisk, got {other:?}"),
+        }
+
+        let adv = classify_with_catalog(
+            "com.plexapp.mediaserver.smb",
+            Some(catalog(
+                RiskTier::Advanced,
+                "Local media server + SMB share.",
+            )),
+        );
+        match adv {
+            Safety::HighRisk { reason, source } => {
+                assert_eq!(source, SafetySource::ReviewedCatalog);
+                assert_eq!(reason, "Advanced — Local media server + SMB share.");
+            }
+            other => panic!("expected HighRisk, got {other:?}"),
         }
     }
 
@@ -774,20 +1297,20 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_written_caution_outranks_a_generic_risk_tier() {
+    fn a_hand_written_high_risk_outranks_a_generic_risk_tier() {
         use crate::engine::types::RiskTier;
-        // Seven packages are in both the caution list and the catalog. A
-        // sentence written about that exact package beats a tier.
+        // Packages on the high-risk rule table carry a hand-written consequence
+        // that outranks any catalog tier.
         let verdict = classify_with_catalog(
-            "com.google.android.feedback",
-            Some(catalog(RiskTier::Safe, "Crash and feedback telemetry.")),
+            "com.google.android.katniss",
+            Some(catalog(RiskTier::Safe, "Google app.")),
         );
         match verdict {
-            Safety::Caution { reason, source } => {
-                assert_eq!(source, SafetySource::CautionList);
-                assert!(reason.contains("crash reports"), "{reason}");
+            Safety::HighRisk { reason, source } => {
+                assert_eq!(source, SafetySource::HighRiskList);
+                assert!(reason.contains("voice recognition"), "{reason}");
             }
-            other => panic!("expected the caution-list verdict, got {other:?}"),
+            other => panic!("expected the high-risk-list verdict, got {other:?}"),
         }
     }
 
@@ -799,7 +1322,7 @@ mod tests {
         match verdict {
             Safety::Unknown { reason, source } => {
                 assert_eq!(source, SafetySource::NoRecord);
-                assert!(reason.contains("No reviewed app list"), "{reason}");
+                assert!(reason.contains("isn't in the catalog"), "{reason}");
             }
             other => panic!("expected Unknown, got {other:?}"),
         }
@@ -853,15 +1376,27 @@ mod tests {
             })
         );
         assert_eq!(
+            serde_json::to_value(Safety::HighRisk {
+                reason: "breaks cast".to_string(),
+                source: SafetySource::HighRiskList,
+            })
+            .unwrap(),
+            serde_json::json!({
+                "kind": "high_risk",
+                "reason": "breaks cast",
+                "source": "high_risk_list"
+            })
+        );
+        assert_eq!(
             serde_json::to_value(Safety::Caution {
                 reason: "review".to_string(),
-                source: SafetySource::CautionList,
+                source: SafetySource::ReviewedCatalog,
             })
             .unwrap(),
             serde_json::json!({
                 "kind": "caution",
                 "reason": "review",
-                "source": "caution_list"
+                "source": "reviewed_catalog"
             })
         );
         assert_eq!(
@@ -884,5 +1419,95 @@ mod tests {
                 "source": "no_record"
             })
         );
+    }
+
+    #[test]
+    fn fire_os_core_packages_are_never_disable() {
+        for pkg in [
+            "com.amazon.tv.launcher",
+            "com.amazon.tv.settings.v2",
+            "com.amazon.tv.settings",
+            "com.amazon.device.settings",
+            "com.amazon.tv.oobe",
+            "com.amazon.tv.keypolicy",
+            "com.amazon.firehomestarter",
+            "com.amazon.tv.ime",
+            "com.amazon.webview.chromium",
+        ] {
+            assert!(is_never_disable(pkg), "expected never-disable: {pkg}");
+            assert!(matches!(
+                classify(pkg),
+                Safety::NeverDisable {
+                    source: SafetySource::ProtectedList,
+                    ..
+                }
+            ));
+            assert!(
+                shell_command_blocked(&format!("pm disable-user --user 0 {pkg}")).is_some(),
+                "shell gate must block {pkg}"
+            );
+        }
+    }
+
+    #[test]
+    fn free_disable_only_allows_safe_non_launcher_verdicts() {
+        let safe = Safety::Safe {
+            reason: "reviewed".into(),
+            source: SafetySource::ReviewedCatalog,
+        };
+        let caution = Safety::Caution {
+            reason: "review".into(),
+            source: SafetySource::CautionList,
+        };
+        let high_risk = Safety::HighRisk {
+            reason: "major trade-off".into(),
+            source: SafetySource::HighRiskList,
+        };
+        let protected = Safety::NeverDisable {
+            reason: "protected".into(),
+            source: SafetySource::ProtectedList,
+        };
+        let unknown = Safety::Unknown {
+            reason: UNKNOWN_REASON.into(),
+            source: SafetySource::NoRecord,
+        };
+        assert!(eligible_for_free_disable(&safe, false));
+        assert!(!eligible_for_free_disable(&safe, true));
+        assert!(!eligible_for_free_disable(&caution, false));
+        assert!(!eligible_for_free_disable(&high_risk, false));
+        assert!(!eligible_for_free_disable(&protected, false));
+        assert!(!eligible_for_free_disable(&unknown, false));
+    }
+
+    #[test]
+    fn fire_os_companion_packages_are_high_risk() {
+        for pkg in [
+            "com.amazon.venezia",
+            "com.amazon.tigris",
+            "com.amazon.vizzini",
+            "com.amazon.tv.notificationcenter",
+            "com.amazon.logan",
+            "com.amazon.dcp",
+            "com.amazon.tcomm",
+            "com.amazon.whisperlink.core.android",
+            "com.amazon.device.software.ota",
+            "com.amazon.device.software.ota.override",
+            "com.amazon.tv.forcedotaupdater.v2",
+        ] {
+            assert!(
+                !is_never_disable(pkg),
+                "should stay HighRisk, not NeverDisable: {pkg}"
+            );
+            assert!(
+                matches!(
+                    classify(pkg),
+                    Safety::HighRisk {
+                        source: SafetySource::HighRiskList,
+                        ..
+                    }
+                ),
+                "expected HighRiskList for {pkg}"
+            );
+        }
     }
 }

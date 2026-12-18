@@ -6,16 +6,16 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::adb::{
-    checked_batch_command, parse_checked_batch, parse_disabled_packages_output,
-    parse_installed_packages_output,
+    parse_checked_batch, parse_disabled_packages_output, parse_installed_packages_output,
+    shell_batch, shell_checked_batch, split_batch,
 };
 use crate::engine::snapshot::{
-    absent_catalog_packages, compute_apply_plan, is_tracked_setting, tracked_setting_keys,
-    ApplyPlanInputs, Snapshot, SnapshotApplyPlan, SCHEMA_VERSION,
+    absent_catalog_packages, compute_apply_plan_with_roles, compute_snapshot_drift,
+    filter_apply_plan, format_tv_update_context, is_tracked_setting, tracked_setting_keys,
+    verified_hardware_id, ApplyPlanInputs, DriftCheckError, DriftCheckInputs, Snapshot,
+    SnapshotApplyPlan, SnapshotDriftReport, SnapshotRestoreSelection, SCHEMA_VERSION,
 };
-use crate::engine::{
-    home_keep_reason, is_never_disable, is_valid_package_name, may_be_home_handler,
-};
+use crate::engine::{home_keep_reason, is_valid_package_name, may_be_home_handler};
 use crate::license::Feature;
 
 use super::launcher::{
@@ -41,10 +41,9 @@ async fn current_settings_map(
         .iter()
         .map(|(ns, key)| format!("settings get {ns} {key}"))
         .collect::<Vec<_>>();
-    let cmd = checked_batch_command(&commands.iter().map(String::as_str).collect::<Vec<_>>());
+    let cmd = commands.iter().map(String::as_str).collect::<Vec<_>>();
     let mut map = std::collections::BTreeMap::new();
-    let out = adb
-        .shell(serial, &cmd)
+    let out = shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("read snapshot settings: {e}"))?;
     let required = (0..keys.len()).collect::<Vec<_>>();
@@ -74,9 +73,8 @@ async fn restore_reads(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<RestoreReads, String> {
-    let cmd = checked_batch_command(&[LIST_PACKAGES, LIST_DISABLED_PACKAGES, HOME_HANDLER_QUERY]);
-    let out = adb
-        .shell(serial, &cmd)
+    let cmd = [LIST_PACKAGES, LIST_DISABLED_PACKAGES, HOME_HANDLER_QUERY];
+    let out = shell_checked_batch(adb, serial, &cmd)
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 3, &[0, 1])?;
@@ -107,11 +105,7 @@ async fn read_saved_package_lists(
     adb: &dyn crate::adb::AdbDriver,
     serial: &str,
 ) -> Result<SavedPackageLists, String> {
-    let out = adb
-        .shell(
-            serial,
-            &checked_batch_command(&[LIST_PACKAGES, LIST_DISABLED_PACKAGES]),
-        )
+    let out = shell_checked_batch(adb, serial, &[LIST_PACKAGES, LIST_DISABLED_PACKAGES])
         .await
         .map_err(|e| format!("pm list packages: {e}"))?;
     let sections = parse_checked_batch(&out.stdout, 2, &[0, 1])
@@ -154,36 +148,69 @@ async fn read_confined_snapshot(
 /// Read the device and plan `snap` against it. Preview and apply share it,
 /// so the preview shows what apply runs. Also returns the HOME handlers it
 /// read, which tell apply which packages are Home apps.
+/// What [`plan_for`] read besides the plan, for apply to reuse.
+struct PlanReads {
+    home_handlers: Option<Vec<String>>,
+    /// Read only when the plan still disables something; unknown otherwise.
+    roles: crate::engine::ActiveRoles,
+    /// True when the target TV positively reported Fire OS (either `AFT*` model
+    /// or `com.amazon.tv.launcher` installed). Snapshots never run Android's
+    /// HOME switch ladder on Fire OS or touch accessibility settings.
+    is_fire_os: bool,
+}
+
 async fn plan_for(
     state: &AppState,
     serial: &str,
     snap: &Snapshot,
-) -> Result<(SnapshotApplyPlan, Option<Vec<String>>), String> {
+) -> Result<(SnapshotApplyPlan, PlanReads), String> {
     let adb = state.adb_snapshot().await;
     let reads = restore_reads(adb.as_ref(), serial).await?;
     // This TV's type alone: another connected TV's failed read must not
     // block or change this plan.
-    let device_type = crate::commands::devices::device_type_for(adb.as_ref(), serial).await?;
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let is_fire_os =
+        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
+            == crate::engine::FireOsEvidence::FireOs;
     let current_settings = current_settings_map(adb.as_ref(), serial).await?;
     let current_launcher = read_current_home(adb.as_ref(), serial)
         .await
         .ok()
         .and_then(|r| r.package);
     let catalog = state.app_lists.for_device(device_type);
-    let plan = compute_apply_plan(
-        snap,
-        &ApplyPlanInputs {
-            target_device_type: device_type,
-            currently_installed: &reads.installed,
-            currently_disabled: &reads.disabled,
-            current_settings: &current_settings,
-            current_launcher: current_launcher.as_deref(),
-            home_handlers: reads.home_handlers.as_deref(),
-            launchers: launchers(),
-            catalog: &catalog,
+    let inputs = ApplyPlanInputs {
+        target_device_type: device_type,
+        currently_installed: &reads.installed,
+        currently_disabled: &reads.disabled,
+        current_settings: &current_settings,
+        current_launcher: current_launcher.as_deref(),
+        home_handlers: reads.home_handlers.as_deref(),
+        launchers: launchers(),
+        catalog: &catalog,
+        target_is_fire_os: is_fire_os,
+    };
+    let no_roles = crate::engine::ActiveRoles::default();
+    let plan = compute_apply_plan_with_roles(snap, &inputs, &no_roles);
+    // Only a package disable, or the setup helper that follows a stock
+    // launcher's, can reach a role holder, so a plan with no package to turn
+    // off skips the read. With one, the roles are read and the plan is made
+    // again from them, so Home planning sees role holders staying on. Apply
+    // plans again, so it reads the roles afresh.
+    let (plan, roles) = if plan.packages_to_disable.is_empty() && plan.packages_kept.is_empty() {
+        (plan, no_roles)
+    } else {
+        let roles = super::apps::read_active_roles(adb.as_ref(), serial).await;
+        (compute_apply_plan_with_roles(snap, &inputs, &roles), roles)
+    };
+    Ok((
+        plan,
+        PlanReads {
+            home_handlers: reads.home_handlers,
+            roles,
+            is_fire_os,
         },
-    );
-    Ok((plan, reads.home_handlers))
+    ))
 }
 
 #[derive(Debug, Serialize)]
@@ -195,6 +222,8 @@ pub struct SnapshotFile {
     pub label: Option<String>,
     pub device_name: String,
     pub device_serial: String,
+    /// Verified hardware identity (`ro.serialno`) recorded when saved, or `None`.
+    pub hardware_id: Option<String>,
     pub device_type: crate::engine::DeviceType,
     pub disabled_count: usize,
     pub settings_count: usize,
@@ -295,6 +324,7 @@ pub async fn list_snapshots(state: State<'_, AppState>) -> Result<Vec<SnapshotFi
             label: snap.label,
             device_name: snap.device_name,
             device_serial: snap.device_serial,
+            hardware_id: snap.hardware_id,
             device_type: snap.device_type,
             disabled_count: snap.disabled_packages.len(),
             settings_count: snap.settings.len() + snap.absent_settings.len(),
@@ -348,15 +378,22 @@ async fn save_snapshot_impl(
 
     // A failed read fails the save: a snapshot recorded as Unknown would
     // warn on every restore to the TV it came from, and its absent apps
-    // would come from the wrong catalog.
-    let device_type = crate::commands::devices::device_type_for(adb.as_ref(), &serial).await?;
+    // would come from the wrong catalog. Also captures verified ro.serialno
+    // so drift checks can match on hardware identity and never IP address.
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), &serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let hardware_id = verified_hardware_id(&props.serial_number).map(str::to_string);
 
-    // Android version.
-    let ver_out = adb
-        .shell(&serial, "getprop ro.build.version.release")
-        .await
-        .map_err(|e| format!("getprop: {e}"))?;
-    let android_version = ver_out.stdout.trim().to_string();
+    // Android version (prefer harvested prop; fall back to direct getprop).
+    let android_version = if !props.android_release.trim().is_empty() {
+        props.android_release.trim().to_string()
+    } else {
+        let ver_out = adb
+            .shell(&serial, "getprop ro.build.version.release")
+            .await
+            .map_err(|e| format!("getprop: {e}"))?;
+        ver_out.stdout.trim().to_string()
+    };
     let absent_packages =
         absent_catalog_packages(&state.app_lists.for_device(device_type), &lists.installed);
 
@@ -367,6 +404,7 @@ async fn save_snapshot_impl(
         label: label.clone(),
         device_name: device_name.clone(),
         device_serial: serial.clone(),
+        hardware_id: hardware_id.clone(),
         device_type,
         android_version,
         disabled_packages: lists.disabled,
@@ -428,6 +466,7 @@ async fn save_snapshot_impl(
         label: snap.label,
         device_name: snap.device_name,
         device_serial: snap.device_serial,
+        hardware_id: snap.hardware_id,
         device_type: snap.device_type,
         disabled_count: snap.disabled_packages.len(),
         settings_count: snap.settings.len() + snap.absent_settings.len(),
@@ -457,6 +496,118 @@ async fn preview_apply_impl(
     Ok(plan_for(state, serial, &snap).await?.0)
 }
 
+/// `check_snapshot_drift` — compare a saved snapshot against the connected TV
+/// to detect re-enabled apps, reverted settings, or Home app changes after an
+/// update. Strictly requires matching verified hardware IDs (`ro.serialno`);
+/// never falls back to IP addresses.
+#[tauri::command]
+pub async fn check_snapshot_drift(
+    state: State<'_, AppState>,
+    serial: String,
+    snapshot_path: String,
+) -> Result<SnapshotDriftReport, String> {
+    state.require_pro(Feature::Snapshot)?;
+    check_snapshot_drift_impl(state.inner(), &serial, &snapshot_path).await
+}
+
+async fn check_snapshot_drift_impl(
+    state: &AppState,
+    serial: &str,
+    snapshot_path: &str,
+) -> Result<SnapshotDriftReport, String> {
+    let snap = read_confined_snapshot(&state.snapshot_dir, snapshot_path).await?;
+    let adb = state.adb_snapshot().await;
+    let props = crate::commands::devices::harvest_properties(adb.as_ref(), serial).await?;
+
+    // Validate verified hardware ID before running package/settings reads.
+    let snap_hw = snap
+        .hardware_id
+        .as_deref()
+        .and_then(verified_hardware_id)
+        .ok_or_else(|| DriftCheckError::SnapshotMissingHardwareId.to_string())?;
+    let dev_hw = verified_hardware_id(&props.serial_number)
+        .ok_or_else(|| DriftCheckError::DeviceMissingHardwareId.to_string())?;
+    if snap_hw != dev_hw {
+        return Err(DriftCheckError::HardwareIdMismatch.to_string());
+    }
+
+    let reads = restore_reads(adb.as_ref(), serial).await?;
+    let device_type = crate::engine::detect_device_type(&props);
+    let is_fire_os =
+        crate::engine::fire_os_evidence(Some(&props), Some(reads.installed.as_slice()))
+            == crate::engine::FireOsEvidence::FireOs;
+    let current_settings = current_settings_map(adb.as_ref(), serial).await?;
+    let current_launcher = if !is_fire_os && snap.current_launcher.is_some() {
+        read_current_home(adb.as_ref(), serial)
+            .await
+            .map_err(|e| format!("Couldn't verify the TV's current Home app: {e}"))?
+            .package
+    } else {
+        None
+    };
+
+    // Best-effort TV update context (build timestamp / security patch).
+    let (build_date_utc, security_patch) = match shell_batch(
+        adb.as_ref(),
+        serial,
+        &[
+            "getprop ro.build.date.utc",
+            "getprop ro.build.version.security_patch",
+        ],
+    )
+    .await
+    {
+        Ok(out) => {
+            let parts = split_batch(&out.stdout, 2);
+            (
+                parts.first().cloned().filter(|s| !s.trim().is_empty()),
+                parts.get(1).cloned().filter(|s| !s.trim().is_empty()),
+            )
+        }
+        Err(_) => (None, None),
+    };
+
+    let catalog = state.app_lists.for_device(device_type);
+    let device_name = props
+        .friendly_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let m = props.model.trim();
+            if m.is_empty() {
+                None
+            } else {
+                Some(m)
+            }
+        })
+        .unwrap_or(snap.device_name.as_str());
+    let update_context = format_tv_update_context(
+        build_date_utc.as_deref(),
+        security_patch.as_deref(),
+        &snap.android_version,
+        &props.android_release,
+    );
+
+    compute_snapshot_drift(
+        &snap,
+        &DriftCheckInputs {
+            device_name,
+            connected_hardware_id: Some(dev_hw),
+            android_version: &props.android_release,
+            update_context,
+            currently_disabled: &reads.disabled,
+            currently_installed: &reads.installed,
+            current_settings: &current_settings,
+            current_launcher: current_launcher.as_deref(),
+            catalog: &catalog,
+            launchers: launchers(),
+            target_is_fire_os: is_fire_os,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 pub struct ApplyResult {
     pub packages_disabled: Vec<String>,
@@ -478,7 +629,7 @@ struct HomeGuard<'a> {
     /// fresh check before they go.
     handlers: Option<&'a [String]>,
     current_home: Option<&'a str>,
-    /// Packages the plan already kept on.
+    /// Packages the plan already kept on, for Home or protection.
     kept: Vec<String>,
 }
 
@@ -508,6 +659,7 @@ async fn disable_from_plan(
     serial: &str,
     packages_to_disable: &[String],
     home: HomeGuard<'_>,
+    roles: &crate::engine::ActiveRoles,
 ) -> DisableOutcome {
     let catalog = launchers();
     let mut kept_names = home.kept;
@@ -518,8 +670,12 @@ async fn disable_from_plan(
                 .push(format!("{pkg:?} (invalid package name in snapshot)"));
             continue;
         }
-        if is_never_disable(pkg) {
-            out.failed.push(format!("{pkg} (refused: brick risk)"));
+        // The plan already holds these back; this is the last check before
+        // the write.
+        if let Some(reason) = crate::engine::removal_refusal_reason(pkg, roles) {
+            out.failed.push(format!("{pkg} (protected: {reason})"));
+            // It stays on, so a setup helper paired with it stays too.
+            kept_names.push(pkg.clone());
             continue;
         }
         let mut inventory = None;
@@ -570,6 +726,32 @@ async fn disable_from_plan(
     out
 }
 
+/// Name each paired helper that stayed on in the result. Older snapshots
+/// list stock alone, so the helper may not be in the plan: name it here
+/// rather than imply it went off with stock.
+fn report_held_helpers(
+    held: &[crate::commands::launcher::HeldHelper],
+    packages_failed: &mut Vec<String>,
+    kept: &mut Vec<String>,
+) {
+    for helper in held {
+        let prefix = format!("{} (", helper.package);
+        if packages_failed.iter().any(|f| f.starts_with(&prefix)) {
+            continue;
+        }
+        if helper.protected {
+            packages_failed.push(format!("{} (protected: {})", helper.package, helper.reason));
+        } else {
+            packages_failed.push(format!(
+                "{} (kept: {})",
+                helper.package,
+                crate::engine::HomeKeepReason::OnlyHomeApp.label()
+            ));
+            kept.push(helper.package.clone());
+        }
+    }
+}
+
 /// A later, more specific result for an unconfirmed disable replaces its
 /// "could not be read back" entry rather than listing the package twice.
 fn drop_unconfirmed_entry(failed: &mut Vec<String>, unconfirmed: &[String], pkg: &str) {
@@ -602,38 +784,80 @@ pub async fn apply_snapshot(
     state: State<'_, AppState>,
     serial: String,
     snapshot_path: String,
+    selection: Option<SnapshotRestoreSelection>,
 ) -> Result<ApplyResult, String> {
     state.require_pro(Feature::Snapshot)?;
-    apply_snapshot_path_impl(state.inner(), &serial, &snapshot_path).await
+    apply_snapshot_path_impl(state.inner(), &serial, &snapshot_path, selection.as_ref()).await
 }
 
 async fn apply_snapshot_path_impl(
     state: &AppState,
     serial: &str,
     snapshot_path: &str,
+    selection: Option<&SnapshotRestoreSelection>,
 ) -> Result<ApplyResult, String> {
     let snap = read_confined_snapshot(&state.snapshot_dir, snapshot_path).await?;
-    apply_snapshot_impl(state, serial, &snap).await
+    apply_snapshot_with_selection_impl(state, serial, &snap, selection).await
 }
 
+#[cfg(test)]
 async fn apply_snapshot_impl(
     state: &AppState,
     serial: &str,
     snap: &Snapshot,
 ) -> Result<ApplyResult, String> {
-    let (plan, home_handlers) = plan_for(state, serial, snap).await?;
-    let adb = state.adb_snapshot().await;
+    apply_snapshot_with_selection_impl(state, serial, snap, None).await
+}
+
+async fn apply_snapshot_with_selection_impl(
+    state: &AppState,
+    serial: &str,
+    snap: &Snapshot,
+    selection: Option<&SnapshotRestoreSelection>,
+) -> Result<ApplyResult, String> {
+    let (full_plan, reads) = plan_for(state, serial, snap).await?;
     let catalog = launchers();
+    let user_skipped_pkgs: std::collections::HashSet<String> = match selection {
+        Some(sel) => {
+            let selected: std::collections::HashSet<&str> =
+                sel.packages_to_disable.iter().map(String::as_str).collect();
+            full_plan
+                .packages_to_disable
+                .iter()
+                .filter(|pkg| !selected.contains(pkg.as_str()))
+                .cloned()
+                .collect()
+        }
+        None => std::collections::HashSet::new(),
+    };
+    let plan = match selection {
+        Some(sel) => filter_apply_plan(
+            &full_plan,
+            sel,
+            &reads.roles,
+            reads.home_handlers.as_deref(),
+            catalog,
+        ),
+        None => full_plan,
+    };
+    let adb = state.adb_snapshot().await;
 
     // 1. Home first, while nothing is disabled yet. `None` skips the whole
-    // switch ladder.
+    // switch ladder. Fire OS keeps Amazon's launcher as HOME and uses an
+    // explicitly consented accessibility service instead, so snapshot restore
+    // skips ordinary HOME switching on confirmed Fire OS targets.
     let mut launcher_set = false;
     let mut launcher_message = None;
-    if let Some(launcher) = &plan.launcher_to_set {
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        launcher_message = Some(format!(
+            "Skipped Home switch to {launcher} on Fire OS — accessibility launcher settings aren't \
+             stored in snapshots; turn your launcher on in Launcher."
+        ));
+    } else if let Some(launcher) = &plan.launcher_to_set {
         (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
     } else if let Some(launcher) = &plan.launcher_disabled {
         launcher_message = Some(format!(
-            "{launcher} is disabled; enable it first, then restore"
+            "{launcher} is disabled; re-enable it first, then restore"
         ));
     } else if let Some(launcher) = &plan.launcher_not_installed {
         launcher_message = Some(format!("{launcher} isn't installed; skipped"));
@@ -644,21 +868,34 @@ async fn apply_snapshot_impl(
         .packages_kept
         .iter()
         .map(|k| format!("{} (kept: {})", k.package, k.reason))
+        .chain(
+            plan.packages_protected
+                .iter()
+                .map(|p| format!("{} (protected: {})", p.package, p.reason)),
+        )
         .collect();
     let mut kept: Vec<String> = plan
         .packages_kept
         .iter()
         .map(|k| k.package.clone())
         .collect();
+    // The plan's one role read serves the whole run: nothing this disables
+    // holds a role, so the roles stay put.
+    let roles = &reads.roles;
     let outcome = disable_from_plan(
         adb.as_ref(),
         serial,
         &plan.packages_to_disable,
         HomeGuard {
-            handlers: home_handlers.as_deref(),
+            handlers: reads.home_handlers.as_deref(),
             current_home: plan.current_launcher.as_deref(),
-            kept: kept.clone(),
+            kept: kept
+                .iter()
+                .cloned()
+                .chain(plan.packages_protected.iter().map(|p| p.package.clone()))
+                .collect(),
         },
+        roles,
     )
     .await;
     let mut packages_disabled = outcome.disabled;
@@ -667,13 +904,15 @@ async fn apply_snapshot_impl(
 
     // An enabled stock launcher overrides the polite setters (Shield, Google
     // TV), so with it now off they can finish the switch.
-    if let Some(launcher) = &plan.launcher_to_set {
-        let stock_may_be_off = packages_disabled
-            .iter()
-            .chain(&outcome.unconfirmed)
-            .any(|p| catalog.is_stock(p));
-        if !launcher_set && stock_may_be_off {
-            (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
+    if !reads.is_fire_os {
+        if let Some(launcher) = &plan.launcher_to_set {
+            let stock_may_be_off = packages_disabled
+                .iter()
+                .chain(&outcome.unconfirmed)
+                .any(|p| catalog.is_stock(p));
+            if !launcher_set && stock_may_be_off {
+                (launcher_set, launcher_message) = switch_launcher(state, serial, launcher).await;
+            }
         }
     }
 
@@ -683,23 +922,41 @@ async fn apply_snapshot_impl(
     let mut helper_notes: Vec<String> = Vec::new();
     for (stock, inventory) in &outcome.inventories {
         let mut diagnostics = Vec::new();
+        // An unverified stock disable stays unverified in the helper note:
+        // another launcher can hold Home with stock still on.
+        let stock_state = if outcome.unconfirmed.contains(stock) {
+            format!("{stock} may be disabled (it couldn't be read back)")
+        } else {
+            format!("{stock} is disabled")
+        };
         use crate::commands::launcher::PairedHelperOutcome as Outcome;
-        match crate::commands::launcher::settle_paired_helpers_after_stock_disable(
+        match crate::commands::launcher::settle_paired_helpers_after_stock_disable_excluding(
             adb.as_ref(),
             serial,
             stock,
             Some(inventory),
+            roles,
+            &user_skipped_pkgs,
             &mut diagnostics,
         )
         .await
         {
             Outcome::Untouched | Outcome::Disabled { .. } => {}
+            // Older snapshots list stock alone, so the helper may not be in
+            // the plan: name it here rather than imply it went off with stock.
+            Outcome::Held { held } => {
+                report_held_helpers(&held, &mut packages_failed, &mut kept);
+                helper_notes.push(format!(
+                    "{stock_state}, but {}",
+                    crate::commands::launcher::held_helpers_note(&held)
+                ));
+            }
             Outcome::RolledBack { reason } => {
                 packages_disabled.retain(|p| p != stock);
                 drop_unconfirmed_entry(&mut packages_failed, &outcome.unconfirmed, stock);
                 packages_failed.push(format!("{stock} (setup helper: {reason})"));
             }
-            Outcome::LeftOn => {
+            Outcome::LeftOn { protected } => {
                 let helper_also_off = catalog
                     .disable_with_for(stock)
                     .iter()
@@ -713,15 +970,15 @@ async fn apply_snapshot_impl(
                     packages_disabled.retain(|p| p != stock);
                     drop_unconfirmed_entry(&mut packages_failed, &outcome.unconfirmed, stock);
                     packages_failed.push(if restored {
-                        format!("{stock} (turned back on: no other launcher took Home)")
+                        format!("{stock} (re-enabled: no other launcher took Home)")
                     } else {
-                        format!("{stock} (no other launcher took Home and turning it back on failed; use Emergency Recovery)")
+                        format!("{stock} (no other launcher took Home and re-enabling it failed; use Emergency recovery)")
                     });
                 } else {
+                    report_held_helpers(&protected, &mut packages_failed, &mut kept);
                     helper_notes.push(format!(
-                        "{stock} is off but Google TV's setup helper (Setup Wraith) is still on and \
-                         can take the Home button. Set another launcher as Home, then use Turn it \
-                         off on the Launcher tab."
+                        "{stock_state}, but {}",
+                        crate::commands::launcher::left_on_note(&protected)
                     ));
                 }
             }
@@ -733,7 +990,7 @@ async fn apply_snapshot_impl(
         apply_settings_from_plan(adb.as_ref(), serial, &plan).await;
 
     let mut summary = format!(
-        "Disabled {} packages ({} failed). Launcher: {}. {} settings written, {} reset ({} failed).",
+        "Disabled {} apps ({} failed). Launcher: {}. {} settings updated, {} reset ({} failed).",
         packages_disabled.len(),
         real_failures(&packages_failed, &kept),
         launcher_outcome(&plan, launcher_set),
@@ -743,9 +1000,20 @@ async fn apply_snapshot_impl(
     );
     if !plan.packages_absent_skipped.is_empty() {
         summary.push_str(&format!(
-            " Left {} {} recorded as absent unchanged (saved TV identity is unverified).",
+            " Left {} {} recorded as absent unchanged (this TV's hardware ID isn't verified against the snapshot).",
             plan.packages_absent_skipped.len(),
             if plan.packages_absent_skipped.len() == 1 {
+                "app"
+            } else {
+                "apps"
+            }
+        ));
+    }
+    if !plan.packages_protected.is_empty() {
+        summary.push_str(&format!(
+            " Left {} protected {} on.",
+            plan.packages_protected.len(),
+            if plan.packages_protected.len() == 1 {
                 "app"
             } else {
                 "apps"
@@ -776,15 +1044,17 @@ async fn apply_snapshot_impl(
     })
 }
 
-/// Packages kept on for Home ride in `packages_failed` as `pkg (kept: …)` so
-/// every client lists them, but keeping a Home app on is not a failure.
+/// Packages kept on for Home ride in `packages_failed` as `pkg (kept: …)`,
+/// and protected ones as `pkg (protected: …)`, so every client lists them
+/// with the reason. Neither is a failure: the preview named both.
 fn real_failures(packages_failed: &[String], kept: &[String]) -> usize {
     packages_failed
         .iter()
         .filter(|entry| {
-            !kept
-                .iter()
-                .any(|pkg| entry.starts_with(&format!("{pkg} (kept: ")))
+            !entry.contains(" (protected: ")
+                && !kept
+                    .iter()
+                    .any(|pkg| entry.starts_with(&format!("{pkg} (kept: ")))
         })
         .count()
 }
@@ -797,11 +1067,14 @@ fn launcher_outcome(plan: &SnapshotApplyPlan, launcher_set: bool) -> String {
     if launcher_set {
         return "set".to_string();
     }
+    if let Some(launcher) = &plan.launcher_skipped_fire_os {
+        return format!("skipped ({launcher} not set — configure Fire OS launchers in Launcher)");
+    }
     if let Some(launcher) = &plan.launcher_to_set {
         return format!("failed ({launcher} wasn't set as Home)");
     }
     if let Some(launcher) = &plan.launcher_disabled {
-        return format!("skipped ({launcher} is disabled; enable it first, then restore)");
+        return format!("skipped ({launcher} is disabled; re-enable it first, then restore)");
     }
     if let Some(launcher) = &plan.launcher_not_installed {
         return format!("skipped ({launcher} isn't installed)");
@@ -1111,13 +1384,17 @@ mod tests {
         // tracked_setting_keys order: window/transition/animator scale,
         // 4x hdmi, match_content_frame_rate, long_press_timeout, encoded
         // surround (2), screensaver_components, screensaver_enabled.
-        let mock = MockAdb::default().on_shell(
-            "settings get",
-            &batched(&[
-                "0.5", "0.5", "0.5", "1", "null", "0", "1", "2", "400", "null", "", "null", "null",
-            ]),
+        let values = [
+            "0.5", "0.5", "0.5", "1", "null", "0", "1", "2", "400", "null", "", "null", "null",
+        ];
+        let mock = MockAdb::default().on_checked_reads(
+            &setting_reads(),
+            &values.iter().map(|v| (*v, 0)).collect::<Vec<_>>(),
         );
+        let log = mock.shell_log();
         let map = current_settings_map(&mock, "serial").await.unwrap();
+        // Thirteen reads are too long for one call on older adb.
+        assert!(log.lock().unwrap().len() > 1);
         assert_eq!(
             map.get("global.window_animation_scale").map(String::as_str),
             Some("0.5")
@@ -1145,17 +1422,23 @@ mod tests {
         );
     }
 
+    fn setting_reads() -> Vec<&'static str> {
+        super::tracked_setting_keys()
+            .iter()
+            .map(|(ns, key)| &*format!("settings get {ns} {key}").leak())
+            .collect()
+    }
+
     #[tokio::test]
     async fn settings_capture_rejects_failed_and_truncated_reads() {
-        let complete = batched(&vec!["null"; super::tracked_setting_keys().len()]);
-        let status = crate::adb::batch::BATCH_STATUS;
-        for output in [
-            complete.replacen(&format!("{status}0"), &format!("{status}1"), 1),
-            "null\n".into(),
-        ] {
-            let mock = MockAdb::default().on_shell("settings get", &output);
-            assert!(current_settings_map(&mock, "serial").await.is_err());
-        }
+        let reads = setting_reads();
+        let mut sections = vec![("null", 0); reads.len()];
+        // The last read, in the last of the split calls, fails.
+        sections.last_mut().unwrap().1 = 1;
+        let mock = MockAdb::default().on_checked_reads(&reads, &sections);
+        assert!(current_settings_map(&mock, "serial").await.is_err());
+        let mock = MockAdb::default().on_shell("settings get", "null\n");
+        assert!(current_settings_map(&mock, "serial").await.is_err());
         let mock = MockAdb::default().on_shell_err("settings get", "offline");
         assert!(current_settings_map(&mock, "serial").await.is_err());
     }
@@ -1172,7 +1455,9 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
+            packages_protected: vec![],
             cross_device_warning: None,
             settings_already_set: vec![],
             settings_refused: vec![],
@@ -1227,7 +1512,9 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: None,
             launcher_disabled: None,
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
+            packages_protected: vec![],
             cross_device_warning: None,
             settings_already_set: vec![],
             settings_refused: vec![],
@@ -1306,9 +1593,9 @@ mod tests {
                     &home_list(home),
                 ]),
             )
-            .on_shell(
-                "settings get",
-                &batched(&vec!["null"; super::tracked_setting_keys().len()]),
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
             )
             .on_shell("query-activities", fresh_home)
             .on_shell("(pm list packages -d --user 0 ", readback)
@@ -1321,6 +1608,7 @@ mod tests {
             label: None,
             device_name: "TV".into(),
             device_serial: "serial".into(),
+            hardware_id: Some("HW-TEST-001".into()),
             device_type: DeviceType::Unknown,
             android_version: "11".into(),
             disabled_packages: disabled.iter().map(|p| p.to_string()).collect(),
@@ -1333,7 +1621,7 @@ mod tests {
 
     /// A TV whose catalog lists `packages` as Safe review apps.
     fn catalog_state(mock: MockAdb, packages: &[&str]) -> crate::commands::AppState {
-        use crate::engine::{ActionMethod, AppEntry, AppListBundle, RiskTier};
+        use crate::engine::{ActionMethod, AppCategory, AppEntry, AppListBundle, RiskTier};
         let common = packages
             .iter()
             .map(|pkg| AppEntry {
@@ -1341,10 +1629,12 @@ mod tests {
                 name: pkg.to_string(),
                 method: ActionMethod::Disable,
                 risk: RiskTier::Safe,
+                category: AppCategory::default(),
                 optimize_description: String::new(),
                 restore_description: String::new(),
                 default_optimize: false,
                 default_restore: false,
+                uninstall_recommended: false,
                 play_store: true,
                 defunct: false,
                 review: true,
@@ -1394,13 +1684,13 @@ mod tests {
         assert_eq!(res.packages_absent_skipped, [GONE, "com.example.missing"]);
         assert!(res.packages_failed.is_empty(), "{:?}", res.packages_failed);
         assert!(
-            res.summary.starts_with("Disabled 1 packages (0 failed)."),
+            res.summary.starts_with("Disabled 1 apps (0 failed)."),
             "{}",
             res.summary
         );
         assert!(
             res.summary.contains(
-                "Left 2 apps recorded as absent unchanged (saved TV identity is unverified)."
+                "Left 2 apps recorded as absent unchanged (this TV's hardware ID isn't verified against the snapshot)."
             ),
             "{}",
             res.summary
@@ -1502,9 +1792,9 @@ mod tests {
                 "(pm list packages -d --user 0)",
                 &batched(&[&package_list(&[SETTINGS]), ""]),
             )
-            .on_shell(
-                "settings get",
-                &batched(&vec!["null"; super::tracked_setting_keys().len()]),
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
             )
             .on_shell("getprop ro.build.version.release", "11")
     }
@@ -1603,9 +1893,11 @@ mod tests {
             assert!(super::preview_apply_impl(&state, "serial", path)
                 .await
                 .is_err());
-            assert!(super::apply_snapshot_path_impl(&state, "serial", path)
-                .await
-                .is_err());
+            assert!(
+                super::apply_snapshot_path_impl(&state, "serial", path, None)
+                    .await
+                    .is_err()
+            );
         }
         assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
     }
@@ -1656,7 +1948,7 @@ mod tests {
         // isn't on this TV was skipped, not left "unchanged".
         assert!(
             res.summary.starts_with(
-                "Disabled 1 packages (0 failed). Launcher: skipped (com.spocky.projengmenu isn't installed)."
+                "Disabled 1 apps (0 failed). Launcher: skipped (com.spocky.projengmenu isn't installed)."
             ),
             "{}",
             res.summary
@@ -1679,7 +1971,9 @@ mod tests {
             current_launcher: None,
             launcher_not_installed: not_installed.map(str::to_string),
             launcher_disabled: disabled.map(str::to_string),
+            launcher_skipped_fire_os: None,
             packages_kept: vec![],
+            packages_protected: vec![],
             cross_device_warning: None,
             settings_already_set: vec![],
             settings_refused: vec![],
@@ -1700,7 +1994,7 @@ mod tests {
         );
         assert_eq!(
             launcher_outcome(&launcher_plan(None, Some(PROJECTIVY), None), false),
-            format!("skipped ({PROJECTIVY} is disabled; enable it first, then restore)")
+            format!("skipped ({PROJECTIVY} is disabled; re-enable it first, then restore)")
         );
         assert_eq!(
             launcher_outcome(&launcher_plan(None, None, Some(PROJECTIVY)), false),
@@ -1716,12 +2010,13 @@ mod tests {
     fn only_real_failures_are_counted_as_failed() {
         let failed = [
             format!("{STOCK} (kept: only Home app)"),
-            format!("{BLOAT} (refused: brick risk)"),
+            // Named in the preview, so not a failure either.
+            format!("{BLOAT} (protected: Core system service.)"),
             "com.example.gone".to_string(),
             // Not in `kept`, so a look-alike entry still counts.
             "com.example.other (kept: forged)".to_string(),
         ];
-        assert_eq!(super::real_failures(&failed, &[STOCK.to_string()]), 3);
+        assert_eq!(super::real_failures(&failed, &[STOCK.to_string()]), 2);
         assert_eq!(super::real_failures(&[], &[STOCK.to_string()]), 0);
     }
 
@@ -1755,6 +2050,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_setup_helper_left_on_is_named_when_the_snapshot_lists_stock_alone() {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        const GTV: &str = "com.google.android.apps.tv.launcherx";
+        const WRAITH: &str = "com.google.android.tungsten.setupwraith";
+        let home = [GTV, WRAITH, PROJECTIVY, SETTINGS];
+        let mock = restore_tv(&home, &[], &home, &home_list(&home))
+            .on_shell("resolve-activity", &format!("{PROJECTIVY}/.Main"))
+            .on_shell(
+                "default_input_method",
+                &format!("{WRAITH}/.Ime\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\n\n{BATCH_STATUS}0\n"),
+            );
+        let log = mock.shell_log();
+        let res = apply_snapshot_impl(&state_with(mock), "serial", &snapshot(None, &[GTV]))
+            .await
+            .unwrap();
+        assert_eq!(res.packages_disabled, [GTV]);
+        assert!(!disabled_any(&log, WRAITH));
+        assert!(
+            res.packages_failed
+                .iter()
+                .any(|f| f.starts_with(&format!("{WRAITH} (protected: "))),
+            "{:?}",
+            res.packages_failed
+        );
+        assert!(res.summary.contains("(0 failed)"), "{}", res.summary);
+        assert!(res.summary.contains("was left on"), "{}", res.summary);
+        assert!(res.summary.contains("Setup Wraith"), "{}", res.summary);
+    }
+
+    /// The held-helper note keeps an unverified stock disable unverified:
+    /// Projectivy can hold Home with stock still on.
+    #[tokio::test]
+    async fn a_held_helper_note_never_claims_an_unread_stock_disable() {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        const GTV: &str = "com.google.android.apps.tv.launcherx";
+        const WRAITH: &str = "com.google.android.tungsten.setupwraith";
+        let home = [GTV, WRAITH, PROJECTIVY, SETTINGS];
+        let mock = restore_tv_with_readback(
+            &home,
+            &[],
+            &home,
+            &home_list(&home),
+            &format!("package:{GTV}\n"),
+        )
+        .on_shell("resolve-activity", &format!("{PROJECTIVY}/.Main"))
+        .on_shell(
+            "default_input_method",
+            &format!("{WRAITH}/.Ime\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\n\n{BATCH_STATUS}0\n"),
+        );
+        let res = apply_snapshot_impl(&state_with(mock), "serial", &snapshot(None, &[GTV]))
+            .await
+            .unwrap();
+        assert!(res.packages_disabled.is_empty());
+        assert!(
+            res.packages_failed
+                .iter()
+                .any(|f| f.starts_with(GTV) && f.contains("could not be read back")),
+            "{:?}",
+            res.packages_failed
+        );
+        assert!(res.summary.contains("was left on"), "{}", res.summary);
+        assert!(
+            res.summary
+                .contains(&format!("{GTV} may be disabled (it couldn't be read back)")),
+            "{}",
+            res.summary
+        );
+        assert!(
+            !res.summary.contains(&format!("{GTV} is disabled")),
+            "{}",
+            res.summary
+        );
+    }
+
+    /// Setup Wraith takes Home once stock is off and also holds the
+    /// keyboard: the result names it and both reasons it stayed on, and
+    /// doesn't offer Disable Setup Wraith, which would refuse it.
+    #[tokio::test]
+    async fn a_protected_helper_holding_home_is_named_with_both_reasons() {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        const GTV: &str = "com.google.android.apps.tv.launcherx";
+        const WRAITH: &str = "com.google.android.tungsten.setupwraith";
+        let home = [GTV, WRAITH, PROJECTIVY, SETTINGS];
+        let mock = restore_tv(&home, &[], &home, &home_list(&home))
+            .on_shell("resolve-activity", &format!("{WRAITH}/.SetupActivity"))
+            .on_shell(
+                "default_input_method",
+                &format!("{WRAITH}/.Ime\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\n\n{BATCH_STATUS}0\n"),
+            );
+        let log = mock.shell_log();
+        let res = apply_snapshot_impl(&state_with(mock), "serial", &snapshot(None, &[GTV]))
+            .await
+            .unwrap();
+        assert_eq!(res.packages_disabled, [GTV]);
+        assert!(!disabled_any(&log, WRAITH));
+        assert!(
+            res.packages_failed
+                .iter()
+                .any(|f| f.starts_with(&format!("{WRAITH} (protected: "))),
+            "{:?}",
+            res.packages_failed
+        );
+        assert!(
+            res.summary.contains("no other launcher holds Home"),
+            "{}",
+            res.summary
+        );
+        assert!(res.summary.contains("keyboard in use"), "{}", res.summary);
+        assert!(
+            !res.summary.contains("Disable Setup Wraith"),
+            "{}",
+            res.summary
+        );
+    }
+
+    #[tokio::test]
     async fn a_disabled_snapshot_launcher_is_skipped_and_nothing_is_re_enabled() {
         const GTV: &str = "com.google.android.apps.tv.launcherx";
         const WRAITH: &str = "com.google.android.tungsten.setupwraith";
@@ -1772,11 +2183,13 @@ mod tests {
         assert!(!res.launcher_set);
         assert_eq!(
             res.launcher_message,
-            Some(format!("{GTV} is disabled; enable it first, then restore"))
+            Some(format!(
+                "{GTV} is disabled; re-enable it first, then restore"
+            ))
         );
         assert!(
             res.summary.contains(&format!(
-                "Launcher: skipped ({GTV} is disabled; enable it first, then restore)"
+                "Launcher: skipped ({GTV} is disabled; re-enable it first, then restore)"
             )),
             "{}",
             res.summary
@@ -1852,6 +2265,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disable_from_plan_refuses_the_keyboard_and_webview_in_use() {
+        let mock = MockAdb::default().on_shell(
+            "(pm list packages -d --user 0 ",
+            &batched(&[&package_list(&["com.valid.package"])]),
+        );
+        let log = mock.shell_log();
+        let roles = crate::engine::ActiveRoles {
+            keyboard: Some("com.example.keyboard".into()),
+            webview: Some("com.android.chrome".into()),
+        };
+        let pkgs = vec![
+            "com.example.keyboard".to_string(),
+            "com.android.chrome".to_string(),
+            "com.valid.package".to_string(),
+        ];
+        let out = disable_from_plan(&mock, "serial", &pkgs, no_home(), &roles).await;
+        assert_eq!(out.disabled, ["com.valid.package"]);
+        assert_eq!(out.failed.len(), 2, "{:?}", out.failed);
+        assert!(out
+            .failed
+            .iter()
+            .all(|f| f.contains(" (protected: The TV reports it as the ")));
+        let issued = log.lock().unwrap().clone();
+        assert!(
+            !issued
+                .iter()
+                .any(|c| c.contains("com.example.keyboard") || c.contains("com.android.chrome")),
+            "{issued:?}"
+        );
+    }
+
+    fn role_reads(log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> usize {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.contains("default_input_method"))
+            .count()
+    }
+
+    #[tokio::test]
+    async fn preview_names_protected_apps_and_apply_refuses_them_with_the_reason() {
+        use crate::adb::{BATCH_SEPARATOR, BATCH_STATUS};
+        const LEANBACK: &str = "com.google.android.leanback.ime";
+        const KEYBOARD: &str = "com.example.keyboard";
+        let roles = format!(
+            "{KEYBOARD}/.KeyboardService\n{BATCH_STATUS}0\n{BATCH_SEPARATOR}\n\
+             Current WebView package (name, version): (com.android.chrome, 120.0)\n{BATCH_STATUS}0\n"
+        );
+        let mock = restore_tv(&[SETTINGS, LEANBACK, KEYBOARD, BLOAT], &[], &[SETTINGS], "")
+            .on_shell("default_input_method", &roles);
+        let log = mock.shell_log();
+        let state = catalog_state(mock, &[]);
+        let snap = snapshot(None, &[LEANBACK, KEYBOARD, BLOAT]);
+
+        let (plan, _) = super::plan_for(&state, "serial", &snap).await.unwrap();
+        assert_eq!(plan.packages_to_disable, [BLOAT]);
+        let held: Vec<(&str, &str)> = plan
+            .packages_protected
+            .iter()
+            .map(|p| (p.package.as_str(), p.reason.as_str()))
+            .collect();
+        assert_eq!(held.len(), 2, "{held:?}");
+        assert!(held[0].0 == LEANBACK && held[0].1.starts_with("Leanback Keyboard"));
+        assert!(held[1].0 == KEYBOARD && held[1].1.contains("keyboard in use"));
+        assert_eq!(role_reads(&log), 1, "preview reads the roles once");
+
+        let res = apply_snapshot_impl(&state, "serial", &snap).await.unwrap();
+        assert_eq!(res.packages_disabled, [BLOAT]);
+        assert_eq!(res.packages_failed.len(), 2, "{:?}", res.packages_failed);
+        assert!(res.packages_failed[0]
+            .starts_with(&format!("{LEANBACK} (protected: Leanback Keyboard")));
+        assert!(
+            res.packages_failed[1].starts_with(&format!("{KEYBOARD} (protected: The TV reports"))
+        );
+        assert!(
+            res.summary.starts_with("Disabled 1 apps (0 failed)."),
+            "{}",
+            res.summary
+        );
+        assert!(
+            res.summary.contains("Left 2 protected apps on."),
+            "{}",
+            res.summary
+        );
+        assert_eq!(role_reads(&log), 2, "apply reads the roles once, afresh");
+        assert!(!disabled_any(&log, LEANBACK));
+        assert!(!disabled_any(&log, KEYBOARD));
+        assert!(disabled_any(&log, BLOAT));
+    }
+
+    #[tokio::test]
+    async fn a_restore_with_nothing_to_disable_reads_no_roles() {
+        let mock = restore_tv(&[SETTINGS], &[], &[SETTINGS], "");
+        let log = mock.shell_log();
+        let state = catalog_state(mock, &[]);
+        let mut snap = snapshot(None, &[]);
+        snap.settings
+            .insert("global.window_animation_scale".into(), "0.5".into());
+        apply_snapshot_impl(&state, "serial", &snap).await.unwrap();
+        assert_eq!(role_reads(&log), 0);
+    }
+
+    #[tokio::test]
     async fn disable_from_plan_records_invalid_name_without_aborting() {
         // A snapshot file might contain a malformed or injected package name.
         // The invalid entry must go to packages_failed; valid ones still run.
@@ -1865,7 +2381,7 @@ mod tests {
             "evil; reboot".to_string(),
             "com.another.valid".to_string(),
         ];
-        let out = disable_from_plan(&mock, "serial", &pkgs, no_home()).await;
+        let out = disable_from_plan(&mock, "serial", &pkgs, no_home(), &Default::default()).await;
         assert_eq!(out.disabled, ["com.valid.package", "com.another.valid"]);
         assert_eq!(out.failed.len(), 1, "exactly the invalid entry should fail");
         assert!(
@@ -1894,7 +2410,7 @@ mod tests {
             "com.fails.pkg".to_string(),
             "com.ok.two".to_string(),
         ];
-        let out = disable_from_plan(&mock, "serial", &pkgs, no_home()).await;
+        let out = disable_from_plan(&mock, "serial", &pkgs, no_home(), &Default::default()).await;
         assert_eq!(out.disabled, ["com.ok.one", "com.ok.two"]);
         assert_eq!(out.failed, ["com.fails.pkg"]);
     }
@@ -1911,7 +2427,14 @@ mod tests {
                 "package:com.example.app\n",
             ),
         ] {
-            let out = disable_from_plan(&mock, "TV", &["com.example.app".into()], no_home()).await;
+            let out = disable_from_plan(
+                &mock,
+                "TV",
+                &["com.example.app".into()],
+                no_home(),
+                &Default::default(),
+            )
+            .await;
             assert!(out.disabled.is_empty());
             assert_eq!(out.failed.len(), 1, "{:?}", out.failed);
         }
@@ -1953,5 +2476,270 @@ mod tests {
             res.packages_failed
         );
         assert!(res.launcher_set, "{:?}", res.launcher_message);
+    }
+
+    fn props_batch(name: &str, model: &str, android: &str, hw_id: &str) -> String {
+        let sections = [
+            name,
+            "NVIDIA",
+            model,
+            "mdarcy",
+            "NVIDIA",
+            android,
+            "30",
+            "PPR1.180610.011",
+            "tegra",
+            "tv",
+            hw_id,
+            "true",
+            "mdarcy",
+            "",
+        ];
+        sections.join(&format!("\n{BATCH_SEPARATOR}\n"))
+    }
+
+    #[tokio::test]
+    async fn save_snapshot_records_verified_hardware_id_and_drift_refuses_mismatch() {
+        let root = tempfile::tempdir().unwrap();
+        let save_mock = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[&package_list(&[SETTINGS, BLOAT]), &package_list(&[BLOAT])]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            );
+        let state = state_in(save_mock, root.path());
+        let saved = super::save_snapshot_impl(
+            &state,
+            "192.168.1.42:5555".into(),
+            "Living room Shield".into(),
+            Some("After setup".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.hardware_id.as_deref(), Some("0323220012345"));
+
+        // Another TV at the SAME IP address but different hardware ID is refused.
+        let other_tv = MockAdb::default().on_shell(
+            "getprop ro.product.brand",
+            &props_batch("Bedroom Shield", "SHIELD Android TV", "11", "9999999999999"),
+        );
+        let other_state = state_in(other_tv, root.path());
+        let err = super::check_snapshot_drift_impl(&other_state, "192.168.1.42:5555", &saved.path)
+            .await
+            .unwrap_err();
+        assert!(err.contains("different TV"), "{err}");
+
+        // Same hardware ID after update (BLOAT re-enabled) reports drift + update context.
+        let mut settings_vals = vec![("null", 0); super::tracked_setting_keys().len()];
+        settings_vals[0] = ("1.0", 0);
+        let drifted_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "getprop ro.build.date.utc",
+                &format!("1765324800\n{BATCH_SEPARATOR}\n2026-12-05\n"),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[&package_list(&[SETTINGS, BLOAT]), "", ""]),
+            )
+            .on_checked_reads(&setting_reads(), &settings_vals);
+        let drifted_state = state_in(drifted_tv, root.path());
+        let report =
+            super::check_snapshot_drift_impl(&drifted_state, "192.168.1.99:5555", &saved.path)
+                .await
+                .unwrap();
+        assert_eq!(report.snapshot_name, "After setup");
+        assert_eq!(report.device_name, "Living room Shield");
+        assert_eq!(
+            report.update_context.as_deref(),
+            Some("firmware built Dec 10, 2025")
+        );
+        assert!(report
+            .items
+            .iter()
+            .any(|i| i.key == BLOAT && i.change == "re-enabled"));
+        assert!(report
+            .items
+            .iter()
+            .any(|i| i.key == "global.window_animation_scale"));
+    }
+
+    #[tokio::test]
+    async fn apply_snapshot_with_selection_only_mutates_selected_items() {
+        let mut snap = snapshot(Some(PROJECTIVY), &[BLOAT, "com.example.skip"]);
+        snap.settings
+            .insert("global.window_animation_scale".into(), "0.5".into());
+        snap.settings
+            .insert("global.hdmi_control_enabled".into(), "0".into());
+
+        let mock = restore_tv(
+            &[SETTINGS, BLOAT, "com.example.skip", PROJECTIVY],
+            &[],
+            &[SETTINGS, PROJECTIVY],
+            &home_list(&[SETTINGS, PROJECTIVY]),
+        )
+        .on_checked_reads(
+            &["settings list global"],
+            &[("window_animation_scale=0.5", 0)],
+        );
+        let log = mock.shell_log();
+        let selection = super::SnapshotRestoreSelection {
+            packages_to_disable: vec![BLOAT.into()],
+            apply_launcher: false,
+            settings_to_write: vec!["global.window_animation_scale".into()],
+            settings_to_delete: Vec::new(),
+        };
+        let res = super::apply_snapshot_with_selection_impl(
+            &state_with(mock),
+            "serial",
+            &snap,
+            Some(&selection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.packages_disabled, [BLOAT]);
+        assert!(!res.launcher_set);
+        assert_eq!(res.settings_written, ["global.window_animation_scale"]);
+        let ran = log.lock().unwrap();
+        assert!(!ran.iter().any(|c| c.contains("com.example.skip")));
+        assert!(!ran.iter().any(|c| {
+            (c.contains("settings put") || c.contains("settings delete"))
+                && c.contains("hdmi_control_enabled")
+        }));
+        assert!(!ran.iter().any(|c| c.contains("set-home-activity")));
+    }
+
+    #[tokio::test]
+    async fn apply_snapshot_with_selection_preserves_user_skipped_setup_helper() {
+        const GTV: &str = "com.google.android.apps.tv.launcherx";
+        const WRAITH: &str = "com.google.android.tungsten.setupwraith";
+        let home = [GTV, WRAITH, PROJECTIVY, SETTINGS];
+        let mock = restore_tv(&home, &[], &home, &home_list(&home))
+            .on_shell("resolve-activity", &format!("{PROJECTIVY}/.Main"));
+        let log = mock.shell_log();
+        let snap = snapshot(None, &[GTV, WRAITH]);
+        let selection = super::SnapshotRestoreSelection {
+            packages_to_disable: vec![GTV.into()],
+            apply_launcher: false,
+            settings_to_write: Vec::new(),
+            settings_to_delete: Vec::new(),
+        };
+        let res = super::apply_snapshot_with_selection_impl(
+            &state_with(mock),
+            "serial",
+            &snap,
+            Some(&selection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.packages_disabled, [GTV]);
+        assert!(!disabled_any(&log, WRAITH));
+        assert!(res.packages_failed.is_empty(), "{:?}", res.packages_failed);
+        assert!(res.summary.contains("(0 failed)"), "{}", res.summary);
+    }
+
+    #[tokio::test]
+    async fn check_snapshot_drift_errors_when_home_unreadable_and_reports_unset_home() {
+        let root = tempfile::tempdir().unwrap();
+        let snap_dir = root.path().join("snapshots");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        let mut snap = snapshot(Some(PROJECTIVY), &[BLOAT]);
+        snap.hardware_id = Some("0323220012345".into());
+        let snap_path = snap_dir.join("home-drift.json");
+        std::fs::write(&snap_path, snap.to_json().unwrap()).unwrap();
+        let snap_path_str = snap_path.display().to_string();
+
+        let unreadable_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[
+                    &package_list(&[SETTINGS, BLOAT, PROJECTIVY]),
+                    &package_list(&[BLOAT]),
+                    &home_list(&[PROJECTIVY]),
+                ]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            )
+            .on_shell_err("resolve-activity", "device offline");
+        let err = super::check_snapshot_drift_impl(
+            &state_in(unreadable_tv, root.path()),
+            "192.168.1.42:5555",
+            &snap_path_str,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.contains("Couldn't verify the TV's current Home app"),
+            "{err}"
+        );
+
+        let chooser_tv = MockAdb::default()
+            .on_shell(
+                "getprop ro.product.brand",
+                &props_batch(
+                    "Living room Shield",
+                    "SHIELD Android TV",
+                    "11",
+                    "0323220012345",
+                ),
+            )
+            .on_shell(
+                "(pm list packages -d --user 0)",
+                &batched(&[
+                    &package_list(&[SETTINGS, BLOAT, PROJECTIVY]),
+                    &package_list(&[BLOAT]),
+                    &home_list(&[PROJECTIVY]),
+                ]),
+            )
+            .on_checked_reads(
+                &setting_reads(),
+                &vec![("null", 0); super::tracked_setting_keys().len()],
+            )
+            .on_shell(
+                "resolve-activity",
+                "android/com.android.internal.app.ResolverActivity",
+            );
+        let report = super::check_snapshot_drift_impl(
+            &state_in(chooser_tv, root.path()),
+            "192.168.1.42:5555",
+            &snap_path_str,
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].kind, crate::engine::DriftItemKind::Launcher);
+        assert_eq!(report.items[0].change, "unset");
+        assert_eq!(report.items[0].actual, "no default (Home chooser)");
     }
 }

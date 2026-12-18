@@ -13,38 +13,200 @@ Push a tag `mobile-vX.Y.Z[-pre]` on a commit that is on `main`:
 
 ```sh
 mobile/scripts/bump-version.sh 0.1.2   # then commit, PR and merge as usual
+# write mobile/store-listing/whats-new/0.1.2.txt (Play's "What's new") and merge it too
 git tag -a mobile-v0.1.2 -m "ATV Optimizer for Android 0.1.2" <merged commit> && git push origin mobile-v0.1.2
 ```
 
 The `release` job of `mobile-play-release.yml` then, in the `google-play` environment:
 
-1. refuses a revision that is not on `main`, the `production` track and a tag that disagrees with
-   `tauri.conf.json`, resolves the versionCode (`bundle.android.versionCode` if set, else derived
-   from the version, see §2) and checks that every secret and variable below is set;
+1. refuses a revision that is not on `main`, the `production` track, a tag that disagrees with
+   `tauri.conf.json` and a tag whose version has no valid [What's new](#whats-new) file, resolves
+   the versionCode (`bundle.android.versionCode` if set, else derived from the version, see §2)
+   and checks that every secret and variable below is set;
 2. installs the Android toolchain and npm dependencies before writing any credential, then checks
    the keystore's certificate against the recorded upload certificate;
-3. asks Play for the highest versionCode it holds across every bundle, APK and track release; a
-   code that is not above it fails here, before anything is built;
+3. asks Play for the highest versionCode it holds across every bundle, APK and track release. A
+   code derived from the version that is not above it becomes the next free code (internal
+   builds take codes between releases); a code set in `bundle.android.versionCode` or the
+   dispatch form must already be above it. A publish to a tester track whose version is not
+   above every release active on one fails here, before anything is built;
 4. builds with `scripts/build-play-release.py` (all four ABIs, Play mode, telemetry URL);
 5. runs `scripts/verify-play-bundle.py`: AAB JAR signature and upload certificate, `bundletool
-   validate`, R8 metadata and obfuscation mapping, manifest package and versionCode, then the
+   validate`, R8 metadata (an R8 release whose statistics Play trusts, optimization, shrinking and
+   obfuscation on, at least 25% of code optimized, shrunk and obfuscated, Play's DEX code
+   optimization threshold) and obfuscation mapping, manifest package and versionCode, then the
    universal APK bundletool generates and the Gradle universal APK through
    `verify-release-apk.py` with the same certificate check;
 6. keeps the AAB, APK, build receipt and verification JSON as a 30-day workflow artifact;
 7. uploads the AAB once with `scripts/play-publish.py` and, in the same Play edit, releases it as
-   **completed** on the **internal** track and on the **alpha** (Closed testing) track. Internal
-   testers get it within minutes. The closed release goes to Google's review and reaches the
-   tester group (`atv-optimizer-testers@googlegroups.com`) as soon as it is approved, because
-   managed publishing is off (owner decision, 2026-11-21). To stop a closed release still in
-   review: Play Console → Publishing overview → **Remove changes**. Pushing the tag is the release
-   decision; merging to `main` is not.
+   **completed**, with the version's What's new, on the **internal** track and on the **alpha**
+   (Closed testing) track. Internal testers get it within minutes. The closed release goes to
+   Google's review and reaches the tester group (`atv-optimizer-testers@googlegroups.com`) as
+   soon as it is approved, because managed publishing is off (owner decision, 2026-11-21). To stop
+   a closed release still in review: Play Console → Publishing overview → **Remove changes**.
+   Pushing the tag is the release decision; merging to `main` is not. Production is never part of
+   a tag: see [Production releases](#production-releases).
+
+### While Google is reviewing a change
+
+Every Play commit these scripts make (a tag or `mobile-internal` upload, mode `notes`, `listing
+publish`, `promote`, `rollout` and `Promote verified mobile candidate`) asks Play to refuse while
+anything is still in Google's review
+(`changesInReviewBehavior=ERROR_IF_IN_REVIEW`). Play's default withdraws whatever is in review (a
+production release, a tag's `alpha` release, a listing change) and sends it again with the new
+edit, so its review starts over. On that refusal nothing is committed and the run fails saying
+so: run it again once Publishing overview shows the review done. A tag or `mobile-internal` push
+during a review fails the same way; re-run it from the Actions page afterwards. To publish anyway,
+tick **cancel_review** on a dispatch of mode `publish` or `notes` (or of `Promote verified mobile
+candidate`), or pass `--cancel-review` to `upload`, `notes` or `listing publish` locally: the
+review in progress starts over with the new change included. A dispatch takes the form's own
+values, not the push's: to redo a refused tag release, dispatch mode `publish` on the tag with
+track `internal,alpha` and status `completed`; for a refused `mobile-internal` build, on that
+branch with track `internal` and status `completed`. `promote` and `rollout` never cancel a review.
+
+### Production releases
+
+Production access was granted on 2026-12-08
+([`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §6). A release reaches the public
+in three steps:
+
+1. **Tag it** as above. CI releases it, completed, to Internal testing and the closed track
+   `alpha`. The tester Google Group (`atv-optimizer-testers`) stays open, so the closed testers
+   keep getting each build early, once Google approves it.
+2. **Let it soak there.** Run the [Testing-candidate gates](#testing-candidate-gates) that the
+   change touches on the Play-installed copy (at least two TVs, and the
+   [purchase test script](#purchase-test-script-license-tester-closed-or-internal-track-build-installed-from-play)
+   for a billing change), and read the bug reports that come in.
+3. **Promote that same build** over the Play API, as below.
+
+Then watch Android vitals, the pre-launch report and **Order management** for the first days. A
+fix follows the same path: a new tag, the closed track, then promotion.
+
+Production gets only a build the testers were sent: a release **completed on `alpha`** that
+Google has approved, promoted with the same versionCode, name and What's new, never rebuilt or
+uploaded again. It runs over the
+Play Developer API (`play-publish.py promote`), so no Play Console step is needed. Bryan decides
+when a build goes to production; any agent may run the promotion when he asks.
+
+```sh
+# Play validates it, nothing is committed:
+gh workflow run mobile-play-release.yml --ref main -f mode=promote-dry-run -f version_code=1027
+# Release it to everyone (rollout blank or 100). The app's first production release must be 100.
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1027
+# A later release can start staged, for example at 20%:
+gh workflow run mobile-play-release.yml --ref main -f mode=promote -f version_code=1031 -f rollout=20
+# Then move it: a higher percentage, complete, halt or resume (required for mode rollout).
+gh workflow run mobile-play-release.yml --ref main -f mode=rollout -f rollout=50
+```
+
+A blank `version_code` takes the newest completed release on `alpha`. The same commands run
+locally with the service-account file:
+`python3 v2/mobile/scripts/play-publish.py promote --service-account ~/.config/atv-optimizer/play-service-account.json --version-code 1027 --dry-run`.
+
+- `promote` refuses a build that is not completed on `alpha`, one that is not newer than what
+  production holds, and a production country list that leaves out an EU state (production keeps
+  its own list in Play Console). A staged rollout keeps the release production serves now for
+  everyone else; a new promotion replaces a staged or halted one.
+- The commit sends the release for Google's review, and it goes live when approved (managed
+  publishing is off). It asks Play to refuse while anything is still in review
+  (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`): Play's default would cancel that review and
+  resubmit it with production, so a tag's `alpha` release still in review could reach production
+  before Google approved it for testers. On that refusal nothing changes; run it again once
+  Publishing overview shows the review done. When Play Console holds changes nobody sent for review, Play refuses to
+  send an API edit on its own; the error says so. Send or remove those changes in **Publishing
+  overview**, or run the local command with `--not-sent-for-review` and then send everything from
+  Publishing overview.
+- After a commit, a fresh edit re-reads production to confirm the release and its status. A
+  server error on the commit, or a failed re-read, is reported as an unknown or committed outcome,
+  never as nothing done: re-running `promote` is safe (it refuses a build production already holds).
+- The service account needs Play's *Release to production, exclude devices, and use Play App
+  Signing* permission (One-time setup, step 2). Without it Play answers "The caller does not have
+  permission".
+- After the first production rollout, run **Actions → Play EU geo-blocking check** and confirm it
+  passes; it also runs weekly.
+
+### Internal builds: the `mobile-internal` branch
+
+To try `main` on the owner's phone before a tag sends it to testers, push a `main` commit to the
+`mobile-internal` branch:
+
+```sh
+git fetch origin && git push origin origin/main:mobile-internal
+```
+
+The same `release` job builds, verifies and releases it as **completed on Internal testing only**.
+Internal testing's tester list is the owner's own account (by email, not the closed-test Google
+Group), so it reaches the phone within minutes of the ~20-minute build, as an ordinary Play
+update that keeps saved TVs and the Pro purchase. It never touches the closed track. Agents
+advance the branch after merging an Android change.
+
+- Only commits already on `main` are built; anything else fails the revision check. The branch
+  only moves forward, so never force-push it.
+- Builds queue: one runs at a time, and the newest push replaces one still waiting.
+- The workflow's path filter applies, so a push that changes nothing the app builds from (or
+  creates the branch at an existing commit) may start no run. **Run workflow** on the
+  `mobile-internal` branch with mode `publish` rebuilds it on demand, also Internal-only and
+  completed.
+- versionCode is the next free code on Play, even when `bundle.android.versionCode` is set (a
+  dispatch override is used as given). The release carries the What's new of the version it is
+  built as when that file exists, and none otherwise. versionName is `tauri.conf.json`'s version
+  plus that code (`0.1.5+internal.1006`, or the upcoming version once a bump has merged), which is
+  what Play Store and Android's App info show. The app's own About and its reports still say the Cargo
+  version.
+- A tag release afterwards takes the next free code too, so internal builds never block it.
+  Because codes move, any publish to a track other than Internal testing must carry a version
+  above every release active on such a track: re-running a tag, or tagging an older commit, is
+  refused.
+- The `google-play` environment must allow the branch (`setup-play-ci.sh` adds it, or on its own:
+  `gh api -X POST repos/bryanroscoe/shield_optimizer/environments/google-play/deployment-branch-policies -f type=branch -f name=mobile-internal`);
+  without it every push fails the environment gate.
 
 **Run workflow** (Actions → Mobile Play release) offers the same job by hand: mode `build` (signed
 and verified, no upload), `publish` (one track or several comma-separated: `internal`, `alpha` for the default
-Closed testing track, or a custom closed track id; and `draft` or `completed`) or `smoke`. The `production`
-track is refused (including form-factor ids such as `tv:production`): promote a tested release to
-production in Play Console. A versionCode override is there for re-spinning one version; it must
-still be above everything on Play.
+Closed testing track, or a custom closed track id; and `draft` or `completed`) or `smoke`. Uploading to the
+`production` track is refused (including form-factor ids such as `tv:production`): modes `promote`,
+`rollout` and their `-dry-run` forms release a tested build there instead
+([Production releases](#production-releases)). A versionCode override is there for re-spinning one version; it must
+still be above everything on Play. A manual `publish` uses the version's What's new when the file
+exists. Modes `notes` and `notes-dry-run` change only the What's new of a release already on Play
+(see below).
+
+### What's new
+
+Play's "What's new" text for each version is a file in the repo:
+`v2/mobile/store-listing/whats-new/<version>.txt` (en-US plain text, at most 500 characters; the
+rules are in [`store-listing/README.md`](store-listing/README.md#whats-new-release-notes)). Write
+it before tagging, from the Android-relevant changelog entries since the last `mobile-v*` tag,
+and merge it with the version bump or in its own PR. CI validates every file in that folder on
+each change.
+
+- **A tag needs it.** A `mobile-v*` run whose version has no file, or an invalid one, fails in
+  "Resolve version", before the build and before any credential is written. Delete the tag, merge
+  the file and tag again (the versionCode was never used).
+- `mobile-internal` and manual `publish` runs use the file when it exists and release without
+  What's new when it doesn't.
+- **Changing it on a release already on Play** (a typo, or a release that went out without one):
+  merge the corrected file, then Run workflow on `main` with mode `notes-dry-run` to read what
+  would change, then mode `notes`. Inputs: `track` (for example `internal,alpha`), and `version`
+  (the app version, which picks the file) or `version_code` (the release's versionCode), or both.
+  Nothing is uploaded or rebuilt. The same command runs locally:
+
+  ```bash
+  python3 v2/mobile/scripts/play-publish.py notes --dry-run \
+    --service-account ~/.config/atv-optimizer/play-service-account.json \
+    --track internal,alpha --version 0.1.7
+  # then again without --dry-run
+  ```
+
+  A release is matched by its **versionCode**, never by its name alone: with only `version`, the
+  code is the one in the tag release named `<version> (<code>)` (internal builds, named
+  `<version>+internal.N (N)`, are matched only by `version_code`). Every listed track must hold
+  that code, or nothing is sent. Each track is written back exactly as Play returned it with only
+  the en-US text of the matched releases changed: status, versionCodes, name, rollout fraction,
+  country targeting, update priority, other languages' notes and the track's other releases stay
+  as they were. Any failure discards the edit, and after the commit a fresh edit re-reads the text.
+  `production` is refused. A closed track's change may go through Google's review before testers
+  see it.
 
 The two tracks share one Play edit, so if Play refuses the closed-track part (for example a
 Console edit made during the upload), the whole edit is discarded and Internal gets nothing
@@ -73,9 +235,9 @@ pre-launch report, ARM64 runtime, the phone/TV matrix or the purchase script; th
    Developer API* → IAM → Service accounts → create one (no Cloud roles) → Keys → Add key → JSON.
    Save it as `~/.config/atv-optimizer/play-service-account.json` (mode 600) and in 1Password.
    Then Play Console → **Users and permissions** → Invite new users → the service account's email
-   → App permissions → ATV Optimizer → grant *View app information* and *Release apps to testing
-   tracks*. CI never releases to production, so it does not need *Release to production*. Access
-   can take a few minutes to apply.
+   → App permissions → ATV Optimizer → grant *View app information*, *Release apps to testing
+   tracks* and, for [Production releases](#production-releases), *Release to production, exclude
+   devices, and use Play App Signing*. Access can take a few minutes to apply.
 3. **Load the environment.** `mobile/scripts/setup-play-ci.sh --dry-run` prints what it will set;
    without `--dry-run` it creates the `google-play` environment (deploys only from `main` and
    `mobile-v*` tags) and sets, from the same local files `build-play-release.py` reads:
@@ -157,9 +319,9 @@ and [GitHub-hosted runner capabilities/costs](https://docs.github.com/en/actions
 
 ## First install through Google Play
 
-The owner's first Play Store install uses **Internal testing**. It does not have to wait for
-public production access or the 12-tester / 14-day closed test. Use the same package and billing
-implementation as the eventual public release; do not substitute a debug or fixture build.
+The owner's first Play Store install uses **Internal testing**, which needs no production access.
+Use the same package and billing implementation as the public release; do not substitute a debug
+or fixture build.
 
 1. Create the free app shell and configure the real per-app Play licensing public key. Set up
    the merchant profile for the Pro product; Google may require owner identity, bank/tax details
@@ -171,12 +333,12 @@ implementation as the eventual public release; do not substitute a debug or fixt
    Google Play. Verify the installed version and that Free access and recovery work.
 4. Add the owner's account to License testing before purchase tests; use Google's test payment
    instruments, not a real charge. Complete the purchase/restore/pending/refund matrix in §6.
-5. Since 2026-11-21 every `mobile-v*` tag also releases to Closed testing (see "Automated
-   release (CI)"), so the gate before inviting anyone is sharing the tester group link, not the
-   rollout. Pass [`SHARING.md`](SHARING.md) §1 (two TVs plus this purchase script) on the
-   Internal copy first, then share the link and send testers [`TESTER-GUIDE.md`](TESTER-GUIDE.md).
-   The rest of the physical matrix is finished during the closed test; Internal availability
-   alone is not product acceptance.
+5. Every `mobile-v*` tag also releases to Closed testing (since 2026-11-21; see "Automated
+   release (CI)"), and production gets a build only by promotion
+   ([Production releases](#production-releases)), so the gate before the public sees a build is
+   that promotion. Verify two TVs plus this purchase script on the Internal or closed-track copy
+   first. Users follow [`SETUP-GUIDE.md`](SETUP-GUIDE.md). Internal availability alone is not
+   product acceptance.
 
 ## 0. Prerequisites (one time)
 
@@ -339,8 +501,10 @@ export ATVOPT_PLAY_LICENSE_KEY='MIIBIjANBgkqh…'   # one line, from Play Consol
 npm run tauri android build -- --aab
 ```
 
-The product ids are constants in `src-tauri/src/play_billing.rs`: `PRO_PRODUCT_ID = "atvopt_pro"`
-and the two pay-more tiers in `SUPPORT_PRODUCT_IDS` (`atvopt_pro_support_1`, `atvopt_pro_support_2`).
+The product ids are constants in `src-tauri/src/play_billing.rs`: `PRO_PRODUCT_ID = "atvopt_pro"`,
+the two retired pay-more tiers in `SUPPORT_PRODUCT_IDS` (`atvopt_pro_support_1`,
+`atvopt_pro_support_2`; never created in Play, still Pro if owned) and the consumable tips in
+`TIP_PRODUCT_IDS` (`atvopt_tip_2`, `atvopt_tip_5`, `atvopt_tip_10`, `atvopt_tip_20`).
 
 Tauri drives Gradle, and the generated `RustPlugin` already defines one product flavor per ABI
 (`universal`, `arm64`, `arm`, `x86`, `x86_64`), so per-ABI output needs CLI flags, not Gradle edits.
@@ -424,10 +588,14 @@ uploaded to some track.
 7. **Product.** Monetize with Play → Products → **One-time products** → create product id
    **`atvopt_pro`** (exactly; it is permanent), name "ATV Optimizer Pro", one purchase option, buy
    (not rent), US price **$4.99** and let Play derive other countries' prices. Activate it. The app
-   shows Play's localized price, never a hard-coded one. Then create the two optional **Support me**
-   tiers the same way: `atvopt_pro_support_1` at **$9.99** and `atvopt_pro_support_2` at **$19.99**.
-   They unlock exactly the same Pro, so their names and descriptions must not promise anything
-   extra. See [`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §3.3.
+   shows Play's localized price, never a hard-coded one. Then create the four **tips** the same
+   way (multi-quantity off). Play has no consumable switch: they are consumable because the app
+   consumes each verified tip, which lets it be bought again. `atvopt_tip_2` at **$2**, `atvopt_tip_5`
+   at **$5**, `atvopt_tip_10` at **$10** and `atvopt_tip_20` at **$20**. A tip unlocks nothing,
+   so its name and description must not promise anything. Don't create the retired **Support me**
+   tiers (`atvopt_pro_support_1`, `atvopt_pro_support_2`); the app still counts the ids as Pro, so
+   never reuse them. See
+   [`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §3.3.
 8. **License testers.** Settings → **License testing**: add the Google accounts of everyone testing
    purchases: the owner and closed-track testers who will try the purchase flow, so they can
    test-purchase Pro without being charged. Leave Ko-fi supporters who get a promo code (step 10)
@@ -435,17 +603,15 @@ uploaded to some track.
    use test instruments ("Test instrument, always approves", "Slow test card, approves after a few
    minutes" for PENDING, "…always declines" for errors) and are never charged. Set the license
    response to RESPOND_NORMALLY.
-9. **Closed testing track.** The developer account is personal and recently created, so the
-   12-tester / 14-day rule applies: at least 12 testers must stay opted in for 14 consecutive days
-   before you can apply for production access (then about a week of review). Test and release →
-   Testing → **Closed testing**: create a track, add a Google Group or email list, and roll the
-   same AAB out to it. **Invite past Ko-fi supporters first**; they are the natural first 12+.
-   Share the opt-in link. Start this as early as possible: it is the critical path to
-   production.
+9. **Closed testing track (done).** The developer account is personal and recently created, so
+   Google required a closed test (12 testers opted in for 14 consecutive days) before production
+   access. It ran on `alpha` with the `atv-optimizer-testers` Google Group; production access
+   was applied for on 2026-12-07 and granted on 2026-12-08. The track stays: every tag still releases to it first (see
+   [Production releases](#production-releases)).
 10. **Ko-fi supporters get Pro free.** Monetize with Play → **Promo codes** → Create promo code
     for `atvopt_pro` (at most 500 codes per quarter) and send each past Ko-fi supporter one
     code. A redeemed code arrives as a normal purchase (no order id) and goes through the same verification
-    and restore. Supporters who are also closed testers can redeem their code on the closed track.
+    and restore. It works the same on a production or a closed-track install.
     No separate key, APK or bypass. Keep the supporter list and codes out of this repo.
 
 ### Purchase test script (license tester, closed or internal track build installed from Play)
@@ -473,9 +639,12 @@ Starting state: Free (the account doesn't own `atvopt_pro`).
 7. Refund the order with "Remove entitlement" in Order management, reopen the app: back to Free;
    More → Emergency recovery and Apps → re-enable still work. **Now Free.**
 8. Buy with "always approves": Pro unlocks at once; repeat the step 4 acknowledgment check.
-9. Support tier: refund again as in step 7, then tap the $9.99 **Support me** price: Play's sheet
-   names the supporter product, Pro unlocks, and the Support me row and Buy Pro disappear. Repeat
-   the step 4 acknowledgment check for this order.
+9. Tip, while owning Pro: More → Licensing → **Leave a tip** lists the tip prices in local
+   currency. Tap one and pay with "always approves": a one-line thank-you, Pro and its source
+   unchanged. 5 minutes later Order management shows the tip still charged (consumed, so not
+   refunded). Tip the same amount again: a new sheet opens (no "already owned"). Pay a tip with
+   the slow test card: "pending", then it finishes on its own after returning to the app. Free
+   accounts and sideload builds show no tip link.
 10. Promo code, on an account that doesn't own Pro (a supporter account that isn't a license
    tester, or this one after another refund as in step 7): redeem in the Play Store app, then open
    the app: Pro unlocks.
@@ -485,9 +654,85 @@ Starting state: Free (the account doesn't own `atvopt_pro`).
 1. Play Console → Internal testing → create release → upload the AAB.
 2. Check the pre-launch report; `minSdk` is 24 and `targetSdk` 36.
 3. Complete Data safety from the verified final artifact, actual data inventory and owner-approved
-   disclosures; see `DATA-INVENTORY.md`. Do not reuse preset LAN-only/no-backend/no-analytics
-   answers. Include user-initiated external navigation and review the resolved SDK graph.
-4. Promote internal → closed → production once a real device has been exercised end to end.
+   disclosures; see `DATA-INVENTORY.md` and [Change the Data safety
+   declaration](#change-the-data-safety-declaration). Do not reuse preset
+   LAN-only/no-backend/no-analytics answers. Include user-initiated external navigation and review
+   the resolved SDK graph.
+4. Promote a build to production only after a real device has exercised it end to end; see
+   [Production releases](#production-releases).
+
+## Publish the store listing
+
+`v2/mobile/store-listing/` (`listing.json`, `icon.png`, `feature-graphic.png`, `screenshots/`) is
+the source of the en-US store page. `play-publish.py listing` compares it with Play and applies it.
+The local credential is `~/.config/atv-optimizer/play-service-account.json`; its service account
+needs the Play Console permission to edit the store listing (Users and permissions → the account →
+App permissions → Store presence: "Edit store listing, pricing & distribution").
+
+```bash
+# Read-only: opens an edit, prints what differs (or "in sync"), discards the edit.
+python3 v2/mobile/scripts/play-publish.py listing diff \
+  --service-account ~/.config/atv-optimizer/play-service-account.json
+
+# Applies only what differs, in one edit, then commits it.
+python3 v2/mobile/scripts/play-publish.py listing publish \
+  --service-account ~/.config/atv-optimizer/play-service-account.json \
+  --confirm com.atvoptimizer.mobile
+```
+
+Always run `diff` first and read it. Before it sends anything, `publish` checks text lengths
+(title ≤ 30, short description ≤ 80, full description ≤ 4000 characters), that every file exists
+and has a PNG signature, 2-8 phone screenshots with sides of 320-3840 px at most 2.3:1, a 512×512
+icon and a 1024×500 feature graphic. Alpha and bit depth are checked by `npm run store-assets`
+and by Play at upload, where a rejection discards the edit. It refuses unless `--confirm` is the
+package name, updates the text (keeping any promo video) only if it changed, and replaces an image
+type (all its images, in `listing.json` order) only if any of them changed. Any failure discards
+the edit, so nothing is half-applied. After the commit it re-reads Play through a fresh edit and
+fails if the text or any image SHA-256 still differs; that failure means the commit succeeded and
+only the re-read disagreed. If the commit request itself fails, its outcome is unknown: run `diff`
+before publishing again. The images API carries no alt text, so after a publish that replaces
+screenshots, add or re-check each one's alt text from `listing.json` in Play Console. A committed
+listing change goes through Google's review before the public page shows it. Like every commit,
+`listing publish` refuses while something else is in review
+([While Google is reviewing a change](#while-google-is-reviewing-a-change)).
+
+## Change the Data safety declaration
+
+`v2/mobile/store-listing/data-safety.csv` is the whole Data safety declaration, in Play Console's
+own CSV format (one row per answer: question id, response id, value, answer requirement, label).
+`play-data-safety.py` checks it and sends it over the Play Developer API (`POST
+applications/com.atvoptimizer.mobile/dataSafety`), so no Play Console step is needed. Play
+replaces the whole declaration with the file, so it must hold every answer, not just the change.
+[`PLAY-CONSOLE-WALKTHROUGH.md`](PLAY-CONSOLE-WALKTHROUGH.md) §2.2a explains each answer and
+[`DATA-INVENTORY.md`](DATA-INVENTORY.md) is the source of truth for what the app sends.
+
+To change it, edit the value column of the rows that change (`true`, `false` or empty; take
+ids only from a Play Console export or the existing rows, never invent them), update §2.2a and
+`DATA-INVENTORY.md` in the same PR, then:
+
+```bash
+# Check only: validates the file and prints every answer; sends nothing.
+python3 v2/mobile/scripts/play-data-safety.py
+
+# Send it to Play.
+python3 v2/mobile/scripts/play-data-safety.py --apply \
+  --service-account ~/.config/atv-optimizer/play-service-account.json
+```
+
+The check refuses a row that isn't on the form (the script lists every question and response id
+of Play's 2026 export; take new ids from a fresh export when Google changes the form), a missing
+row, a changed answer requirement, a value other than `true`, `false` or empty, and answers that
+contradict each other: a usage answer for an undeclared data type, a declared type that is neither
+collected nor shared or has no required/optional answer, purposes that don't match collected or
+shared, more than one answer to a single-choice question, "collects data" disagreeing with the
+declared types, or a follow-up left blank (encryption, account deletion URL, an "Other"
+description). CI runs the check
+(`mobile-release-preflight.yml`). After `--apply`, read the public page
+(<https://play.google.com/store/apps/datasafety?id=com.atvoptimizer.mobile>); it can lag. On
+2026-12-16 Play accepted the file with an empty response, the existing service account was
+enough, and nothing entered Google's review (a commit with `ERROR_IF_IN_REVIEW` right after
+succeeded), so `mobile-internal` pushes were not blocked. If a later change does go into review,
+see [While Google is reviewing a change](#while-google-is-reviewing-a-change).
 
 ## Testing-candidate gates
 
@@ -528,10 +773,9 @@ No purchase, trial or pricing policy is selected. Release polish takes priority 
       script passes on a Play-installed build. There is no trial. Offline key entry is not offered
       in Play builds. Listing and paywall copy may promise only what is true: one-time purchase,
       no subscription, and "re-enabling apps and emergency recovery are always free". Do not
-      promise free undo of settings, Home app or snapshots (`FREE-SETTINGS-UNDO-DESIGN.md` is
-      unbuilt).
-- [ ] Obtain the account-specific testing/verification requirements from the actual store account;
-      no account status or production-access eligibility has been verified here.
+      promise free undo of settings, Home app or snapshots (tracked as unbuilt in #459).
+- [ ] Check the account's current Play Console requirements and warnings before a production
+      promotion (production access was granted on 2026-12-08); none are verified here.
 
 ### Implemented, not fully physically validated
 

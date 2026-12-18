@@ -43,7 +43,7 @@ try {
   await page.getByRole('tab', { name: 'App List', exact: true }).click();
   await page.locator('.app-search').fill(pkg);
   const appRow = page.locator('#tabpanel-apps tr').filter({ has: page.locator('.pkg-id', { hasText: pkg }) });
-  await appRow.locator('[data-verdict="caution"]').waitFor();
+  await appRow.locator('[data-verdict="high_risk"]').waitFor();
   await appRow.getByRole('button', { name: 'Show why TV Recommendations has this verdict' }).click();
   const detail = page.locator('#tabpanel-apps .safety-detail-row');
   await detail.waitFor();
@@ -59,7 +59,7 @@ try {
   const panel = page.locator('#tabpanel-optimize');
   await panel.getByRole('button', { name: 'Optimize', exact: true }).click();
   const row = panel.locator('tr').filter({ has: page.locator('.pkg-id', { hasText: pkg }) });
-  await row.locator('[data-verdict="caution"]').waitFor();
+  await row.locator('[data-verdict="high_risk"]').waitFor();
   const active = row.locator('.radio-pill.active .radio-label');
   assert.equal((await active.innerText()).trim(), 'Keep', 'default optimization must leave the phone-remote dependency enabled');
   assert.equal(await panel.getByRole('button', { name: /Select all/ }).count(), 0, 'Optimize has no bulk arm control');
@@ -73,7 +73,7 @@ try {
     await page.waitForTimeout(500);
   }
   await panel.getByRole('button', { name: 'Restore', exact: true }).click();
-  await row.locator('[data-verdict="caution"]').waitFor();
+  await row.locator('[data-verdict="high_risk"]').waitFor();
   assert.equal((await active.innerText()).trim(), 'Enable', 'existing restore default is preserved for a disabled package');
   const calls = await page.evaluate(() => safetyCalls);
   assert.ok(!calls.some(c => /^(disable_|uninstall_|run_optimize|execute_optimize)/.test(c)), 'review tests must not issue removal commands');

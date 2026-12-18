@@ -66,7 +66,7 @@ async function exercise({ browser, base }) {
   await panel.locator("table.optimize-table tbody tr").first().waitFor();
   assert.deepEqual(
     await panel.locator("table.optimize-table thead th").allInnerTexts().then((t) => t.map((x) => x.replace(/\s*\?\s*$/, "").trim().toUpperCase())),
-    ["DETAILS", "APP", "VERDICT & SOURCE", "RAM", "LAST USED", "ACTION"],
+    ["DETAILS", "APP", "SAFETY", "RAM", "LAST USED", "ACTION"],
     "a run's result shows in the Action cell, not in a trailing column that scrolls off",
   );
 
@@ -113,7 +113,7 @@ async function exercise({ browser, base }) {
 
   for (const entry of reviewed) {
     const row = panel.locator("tr").filter({ has: page.getByText(entry.package, { exact: true }) });
-    assert.equal(await row.locator('[data-verdict="caution"]').count(), 1, entry.package);
+    assert.equal(await row.locator(`[data-verdict="${entry.expected_verdict}"]`).count(), 1, entry.package);
     assert.equal((await row.locator(".radio-pill.active .radio-label").innerText()).trim(), "Keep", entry.package);
     assert.equal((await row.locator(".review-pill").innerText()).trim(), "Review: disable if unused");
     if (entry.consequence_fragments) {
@@ -197,15 +197,16 @@ async function main() {
     server = await createServer({ root: V2, server: { host: "127.0.0.1", port: await freePort(), strictPort: true, hmr: false } });
     await server.listen();
     const catalog = JSON.parse(await readFile(join(V2, "crates/core/data/app-lists/common.json"), "utf8"));
-    const { recommendation, effectiveMethod, canOfferUninstall } = await server.ssrLoadModule("/src/lib/recommendation.ts");
+    const { recommendation, effectiveMethod, canOfferUninstall, canOfferStoreUninstall, isReinstallable, sideloadSource } = await server.ssrLoadModule("/src/lib/recommendation.ts");
     for (const record of reviewed) {
       const entry = catalog.find((app) => app.package === record.package);
       assert.ok(entry, record.package);
       assert.equal(entry.default_optimize, false);
       assert.equal(entry.default_restore, false);
       assert.equal(effectiveMethod(entry), "disable");
-      assert.equal(canOfferUninstall(entry), true);
-      const safety = { status: "ready", verdict: { kind: "caution", source: "reviewed_catalog", reason: entry.optimize_description } };
+      const expectUninstall = isReinstallable(entry) || sideloadSource(entry.package) !== null;
+      assert.equal(canOfferUninstall(entry), expectUninstall, record.package);
+      const safety = { status: "ready", verdict: { kind: record.expected_verdict, source: "reviewed_catalog", reason: entry.optimize_description } };
       for (const state of ["enabled", "disabled", "missing"]) {
         const result = recommendation(entry, state, safety);
         assert.equal(result.kind, state === "enabled" ? "review" : "keep", `${record.package} ${state}`);
@@ -215,6 +216,11 @@ async function main() {
         }
       }
     }
+    const mobiOffice = catalog.find((app) => app.package === "com.mobisystems.office");
+    assert.ok(mobiOffice, "com.mobisystems.office in common.json");
+    assert.equal(mobiOffice.play_store, false);
+    assert.equal(canOfferUninstall(mobiOffice), false);
+    assert.equal(canOfferStoreUninstall(mobiOffice), false);
     console.log(`Reviewed catalog state checks passed: ${reviewed.length * 3} enabled/disabled/missing cases.`);
     const { suggestedMethod, installSource, uninstallOutcome } = await server.ssrLoadModule("/src/lib/recommendation.ts");
     for (const pkg of ["com.att.tv", "com.google.android.tv", "com.disney.datg.videoplatforms.android.watchdc"]) {

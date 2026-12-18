@@ -43,11 +43,20 @@ impl WirelessAdb {
         let command = command.to_owned();
         let key = self.key_path.clone();
         let preferred = self.dedicated_keys();
+        let audit = self.auth_audit.clone();
         run_worker(operation, control, move |control| {
             let output = run_identity_bound_shell_with_keys(
                 address, &key, &preferred, &command, &expected, control,
             )
-            .map_err(|e| AdbError::Transport(crate::dedicated_error(&e)))?;
+            .map_err(|e| {
+                AdbError::Transport(crate::audit_dedicated_error(
+                    audit.as_ref(),
+                    crate::AuthOrigin::BoundShell,
+                    &key,
+                    &expected,
+                    &e,
+                ))
+            })?;
             Ok(BoundedShellOutput {
                 stdout: bounded_utf8(&output.stdout),
                 stderr: bounded_utf8(&output.stderr),

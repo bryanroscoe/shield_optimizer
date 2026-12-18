@@ -4,10 +4,15 @@ use std::time::Duration;
 
 use atv_optimizer_core::commands::{devices::ConnectResult, AppState};
 use atv_optimizer_core::engine::cast_name::lookup_target;
+use atv_optimizer_core::engine::detection::FireOsEvidence;
+use atv_optimizer_core::engine::tv_companion::{
+    evaluate_self_adb, is_loopback_host, SelfAdbPolicyInput, SelfAdbVerdict, SELF_ADB_DEFAULT_PORT,
+    SELF_ADB_HOST,
+};
 use atv_optimizer_core::net::cast_display_name;
 use serde::Serialize;
 use tauri::State;
-use tauri_plugin_atv_adb::AdbExt;
+use tauri_plugin_atv_adb::{AdbExt, PhoneNetwork, RuntimeFormFactor};
 
 use atv_optimizer_core::engine::telemetry_diag::{discovery_diag, error_codes, Diag, DiagReason};
 
@@ -65,6 +70,152 @@ pub async fn wireless_discover(
         format!("Found {} wireless-debugging service(s).", devices.len())
     };
     Ok(DiscoveryResult { devices, message })
+}
+
+/// Whether the phone is on mobile data alone, for the setup screens' warning. Never
+/// fails: anything unreadable is `unknown`, which warns about nothing.
+#[tauri::command]
+pub async fn phone_network(app: tauri::AppHandle) -> PhoneNetwork {
+    tokio::task::spawn_blocking(move || app.adb().phone_network())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_else(PhoneNetwork::unknown)
+}
+
+/// Runtime Android TV form-factor info and local self-ADB policy verdict for
+/// the Svelte frontend (`tvMode.svelte.ts` and TV onboarding).
+#[derive(Debug, Clone, Serialize)]
+pub struct TvRuntimeInfo {
+    pub is_television: bool,
+    pub has_leanback: bool,
+    pub fire_os_evidence: FireOsEvidence,
+    pub android_sdk: Option<u32>,
+    pub distribution: &'static str,
+    pub self_adb_supported: bool,
+    pub self_adb_host: &'static str,
+    pub self_adb_default_port: u16,
+    pub self_adb_note: String,
+}
+
+fn parse_fire_os_evidence(raw: &str) -> FireOsEvidence {
+    match raw.trim() {
+        "fire_os" => FireOsEvidence::FireOs,
+        "not_fire_os" => FireOsEvidence::NotFireOs,
+        _ => FireOsEvidence::Unknown,
+    }
+}
+
+fn build_tv_runtime_info(
+    form: &RuntimeFormFactor,
+    distribution: crate::play_billing::Distribution,
+) -> TvRuntimeInfo {
+    let fire_os = parse_fire_os_evidence(&form.fire_os_evidence);
+    let comp_dist = distribution.to_companion_distribution();
+    let verdict = evaluate_self_adb(&SelfAdbPolicyInput {
+        distribution: comp_dist,
+        is_television: form.is_television,
+        fire_os,
+        android_sdk: form.android_sdk,
+        port: SELF_ADB_DEFAULT_PORT,
+    });
+    let (self_adb_supported, self_adb_note) = match verdict {
+        SelfAdbVerdict::Allowed { note, .. } => (true, note),
+        SelfAdbVerdict::Refused {
+            reason, guidance, ..
+        } => (false, format!("{reason} {guidance}")),
+    };
+    TvRuntimeInfo {
+        is_television: form.is_television,
+        has_leanback: form.has_leanback,
+        fire_os_evidence: fire_os,
+        android_sdk: form.android_sdk,
+        distribution: comp_dist.as_str(),
+        self_adb_supported,
+        self_adb_host: SELF_ADB_HOST,
+        self_adb_default_port: SELF_ADB_DEFAULT_PORT,
+        self_adb_note,
+    }
+}
+
+/// `tv_runtime_info` — expose runtime `UI_MODE_TYPE_TELEVISION`, build
+/// distribution, and Fire OS loopback policy to the frontend. Never fails.
+#[tauri::command]
+pub async fn tv_runtime_info(
+    app: tauri::AppHandle,
+    billing: State<'_, crate::billing_commands::BillingCore>,
+) -> Result<TvRuntimeInfo, String> {
+    let distribution = billing.distribution();
+    let form = tokio::task::spawn_blocking(move || app.adb().runtime_form_factor())
+        .await
+        .unwrap_or_default();
+    Ok(build_tv_runtime_info(&form, distribution))
+}
+
+/// `wireless_connect_self` — connect the on-TV companion directly to this TV's
+/// own local `adbd` (`127.0.0.1:5555` or Android 11+ Wireless Debugging port),
+/// reusing the existing `WirelessAdb` / `atv-direct-adb` transport.
+/// Explicitly refuses Fire OS where Amazon's `adbd` drops loopback connections.
+#[tauri::command]
+pub async fn wireless_connect_self(
+    app: tauri::AppHandle,
+    state: State<'_, MobileState>,
+    app_state: State<'_, AppState>,
+    billing: State<'_, crate::billing_commands::BillingCore>,
+    request_id: u64,
+    port: Option<u16>,
+) -> Result<WirelessConnectResult, String> {
+    let distribution = billing.distribution().to_companion_distribution();
+    let form = tokio::task::spawn_blocking(move || app.adb().runtime_form_factor())
+        .await
+        .unwrap_or_default();
+    let fire_os = parse_fire_os_evidence(&form.fire_os_evidence);
+    let target_port = port.unwrap_or(SELF_ADB_DEFAULT_PORT);
+
+    match evaluate_self_adb(&SelfAdbPolicyInput {
+        distribution,
+        is_television: form.is_television,
+        fire_os,
+        android_sdk: form.android_sdk,
+        port: target_port,
+    }) {
+        SelfAdbVerdict::Refused {
+            reason, guidance, ..
+        } => Ok(WirelessConnectResult {
+            ok: false,
+            message: format!("{reason} {guidance}"),
+            identity_mismatch: None,
+            host: None,
+        }),
+        SelfAdbVerdict::Allowed { host, port, .. } => {
+            state.wireless.begin_request(request_id)?;
+            app_state.drop_all_remote_sessions().await;
+            let result = state
+                .wireless
+                .connect_saved_with_origin(
+                    &host,
+                    port,
+                    request_id,
+                    None,
+                    atv_optimizer_core::engine::telemetry_diag::AuthOrigin::Connect,
+                )
+                .await;
+            Ok(match result {
+                Ok(message) => WirelessConnectResult {
+                    ok: true,
+                    message,
+                    identity_mismatch: None,
+                    host: Some(host),
+                },
+                Err(error) => WirelessConnectResult {
+                    ok: false,
+                    host: None,
+                    identity_mismatch: None,
+                    message: error.into_message(),
+                },
+            })
+        }
+    }
 }
 
 const CAST_NAME_TIMEOUT: Duration = Duration::from_millis(1_200);
@@ -133,26 +284,72 @@ pub struct WirelessConnectResult {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     identity_mismatch: Option<&'static str>,
+    /// The host as connected, after harmless typos were tidied
+    /// (`192.168.1.8.` is `192.168.1.8`): the transport is listed under it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
+}
+
+/// The host part of the address `normalize_connect_address` makes of
+/// `host:port`, which is what the built-in engine connects to and lists.
+fn connected_host(host: &str, port: u16) -> Option<String> {
+    use atv_optimizer_core::commands::devices::{join_host_port, normalize_connect_address};
+    let target = normalize_connect_address(&join_host_port(host, port)).ok()?;
+    target.rsplit_once(':').map(|(host, _)| host.to_string())
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn wireless_connect(
+    app: tauri::AppHandle,
     state: State<'_, MobileState>,
     app_state: State<'_, AppState>,
+    billing: State<'_, crate::billing_commands::BillingCore>,
     host: String,
     port: u16,
     request_id: u64,
     expected_hardware_id: Option<String>,
+    recovery: Option<bool>,
 ) -> Result<WirelessConnectResult, String> {
+    if is_loopback_host(&host) {
+        let distribution = billing.distribution().to_companion_distribution();
+        let form = tokio::task::spawn_blocking(move || app.adb().runtime_form_factor())
+            .await
+            .unwrap_or_default();
+        let fire_os = parse_fire_os_evidence(&form.fire_os_evidence);
+        if let SelfAdbVerdict::Refused {
+            reason, guidance, ..
+        } = evaluate_self_adb(&SelfAdbPolicyInput {
+            distribution,
+            is_television: form.is_television,
+            fire_os,
+            android_sdk: form.android_sdk,
+            port,
+        }) {
+            return Ok(WirelessConnectResult {
+                ok: false,
+                message: format!("{reason} {guidance}"),
+                identity_mismatch: None,
+                host: None,
+            });
+        }
+    }
     state.wireless.begin_request(request_id)?;
     app_state.drop_all_remote_sessions().await;
     let result = state
         .wireless
-        .connect_saved(
+        .connect_saved_with_origin(
             host.trim(),
             port,
             request_id,
             expected_hardware_id.as_deref(),
+            if recovery == Some(true) {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::Recovery
+            } else if expected_hardware_id.is_some() {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::SavedConnect
+            } else {
+                atv_optimizer_core::engine::telemetry_diag::AuthOrigin::Connect
+            },
         )
         .await;
     Ok(match result {
@@ -160,9 +357,11 @@ pub async fn wireless_connect(
             ok: true,
             message,
             identity_mismatch: None,
+            host: connected_host(&host, port),
         },
         Err(error) => WirelessConnectResult {
             ok: false,
+            host: None,
             identity_mismatch: match error {
                 atv_direct_adb::ConnectFailure::IdentityMismatch { changed: true } => {
                     Some("changed")
@@ -226,4 +425,86 @@ pub async fn find_remote(
     serial: String,
 ) -> Result<ConnectResult, String> {
     atv_optimizer_core::commands::input::find_remote(state, serial).await
+}
+
+#[tauri::command]
+pub async fn remote_volume_keys(
+    app: tauri::AppHandle,
+    enabled: bool,
+    owner: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || app.adb().remote_volume_keys(enabled, owner))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_tv_runtime_info, connected_host};
+    use crate::play_billing::Distribution;
+    use atv_optimizer_core::engine::detection::FireOsEvidence;
+    use tauri_plugin_atv_adb::RuntimeFormFactor;
+
+    #[test]
+    fn tv_runtime_info_allows_stock_android_tv_and_refuses_fire_os_loopback() {
+        let shield = build_tv_runtime_info(
+            &RuntimeFormFactor {
+                is_television: true,
+                has_leanback: true,
+                fire_os_evidence: "not_fire_os".into(),
+                android_sdk: Some(30),
+            },
+            Distribution::TvSideload,
+        );
+        assert!(shield.is_television);
+        assert!(shield.has_leanback);
+        assert_eq!(shield.distribution, "tv-sideload");
+        assert!(shield.self_adb_supported);
+        assert_eq!(shield.self_adb_host, "127.0.0.1");
+        assert_eq!(shield.self_adb_default_port, 5555);
+
+        let fire_tv = build_tv_runtime_info(
+            &RuntimeFormFactor {
+                is_television: true,
+                has_leanback: true,
+                fire_os_evidence: "fire_os".into(),
+                android_sdk: Some(30),
+            },
+            Distribution::TvSideload,
+        );
+        assert!(fire_tv.is_television);
+        assert_eq!(fire_tv.fire_os_evidence, FireOsEvidence::FireOs);
+        assert!(!fire_tv.self_adb_supported);
+        assert!(fire_tv.self_adb_note.contains("Fire OS"));
+
+        let phone_play = build_tv_runtime_info(&RuntimeFormFactor::default(), Distribution::Play);
+        assert!(!phone_play.is_television);
+        assert_eq!(phone_play.distribution, "play");
+    }
+
+    #[test]
+    fn the_connected_host_is_the_tidied_one() {
+        assert_eq!(
+            connected_host(" 192.168.1.8. ", 5555).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(
+            connected_host("192..168.1.8", 5555).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(
+            connected_host("192.168.1.8", 41541).as_deref(),
+            Some("192.168.1.8")
+        );
+        assert_eq!(connected_host("not a host", 5555), None);
+        assert_eq!(
+            connected_host("fd00::1", 5555).as_deref(),
+            Some("[fd00::1]")
+        );
+        assert_eq!(
+            connected_host("fe80::1%17", 5555).as_deref(),
+            Some("[fe80::1%17]")
+        );
+    }
 }

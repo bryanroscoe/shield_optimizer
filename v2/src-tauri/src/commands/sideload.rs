@@ -71,6 +71,271 @@ async fn install_apk_impl(
     })
 }
 
+/// `install_verified_launcher_apk` — Fire OS launcher sideload path.
+/// Copies the picked APK into an app-private staging file, verifies that copy's
+/// package id and APK Signature Scheme v2/v3 signing certificate against the
+/// pinned digest in `launchers.json`, and installs the same copy, so the file
+/// can't change between the check and the install. The copy is deleted
+/// afterwards. On any mismatch, nothing is installed.
+#[tauri::command]
+pub async fn install_verified_launcher_apk(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    apk_path: String,
+) -> Result<InstallApkResult, String> {
+    install_verified_launcher_apk_impl(state.inner(), &serial, &package, &apk_path).await
+}
+
+/// Remove stale `launcher-*.apk` / `installed-verify-*.apk` files left behind
+/// in `data_dir/sideload-staging` after an abnormal exit. Symlinks are never
+/// followed. Called once at desktop startup.
+pub fn clean_sideload_staging_at_startup(data_dir: &std::path::Path) -> usize {
+    let staging = data_dir.join("sideload-staging");
+    let Ok(entries) = std::fs::read_dir(&staging) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_name().to_str().is_some_and(|name| {
+                (name.starts_with("launcher-")
+                    || name.starts_with("installed-verify-")
+                    || name.starts_with("companion-"))
+                    && name.ends_with(".apk")
+            })
+        })
+        .filter(|entry| std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file()))
+        .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
+        .count()
+}
+
+pub async fn install_verified_launcher_apk_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    apk_path: &str,
+) -> Result<InstallApkResult, String> {
+    use atv_optimizer_core::commands::launcher::MAX_LAUNCHER_APK_BYTES;
+    use std::io::Read;
+
+    let refused = |message: String| {
+        Ok(InstallApkResult {
+            ok: false,
+            path: apk_path.to_string(),
+            message,
+            hint: None,
+        })
+    };
+    let source = PathBuf::from(apk_path);
+    if !source.is_file() {
+        return refused("APK file does not exist. Nothing was installed.".to_string());
+    }
+
+    let staging_dir = state.data_dir.join("sideload-staging");
+    let verify_pkg = package.to_string();
+    let staged = tokio::task::spawn_blocking(move || {
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the APK: {e}. Nothing was installed."))?;
+        let source_len = picked
+            .metadata()
+            .map_err(|e| format!("Couldn't read the APK metadata: {e}. Nothing was installed."))?
+            .len();
+        if source_len > MAX_LAUNCHER_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB launcher APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut staged = tempfile::Builder::new()
+            .prefix("launcher-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut limited = (&mut picked).take(MAX_LAUNCHER_APK_BYTES + 1);
+        let copied = std::io::copy(&mut limited, staged.as_file_mut())
+            .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
+        if copied > MAX_LAUNCHER_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB launcher APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        staged
+            .as_file_mut()
+            .sync_all()
+            .map_err(|e| format!("Couldn't copy the APK: {e}. Nothing was installed."))?;
+        let verified = atv_optimizer_core::commands::launcher::verify_catalog_launcher_apk(
+            staged.path(),
+            &verify_pkg,
+        );
+        Ok::<_, String>((staged, verified))
+    })
+    .await
+    .map_err(|e| format!("APK verification task failed: {e}"))?;
+
+    let (staged, verified) = match staged {
+        Ok(pair) => pair,
+        Err(reason) => return refused(reason),
+    };
+    if let Err(reason) = verified {
+        return refused(reason);
+    }
+
+    let staged_path = staged.path().to_string_lossy().into_owned();
+    let mut result = install_apk_impl(state, serial, &staged_path, Some(true)).await;
+    if let Ok(r) = result.as_mut() {
+        r.path = apk_path.to_string();
+    }
+    // `staged` is deleted when it drops here.
+    drop(staged);
+    result
+}
+
+/// `install_companion_apk` — one-tap "Install companion on this TV" push on desktop.
+/// Stages a private bounded copy of the picked APK (TOCTOU-safe), verifies its
+/// full-file SHA-256 (when provided) and confirms `AndroidManifest.xml` declares
+/// `com.atvoptimizer.mobile`, installs via the existing `adb install -r` pipeline,
+/// and optionally launches the companion on the TV.
+#[tauri::command]
+pub async fn install_companion_apk(
+    state: State<'_, AppState>,
+    serial: String,
+    apk_path: String,
+    expected_sha256: Option<String>,
+    launch_after: Option<bool>,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    install_companion_apk_impl(
+        state.inner(),
+        &serial,
+        &apk_path,
+        expected_sha256.as_deref(),
+        launch_after.unwrap_or(true),
+    )
+    .await
+}
+
+pub async fn install_companion_apk_impl(
+    state: &AppState,
+    serial: &str,
+    apk_path: &str,
+    expected_sha256: Option<&str>,
+    launch_after: bool,
+) -> Result<atv_optimizer_core::commands::tv_companion::CompanionInstallResult, String> {
+    use atv_optimizer_core::commands::tv_companion::{
+        launch_companion_on_tv_impl, verify_companion_apk_file, CompanionInstallResult,
+    };
+    use atv_optimizer_core::engine::tv_companion::{COMPANION_PACKAGE_ID, MAX_COMPANION_APK_BYTES};
+    use std::io::Read;
+
+    let refused = |message: String| {
+        Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: COMPANION_PACKAGE_ID.into(),
+            sha256: None,
+            message,
+            hint: None,
+            launch_message: None,
+        })
+    };
+
+    let source = PathBuf::from(apk_path);
+    if !source.is_file() {
+        return refused("Companion APK file does not exist. Nothing was installed.".into());
+    }
+
+    let staging_dir = state.data_dir.join("sideload-staging");
+    let expected = expected_sha256.map(str::to_string);
+    let staged = tokio::task::spawn_blocking(move || {
+        let mut picked = std::fs::File::open(&source)
+            .map_err(|e| format!("Couldn't read the companion APK: {e}. Nothing was installed."))?;
+        let source_len = picked
+            .metadata()
+            .map_err(|e| format!("Couldn't read companion APK metadata: {e}. Nothing was installed."))?
+            .len();
+        if source_len > MAX_COMPANION_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB companion APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        std::fs::create_dir_all(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut staged = tempfile::Builder::new()
+            .prefix("companion-")
+            .suffix(".apk")
+            .tempfile_in(&staging_dir)
+            .map_err(|e| format!("Couldn't prepare a private copy of the APK: {e}"))?;
+        let mut limited = (&mut picked).take(MAX_COMPANION_APK_BYTES + 1);
+        let copied = std::io::copy(&mut limited, staged.as_file_mut())
+            .map_err(|e| format!("Couldn't copy the companion APK: {e}. Nothing was installed."))?;
+        if copied > MAX_COMPANION_APK_BYTES {
+            return Err(
+                "The picked file is larger than the 512 MiB companion APK limit. Nothing was installed."
+                    .into(),
+            );
+        }
+        staged
+            .as_file_mut()
+            .sync_all()
+            .map_err(|e| format!("Couldn't copy the companion APK: {e}. Nothing was installed."))?;
+        let verified = verify_companion_apk_file(staged.path(), expected.as_deref())?;
+        Ok::<_, String>((staged, verified))
+    })
+    .await
+    .map_err(|e| format!("Companion APK verification failed: {e}"))?;
+
+    let (staged, verified) = match staged {
+        Ok(pair) => pair,
+        Err(reason) => return refused(reason),
+    };
+
+    let staged_path = staged.path().to_string_lossy().into_owned();
+    let install_res = install_apk_impl(state, serial, &staged_path, Some(true)).await?;
+    drop(staged);
+
+    if !install_res.ok {
+        return Ok(CompanionInstallResult {
+            ok: false,
+            installed: false,
+            launched: false,
+            package_id: verified.package_id,
+            sha256: Some(verified.sha256),
+            message: install_res.message,
+            hint: install_res.hint,
+            launch_message: None,
+        });
+    }
+
+    let (launched, launch_message) = if launch_after {
+        match launch_companion_on_tv_impl(state, serial).await {
+            Ok(res) => (res.ok, Some(res.message)),
+            Err(err) => (false, Some(err)),
+        }
+    } else {
+        (false, None)
+    };
+
+    Ok(CompanionInstallResult {
+        ok: true,
+        installed: true,
+        launched,
+        package_id: verified.package_id,
+        sha256: Some(verified.sha256),
+        message: if launched {
+            "Installed and opened ATV Optimizer on this TV.".into()
+        } else {
+            "Installed ATV Optimizer on this TV.".into()
+        },
+        hint: None,
+        launch_message,
+    })
+}
+
 /// Real `adb install` exits 1 on `Failure [INSTALL_FAILED_*]`, and both
 /// drivers report that as `NonZeroExit`. It is the install's answer, so it
 /// becomes a failed output the hint decoder reads, not a bare error.
@@ -621,5 +886,52 @@ mod tests {
             .unwrap();
         assert!(!installed.ok);
         assert!(calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn verified_launcher_apk_refuses_invalid_or_unpinned_apk_without_calling_adb() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("bogus.apk");
+        std::fs::write(&file, b"not a valid apk").unwrap();
+        let (mut state, calls) = mock_state(result("Success", "", Some(0)));
+        state.data_dir = temp.path().join("data");
+        let res = super::install_verified_launcher_apk_impl(
+            &state,
+            "mock-tv",
+            "com.spocky.projengmenu",
+            file.to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(!res.ok);
+        assert!(
+            res.message.contains("not a readable APK"),
+            "{}",
+            res.message
+        );
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "refused APK must never reach adb install"
+        );
+        // The private copy is gone afterwards.
+        let staging = state.data_dir.join("sideload-staging");
+        let left = std::fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0);
+        assert_eq!(left, 0, "staged APK copy must be deleted");
+    }
+
+    #[test]
+    fn startup_cleanup_sweeps_stale_staging_apks_and_leaves_other_files_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let staging = temp.path().join("sideload-staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("launcher-abc.apk"), b"stale").unwrap();
+        std::fs::write(staging.join("installed-verify-xyz.apk"), b"stale").unwrap();
+        std::fs::write(staging.join("keep-me.txt"), b"other").unwrap();
+
+        let removed = super::clean_sideload_staging_at_startup(temp.path());
+        assert_eq!(removed, 2);
+        assert!(!staging.join("launcher-abc.apk").exists());
+        assert!(!staging.join("installed-verify-xyz.apk").exists());
+        assert!(staging.join("keep-me.txt").exists());
     }
 }

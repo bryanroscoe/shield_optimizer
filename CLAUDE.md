@@ -5,7 +5,7 @@ Two products live in this tree:
 - **v1** — PowerShell debloater (`Shield-Optimizer.ps1` at the root). Released by running `release.sh` at the repo root, which tags the commit and calls `gh release create` directly. No release workflow — only `tests.yml` (CI tests). **Legacy**: serious bug fixes only, no new features. User docs live in `docs/LEGACY-V1.md`, not the README.
 - **v2** — Tauri 2 + Rust + Svelte 5 desktop app (`v2/`), the official product, shipped as **ATV Optimizer**. Released on `v2-*` tags via `.github/workflows/v2-release.yml`. The root `README.md` is the user-facing page for it; `v2/README.md` is the developer guide.
 
-- **Android app** — `v2/mobile/`, shipped on Google Play. Released on `mobile-v*` tags via `.github/workflows/mobile-play-release.yml`, which releases each tag as completed on Internal testing and on the Closed testing track `alpha` (testers get it once Google approves); see `v2/mobile/RELEASE.md`.
+- **Android app** — `v2/mobile/`, shipped on Google Play. Released on `mobile-v*` tags via `.github/workflows/mobile-play-release.yml`, which releases each tag as completed on Internal testing and on the Closed testing track `alpha` (testers get it once Google approves); see `v2/mobile/RELEASE.md`. Production gets a build only when Bryan asks: the same workflow's mode `promote` releases a build already completed on `alpha` to production over the Play API, and mode `rollout` moves a staged rollout (RELEASE.md "Production releases"); normally no Play Console step. Play's "What's new" for each version is `v2/mobile/store-listing/whats-new/<version>.txt` (plain text, at most 500 characters): a tag whose version has no valid file fails before it builds, so write it before tagging; mode `notes` of the same workflow changes the text on a release already on Play. Pushing a `main` commit to the `mobile-internal` branch (`git push origin origin/main:mobile-internal`) publishes it to Internal testing only, which reaches Bryan's phone and not the testers; while anything is in Google's review (a tag's `alpha` release, a production promote, a listing change) that run fails having committed nothing, by design (RELEASE.md "While Google is reviewing a change"), so re-run it after the review. After merging a change to the Android app or the shared code it builds from, advance `mobile-internal` to that merge so Bryan can try it before a tag ships it.
 
 The release tracks are intentionally separate. Don't mix tag namespaces and don't edit one track's workflow when shipping another.
 
@@ -13,32 +13,37 @@ Before touching v2, skim `v2/HANDOFF.md` — it carries the current roadmap, the
 
 ## Start here — where the work is tracked
 
-- **The backlog is GitHub issues labeled [`gastown`](https://github.com/bryanroscoe/shield_optimizer/issues?q=is%3Aissue+is%3Aopen+label%3Agastown)**
-  in `bryanroscoe/shield_optimizer`. Each is titled `[<id>] <title>` and carries the original
-  description, acceptance criteria and dependencies. Issues without that label are user reports.
+- **The backlog is the [open GitHub issues](https://github.com/bryanroscoe/shield_optimizer/issues)**
+  in `bryanroscoe/shield_optimizer`. Label an issue by kind (`bug`, `enhancement`, `task`) and,
+  if it matters, priority (`p1`–`p3`). Don't create labels to mark who or what filed it.
 - **[`docs/DEVICE-TEST-SCRIPT.md`](docs/DEVICE-TEST-SCRIPT.md)** is the step-by-step physical
   device test script. Run it before tagging a v2 release.
-- **[`docs/gastown-shield_optimizer-beads-export.json`](docs/gastown-shield_optimizer-beads-export.json)**
-  is the full historical task archive including closed items — useful for "why was this done this
-  way", not a live queue.
-- **[`docs/ARCHIVE-INDEX.md`](docs/ARCHIVE-INDEX.md)** points at bulk working material kept outside
-  this repo on Bryan's machine, and at the historical docs removed from the repo (each with the
-  commit that last held it).
+- **[`docs/ARCHIVE-INDEX.md`](docs/ARCHIVE-INDEX.md)** lists the historical docs removed from the
+  repo, each with the commit that last held it.
 
-### What is in flight right now (2026-11-20)
+### What is in flight right now (2026-12-15)
 
-`v2-2.5.1` (2026-11-20) is the latest desktop release: a hotfix cut from `release/2.5.x` that makes
-confirmations work in the installed app and fixes in-app AppImage updates (#365), with nothing else
-from `main`. Version files on `main` still say 2.5.0, so cut the next release from `main` with
-`--minor` or `--set` (a bare `--beta` would make `2.5.1-beta.1`, below the published 2.5.1).
-`v2-2.5.0` (2026-11-04) completed the rename to ATV Optimizer
-(identifier `com.atvoptimizer.app`, Homebrew cask `atv-optimizer`) and shipped without the physical
-device script, at Bryan's direction: see `v2/HANDOFF.md` for what is still unverified on hardware.
+`v2-2.6.1` (2026-12-15) is the latest desktop release (following `v2-2.6.0` on 2026-11-30). It ships
+built-in Rust ADB as the default desktop engine (PR #268), with Settings › ADB › ADB engine switching
+to Google platform-tools ([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md)), plus multi-network/IPv6 Scan LAN
+(#491, #492), Linux Ubuntu/AppImage fixes (#457, #464), 537 bundled CleanYourTV device lists,
+hardened core-package and Home-handler guards, and the in-app debugging-off reminder (#471). Snapshot
+schema is 4 (#353), which 2.5.1 and earlier refuse. **It shipped at Bryan's direction without the
+hands-on part of `docs/DEVICE-TEST-SCRIPT.md`**: `npm run e2e` passed in CI on `main`, and the
+2.6.0 backend smoke test on two Shields gave evidence for N2, N6, N9, N10 and S10 without the UI;
+the rest of N1–N18 and S1–S10 is unverified on hardware, so treat reports in those areas as likely
+real. New changelog entries go under `## Unreleased`. `v2-2.5.0` (2026-11-04) completed the rename
+to ATV Optimizer (identifier `com.atvoptimizer.app`, Homebrew cask `atv-optimizer`).
 
-**Unreleased on `main`:** PR #268 (merged 2026-11-09) made built-in Rust ADB the default desktop
-engine, with Settings › ADB › ADB engine switching to Google platform-tools ([`v2/DIRECT-ADB.md`](v2/DIRECT-ADB.md));
-the release that ships it waits for `docs/DEVICE-TEST-SCRIPT.md` N1–N18. Snapshot schema is 4
-(#353), which 2.5.1 and earlier refuse. The full list is `v2/CHANGELOG.md`'s `## Unreleased`.
+`mobile-v0.1.8` (2026-12-06, versionCode 1027, from `7209fc41`) is the latest Android release:
+completed on Internal testing and on the Closed track `alpha`, with its What's new, and it reaches
+testers once Google approves it. It adds the experimental screen view on Remote, the cellular-only
+setup warning, Pro before pairing, the one-sheet bug report and the opt-in upload of unreviewed
+preinstalled apps. Play's Data safety declares that upload (Installed apps) and the bug report
+since 2026-12-16; the declaration is `v2/mobile/store-listing/data-safety.csv`, sent over the Play
+API with `v2/mobile/scripts/play-data-safety.py` (RELEASE.md "Change the Data safety declaration").
+#469 (direct-adb/mobile polish) missed it. #442 (repeated "Allow debugging?" prompts on a Shield)
+stays open: the root cause is unconfirmed.
 
 Shipped in 2.5.0 or live on the server side:
 
@@ -48,22 +53,37 @@ Shipped in 2.5.0 or live on the server side:
   their Send logs uploads are marked `-dev` and they send no automatic reports); repo secret `TELEMETRY_ADMIN_TOKEN` feeds the workflows below.
   Production details, where the secrets live (1Password item names only) and how to redeploy or
   rotate: [`v2/telemetry-worker/README.md`](v2/telemetry-worker/README.md#production).
+  **Never explore telemetry with SQL against the live D1.** Each aggregate over `events` reads
+  ~50k rows, the free plan allows 5M a day for the account, and running out stops ingest for the
+  rest of the UTC day (it happened on 2026-12-07). Copy it with
+  `v2/telemetry-worker/scripts/telemetry-mirror.ts` and query the copy
+  ([why and how](v2/telemetry-worker/README.md#analysis-queries-use-a-local-copy)).
 - **Device support tiers, anonymous telemetry and structured error codes** in both apps (#266).
   The tier list has one source of truth, `v2/crates/core/data/device-support.json`: the
   `support-tiers-sync` workflow pushes it live on merge, and the weekly `device-support-report`
   workflow rewrites the "Device support report" issue with suggested tier moves. A tier changes
   only by a PR to that file. Process, criteria and the evidence rule:
   [`docs/DEVICE-SUPPORT.md`](docs/DEVICE-SUPPORT.md).
-- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` at $4.99, plus "Support me"
-  tiers `atvopt_pro_support_1` ($9.99) and `atvopt_pro_support_2` ($19.99) that unlock the same Pro
-  and nothing more, with the purchase signature checked on the phone (no server).
+- **Play billing v1** on Android (#267): one-time Pro `atvopt_pro` (US $4.99; other regions at purchasing-power prices since 2026-12-05, see
+  `v2/mobile/store-listing/pricing/`; the ~$1 beta offer `beta-test-80` ended 2026-12-04), with the purchase
+  signature checked on the phone (no server). The "Support me" tiers `atvopt_pro_support_1` ($9.99)
+  and `atvopt_pro_support_2` ($19.99) are retired (2026-11-23). They were in the app but never created in Play
+  Console, so nobody bought one; the ids still count as Pro and stay reserved. In their place, Pro owners in Play builds get a quiet tip jar of consumable
+  `atvopt_tip_2/_5/_10/_20` that grant nothing; only verified tips are ever consumed, never Pro
+  (`v2/mobile/BILLING-IMPLEMENTATION-PLAN.md`).
   Past Ko-fi supporters get Pro through Play promo codes. **Keep Ko-fi out of the Play app**:
   offering Pro for an outside donation in-app breaks Play's payments policy. The Ko-fi link and the
   "donate, get a Pro code" offer live on the root README.
 
-Play submission path: the developer account is personal and new, so Google requires a closed test
-with at least 12 testers opted in for 14 consecutive days before production access (invite Ko-fi
-supporters first). Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
+Play production: the developer account is personal and new, so Google required a closed test (12
+testers opted in for 14 consecutive days) before production access. It ran on the closed track
+`alpha`; production access was applied for on 2026-12-07, granted on 2026-12-08, and the app went live on
+[Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile) on
+2026-12-15. Public copy no longer recruits testers, and the setup guide
+(`v2/mobile/SETUP-GUIDE.md`, published at bryanroscoe.com/atv-optimizer/testing/) replaced the
+tester guide. Releases didn't change: every `mobile-v*` tag still goes to Internal and `alpha`, so
+existing closed testers get each build first, and production gets one only when Bryan asks for it
+(mode `promote`, over the Play API). Build and console steps: [`v2/mobile/RELEASE.md`](v2/mobile/RELEASE.md) and
 [`v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md`](v2/mobile/PLAY-CONSOLE-WALKTHROUGH.md). Play `0.1.1`
 was installed from Google Play on a Pixel 10 Pro on 2026-11-05 and its startup and LAN discovery
 passed; phone-to-TV authorization, connected features and Play billing purchases are still
@@ -94,7 +114,7 @@ These are load-bearing — break them and the safety story falls over.
 - **App lists live in JSON, not in code.** Add/edit packages in `v2/crates/core/data/app-lists/{common,shield,googletv}.json`. They are embedded at compile time via `include_str!` in `crates/core/src/commands/loader.rs` — editing the JSON requires a rebuild. Never hard-code packages in Rust.
 - **Snapshots are versioned.** `schema_version == 0` is rejected. `schema_version > current` is rejected. Bump the constant in `engine/snapshot.rs` when the schema changes and write an explicit migration.
 - **Snapshot reads are path-confined** to `snapshot_dir` via `canonicalize` + `starts_with`. Keep that check on any new read path that takes a user-supplied snapshot location — zip-slip / traversal protection is the same pattern in `adb/install.rs`.
-- **The do-not-disable list is mandatory for curated actions.** `engine::safety::classify` / `is_never_disable` must gate every typed disable code path (apply-snapshot, optimize wizard, memory-table Disable button, stock-launcher wizard, panic-recovery's inverse, …). Desktop expert shell is an explicit opt-in exception: arbitrary shell expressions can bypass its lexical checks. It must remain bounded, clearly warn about destructive effects, and never claim the curated actions' safety guarantee. Mobile does not expose it.
+- **The do-not-disable list is mandatory for curated actions.** `engine::safety::classify` / `is_never_disable` must gate every typed disable code path (apply-snapshot, optimize wizard, memory-table Disable button, stock-launcher wizard, panic-recovery's inverse, …). The expert shell (the desktop Shell tab and Android's More › Shell, both through core `run_shell`, Pro-gated as `ShellRunner`) is an explicit opt-in exception: arbitrary shell expressions can bypass its lexical checks. It must remain bounded, clearly warn about destructive effects, enable Run only after a per-TV acknowledgment remembered by hardware id (never by address), keep the typed command out of debug logs, and never claim the curated actions' safety guarantee.
 - **macOS cuts off an adb server left over from an older build.** macOS charges the adb server's
   network use to the app that started it. The server outlives the app, and once a newer build
   launches, every connection that old server makes fails with "No route to host" while the app
@@ -121,6 +141,15 @@ These are load-bearing — break them and the safety story falls over.
 ## Local validation before claiming done
 
 CI runs all of this across ubuntu-22.04 / macos-latest / windows-latest plus a frontend type-check job. Don't claim green based on one OS.
+
+### Default checklist for every new feature and change
+
+By default, every new feature and user-facing change must complete all four of these before handoff or merge:
+
+1. **Run both the desktop and mobile apps** — verify the changed flow on both `v2/` (desktop) and `v2/mobile/` (Android), confirming both work as intended and neither regressed (for example, `cd v2 && npm run e2e` for desktop and the live `v2/mobile` app / Playwright suite, plus physical device runs when available).
+2. **Take screenshots** — capture screenshots of the changed screens/states for PR review, and regenerate committed galleries (`cd v2 && npm run screenshots` and `cd v2/mobile && npm run screenshots`) whenever any captured screen changes.
+3. **Update documentation and Play Store assets** — keep `README.md`, `v2/CHANGELOG.md`, `v2/HANDOFF.md`, `v2/mobile/HANDOFF.md`, `v2/mobile/SETUP-GUIDE.md`, `v2/mobile/BILLING-COMMAND-MATRIX.{json,md}`, and Google Play metadata/assets (`v2/mobile/store-listing/listing.json`, `cd v2/mobile && npm run store-assets`, `whats-new/` on release, `data-safety.csv` when data handling changes) in sync with the new behavior.
+4. **Record a short video** — record a walkthrough video proving the feature works correctly and looks right, and attach the screenshots and video to the PR with `gh pr edit <n> --attach <file>` or `gh pr comment <n> --attach <file>` (never commit raw evidence to git; label every capture accurately as simulated/fixture, native, or real-device).
 
 From `v2/src-tauri/`:
 
@@ -244,8 +273,8 @@ hide a layout problem.
   links break when the branch is deleted. Evidence is never committed: attach it to the PR. The
   capture directories (`v2/evidence/`, `v2/mobile/evidence/`, `docs/evidence/`) are gitignored;
   fixtures a test reads live under that test's `fixtures/` directory.
-- **Roadmap markers**: closing a roadmap or parity item updates its status in the same commit
-  (`v2/ATVTOOLS-PARITY.md`, `v2/mobile/BACKLOG.md`). Docs that
+- **Roadmap markers**: closing a roadmap or backlog item updates the relevant GitHub issue and
+  live handoff doc in the same commit (`v2/HANDOFF.md`, `v2/mobile/HANDOFF.md`). Docs that
   claim shipped work is unbuilt send the next reader to rebuild it — that has happened here.
 - **Comments**: only when the *why* is non-obvious. Don't add docstrings/comments to code you didn't change. No banner / section-divider comments.
 - **Spelling**: the company is "Truemed" — silently correct other casings (TrueMed, TRUEMED, truemed) in writing, except in verbatim quotes, URLs, and code identifiers.

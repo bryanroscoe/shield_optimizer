@@ -7,6 +7,7 @@
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { canUseFreeDisable } from "../lib/safety";
   import { uninstallOutcome } from "../lib/recommendation";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
   import {
@@ -21,8 +22,16 @@
   } from "../lib/app-details";
   import type { AppItem } from "../lib/appsList";
   import { router, type Screen } from "../lib/router.svelte";
-  import type { AppStorage, AppUsage, InstallSource, Safety } from "../lib/types";
+  import type {
+    AppStorage,
+    AppUsage,
+    BackgroundRestrictionMode,
+    BackgroundRestrictionResult,
+    InstallSource,
+    Safety,
+  } from "../lib/types";
   import { destructiveWarning } from "../../../shared/support";
+  import { isFireOsProps } from "../../../shared/fire-os";
   import packageMetadata from "../../package.json";
   import AppDetailSheet from "./AppDetailSheet.svelte";
   import AppReportSheet from "./AppReportSheet.svelte";
@@ -220,7 +229,7 @@
     void run(async (t) => {
       const r = await settleChange(api.enablePackage(t.serial, a.package));
       if (!current(t)) return;
-      onToast(r.ok ? `Enabled ${label(a)}.` : r.message || "Enable failed.", r.ok ? "success" : "error");
+      onToast(r.ok ? `Enabled ${label(a)}.` : r.message || "Couldn't enable the app.", r.ok ? "success" : "error");
       changed(t);
       if (r.ok) closeSelection();
     });
@@ -263,15 +272,25 @@
         onToast("Safety guidance changed. Review the updated warning before confirming.", "info");
         return;
       }
+      const usedFreeDisable = pending.action === "disable" && !session.isPro;
       const r = await settleChange(
         pending.action === "disable"
           ? api.disablePackage(t.serial, pending.app.package)
           : api.uninstallPackage(t.serial, pending.app.package),
-      );
+      ).finally(() => {
+        if (usedFreeDisable) void session.loadFreeDisable();
+      });
       if (!current(t)) return;
       const done = pending.action === "disable" ? "Disabled" : "Uninstalled";
       const verb = pending.action === "disable" ? "Disable" : "Uninstall";
-      onToast(r.ok ? `${done} ${label(pending.app)}.` : r.message || `${verb} failed.`, r.ok ? "success" : "error");
+      onToast(
+        r.ok
+          ? usedFreeDisable
+            ? `Disabled ${label(pending.app)} using your free disable.`
+            : `${done} ${label(pending.app)}.`
+          : r.message || `${verb} failed.`,
+        r.ok ? "success" : "error",
+      );
       // A not-ok result can still have landed, so the caller reloads either way.
       changed(t);
       if (r.ok && pending.action === "uninstall") uninstalled = true;
@@ -288,11 +307,50 @@
     });
   }
 
+  const onFireOs = $derived(isFireOsProps(session.connectedDevice?.properties));
+
+  async function handleRestrict(a: AppItem, mode: BackgroundRestrictionMode): Promise<BackgroundRestrictionResult | null> {
+    const t = target;
+    if (busy || !current(t)) return null;
+    const mine = ++request;
+    busy = true;
+    try {
+      const r = await settleChange(api.setAppBackgroundRestriction(t.serial, a.package, mode));
+      if (mine !== request || !current(t)) return null;
+      onToast(
+        r.ok ? r.message || `Updated ${label(a)}.` : r.message || "Couldn't update background restriction.",
+        r.ok ? "success" : "error",
+      );
+      if (mode === "strict" && (r.ok || r.partial)) {
+        changed(t);
+      } else if (r.ok || r.partial) {
+        session.invalidateHealth();
+      }
+      return r;
+    } catch (e) {
+      if (mine === request && current(t)) {
+        if (String(e).includes("LOCKED:")) showPaywall = true;
+        else onToast(String(e), "error");
+      }
+      return null;
+    } finally {
+      if (mine === request) busy = false;
+    }
+  }
+
   function handlePlayStore(a: AppItem) {
     void run(async (t) => {
       const r = await api.openPlayStore(t.serial, a.package);
       if (!current(t)) return;
       onToast(r.ok ? `Opened the Play Store for ${label(a)} on the TV.` : r.message, r.ok ? "success" : "error");
+    });
+  }
+
+  function handleOpenAppInfo(a: AppItem) {
+    void run(async (t) => {
+      const r = await api.openAppDetails(t.serial, a.package);
+      if (!current(t)) return;
+      onToast(r.ok ? r.message : r.message || `Couldn't open App Info for ${label(a)}.`, r.ok ? "success" : "error");
     });
   }
 
@@ -307,13 +365,13 @@
         changed(t);
         closeSelection();
       } else {
-        onToast(r.message || "Reinstall failed. Try the Play Store.", "error");
+        onToast(r.message || "Couldn't reinstall. Try the Play Store instead.", "error");
       }
     });
   }
 
   const outcome = $derived(
-    intent?.action === "uninstall" ? uninstallOutcome(intent.app.package, intent.app.entry) : null,
+    intent?.action === "uninstall" ? uninstallOutcome(intent.app.package, intent.app.entry, { fireOs: onFireOs }) : null,
   );
 
   const reportDevice = $derived(reportDeviceOf(session.connectedDevice, session.serial));
@@ -381,12 +439,15 @@
   {busy}
   {uninstalled}
   {canReport}
+  {onFireOs}
   onClose={closeSelection}
   onToggle={handleToggle}
   onForceStop={handleForceStop}
   onUninstall={(a) => void requestRemoval(a, "uninstall")}
   onPlayStore={handlePlayStore}
+  onOpenAppInfo={handleOpenAppInfo}
   onReinstall={handleReinstall}
+  onRestrict={handleRestrict}
   onReport={openReport}
   onResearch={research}
   onVerdict={(pkg, verdict) => (sheetVerdict = { pkg, verdict })}
@@ -417,7 +478,12 @@
   onCancel={() => (intent = null)}
 >
   {#if intent}
-    <RemovalConfirmDetail verdict={intent.verdict} action={intent.action} {outcome} />
+    <RemovalConfirmDetail
+      verdict={intent.verdict}
+      action={intent.action}
+      {outcome}
+      freeDisable={intent.action === "disable" && !session.isPro && session.hasFreeDisable && canUseFreeDisable(intent.verdict)}
+    />
   {/if}
 </ConfirmDialog>
 

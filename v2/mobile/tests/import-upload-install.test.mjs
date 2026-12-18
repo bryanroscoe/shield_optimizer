@@ -13,9 +13,10 @@ after(async () => { await browser?.close(); await server?.close(); });
 async function open(t, screen, options = {}) {
   const page = await browser.newPage({ viewport: { width: options.width ?? 384, height: 812 }, ...(options.record ? { recordVideo: { dir: options.record, size: { width: 384, height: 812 } } } : {}) });
   page.setDefaultTimeout(10000); t.after(() => page.close());
-  await page.addInitScript(() => {
+  await page.addInitScript((volumes) => {
     localStorage.clear(); window.calls = [];
     window.mock = {
+      volumes,
       pick: { status: "picked", batch: "import-1", files: [{ name: "clip.mp4", size_bytes: 2048 }, { name: "notes.txt", size_bytes: 10 }] },
       conflicts: [],
       upload: {},
@@ -36,6 +37,7 @@ async function open(t, screen, options = {}) {
         case "health_report": return { ram: {}, storage: {}, display: {}, top_memory: [] };
         case "app_list_for_device": case "list_installed_packages": case "list_backups": return [];
         case "package_states": case "app_memory_map": case "app_usage_map": case "app_storage_map": return {};
+        case "list_storage_volumes": return mock.volumes;
         case "list_remote_dir": return args.path === "/sdcard" ? [{ name: "Movies", is_dir: true, is_symlink: false, size_bytes: 0, modified: "" }, { name: "old.txt", is_dir: false, is_symlink: false, size_bytes: 3, modified: "" }] : [];
         case "import_pick": { if (mock.pickHold) await mock.pickHold; return reply(args.purpose === "apk" ? mock.apkPick : mock.pick); }
         case "discard_import": return null;
@@ -53,7 +55,7 @@ async function open(t, screen, options = {}) {
         default: return { ok: true, message: "done" };
       }
     } };
-  });
+  }, options.volumes ?? []);
   await page.goto(origin);
   await page.evaluate(async ({ screen, scale }) => {
     const { session } = await import("/src/lib/session.svelte.ts"); const { router } = await import("/src/lib/router.svelte.ts");
@@ -86,6 +88,16 @@ test("Upload sends each picked file to the open folder, lists it and frees the c
   assert.equal((await called(page, "list_remote_dir")).filter(a => a.path === "/sdcard").length, 2);
 });
 
+test("Upload goes straight onto a USB drive plugged into the TV", async t => {
+  const page = await open(t, "files", { volumes: [{ path: "/storage/1A2B-3C4D", uuid: "1A2B-3C4D", read_only: false }] });
+  await page.getByRole("group", { name: "Storage" }).getByRole("button", { name: "USB drive" }).click();
+  await page.getByText("This folder is empty.").waitFor();
+  await uploadButton(page).click();
+  await page.getByText("Uploaded 2 files to /storage/1A2B-3C4D.").waitFor();
+  assert.deepEqual((await called(page, "upload_imported")).map(a => a.remoteDir), ["/storage/1A2B-3C4D", "/storage/1A2B-3C4D"]);
+  await page.locator(".dl-row").filter({ hasText: "On the TV: /storage/1A2B-3C4D/clip.mp4" }).waitFor();
+});
+
 test("upload preserves the original normalized hardware identity across picker and confirmation", async t => {
   const page = await open(t, "files");
   await page.evaluate(async () => {
@@ -114,7 +126,7 @@ test("upload refuses an unknown hardware identity before opening the picker", as
     session.connectedDevice.properties.serial_number = " unknown ";
   });
   await uploadButton(page).click();
-  await page.getByText("The upload needs a verified TV hardware identity. Reconnect to the TV and try again.").waitFor();
+  await page.getByText("Can't upload until this TV's hardware ID is verified. Reconnect to the TV and try again.").waitFor();
   assert.equal((await called(page, "import_pick")).length, 0);
   assert.equal((await called(page, "upload_imported")).length, 0);
 });
@@ -134,7 +146,7 @@ test("a dismissed picker uploads nothing", async t => {
   const page = await open(t, "files");
   await page.evaluate(() => { mock.pick = { status: "canceled" }; });
   await uploadButton(page).click();
-  await page.getByText("No files picked. Nothing was uploaded.").waitFor();
+  await page.getByText("No files selected. Nothing was uploaded.").waitFor();
   assert.equal((await called(page, "upload_conflicts")).length, 0);
   assert.equal((await called(page, "upload_imported")).length, 0);
 });
@@ -189,9 +201,9 @@ test("the Files help explains upload limits, replacing and what the app keeps", 
   const page = await open(t, "files");
   await page.getByRole("button", { name: "About file transfers" }).click();
   const help = page.getByRole("dialog", { name: "About file transfers" });
-  await help.getByText(/up to 32 files and 2 GiB at a time/).waitFor();
+  await help.getByText(/up to 32 files \(64 GiB\) at a time/).waitFor();
   await help.getByText(/you're asked before it's replaced; a folder is never replaced/).waitFor();
-  await help.getByText(/doesn't keep access to the picked files/).waitFor();
+  await help.getByText(/doesn't keep access to them/).waitFor();
   assert.equal((await called(page, "import_pick")).length, 0);
 });
 
@@ -208,7 +220,7 @@ test("Install APK shows what was picked and installs only on Install", async t =
   await card.getByText("Ready to install · 2 files").waitFor();
   await card.getByText("split_config.arm64_v8a.apk").waitFor();
   await card.locator("dd").filter({ hasText: "arm64-v8a, armeabi-v7a" }).waitFor();
-  await card.getByText("doesn't know where these files came from or what the app does").waitFor();
+  await card.getByText("can't tell where these files came from or what the app does").waitFor();
   assert.equal(await card.getByRole("alert").count(), 0);
   assert.deepEqual(await called(page, "import_pick"), [{ purpose: "apk" }]);
   assert.deepEqual(await called(page, "inspect_imported_apks"), [{ serial: "MOCK:5555", batch: "import-apk" }]);
@@ -224,7 +236,7 @@ test("a native-code mismatch warns, and an unreadable one claims nothing", async
   const page = await open(t, "sideload");
   await page.evaluate(() => { mock.inspection = { ...mock.inspection, abis: ["x86_64"], abi_compatible: false }; });
   await page.getByRole("button", { name: "Pick APK files" }).click();
-  await page.locator(".staged").getByRole("alert").getByText("ships native code for x86_64, and this TV reports arm64-v8a, armeabi-v7a").waitFor();
+  await page.locator(".staged").getByRole("alert").getByText("is built for x86_64, but this TV reports arm64-v8a, armeabi-v7a").waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByText(/Canceled. Nothing was installed/).waitFor();
   assert.deepEqual(await called(page, "discard_import"), [{ batch: "import-apk" }]);
@@ -233,7 +245,7 @@ test("a native-code mismatch warns, and an unreadable one claims nothing", async
   await page.getByRole("button", { name: "Pick APK files" }).click();
   const card = page.locator(".staged");
   await card.getByText("couldn't be read").waitFor();
-  await card.getByText("Whether this app's native code matches the TV couldn't be checked.").waitFor();
+  await card.getByText("Couldn't check whether this APK matches the TV's processor.").waitFor();
   assert.equal(await card.getByRole("alert").count(), 0);
 });
 
@@ -256,7 +268,7 @@ test("a refused pick and a dismissed picker install nothing", async t => {
   await page.getByRole("status").getByText(/isn't an .apk file/).waitFor();
   await page.evaluate(() => { mock.apkPick = { status: "canceled" }; });
   await page.getByRole("button", { name: "Pick APK files" }).click();
-  await page.getByText("No files picked. Nothing was installed.").waitFor();
+  await page.getByText("No files selected. Nothing was installed.").waitFor();
   assert.equal((await called(page, "inspect_imported_apks")).length, 0);
   assert.equal((await called(page, "install_imported_apks")).length, 0);
 });
@@ -306,7 +318,7 @@ test("Install APK help explains the flow without claiming the app is safe", asyn
   const help = page.getByRole("dialog", { name: "About installing APKs" });
   await help.getByText(/Nothing installs until you confirm/).waitFor();
   await help.getByText(/every part of a split app/).waitFor();
-  await help.getByText(/doesn't check\s+the signature or what the app does/).waitFor();
+  await help.getByText(/doesn't check the signature\s+or what the app does/).waitFor();
   assert.equal(await page.getByText(/\bsafe\b/i).count(), 0);
 });
 

@@ -285,7 +285,7 @@ pub async fn collect_diagnostics(
     let adb_path = if adb.uses_host_server() {
         crate::adb::cached_adb_binary().map(|p| p.display().to_string())
     } else {
-        Some("(not applicable: direct network transport, no host binary)".into())
+        Some("(not applicable: Built-in ADB, no host binary)".into())
     };
     let tail = log_tail(logs.dir(), core_diagnostics::LOG_TAIL_LINES);
     Ok(core_diagnostics::collect_diagnostics_text(
@@ -551,6 +551,7 @@ fn upload_preamble(
     text.push_str(match kind {
         UploadKind::Logs => "## ATV Optimizer logs (Send logs)\n\n",
         UploadKind::Bug => "## ATV Optimizer bug report\n\n",
+        UploadKind::Apps => "## ATV Optimizer app report\n\n",
     });
     text.push_str(&format!(
         "- Support ID: {} (`{}`)\n",
@@ -595,22 +596,20 @@ async fn prepare_upload(
     let reports_enabled = telemetry.settings().enabled;
 
     let adb = state.adb_snapshot().await;
+    let survey = crate::adb::scan_networks().await;
     let gateway = if crate::adb::subnet_overridden() {
         Gateway::Override
+    } else if survey.gateway == crate::adb::GatewayPlace::NotDetected {
+        Gateway::NotDetected
     } else {
         Gateway::Detected
     };
-    let swept = crate::adb::local_subnet_prefix().await;
-    let diag = host_diag(
-        &*adb,
-        swept,
-        Some(if swept.is_some() {
-            gateway
-        } else {
-            Gateway::NotDetected
-        }),
-    )
-    .await;
+    let swept = survey
+        .networks
+        .iter()
+        .find(|n| n.automatic)
+        .and_then(|n| n.prefix());
+    let diag = host_diag(&*adb, swept, Some(gateway)).await;
     let devices_l = adb
         .raw(&["devices", "-l"])
         .await
@@ -679,6 +678,7 @@ async fn send_prepared(
     let body = match kind {
         UploadKind::Logs => bug_report::logs_body(&meta, &prepared.text),
         UploadKind::Bug => bug_report::bug_body(&meta, note, &prepared.text)?,
+        UploadKind::Apps => bug_report::apps_body(&meta, &prepared.text)?,
     };
     let body = serde_json::to_string(&body).map_err(|e| format!("{} failed: {e}", kind.noun()))?;
     let receipt = post_upload(&prepared.client, &target.url, kind, body).await?;

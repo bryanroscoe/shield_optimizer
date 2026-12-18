@@ -9,7 +9,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent
-COMMIT = "8672e68e8a24c1258e4662cd11daa4ed13795dad"
+COMMIT = "4f3576552871be4485e3e093220687adbc576028"
 UPSTREAM = "https://github.com/Gathin23/cleanyourtv"
 PACKAGE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 TOKEN = re.compile(r"(?<![\w./@-])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?![\w/@-])")

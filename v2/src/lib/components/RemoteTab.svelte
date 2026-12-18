@@ -1,16 +1,21 @@
 <script lang="ts">
   import HelpDetails from "$lib/components/HelpDetails.svelte";
-  import { onDestroy, untrack } from "svelte";
-  import type { DeviceType, SendTextResult } from "$lib/types";
+  import { onDestroy, tick, untrack } from "svelte";
+  import type { DeviceType, LaunchableApp, SendTextResult } from "$lib/types";
   import Icon from "$lib/components/Icon.svelte";
+  import ErrorNotice from "$lib/components/ErrorNotice.svelte";
+  import ScreenView from "$lib/components/ScreenView.svelte";
+  import { uiPrefs } from "$lib/ui-prefs.svelte";
   import { api } from "$lib/api";
   import { getRemoteForceShell, setRemoteForceShell } from "$lib/prefs";
+  import { appLabel, filterApps, MAX_PINS, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
 
   let {
     serial,
     active = true,
     deviceType = "unknown",
-  }: { serial: string; active?: boolean; deviceType?: DeviceType } = $props();
+    hardwareId = null,
+  }: { serial: string; active?: boolean; deviceType?: DeviceType; hardwareId?: string | null } = $props();
 
   // The locator activity exists only on Shield builds, so the control appears
   // only for a device that reported itself as a Shield, as on the phone.
@@ -79,7 +84,7 @@
     const closingEpoch = epoch;
     void session.promise.then(generation => api.remoteClose(session.serial, generation), () => undefined).catch(error => {
       if (epoch === closingEpoch && serial === session.serial) {
-        remoteMessage = [remoteMessage, `Remote cleanup not confirmed: ${String(error)}`].filter(Boolean).join(" ");
+        remoteMessage = [remoteMessage, `Couldn't confirm the remote disconnected: ${String(error)}`].filter(Boolean).join(" ");
       }
     });
   }
@@ -112,7 +117,7 @@
   function remoteEnqueue(work: (target: string, mode: boolean, generation: string) => Promise<SendTextResult>, bytes = 0) {
     if (!active) return;
     if (pendingActions >= MAX_PENDING_ACTIONS || pendingBytes + bytes > MAX_PENDING_BYTES) {
-      rejectInput("Remote queue is full. Unsent input was discarded; check the TV before sending more.");
+      rejectInput("Too many presses queued. Unsent input was dropped; check the TV before sending more.");
       return;
     }
     pendingActions++;
@@ -164,7 +169,7 @@
   /// paste something different from what was on the clipboard.
   function sendPastedText(raw: string) {
     if (raw.length > MAX_PENDING_BYTES) {
-      rejectInput("Paste exceeds Remote limits. Nothing from this paste was sent; unsent input was discarded.");
+      rejectInput("That paste is too long for Remote. Nothing from it was sent, and unsent input was dropped.");
       return;
     }
     const text = raw.replace(/\r\n?/g, "\n");
@@ -173,7 +178,7 @@
     const actions = lines.filter(line => line.length > 0).length + lines.length - 1;
     const bytes = encoder.encode(text).length + encoder.encode(remoteBuffer).length;
     if (pendingActions + actions + (remoteBuffer ? 1 : 0) > MAX_PENDING_ACTIONS || pendingBytes + bytes > MAX_PENDING_BYTES) {
-      rejectInput("Paste exceeds Remote limits. Nothing from this paste was sent; unsent input was discarded.");
+      rejectInput("That paste is too long for Remote. Nothing from it was sent, and unsent input was dropped.");
       return;
     }
     remoteFlushBuffer();
@@ -227,6 +232,116 @@
     remoteEnqueue((target, _mode, generation) => api.openSettings(target, generation));
   }
 
+  // The Open app picker: the TV's launchable apps by name, and up to three pinned
+  // shortcuts filed under the TV's hardware id (never its address).
+  let appsOpen = $state(false);
+  let apps = $state<LaunchableApp[] | null>(null);
+  let appsLoading = $state(false);
+  let appsError = $state("");
+  let appsQuery = $state("");
+  let appsMessage = $state("");
+  let appsRequest = 0;
+  let pins = $state<string[]>([]);
+  let pinNote = $state("");
+  let filteredApps = $derived(apps ? filterApps(apps, appsQuery) : []);
+
+  function labelFor(pkg: string): string {
+    const app = apps?.find((a) => a.package === pkg);
+    return app ? appLabel(app) : pkg;
+  }
+
+  async function loadApps() {
+    const target = serial;
+    const request = ++appsRequest;
+    appsLoading = true;
+    appsError = "";
+    try {
+      const list = await api.listLaunchableApps(target);
+      if (serial !== target || request !== appsRequest) return;
+      apps = list;
+    } catch (error) {
+      if (serial !== target || request !== appsRequest) return;
+      appsError = String(error);
+    } finally {
+      if (serial === target && request === appsRequest) appsLoading = false;
+    }
+  }
+
+  let appsKey = $state<HTMLButtonElement | null>(null);
+
+  function toggleApps() {
+    appsOpen = !appsOpen;
+    appsMessage = "";
+    if (appsOpen && !apps && !appsLoading) void loadApps();
+  }
+
+  /// Closing from inside the panel puts focus back on Open app, so keyboard
+  /// users aren't dropped at the top of the page.
+  function closeApps() {
+    appsOpen = false;
+    appsMessage = "";
+    void tick().then(() => appsKey?.focus());
+  }
+
+  function appsKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeApps();
+  }
+
+  function launch(pkg: string) {
+    const label = labelFor(pkg);
+    appsMessage = "";
+    remoteFlushBuffer();
+    remoteEnqueue(async (target, _mode, generation) => {
+      const result = await api.launchApp(target, pkg, generation);
+      if (result.ok) {
+        if (serial === target) appsMessage = `Opened ${label}.`;
+        return result;
+      }
+      const said = result.message.split("\n").find((line) => /Error|Exception/.test(line)) ?? result.message;
+      return { ...result, message: `Couldn't open ${label}. ${said}`.trim() };
+    });
+  }
+
+  function storage(): Storage | null {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  function pin(pkg: string) {
+    const store = storage();
+    const result = store ? togglePin(store, hardwareId, pins, pkg) : { pins, saved: false };
+    pins = result.pins;
+    pinNote = !result.saved && hardwareId === null ? "This TV has no hardware id, so pins last until you leave this page." : "";
+  }
+
+  // Pins belong to one TV: reload them whenever the TV changes.
+  $effect(() => {
+    const id = hardwareId;
+    void serial;
+    untrack(() => {
+      const store = storage();
+      pins = store ? pinnedApps(store, id) : [];
+      pinNote = "";
+      appsRequest++;
+      apps = null;
+      appsLoading = false;
+      appsError = "";
+      appsMessage = "";
+      appsQuery = "";
+      appsOpen = false;
+    });
+  });
+
+  // Pinned shortcuts show names, so read the list once the tab is in use.
+  $effect(() => {
+    if (active && pins.length > 0 && apps === null && !appsLoading && !appsError) untrack(() => void loadApps());
+  });
+
   // Hold-to-repeat for the D-pad: first repeat after 400 ms, then ~7/s. Only
   // armed on the instant channel — on the slow shell transport the queue
   // would pile up far behind the finger, so a hold is just one press there.
@@ -277,7 +392,7 @@
 
   function appendBuffered(text: string) {
     if (text.length > MAX_PENDING_BYTES || pendingBytes + encoder.encode(remoteBuffer).length + encoder.encode(text).length > MAX_PENDING_BYTES) {
-      rejectInput("Remote text exceeds queue limits. Unsent input was discarded; check the TV before sending more.");
+      rejectInput("Text is too long for the remote queue. Unsent text was dropped; check the TV before sending more.");
       return false;
     }
     remoteBuffer += text;
@@ -294,13 +409,16 @@
   $effect(() => {
     const target = serial;
     const visible = active;
+    // A same-address refresh that reports another TV drops queued presses and
+    // launches too, so nothing meant for one TV reaches the next.
+    const identity = hardwareId;
     untrack(() => {
       invalidate();
       remoteEcho = "";
       remoteMessage = "";
       remoteCaptureFocused = false;
     });
-    return () => { void target; void visible; invalidate(); };
+    return () => { void target; void visible; void identity; invalidate(); };
   });
 
   onDestroy(() => {
@@ -319,8 +437,8 @@
       {#if transport}
         <span class="transport" class:live={transport === "channel"}
           title={transport === "channel"
-            ? "Low-latency control channel — presses reach the TV in milliseconds, and holding a D-pad button repeats."
-            : "Compatibility mode — each press is a slower ADB call (~0.7s)."}>
+            ? "Fast channel: presses reach the TV in milliseconds, and holding a D-pad button repeats."
+            : "Compatibility mode: about 0.7s per press."}>
           {transport === "channel" ? "● instant" : "○ compatible (slower)"}
         </span>
       {/if}
@@ -338,52 +456,59 @@
   {#if isShield}
     <p class="find-status small" class:warn-text={findMessage && !findMessage.ok} role="status">{findMessage?.text ?? ""}</p>
   {/if}
-  <div class="remote-layout">
-    <div class="remote-typing">
-      <div class="typing-header">
-        <h3>Live typing</h3>
-        <button class="small-action" onclick={() => sendRemoteKey("tab")} aria-label="Tab key" title="Move focus to the next TV field">Tab</button>
-      </div>
-      <p class="muted small">Sends typing to the focused TV app.</p>
-      <HelpDetails label="Typing help">
-        <p class="muted small">
-          Click the box and type. ⌘V / Ctrl+V pastes.
-        </p>
-      </HelpDetails>
-      <div
-        class="type-capture"
-        class:focused={remoteCaptureFocused}
-        tabindex="0"
-        role="textbox"
-        aria-label="Live typing capture — keystrokes and pasted text are sent to the TV"
-        onkeydown={remoteKeydown}
-        oncompositionend={compositionEnd}
-        onpaste={remotePaste}
-        onfocus={() => (remoteCaptureFocused = true)}
-        onblur={() => (remoteCaptureFocused = false)}
-      >
-        <!-- Inside the box, because pasting is a thing you do *to* this box.
-             `preventDefault` on mousedown keeps the click from pulling focus
-             off the capture — otherwise pasting would end the typing session
-             it exists to serve. -->
-        <button
-          class="small-action paste-action"
-          onclick={pasteFromClipboard}
-          onmousedown={(e) => e.preventDefault()}
-          data-tip="Send the clipboard to the TV"
-          data-tip-align="end"
-        ><Icon name="content_paste" size={13} /> Paste</button>
-        {#if remoteEcho}
-          <span class="mono">{remoteEcho}</span><span class="caret">▏</span>
-        {:else if remoteCaptureFocused}
-          <span class="muted">Type now — sending to the TV…</span><span class="caret">▏</span>
-        {:else}
-          <span class="muted">Click here, then type</span>
+  <div class="remote-layout" class:with-screen={uiPrefs.screenView}>
+    <div class="remote-side">
+      {#if uiPrefs.screenView}
+        <div class="remote-screen">
+          <ScreenView {serial} {active} {hardwareId} />
+        </div>
+      {/if}
+      <div class="remote-typing">
+        <div class="typing-header">
+          <h3>Live typing</h3>
+          <button class="small-action" onclick={() => sendRemoteKey("tab")} aria-label="Tab key" title="Move focus to the next TV field">Tab</button>
+        </div>
+        <p class="muted small">Sends typing to the focused TV app.</p>
+        <HelpDetails label="Typing help">
+          <p class="muted small">
+            Click the box and type. ⌘V / Ctrl+V pastes.
+          </p>
+        </HelpDetails>
+        <div
+          class="type-capture"
+          class:focused={remoteCaptureFocused}
+          tabindex="0"
+          role="textbox"
+          aria-label="Live typing capture — keystrokes and pasted text are sent to the TV"
+          onkeydown={remoteKeydown}
+          oncompositionend={compositionEnd}
+          onpaste={remotePaste}
+          onfocus={() => (remoteCaptureFocused = true)}
+          onblur={() => (remoteCaptureFocused = false)}
+        >
+          <!-- Inside the box, because pasting is a thing you do *to* this box.
+               `preventDefault` on mousedown keeps the click from pulling focus
+               off the capture — otherwise pasting would end the typing session
+               it exists to serve. -->
+          <button
+            class="small-action paste-action"
+            onclick={pasteFromClipboard}
+            onmousedown={(e) => e.preventDefault()}
+            data-tip="Send the clipboard to the TV"
+            data-tip-align="end"
+          ><Icon name="content_paste" size={13} /> Paste</button>
+          {#if remoteEcho}
+            <span class="mono">{remoteEcho}</span><span class="caret">▏</span>
+          {:else if remoteCaptureFocused}
+            <span class="muted">Type now — sending to the TV…</span><span class="caret">▏</span>
+          {:else}
+            <span class="muted">Click here, then type</span>
+          {/if}
+        </div>
+        {#if remoteMessage}
+          <p class="warn-text small mono">{remoteMessage}</p>
         {/if}
       </div>
-      {#if remoteMessage}
-        <p class="warn-text small mono">{remoteMessage}</p>
-      {/if}
     </div>
     <div class="remote-pad">
       <!-- Row order follows mobile board 6.1: nav trio, then the disc as the
@@ -429,20 +554,81 @@
         <button onclick={() => sendRemoteKey("volume_up")} title="Volume up" data-tip="Volume up" aria-label="Volume up"><Icon name="volume_up" size={18} /></button>
       </div>
       <div class="remote-row">
-        <button onclick={openSettings} title="Open Settings (the Shield remote's gear button)"><Icon name="settings" size={16} /> Settings</button>
-        <button onclick={() => sendRemoteKey("wakeup")} title="Wake the screen (KEYCODE_WAKEUP)">Wake</button>
+        <button onclick={openSettings} title="Open TV Settings"><Icon name="settings" size={16} /> Settings</button>
+        <button onclick={() => sendRemoteKey("wakeup")} title="Wake the TV">Wake</button>
         <button class="power" onclick={() => sendRemoteKey("power")} title="Power toggle (sleep / wake)"><Icon name="power_settings_new" size={16} /> Power</button>
       </div>
+      </div>
+      <div class="shortcut-row" data-shortcuts>
+        {#each pins as pkg (pkg)}
+          <button class="shortcut" onclick={() => launch(pkg)} title={`Open ${labelFor(pkg)}`}>{labelFor(pkg)}</button>
+        {/each}
+        <button
+          class="apps-key"
+          bind:this={appsKey}
+          onclick={toggleApps}
+          aria-expanded={appsOpen}
+          aria-controls="remote-apps-panel"
+        ><Icon name="play_circle" size={16} /> Open app</button>
       </div>
       <!-- A setting about how this remote talks to the TV, so it sits with the
            remote and with the caption it changes — not in the card header,
            where it would look like a page-level control. -->
-      <label class="compat-toggle" title="Skip the fast channel and use the slower, universal ADB input — use this if the instant channel misbehaves on your device.">
+      <label class="compat-toggle" title="Use the slower, universal input if the fast channel isn't working on this TV.">
         <input type="checkbox" checked={forceShell} onchange={toggleForceShell} />
-        Force compatible mode
+        Compatibility mode
       </label>
     </div>
   </div>
+  {#if appsOpen}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <section class="apps-panel" id="remote-apps-panel" aria-labelledby="remote-apps-heading" onkeydown={appsKeydown}>
+      <div class="apps-head">
+        <h3 id="remote-apps-heading">Apps on this TV</h3>
+        <span class="muted small">{pins.length} of {MAX_PINS} pinned</span>
+        <div class="apps-head-actions">
+          <button class="small-action" onclick={loadApps} disabled={appsLoading}><Icon name="refresh" size={14} /> Refresh</button>
+          <button class="small-action" onclick={closeApps}>Close</button>
+        </div>
+      </div>
+      <input class="apps-search" type="search" placeholder="Search apps" aria-label="Search apps" bind:value={appsQuery} />
+      {#if appsLoading && !apps}
+        <p class="muted small" role="status">Reading the TV's apps…</p>
+      {:else if appsError}
+        <ErrorNotice error={appsError} action="List apps" />
+      {:else if apps && apps.length === 0}
+        <p class="muted small">The TV didn't list any apps it can open.</p>
+      {:else if apps}
+        {#if filteredApps.length === 0}
+          <p class="muted small">No app matches "{appsQuery.trim()}".</p>
+        {/if}
+        <ul class="apps-list">
+          {#each filteredApps as app (app.package)}
+            {@const pinned = pins.includes(app.package)}
+            <li class="app-item" data-app={app.package}>
+              <div class="app-text">
+                <span class="app-name">{appLabel(app)}</span>
+                {#if app.name}<span class="mono muted small">{app.package}</span>{/if}
+              </div>
+              <div class="app-actions">
+                <button class="small-action" onclick={() => launch(app.package)} aria-label={`Open ${appLabel(app)}`}>Open</button>
+                <button
+                  class="small-action"
+                  onclick={() => pin(app.package)}
+                  aria-pressed={pinned}
+                  aria-label={`${pinned ? "Unpin" : "Pin"} ${appLabel(app)}`}
+                  disabled={!pinned && pins.length >= MAX_PINS}
+                  title={!pinned && pins.length >= MAX_PINS ? `Unpin one first: the remote holds ${MAX_PINS}` : undefined}
+                ><Icon name="bookmark" size={14} /> {pinned ? "Unpin" : "Pin"}</button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if pinNote}<p class="muted small">{pinNote}</p>{/if}
+      <p class="small apps-status" role="status">{appsMessage}</p>
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -539,6 +725,56 @@
     flex: 0 1 480px;
     max-width: 480px;
     min-width: 280px;
+  }
+  /* Without the screen view this wrapper is invisible to layout. With it, the
+     picture sits beside the pad above the typing box, so the screen and the
+     buttons that change it are seen together; stacked, the picture comes
+     first and the pad straight after it. */
+  .remote-side {
+    display: contents;
+  }
+  .remote-layout.with-screen {
+    display: grid;
+    /* The pad keeps its 340px, and grows only when larger text widens the disc. */
+    grid-template-columns: minmax(340px, max-content) minmax(280px, 640px);
+    grid-template-areas: "pad side";
+    align-items: start;
+    column-gap: 3rem;
+    max-width: 1060px;
+  }
+  .remote-layout.with-screen .remote-side {
+    display: flex;
+    flex-direction: column;
+    grid-area: side;
+    min-width: 0;
+  }
+  .remote-layout.with-screen .remote-pad {
+    grid-area: pad;
+    max-width: none;
+  }
+  .remote-layout.with-screen .remote-typing {
+    flex: none;
+    max-width: none;
+    min-width: 0;
+  }
+  @media (max-width: 900px) {
+    .remote-layout.with-screen {
+      grid-template-columns: minmax(0, 640px);
+      grid-template-areas: "screen" "pad" "typing";
+      row-gap: 1.5rem;
+    }
+    .remote-layout.with-screen .remote-side {
+      display: contents;
+    }
+    .remote-layout.with-screen .remote-screen {
+      grid-area: screen;
+    }
+    .remote-layout.with-screen .remote-typing {
+      grid-area: typing;
+    }
+    .remote-layout.with-screen .remote-pad {
+      justify-self: center;
+    }
   }
   .typing-header {
     display: flex;
@@ -710,5 +946,88 @@
     padding: 0.6rem 0.3rem;
     white-space: nowrap;
     border-radius: var(--radius-lg);
+  }
+  /* Pinned names wrap rather than clip: an app's name is the only label. */
+  .shortcut-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem;
+    width: 100%;
+  }
+  .shortcut-row button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    padding: 0.5rem 0.8rem;
+    border-radius: var(--radius-lg);
+    overflow-wrap: break-word;
+  }
+  .apps-panel {
+    max-width: 900px;
+    margin: 1.5rem auto 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .apps-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+  }
+  .apps-head h3 {
+    margin: 0;
+  }
+  .apps-head-actions {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+  }
+  .apps-head-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .apps-search {
+    width: 100%;
+    max-width: 420px;
+    margin: 0.7rem 0 0.5rem;
+  }
+  .apps-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 420px;
+    overflow-y: auto;
+  }
+  .app-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.8rem;
+    padding: 0.45rem 0.2rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .app-actions {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+  }
+  .app-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .apps-status:empty {
+    margin: 0;
   }
 </style>

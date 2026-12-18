@@ -3,7 +3,7 @@
   import { billing, FREE_RECOVERY_PROMISE, RESTORE_HINT } from "../lib/billing.svelte";
   import { session } from "../lib/session.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import SupportTiers from "./SupportTiers.svelte";
+  import SaleNote from "./SaleNote.svelte";
   // The one Pro upsell surface (design §6.3). Screens open this when a Pro
   // command throws `LOCKED:<feature>` instead of showing a raw error. Buying
   // goes through Google Play; the backend verifies the purchase before Pro
@@ -14,32 +14,41 @@
     open,
     navigate,
     onClose,
+    keyEntryInMore = true,
   }: {
     open: boolean;
     navigate: (screen: Screen) => void;
     onClose: () => void;
+    /// False during setup: More's tabs lead to screens that need a TV, and
+    /// every Pro feature needs one too, so the key can wait until it's connected.
+    keyEntryInMore?: boolean;
   } = $props();
 
   const features: { icon: string; title: string; desc: string }[] = [
     {
       icon: "auto_fix_high",
-      title: "Curated debloat & one-tap optimize",
-      desc: "Safely disable or uninstall known TV bloat.",
+      title: "Optimize & debloat",
+      desc: "Disable or uninstall known TV bloat, with safety checks.",
     },
     {
       icon: "photo_camera_back",
       title: "Snapshots",
-      desc: "Record which packages are disabled, plus the launcher and tracked settings — then re-apply that set to this TV later.",
+      desc: "Save which apps are disabled, your Home app and tracked settings, then reapply them to this TV later.",
     },
     {
       icon: "home",
-      title: "Launcher takeover",
-      desc: "Set a custom launcher and disable the stock one.",
+      title: "Custom launchers",
+      desc: "Set a custom Home app and disable the stock launcher.",
     },
     {
       icon: "tune",
-      title: "Write tweaks — CEC, frame rate, DNS",
-      desc: "Tune low-level system settings.",
+      title: "System tweaks",
+      desc: "Change HDMI-CEC, frame rate, audio, display scaling, Private DNS and more.",
+    },
+    {
+      icon: "terminal",
+      title: "Shell",
+      desc: "Run adb shell commands on your TV, with bookmarks for the ones you use.",
     },
   ];
 
@@ -109,7 +118,7 @@
           </div>
           <p class="paywall-free">
             <span class="msr" aria-hidden="true">verified_user</span>
-            <span>{FREE_RECOVERY_PROMISE} Undoing settings, Home app or snapshot changes needs Pro.</span>
+            <span>{FREE_RECOVERY_PROMISE} Undoing settings, Home app, or snapshot changes requires Pro.</span>
           </p>
           {#if !session.isPro && !billing.available}
             <p class="paywall-status">{billing.unavailableReason}</p>
@@ -127,7 +136,7 @@
             <p class="paywall-message" role="status">{billing.message}</p>
           {/if}
           {#if billing.licenseKeyEntry && billing.available && !session.isPro}
-            <p class="paywall-hint">Have a license key? Enter it in More.</p>
+            <p class="paywall-hint">Have a license key? Enter it in More{keyEntryInMore ? "" : " once a TV is connected"}.</p>
           {/if}
           {#if billing.available && !session.isPro}
             <p class="paywall-restore-hint">{RESTORE_HINT}</p>
@@ -145,6 +154,7 @@
               Purchase pending. Pro unlocks as soon as Google Play confirms the payment.
             </p>
           {/if}
+          <SaleNote {offer} centered />
           <button
             class="primary"
             disabled={!offer || billing.purchasing || billing.restoring || billing.pending}
@@ -160,7 +170,6 @@
               Price unavailable
             {/if}
           </button>
-          <SupportTiers onPurchased={() => session.isPro && onClose()} />
           <button
             class="ghost paywall-restore"
             disabled={billing.purchasing || billing.restoring}
@@ -168,12 +177,14 @@
           >
             {billing.restoring ? "Checking…" : "Restore purchases"}
           </button>
-        {:else if billing.licenseKeyEntry}
+        {:else if billing.licenseKeyEntry && keyEntryInMore}
           <button class="primary" onclick={() => { onClose(); navigate("more"); }}>
             Enter license key
           </button>
+        {:else if billing.licenseKeyEntry}
+          <p class="paywall-status">Have a license key? Enter it in More once a TV is connected.</p>
         {/if}
-        <button class="ghost paywall-later" onclick={onClose}>Maybe later</button>
+        <button class="ghost paywall-later" onclick={onClose}>Not now</button>
       </div>
       <button type="button" class="paywall-close" aria-label="Close" onclick={onClose}>
         <span class="msr" aria-hidden="true">close</span>

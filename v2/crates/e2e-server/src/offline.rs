@@ -28,9 +28,15 @@ pub fn allowed(command: &str) -> bool {
             | "local_network_access"
             | "open_local_network_settings"
             | "rename_device"
+            // One read-only shell batch against the simulator.
+            | "device_mac_address"
+            // Answered by `intercepted`: it would broadcast on the host's LAN.
+            | "wake_device"
             | "health_report"
             | "media_report"
             | "resource_sample"
+            | "network_check"
+            | "crash_digest"
             | "app_list_for_device"
             | "report_all"
             | "adb_status"
@@ -43,6 +49,8 @@ pub fn allowed(command: &str) -> bool {
             | "adb_engine"
             | "set_adb_engine"
             | "scan_network"
+            // Reads interface addresses; the fixture subnet override answers it.
+            | "list_scan_networks"
             | "list_launchers"
             | "current_launcher"
             | "channel_provider_disabled"
@@ -51,10 +59,22 @@ pub fn allowed(command: &str) -> bool {
             | "set_home_any"
             | "disable_stock_launcher"
             | "disable_setup_helper"
+            // Reads props/packages and updates secure accessibility settings on the simulator.
+            | "fire_os_launcher_status"
+            | "enable_fire_os_launcher"
+            | "disable_fire_os_launcher"
+            | "open_app_details"
+            | "open_fire_os_setting"
+            | "list_fire_os_uninstallable_apps"
             | "disable_package"
             | "enable_package"
             | "force_stop"
+            | "clear_app_data"
+            | "trim_memory"
+            | "list_disabled_system_updates"
+            | "reclaim_disabled_system_updates"
             | "take_screenshot"
+            | "capture_screen_frame"
             | "uninstall_package"
             | "reinstall_existing"
             | "open_play_store"
@@ -73,18 +93,32 @@ pub fn allowed(command: &str) -> bool {
             | "set_app_permission"
             | "set_app_op"
             | "get_app_op"
+            | "app_background_state"
+            | "set_app_background_restriction"
+            | "boot_packages"
+            | "recent_background_packages"
             | "remote_open"
             | "remote_close"
             | "send_text"
             | "send_key"
             | "open_settings"
+            // One query-activities read, and an `am start` of a listed app,
+            // against the simulator.
+            | "list_launchable_apps"
+            | "launch_app"
             | "find_remote"
             | "install_apk"
+            | "install_verified_launcher_apk"
+            | "install_companion_apk"
+            | "companion_status"
+            | "launch_companion_on_tv"
             | "list_apks_in_folder"
             | "inspect_apk"
             | "backup_apk"
             | "clone_app"
             | "list_dir"
+            // Runs `sm list-volumes` and reads /proc/mounts on the simulator.
+            | "list_storage_volumes"
             | "pull_file"
             | "push_file"
             | "delete_path"
@@ -93,6 +127,7 @@ pub fn allowed(command: &str) -> bool {
             | "list_snapshots"
             | "save_snapshot"
             | "preview_apply"
+            | "check_snapshot_drift"
             | "apply_snapshot"
             | "delete_snapshot"
             | "snapshot_dir_path"
@@ -106,6 +141,7 @@ pub fn allowed(command: &str) -> bool {
             | "get_display_scaling"
             | "get_private_dns"
             | "set_private_dns"
+            | "set_performance_tuning"
             | "prepare_optimize"
             | "apply_performance_settings"
             | "check_for_update"
@@ -146,6 +182,7 @@ mod tests {
         // Answered by the server's intercept table, never by the host.
         assert!(allowed("local_network_access"));
         assert!(allowed("open_local_network_settings"));
+        assert!(allowed("wake_device"));
         assert!(allowed("adb_engine"));
         assert!(allowed("set_adb_engine"));
         assert!(!allowed("new_unreviewed_command"));

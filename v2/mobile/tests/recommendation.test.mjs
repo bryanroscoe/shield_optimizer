@@ -66,7 +66,7 @@ test("uninstall is only recommended when the store can give the app back", () =>
 
 test("no recommendation label ever says Remove", () => {
   const states = ["enabled", "disabled", "missing", null];
-  const verdicts = [ready("safe"), ready("caution"), ready("unknown"), ready("never_disable"), undefined];
+  const verdicts = [ready("safe"), ready("caution"), ready("high_risk"), ready("unknown"), ready("never_disable"), undefined];
   for (const e of [entry(), entry({ play_store: true }), entry({ default_optimize: false, review: true })]) {
     for (const s of states) {
       for (const v of verdicts) {
@@ -87,7 +87,10 @@ test("safety labels match the desktop vocabulary", () => {
   assert.equal(safety.SAFETY_TIERS.safe.label, "Safe to remove");
   assert.equal(safety.SAFETY_TIERS.unknown.label, "Unknown");
   assert.equal(safety.SAFETY_TIERS.caution.label, "Caution");
+  assert.equal(safety.SAFETY_TIERS.high_risk.label, "High risk");
   assert.equal(safety.SAFETY_TIERS.never_disable.label, "Protected");
+  assert.equal(safety.SAFETY_TIERS.high_risk.cls, "high-risk");
+  assert.equal(safety.needsConfirm({ kind: "high_risk", reason: "r", source: "high_risk_list" }), true);
   assert.equal(safety.safetyLabel(undefined), "Safety unavailable");
   assert.equal(safety.safetyLabel({ status: "checking" }), "Checking…");
 });
@@ -132,7 +135,7 @@ test("uninstallOutcome names how each kind of app comes back", () => {
 
   const defunct = rec.uninstallOutcome("com.example.app", entry({ defunct: true }));
   assert.equal(defunct.short, "Discontinued: no way to download it again");
-  assert.match(defunct.recover, /nowhere to download it again/);
+  assert.match(defunct.recover, /you can't download it again/);
 
   const unknown = rec.uninstallOutcome("com.example.unlisted", null);
   assert.equal(unknown.short, "May not be on the Play Store");
@@ -179,4 +182,16 @@ test("review rows suggest Disable regardless of source or catalog flags", () => 
   assert.equal(rec.installSource("com.example.app", new Set()), "unknown");
   assert.equal(rec.installSource("com.example.app", new Set(["com.example.app"])), "user");
   assert.equal(rec.installSource("com.example.app", new Set(["com.other"])), "preinstalled");
+});
+
+test("an app we'd uninstall starts on Disable and reads Already uninstalled once gone", () => {
+  const stadia = entry({ method: "disable", defunct: true, uninstall_recommended: true });
+  assert.deepEqual(rec.recommendation(stadia, "enabled", ready("safe")), {
+    kind: "act",
+    label: "Disable",
+    action: "disable",
+  });
+  assert.equal(rec.canOfferUninstall(stadia), true);
+  assert.equal(rec.recommendation(stadia, "missing", ready("safe")).label, "Already uninstalled");
+  assert.equal(rec.recommendation(entry({ method: "disable" }), "missing", ready("safe")).label, rec.NO_CHANGE_LABEL);
 });

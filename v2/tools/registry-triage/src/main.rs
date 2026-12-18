@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
 use atv_optimizer_core::commands::loader::{launchers, load_embedded_app_lists};
+use atv_optimizer_core::engine::app_review::valid_device_os;
 use atv_optimizer_core::engine::{
     classify_with_catalog, AppListBundle, CatalogVerdict, Safety, SafetySource,
 };
@@ -22,7 +23,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-/// Larger than any real export: the mobile collector caps itself at 64 KiB and
+/// Larger than any real export: the mobile collector caps itself at 96 KiB and
 /// a desktop bundle is a page of Markdown plus a log tail.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_DEPTH: usize = 4;
@@ -119,15 +120,6 @@ fn valid_version(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '_' | '-'))
 }
 
-fn valid_device_os(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 32
-        && value.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-'))
-}
-
 fn timestamp(value: Option<&Value>) -> Option<Option<DateTime<Utc>>> {
     let raw = value?.as_str()?;
     Some(Some(
@@ -171,10 +163,12 @@ fn mobile_record(value: &Value) -> Option<Sighting> {
         Value::Null => "unknown",
         v => v.as_str().filter(|f| FAMILIES.contains(f))?,
     };
-    let count = obj
-        .get("count")?
-        .as_u64()
-        .filter(|c| (1..=MAX_COUNT).contains(c))?;
+    // A report sent from the phone (`engine::app_review`) carries no count
+    // or times: it is one sighting, and when it was seen is unknown.
+    let count = match obj.get("count") {
+        None => 1,
+        Some(v) => v.as_u64().filter(|c| (1..=MAX_COUNT).contains(c))?,
+    };
     Some(Sighting {
         kind: kind.to_string(),
         token: token.to_string(),
@@ -182,9 +176,17 @@ fn mobile_record(value: &Value) -> Option<Sighting> {
         app_version: Some(app_version.to_string()),
         family: family.to_string(),
         count,
-        first_seen: timestamp(obj.get("first_seen"))?,
-        last_seen: timestamp(obj.get("last_seen"))?,
+        first_seen: optional_timestamp(obj.get("first_seen"))?,
+        last_seen: optional_timestamp(obj.get("last_seen"))?,
     })
+}
+
+/// Absent is unknown; present must be a valid time.
+fn optional_timestamp(value: Option<&Value>) -> Option<Option<DateTime<Utc>>> {
+    match value {
+        None => Some(None),
+        some => timestamp(some),
+    }
 }
 
 /// Parse a mobile export. Returns `None` when the file is not one.
@@ -354,16 +356,18 @@ fn current_verdict(bundle: &AppListBundle, kind: &str, token: &str) -> String {
     );
     let (kind, source) = match verdict {
         Safety::NeverDisable { source, .. } => ("protected", source),
+        Safety::HighRisk { source, .. } => ("high_risk", source),
         Safety::Caution { source, .. } => ("caution", source),
         Safety::Safe { source, .. } => ("safe", source),
         Safety::Unknown { source, .. } => ("unknown", source),
     };
     let reviewed = entry.map(|e| e.reviewed_at.as_deref().unwrap_or("never"));
-    // Name the source that actually decided: a protected or caution list
+    // Name the source that actually decided: a protected or high-risk list
     // outranks the catalog, and its entry's review date did not set that verdict.
     let mut label = match (source, reviewed) {
         (SafetySource::ReviewedCatalog, Some(date)) => format!("{kind} (catalog, reviewed {date})"),
         (SafetySource::ProtectedList, _) => format!("{kind} (protected list)"),
+        (SafetySource::HighRiskList, _) => format!("{kind} (high-risk list)"),
         (SafetySource::CautionList, _) => format!("{kind} (caution list)"),
         _ => kind.to_string(),
     };
@@ -594,6 +598,28 @@ mod tests {
     }
 
     #[test]
+    fn a_report_sent_from_the_phone_has_no_times_or_count() {
+        // The text `engine::app_review::app_review_text` writes.
+        let Parsed {
+            sightings,
+            rejected,
+            truncated,
+        } = parse_mobile(
+            r#"{"schema_version":1,"truncated":false,"records":[
+              {"kind":"installed_package","token":"com.android.hotwordenrollment.okgoogle","reason":"uncatalogued_package","app_version":"0.1.8","registry_version":null,"device_family":"google_tv","device_os":"12"},
+              {"kind":"installed_package","token":"com.a.b","reason":"uncatalogued_package","app_version":"0.1.8","registry_version":null,"device_family":"google_tv","device_os":"12","first_seen":"soon"}
+            ]}"#,
+        )
+        .expect("a sent report");
+        assert_eq!(rejected, 1, "a time that is present must still be valid");
+        assert!(!truncated);
+        assert_eq!(sightings.len(), 1);
+        assert_eq!(sightings[0].count, 1);
+        assert_eq!(sightings[0].first_seen, None);
+        assert_eq!(sightings[0].family, "google_tv");
+    }
+
+    #[test]
     fn a_desktop_app_report_is_read_and_never_promotes_the_app() {
         let bundle = load_embedded_app_lists().unwrap();
         let dir = fixtures().join("app-report");
@@ -713,10 +739,17 @@ mod tests {
     #[test]
     fn the_verdict_names_the_source_that_decided_it() {
         let bundle = load_embedded_app_lists().unwrap();
-        // Catalogued Safe, but the caution list outranks the catalog.
+        // High-risk rule table outranks the catalog.
+        let katniss = current_verdict(&bundle, "installed_package", "com.google.android.katniss");
+        assert!(
+            katniss
+                .starts_with("high_risk (high-risk list) (catalog entry overridden, reviewed 20"),
+            "{katniss}"
+        );
+        // Google Feedback is no longer overridden by the rule table and reads straight from the catalog.
         let feedback = current_verdict(&bundle, "installed_package", "com.google.android.feedback");
         assert!(
-            feedback.starts_with("caution (caution list) (catalog entry overridden, reviewed 20"),
+            feedback.starts_with("safe (catalog, reviewed 20"),
             "{feedback}"
         );
         let netflix = current_verdict(&bundle, "installed_package", "com.netflix.ninja");

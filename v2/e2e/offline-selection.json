@@ -3,11 +3,13 @@
     "10-devices.mjs",
     "20-health.mjs",
     "30-apps-optimize.mjs",
+    "35-cleanyourtv-lists.mjs",
     "40-launcher.mjs",
     "42-setup-wraith.mjs",
     "50-snapshot.mjs",
     "60-tweaks-shell-report.mjs",
     "71-remote-generation.mjs",
+    "72-remote-apps.mjs",
     "90-visual-smoke.mjs"
   ],
   "hardware_acceptance_not_run": [

@@ -22,9 +22,10 @@ export interface UnknownDiagnosticInput {
   registryVersion?: string | null;
   deviceFamily?: DiagnosticDeviceFamily | null;
   deviceOs?: string | null;
-  /// False for a third-party package. Never stored or exported: it only
-  /// decides what survives trimming, because a TV's many preinstalled
-  /// packages would otherwise push out the sideloaded apps worth triaging.
+  /// True only when the TV reported the package as preinstalled (not in
+  /// `pm list packages -3`). An installed package is recorded only then:
+  /// apps the user installed aren't debloat candidates, and an unread
+  /// install source claims nothing. Never stored or exported.
   system?: boolean | null;
 }
 
@@ -73,9 +74,12 @@ interface CollectorOptions {
   schedule?: (task: () => void) => void;
 }
 
-const STORAGE_KEY = "atv.unknownDiagnostics.v1";
-export const UNKNOWN_DIAGNOSTICS_MAX_RECORDS = 100;
-export const UNKNOWN_DIAGNOSTICS_MAX_BYTES = 64 * 1024;
+const STORAGE_KEY = "atv.unknownDiagnostics.v2";
+/// v1 also recorded apps the user installed, and can't tell them apart.
+const LEGACY_STORAGE_KEY = "atv.unknownDiagnostics.v1";
+/// Matches `engine::app_review::MAX_RECORDS`, the most one report sends.
+export const UNKNOWN_DIAGNOSTICS_MAX_RECORDS = 200;
+export const UNKNOWN_DIAGNOSTICS_MAX_BYTES = 96 * 1024;
 export const UNKNOWN_DIAGNOSTICS_MAX_COUNT = 9_999;
 const SAVE_ERROR = "Couldn't save diagnostics on this device.";
 const READ_ERROR = "Couldn't load diagnostics stored on this device.";
@@ -111,13 +115,18 @@ function validVersion(value: unknown): value is string {
   );
 }
 
+/// An Android release number as `ro.build.version.release` gives it (`11`,
+/// `8.0.0`). Matches `engine::app_review::valid_device_os` and the Worker.
+const ANDROID_RELEASE = /^\d{1,2}(?:\.\d{1,2}){0,2}$/;
+
 function validDeviceOs(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 32 &&
-    /^[0-9A-Za-z][0-9A-Za-z._ -]*$/.test(value)
-  );
+  return typeof value === "string" && ANDROID_RELEASE.test(value);
+}
+
+/// The TV's Android release for a record, or null when it isn't a plain
+/// release number (a preview build reports a codename): unknown, not refused.
+export function recordableAndroidRelease(value: string | null | undefined): string | null {
+  return validDeviceOs(value) ? value : null;
 }
 
 function looksLikeAddress(value: string): boolean {
@@ -261,15 +270,10 @@ export class UnknownDiagnostics {
     }
   }
 
-  /// Trims oldest first, but drops this save's third-party records only once
-  /// nothing else is left to drop.
-  private persist(
-    data: StoredDiagnostics,
-    preferred: ReadonlySet<UnknownDiagnosticRecord> = new Set(),
-  ): DiagnosticsResult {
+  /// Trims oldest first.
+  private persist(data: StoredDiagnostics): DiagnosticsResult {
     const dropOne = () => {
-      const index = data.records.findIndex((record) => !preferred.has(record));
-      data.records.splice(Math.max(index, 0), 1);
+      data.records.shift();
       data.truncated = true;
     };
     while (data.records.length > this.maxRecords) dropOne();
@@ -299,7 +303,6 @@ export class UnknownDiagnostics {
   observeMany(inputs: UnknownDiagnosticInput[]): DiagnosticsResult {
     const data = this.read();
     const now = this.now().toISOString();
-    const preferred = new Set<UnknownDiagnosticRecord>();
     let accepted = 0;
     for (const input of inputs) {
       if (
@@ -310,7 +313,8 @@ export class UnknownDiagnostics {
         !validVersion(input.appVersion) ||
         (input.registryVersion != null && !validVersion(input.registryVersion)) ||
         (input.deviceFamily != null && !families.has(input.deviceFamily)) ||
-        (input.deviceOs != null && !validDeviceOs(input.deviceOs))
+        (input.deviceOs != null && !validDeviceOs(input.deviceOs)) ||
+        (input.kind === "installed_package" && input.system !== true)
       ) {
         continue;
       }
@@ -335,7 +339,6 @@ export class UnknownDiagnostics {
           last_seen: now,
           count: Math.min(this.maxCount, existing.count + 1),
         });
-        if (input.system === false) preferred.add(data.records[data.records.length - 1]);
       } else {
         data.records.push({
           kind: input.kind,
@@ -349,11 +352,10 @@ export class UnknownDiagnostics {
           last_seen: now,
           count: 1,
         });
-        if (input.system === false) preferred.add(data.records[data.records.length - 1]);
       }
     }
     if (accepted === 0) return { ok: false };
-    return this.persist(data, preferred);
+    return this.persist(data);
   }
 
   schedule(
@@ -388,6 +390,23 @@ export class UnknownDiagnostics {
     return JSON.stringify(snapshot, null, 2);
   }
 
+  /// Drops the package records a Send uploaded, matched on every field the
+  /// report carries. Records seen since with other details stay, and so do
+  /// records the report left out.
+  removeSent(sent: AppReviewRecord[]): DiagnosticsResult {
+    const key = (r: AppReviewRecord) =>
+      JSON.stringify([r.token, r.reason, r.app_version, r.registry_version, r.device_family, r.device_os]);
+    const gone = new Set(sent.map(key));
+    const data = this.read();
+    const kept = data.records.filter(
+      (record) => record.kind !== "installed_package" || !gone.has(key(record)),
+    );
+    if (kept.length === data.records.length) return { ok: true };
+    data.records = kept;
+    if (kept.length === 0) data.truncated = false;
+    return this.persist(data);
+  }
+
   clear(): DiagnosticsResult {
     ++this.epoch;
     try {
@@ -407,6 +426,11 @@ let singleton: UnknownDiagnostics | null = null;
 function diagnostics(): UnknownDiagnostics | null {
   if (singleton) return singleton;
   try {
+    try {
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // Unreadable storage: the collector reports that itself.
+    }
     singleton = new UnknownDiagnostics(window.localStorage);
     return singleton;
   } catch {
@@ -447,6 +471,81 @@ export function clearUnknownDiagnostics(): DiagnosticsResult {
   return diagnostics()?.clear() ?? { ok: false, message: CLEAR_ERROR };
 }
 
+export function removeSentUnknownDiagnostics(sent: AppReviewRecord[]): DiagnosticsResult {
+  return diagnostics()?.removeSent(sent) ?? { ok: false, message: SAVE_ERROR };
+}
+
+/// The records in a report text Send uploaded (`engine::app_review`), or
+/// null when the text isn't one.
+export function sentAppReviewRecords(text: string): AppReviewRecord[] | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isObject(parsed) || !Array.isArray(parsed.records)) return null;
+    const records: AppReviewRecord[] = [];
+    for (const r of parsed.records) {
+      if (!isObject(r) || typeof r.token !== "string") return null;
+      records.push({
+        token: r.token,
+        reason: r.reason as UnknownDiagnosticReason,
+        app_version: String(r.app_version),
+        registry_version: (r.registry_version as string | null) ?? null,
+        device_family: (r.device_family as DiagnosticDeviceFamily | null) ?? null,
+        device_os: (r.device_os as string | null) ?? null,
+      });
+    }
+    return records;
+  } catch {
+    return null;
+  }
+}
+
 export function unknownDiagnosticsError(): string {
   return diagnostics()?.lastError ?? READ_ERROR;
+}
+
+/// One record as Send hands it to `prepare_app_review`: the package id, why
+/// it was recorded, the versions and the TV's family and Android release.
+/// Times and counts stay on the phone.
+export interface AppReviewRecord {
+  token: string;
+  reason: UnknownDiagnosticReason;
+  app_version: string;
+  registry_version: string | null;
+  device_family: DiagnosticDeviceFamily | null;
+  device_os: string | null;
+}
+
+export function appReviewRecords(report: UnknownDiagnosticReport): AppReviewRecord[] {
+  return report.records
+    .filter((record) => record.kind === "installed_package")
+    .map((record) => ({
+      token: record.token,
+      reason: record.reason,
+      app_version: record.app_version,
+      registry_version: record.registry_version,
+      device_family: record.device_family,
+      device_os: record.device_os,
+    }));
+}
+
+/// `prepare_app_review`: the exact report text Send uploads and what goes
+/// with it. `sendable` is false in a build with no upload endpoint.
+export interface AppReviewPreview {
+  id: number;
+  text: string;
+  bytes: number;
+  /// How many records the text holds; fewer than handed over when the
+  /// oldest were left out to fit the upload limit.
+  records: number;
+  sendable: boolean;
+  support_id: string | null;
+  app_version: string;
+  os: string;
+  reports_enabled: boolean;
+}
+
+export interface AppReviewResult {
+  support_id: string;
+  report_id: number | null;
+  records: number;
 }

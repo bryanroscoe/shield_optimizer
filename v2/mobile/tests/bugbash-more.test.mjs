@@ -142,7 +142,7 @@ test("an opt-out that couldn't be saved says reports may come back, and retry sa
   await toggle.click();
   const warning = page.getByRole("alert").filter({ hasText: "couldn't be saved" });
   await warning.waitFor();
-  assert.match(await warning.innerText(), /Reports are off for now, but this choice couldn't be saved\. They may turn back on the next time the app starts\./);
+  assert.match(await warning.innerText(), /Reports are off for now, but this choice couldn't be saved\. They may turn back on next time the app starts\./);
   assert.equal(await toggle.isChecked(), false);
 
   // Still said after leaving More and coming back in the same session.
@@ -289,11 +289,13 @@ test("the real notices document parses without its generator lines", async (t) =
   assert.ok((await notices.locator("table").count()) >= 2);
 });
 
-test("More's title sits beside the remote button like the other tabs, and reboot options stay grouped", async (t) => {
+test("More's title leads the header with the remote button at its right edge like the other tabs, and reboot options stay grouped", async (t) => {
   const page = await openMore(t);
   const title = await page.getByRole("heading", { name: "More" }).boundingBox();
-  const remote = await page.locator(".topline .header-left").boundingBox();
-  assert.ok(title.x - (remote.x + remote.width) < 40, `title starts right after the remote button (gap ${title.x - remote.x - remote.width}px)`);
+  const header = await page.locator(".topline").boundingBox();
+  const remote = await page.locator(".topline").getByRole("button", { name: "Find remote" }).boundingBox();
+  assert.ok(Math.abs(title.x - header.x) < 1, `title starts the header (offset ${title.x - header.x}px)`);
+  assert.ok(Math.abs(remote.x + remote.width - (header.x + header.width)) < 1, "the remote button ends at the header's right edge");
 
   const card = page.locator(".more-card").filter({ hasText: "Every option restarts the TV" });
   const layout = async () => {
