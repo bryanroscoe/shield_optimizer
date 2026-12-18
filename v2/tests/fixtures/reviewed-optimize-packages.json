@@ -965,5 +965,70 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "com.jio.web.androidtv",
+    "name": "JioSphere (TV Browser)",
+    "consequence_fragments": [
+      "web browsing, built-in VPN and ad-blocker browsing, bookmarks, downloads, news feeds and links opened through JioSphere (formerly JioPages)",
+      "distinct from Android System WebView and JioTV/JioCinema com.jio.media.stb.ondemand"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.apowersoft.mirror.tv",
+    "name": "ApowerMirror TV",
+    "consequence_fragments": [
+      "phone, tablet or computer screen mirroring and casting through ApowerMirror TV",
+      "distinct from built-in Chromecast / Google Cast and Miracast receivers",
+      "does not cancel an ApowerMirror VIP subscription or affect an Apowersoft account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.dazn",
+    "name": "DAZN",
+    "consequence_fragments": [
+      "live sports, replays, highlights and sports channels through DAZN on this TV",
+      "dedicated DAZN remote button or shortcut",
+      "does not cancel a DAZN subscription, pay-per-view pass or bundled partner plan"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.sbs.ondemand.tv",
+    "name": "SBS On Demand",
+    "consequence_fragments": [
+      "free-to-air movies, TV series, documentaries, news and live channels through SBS On Demand on this TV",
+      "dedicated SBS On Demand shortcut",
+      "does not delete or affect an SBS account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.suntv.sunnxt",
+    "name": "Sun NXT",
+    "consequence_fragments": [
+      "regional Indian movies, TV shows, web series and live TV channels through Sun NXT",
+      "distinct from separate OEM variants such as com.suntv.sunnxt.mitv",
+      "does not cancel a Sun NXT subscription or bundled telecom plan"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "de.rtli.tvnow",
+    "name": "RTL+",
+    "consequence_fragments": [
+      "series, movies, reality shows, live sports and live TV channels (such as RTL and VOX) through RTL+ (formerly TVNOW)",
+      "dedicated RTL+ remote button or shortcut",
+      "does not cancel an RTL+ subscription or bundled partner plan"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]

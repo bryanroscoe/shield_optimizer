@@ -41,7 +41,7 @@ Before you change an app: review the warning and preview, change one reversible 
 - **Email:** **bryanroscoe+atv@gmail.com**. Bugs, confusing screens and ideas all help.
 - **GitHub:** https://github.com/bryanroscoe/shield_optimizer/issues
 
-Useful details: the app version (Android Settings → Apps → ATV Optimizer, at the bottom), your phone model and Android version, your TV model and its Android version, what you did, what you expected, what happened, and when (with your time zone). For connection issues, say whether it was discovery, authorization, code pairing or reconnect. Include the app's Support ID if you're asking about a report or data deletion.
+Useful details: the app version (**More → About**, **Support and privacy** on the connection screen, or Android Settings → Apps → ATV Optimizer at the bottom), your phone model and Android version, your TV model and its Android version, what you did, what you expected, what happened, and when (with your time zone). For connection issues, say whether it was discovery, authorization, code pairing or reconnect. Include the app's Support ID if you're asking about a report or data deletion.
 
 Remove private TV names, network addresses, serial numbers, pairing codes, Pro codes, Google-account details and payment/order information from public issues. Send only the minimum needed through the private support channel. Never send passwords or verification codes.
 
