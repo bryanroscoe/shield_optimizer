@@ -236,7 +236,10 @@
   );
 
   // Keep the root `tv-mode` CSS class synced and move initial D-pad focus
-  // onto the newly mounted screen whenever TV mode is active.
+  // onto the newly mounted screen whenever TV mode is active. Focus
+  // synchronously after Svelte flushes the screen DOM; only fall back to a
+  // short timer if no visible target is mounted yet, and cancel it on any
+  // intervening user focus/input so a late timer never steals D-pad focus.
   $effect(() => {
     const active = tvMode.active;
     const screen = router.current;
@@ -245,12 +248,29 @@
     if (typeof document !== "undefined") {
       document.documentElement.classList.toggle("tv-has-rail", rail);
     }
-    if (!active) return;
+    if (!active || typeof document === "undefined") return;
+    void screen;
+    if (tvMode.focusInitial(true)) return;
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+    };
+    const cleanup = () => {
+      document.removeEventListener("focusin", cancel, true);
+      document.removeEventListener("keydown", cancel, true);
+      document.removeEventListener("pointerdown", cancel, true);
+    };
+    document.addEventListener("focusin", cancel, true);
+    document.addEventListener("keydown", cancel, true);
+    document.addEventListener("pointerdown", cancel, true);
     const timer = setTimeout(() => {
-      void screen;
-      tvMode.focusInitial(true);
+      cleanup();
+      if (!cancelled) tvMode.focusInitial(true);
     }, 30);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      cleanup();
+    };
   });
 </script>
 
