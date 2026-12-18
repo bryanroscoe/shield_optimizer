@@ -18,6 +18,7 @@ export type ErrorCode =
   | "device_offline"
   | "mdns_unavailable"
   | "wrong_pin"
+  | "pairing_required"
   | "pairing_expired"
   | "connection_refused"
   | "timeout"
@@ -47,12 +48,27 @@ const RULES: ReadonlyArray<readonly [RegExp, ErrorCode]> = [
   [/the app is quitting/i, "app_quitting"],
   // Before the network shapes: a bind failure can say "address in use".
   [/mdns\b.*(failed to bind|address already in use|address in use|EADDRINUSE)|mdns daemon unavailable/i, "mdns_unavailable"],
+  // Before connection/offline rules: launcher failures that say "Not connected
+  // to a device" or "device offline" inside the Home-moved explanation must
+  // stay `launcher_not_switched` (#481).
+  [/^Home moved away from\b/i, "launcher_not_switched"],
+  // Explicit Remote v2 error prefixes must win before broad words like
+  // "offline" inside the trailing description (e.g. "REMOTE2_UNREACHABLE: offline").
+  [/\bREMOTE2_NOT_PAIRED\b/i, "pairing_required"],
+  [/\bREMOTE2_(?:BAD_CODE|CODE_REJECTED)\b/i, "wrong_pin"],
+  [/\bREMOTE2_TIMEOUT\b/i, "timeout"],
+  [/\bREMOTE2_UNREACHABLE\b/i, "unreachable"],
+  [/\bREMOTE2_UNSUPPORTED_TV\b/i, "unsupported"],
   // adb's own "error: closed": the server or TV dropped the call mid-way.
   [/Connection to the TV was lost|\berror: closed\b|closed the connection before/i, "connection_lost"],
   [/in state 'unauthorized'|\bunauthori[sz]ed\b|still authori[sz]ing/i, "device_unauthorized"],
   [/in state 'offline'|device offline|\boffline\b/i, "device_offline"],
   [/Not connected to a device|no devices\/emulators found|device .* not found/i, "not_connected"],
-  [/wrong password|incorrect (pin|code|password)|bad (pin|code)|code (didn't|didn’t|did not) match/i, "wrong_pin"],
+  [
+    /wrong password|incorrect (pin|code|password)|bad (pin|code)|code (didn't|didn’t|did not) match/i,
+    "wrong_pin",
+  ],
+  [/hasn['’]t paired with this app['’]s wireless debugging identity/i, "pairing_required"],
   [
     /pairing (was )?(cancel|aborted|expired)|unable to start pairing client|connection was dropped/i,
     "pairing_expired",
@@ -89,6 +105,8 @@ const PLAIN: Record<ErrorCode, string> = {
   mdns_unavailable:
     "Couldn't search the network for TVs because another app is using the search port. Enter the TV's IP address instead.",
   wrong_pin: "The pairing code didn't match. Open the pairing screen on the TV again for a fresh code.",
+  pairing_required:
+    "This TV hasn't paired with this app yet. Pair it with a pairing code on the TV's Wireless debugging screen, then connect.",
   pairing_expired: "The pairing screen on the TV closed or expired. Open it again and use the new code.",
   connection_refused:
     "The TV refused the connection. Check the IP and port, and that debugging is still on.",
@@ -161,6 +179,7 @@ export function presentError(raw: unknown, support?: SupportInfo | null): Presen
     "app_quitting",
     "locked",
     "not_connected",
+    "pairing_required",
     "upload_unavailable",
     "upload_limited",
     "upload_failed",

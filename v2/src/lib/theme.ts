@@ -50,7 +50,14 @@ export function setThemePref(pref: ThemePref): void {
 /// open. Registered once; a no-op while an explicit light/dark is chosen.
 export function watchOsTheme(): void {
   if (typeof window === "undefined" || !window.matchMedia) return;
-  window.matchMedia(LIGHT_QUERY).addEventListener("change", () => {
+  const mql = window.matchMedia(LIGHT_QUERY);
+  if (!mql) return;
+  const onChange = () => {
     if (getThemePref() === "system") applyTheme("system");
-  });
+  };
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", onChange);
+  } else if (typeof mql.addListener === "function") {
+    mql.addListener(onChange);
+  }
 }

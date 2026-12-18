@@ -338,3 +338,56 @@ test("a failed removal shows a coded error with a tier hint and Copy details", a
   assert.match(text, /beta support/);
   assert.ok(await notice.getByRole("button", { name: "Copy details" }).isVisible());
 });
+
+test("mobile Apps stops enrichment reads immediately on a disconnected app_memory_map error", async (t) => {
+  const page = await createPage(t);
+  await page.evaluate(async () => {
+    const sample = {
+      package: "com.example.one",
+      name: "Example App",
+      method: "disable",
+      risk: "safe",
+      optimize_description: "Optional streaming app.",
+      restore_description: "",
+      default_optimize: false,
+      default_restore: false,
+      play_store: true,
+    };
+    window.replies.list_other_packages = () => [];
+    window.replies.user_installed_packages = () => [];
+    window.replies.app_list_for_device = () => [sample];
+    window.replies.package_states = () => ({ [sample.package]: "enabled" });
+    window.replies.safety_info = () => ({
+      kind: "safe_to_disable",
+      reason: "Optional streaming app.",
+      source: "catalog",
+    });
+    window.replies.app_memory_map = () => {
+      throw "Not connected to a device";
+    };
+    await window.session.connect("A", 5555);
+    window.router.reset("dashboard");
+    window.router.navigate("apps");
+  });
+
+  await page.locator('.app-row[data-package="com.example.one"]').waitFor();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "app_memory_map"));
+  await page.waitForTimeout(150);
+
+  const followups = await page.evaluate(() =>
+    window.calls
+      .filter((c) =>
+        ["app_usage_map", "app_storage_map", "boot_packages", "recent_background_packages"].includes(
+          c.command,
+        ),
+      )
+      .map((c) => c.command),
+  );
+  assert.deepEqual(followups, [], "disconnect in app_memory_map aborts later enrichment reads");
+
+  await page.locator('.app-row[data-package="com.example.one"]').click();
+  const sheet = page.locator(".sheet").first();
+  await sheet.waitFor();
+  assert.equal(await sheet.getByText(/^Loading/).count(), 0, "aborted metrics are settled, not stuck loading");
+  assert.ok((await sheet.getByText("Unavailable", { exact: false }).count()) >= 1);
+});

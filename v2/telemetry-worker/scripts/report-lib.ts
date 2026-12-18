@@ -52,6 +52,7 @@ export const EXPLAINED_CODES: ReadonlySet<string> = new Set([
   "device_unauthorized",
   "device_offline",
   "wrong_pin",
+  "pairing_required",
   "pairing_expired",
   "connection_refused",
   "timeout",

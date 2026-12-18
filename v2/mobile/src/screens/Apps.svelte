@@ -8,6 +8,7 @@
   import { canUseFreeDisable, isBlocked, safetyLabel, tierOf, verdictOf, type SafetyStatus } from "../lib/safety";
   import { canOfferUninstall, installSource, recommendation, uninstallOutcome, type PackageState, type Recommendation } from "../lib/recommendation";
   import { isFireOsProps } from "../../../shared/fire-os";
+  import { classifyError } from "../../../shared/errors";
   import { isReportablePackage, type AppReportState } from "../lib/app-report";
   import {
     idleMeasurements,
@@ -348,35 +349,90 @@
     );
   }
 
+  function isDisconnectedError(e: unknown): boolean {
+    const code = classifyError(e);
+    return code === "not_connected" || code === "connection_lost" || code === "device_offline";
+  }
+
   // Memory, usage and storage power the detail sheet's figures. Best-effort:
   // a failed read is shown as unavailable with when it failed, never as zero.
   async function loadEnrichment(identity: ListIdentity) {
     const request = ++enrichmentRequest;
-    const current = () => request === enrichmentRequest && listCurrent(identity);
+    const sameIdentity = () =>
+      !destroyed &&
+      request === enrichmentRequest &&
+      listIdentity !== null &&
+      identity.serial === listIdentity.serial &&
+      identity.generation === listIdentity.generation &&
+      identity.token === listIdentity.token;
+    const current = () => sameIdentity() && session.isConnected;
     measures = { memory: { status: "loading" }, usage: { status: "loading" }, storage: { status: "loading" } };
     const settle = (key: keyof AppMeasurements, status: MeasureStatus) => {
-      if (current()) measures = { ...measures, [key]: status };
+      if (sameIdentity()) measures = { ...measures, [key]: status };
     };
+    const abortRemaining = (reason: string, keys: ReadonlyArray<keyof AppMeasurements>) => {
+      if (!sameIdentity()) return;
+      const at = Date.now();
+      for (const key of keys) {
+        settle(key, { status: "unavailable", at, reason });
+      }
+      bootPackages = null;
+      bootError = true;
+      recentBgMap = {};
+      recentBgPackages = null;
+      recentBgError = true;
+    };
+    if (!session.isConnected) {
+      abortRemaining("TV is not connected.", ["memory", "usage", "storage"]);
+      return;
+    }
     try {
       const memory = await api.appMemoryMap(identity.serial);
       if (current()) memoryMap = memory;
-      settle("memory", { status: "ready", at: Date.now() });
+      if (sameIdentity()) settle("memory", { status: "ready", at: Date.now() });
     } catch (e) {
       settle("memory", { status: "unavailable", at: Date.now(), reason: String(e) });
+      if (!sameIdentity()) return;
+      if (!session.isConnected || isDisconnectedError(e)) {
+        abortRemaining(String(e), ["usage", "storage"]);
+        return;
+      }
+    }
+    if (!current()) {
+      abortRemaining("TV is not connected.", ["usage", "storage"]);
+      return;
     }
     try {
       const usage = await api.appUsageMap(identity.serial);
       if (current()) usageMap = usage;
-      settle("usage", { status: "ready", at: Date.now() });
+      if (sameIdentity()) settle("usage", { status: "ready", at: Date.now() });
     } catch (e) {
       settle("usage", { status: "unavailable", at: Date.now(), reason: String(e) });
+      if (!sameIdentity()) return;
+      if (!session.isConnected || isDisconnectedError(e)) {
+        abortRemaining(String(e), ["storage"]);
+        return;
+      }
+    }
+    if (!current()) {
+      abortRemaining("TV is not connected.", ["storage"]);
+      return;
     }
     try {
       const storage = await api.appStorageMap(identity.serial);
       if (current()) storageMap = storage;
-      settle("storage", { status: "ready", at: Date.now() });
+      if (sameIdentity()) settle("storage", { status: "ready", at: Date.now() });
     } catch (e) {
       settle("storage", { status: "unavailable", at: Date.now(), reason: String(e) });
+      if (!sameIdentity()) return;
+      if (!session.isConnected || isDisconnectedError(e)) {
+        abortRemaining(String(e), []);
+        return;
+      }
+    }
+    if (!current()) {
+      abortRemaining("TV is not connected.", []);
+      return;
     }
     try {
       const boot = await api.bootPackages(identity.serial);
@@ -389,11 +445,25 @@
           bootError = true;
         }
       }
-    } catch {
-      if (current()) {
+    } catch (e) {
+      if (sameIdentity()) {
         bootPackages = null;
         bootError = true;
+        if (!session.isConnected || isDisconnectedError(e)) {
+          recentBgMap = {};
+          recentBgPackages = null;
+          recentBgError = true;
+          return;
+        }
       }
+    }
+    if (!current()) {
+      if (sameIdentity()) {
+        recentBgMap = {};
+        recentBgPackages = null;
+        recentBgError = true;
+      }
+      return;
     }
     try {
       const recent = await api.recentBackgroundPackages(identity.serial);
@@ -417,7 +487,7 @@
         }
       }
     } catch {
-      if (current()) {
+      if (sameIdentity()) {
         recentBgMap = {};
         recentBgPackages = null;
         recentBgError = true;

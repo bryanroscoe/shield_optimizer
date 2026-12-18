@@ -15,7 +15,7 @@ use crate::adb::{
     parse_default_input_method, parse_disabled_packages_output, parse_diskstats_package_sizes,
     parse_installed_packages_output, parse_permission_granted, parse_pm_path_apks,
     parse_stat_sizes_total, parse_total_pss_by_process, parse_usage_stats, shell_checked_batch,
-    AppStorage, AppUsage,
+    AdbError, AppStorage, AppUsage,
 };
 use crate::engine::background::{
     check_boot_receivers_error, check_procstats_error, classify_restriction_state,
@@ -484,12 +484,20 @@ pub async fn app_apk_size_impl(
         return Err(rejected.message);
     }
     let adb = state.adb_snapshot().await;
-    let path_out = adb
-        .shell(serial, &format!("pm path {package}"))
-        .await
-        .map_err(|e| format!("pm path: {e}"))?;
+    let path_out = match adb.shell(serial, &format!("pm path {package}")).await {
+        Ok(out) => out,
+        Err(AdbError::NonZeroExit {
+            code: Some(1),
+            ref stderr,
+        }) if stderr.trim().is_empty() || stderr.contains("Remote shell returned no output") => {
+            return Err(format!(
+                "package {package} not found (pm path returned no APK)"
+            ));
+        }
+        Err(e) => return Err(format!("pm path: {e}")),
+    };
     let paths = parse_pm_path_apks(&path_out.stdout)
-        .ok_or_else(|| format!("pm path reported no readable APK for {package}"))?;
+        .ok_or_else(|| format!("package {package} not found (pm path reported no readable APK)"))?;
     let stat_out = adb
         .shell(serial, &format!("stat -c %s {}", paths.join(" ")))
         .await
@@ -3667,6 +3675,74 @@ mod tests {
             .await
             .is_err());
         assert!(log.lock().unwrap().is_empty(), "nothing reaches the device");
+    }
+
+    #[tokio::test]
+    async fn app_apk_size_maps_empty_pm_path_to_package_not_found_without_masking_errors() {
+        use crate::adb::{AdbDriver, AdbError, AdbOutput, AdbResult};
+        use crate::commands::test_support::{state_with, MockAdb};
+        use crate::commands::AppState;
+        use crate::engine::AppListBundle;
+        use async_trait::async_trait;
+        use std::sync::Arc;
+
+        // 1. Exit 1 with direct-adb's empty-output marker -> package not found.
+        let exit_one_empty = state_with(MockAdb::default().on_shell_err(
+            "pm path com.example.gone",
+            "Remote shell returned no output (exit status Some(1)).",
+        ));
+        let err = app_apk_size_impl(&exit_one_empty, "serial", "com.example.gone")
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("package com.example.gone not found"),
+            "unexpected error: {err}"
+        );
+
+        // 2. Exit 0 with empty stdout -> package not found.
+        let ok_empty = state_with(MockAdb::default().on_shell("pm path com.example.gone", ""));
+        let err = app_apk_size_impl(&ok_empty, "serial", "com.example.gone")
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("package com.example.gone not found"),
+            "unexpected error: {err}"
+        );
+
+        // 3. Explicit non-empty NonZeroExit (e.g., Permission Denial) stays prefixed cleanly.
+        let perm = state_with(
+            MockAdb::default().on_shell_err("pm path com.example.denied", "Permission Denial"),
+        );
+        let err = app_apk_size_impl(&perm, "serial", "com.example.denied")
+            .await
+            .unwrap_err();
+        assert!(err.starts_with("pm path:"), "unexpected error: {err}");
+        assert!(!err.contains("not found"), "masked error: {err}");
+
+        // 4. Timeout preserves "pm path: ..." and is never misclassified as not found.
+        struct TimeoutAdb;
+        #[async_trait]
+        impl AdbDriver for TimeoutAdb {
+            async fn raw(&self, _: &[&str]) -> AdbResult<AdbOutput> {
+                Err(AdbError::Timeout { seconds: 5 })
+            }
+            async fn shell(&self, _: &str, _: &str) -> AdbResult<AdbOutput> {
+                Err(AdbError::Timeout { seconds: 5 })
+            }
+        }
+        let timeout_state = AppState::new(
+            Arc::new(TimeoutAdb),
+            AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        let err = app_apk_size_impl(&timeout_state, "serial", "com.example.slow")
+            .await
+            .unwrap_err();
+        assert!(
+            err.starts_with("pm path: adb command timed out"),
+            "unexpected timeout error: {err}"
+        );
+        assert!(!err.contains("not found"), "timeout masked: {err}");
     }
 
     #[tokio::test]

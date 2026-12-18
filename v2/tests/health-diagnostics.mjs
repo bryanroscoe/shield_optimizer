@@ -33,6 +33,7 @@ async function installInvocationRecorder(page, extraInit = () => {}) {
     localStorage.clear();
     if (extra?.netPrivateDns) localStorage.setItem("shieldopt.demo.netPrivateDns", "1");
     window.__DIAG_CALLS__ = [];
+    window.__DIAG_FAIL_COMMANDS__ = {};
     let bridge;
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
@@ -41,6 +42,8 @@ async function installInvocationRecorder(page, extraInit = () => {}) {
         const original = value.invoke.bind(value);
         value.invoke = async (command, args) => {
           window.__DIAG_CALLS__.push({ command, args });
+          const failMessage = window.__DIAG_FAIL_COMMANDS__?.[command];
+          if (failMessage) throw failMessage;
           return original(command, args);
         };
         bridge = value;
@@ -174,6 +177,76 @@ async function exercise(browser, base) {
     await dnsPage.getByText("Custom Private DNS (broken.dns.example) is blocking lookups").waitFor();
   } finally {
     await dnsPage.close();
+  }
+
+  // Live Refresh automatically pauses cleanly when health_report fails with a disconnect error.
+  const livePage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  livePage.setDefaultTimeout(10000);
+  try {
+    await livePage.clock.install();
+    await installInvocationRecorder(livePage);
+    await livePage.goto(base, { waitUntil: "networkidle" });
+    await livePage.getByText("NVIDIA SHIELD", { exact: false }).first().click();
+    await livePage.getByRole("tab", { name: "Health" }).click();
+    await livePage.getByText("Top memory users").waitFor();
+
+    await livePage.getByRole("button", { name: "Go live" }).click();
+    await livePage.getByRole("button", { name: "Pause" }).waitFor();
+    assert.equal(await livePage.locator(".live-pill").innerText(), "live");
+
+    await livePage.evaluate(() => {
+      window.__DIAG_FAIL_COMMANDS__.health_report = "Not connected to a device";
+    });
+    const beforeTick = await livePage.evaluate(
+      () => window.__DIAG_CALLS__.filter((c) => c.command === "health_report").length,
+    );
+    await livePage.clock.runFor(3100);
+    await livePage.getByRole("button", { name: "Go live" }).waitFor();
+    assert.equal(await livePage.locator(".live-pill").innerText(), "paused");
+    await livePage.getByText("Not connected to a device").waitFor();
+
+    const afterPause = await livePage.evaluate(
+      () => window.__DIAG_CALLS__.filter((c) => c.command === "health_report").length,
+    );
+    assert.equal(afterPause, beforeTick + 1, "one failed tick stops Live Refresh");
+    await livePage.clock.runFor(7000);
+    const afterWait = await livePage.evaluate(
+      () => window.__DIAG_CALLS__.filter((c) => c.command === "health_report").length,
+    );
+    assert.equal(afterWait, afterPause, "paused Live Refresh fires no more health_report polls");
+  } finally {
+    await livePage.close();
+  }
+
+  // Opening Apps when package_states fails with disconnect does NOT cascade into other/enrichment polls.
+  const appsPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  appsPage.setDefaultTimeout(10000);
+  try {
+    await installInvocationRecorder(appsPage);
+    await appsPage.goto(base, { waitUntil: "networkidle" });
+    await appsPage.getByText("NVIDIA SHIELD", { exact: false }).first().click();
+    await appsPage.getByRole("tab", { name: "App List" }).waitFor();
+    await appsPage.evaluate(() => {
+      window.__DIAG_FAIL_COMMANDS__.package_states = "Not connected to a device";
+    });
+    await appsPage.getByRole("tab", { name: "App List" }).click();
+    await appsPage.getByText(/Couldn't load the app list:.*Not connected to a device/).waitFor();
+    await appsPage.waitForTimeout(150);
+    const cascaded = await appsPage.evaluate(() =>
+      window.__DIAG_CALLS__.filter((c) =>
+        [
+          "list_other_packages",
+          "app_memory_map",
+          "app_usage_map",
+          "app_storage_map",
+          "boot_packages",
+          "recent_background_packages",
+        ].includes(c.command),
+      ).map((c) => c.command),
+    );
+    assert.deepEqual(cascaded, [], "failed package_states must not cascade into enrichment reads");
+  } finally {
+    await appsPage.close();
   }
 }
 

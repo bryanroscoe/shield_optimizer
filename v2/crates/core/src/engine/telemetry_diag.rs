@@ -482,6 +482,17 @@ static ERROR_RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
             r"(?i)mdns\b.*(failed to bind|address already in use|address in use|EADDRINUSE)|mdns daemon unavailable",
             "mdns_unavailable",
         ),
+        // Before connection/offline rules: launcher failures that mention
+        // "Not connected to a device" or "offline" inside the Home-moved
+        // explanation must stay `launcher_not_switched` (#481).
+        (r"(?i)^Home moved away from\b", "launcher_not_switched"),
+        // Explicit Remote v2 error prefixes must win before broad words like
+        // "offline" inside the trailing description (e.g. "REMOTE2_UNREACHABLE: offline").
+        (r"(?i)\bREMOTE2_NOT_PAIRED\b", "pairing_required"),
+        (r"(?i)\bREMOTE2_(?:BAD_CODE|CODE_REJECTED)\b", "wrong_pin"),
+        (r"(?i)\bREMOTE2_TIMEOUT\b", "timeout"),
+        (r"(?i)\bREMOTE2_UNREACHABLE\b", "unreachable"),
+        (r"(?i)\bREMOTE2_UNSUPPORTED_TV\b", "unsupported"),
         (
             r"(?i)failed to authenticate|in state 'unauthorized'|\bunauthori[sz]ed\b",
             "device_unauthorized",
@@ -494,6 +505,10 @@ static ERROR_RULES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         (
             r"(?i)wrong password|incorrect (pin|code|password)|bad (pin|code)|code (didn't|didn’t|did not) match",
             "wrong_pin",
+        ),
+        (
+            r"(?i)hasn['’]t paired with this app['’]s wireless debugging identity",
+            "pairing_required",
         ),
         (
             r"(?i)pairing (was )?(cancel|aborted|expired)|unable to start pairing client",
@@ -1089,6 +1104,21 @@ mod tests {
             ("mdns socket: EADDRINUSE", "mdns_unavailable"),
             ("mdns daemon unavailable", "mdns_unavailable"),
             ("bind: address already in use", "unknown"),
+            (
+                "Home moved away from com.spocky.projengmenu after the setup helper was disabled. Re-enabling failed: Not connected to a device",
+                "launcher_not_switched",
+            ),
+            (
+                "This TV hasn't paired with this app's wireless debugging identity. On the TV, open Wireless debugging",
+                "pairing_required",
+            ),
+            ("REMOTE2_NOT_PAIRED: pair first", "pairing_required"),
+            ("REMOTE2_UNREACHABLE: TV didn't answer", "unreachable"),
+            ("REMOTE2_UNREACHABLE: offline", "unreachable"),
+            ("REMOTE2_UNSUPPORTED_TV: unsupported", "unsupported"),
+            ("REMOTE2_TIMEOUT: timed out", "timeout"),
+            ("REMOTE2_BAD_CODE: invalid", "wrong_pin"),
+            ("REMOTE2_CODE_REJECTED: rejected", "wrong_pin"),
         ] {
             assert_eq!(classify_error_text(text), code, "{text}");
         }
