@@ -71,6 +71,7 @@
   import { destructiveWarning } from "../../../../shared/support";
   import { metricNumber, temperatureContext } from "../../../../shared/health";
   import { formatDeviceOsLabel, isFireOsProps } from "../../../../shared/fire-os";
+  import { classifyError } from "../../../../shared/errors";
   import FireOsToolsPanel from "$lib/components/FireOsToolsPanel.svelte";
   import { onSupportTiersUpdated } from "$lib/support-updates";
   import {
@@ -877,6 +878,19 @@
     return `${(bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`;
   }
 
+  function isDisconnectedError(e: unknown): boolean {
+    const code = classifyError(e);
+    return code === "not_connected" || code === "connection_lost" || code === "device_offline";
+  }
+
+  function stopLiveRefresh() {
+    if (liveRefreshTimer) {
+      clearInterval(liveRefreshTimer);
+      liveRefreshTimer = null;
+    }
+    liveRefresh = false;
+  }
+
   async function loadHealth() {
     const context = capturePageContext();
     const request = ++healthRequest;
@@ -950,6 +964,7 @@
       }));
     } catch (e) {
       if (!pageContextIsCurrent(context) || request !== healthRequest) return;
+      if (isDisconnectedError(e)) stopLiveRefresh();
       reportErr = String(e);
     } finally {
       if (pageContextIsCurrent(context) && request === healthRequest) reportLoading = false;
@@ -957,16 +972,15 @@
   }
 
   function toggleLiveRefresh() {
-    liveRefresh = !liveRefresh;
-    if (liveRefresh) {
+    if (!liveRefresh) {
+      liveRefresh = true;
       // Don't double-fire if a manual refresh is in flight; the interval also
       // checks before firing.
       liveRefreshTimer = setInterval(() => {
         if (!reportLoading) loadHealth();
       }, LIVE_REFRESH_INTERVAL_MS);
-    } else if (liveRefreshTimer) {
-      clearInterval(liveRefreshTimer);
-      liveRefreshTimer = null;
+    } else {
+      stopLiveRefresh();
     }
   }
 
@@ -1006,7 +1020,7 @@
     otherRequest++;
     enrichmentRequest++;
     mutationRequest++;
-    if (liveRefreshTimer) clearInterval(liveRefreshTimer);
+    stopLiveRefresh();
     if (nowTicker) clearInterval(nowTicker);
     stopStorePoll();
     answerSnapshotName(null);
@@ -1032,7 +1046,10 @@
       fireOsStatus = fireOs;
       return cur !== null;
     } catch (e) {
-      if (pageContextIsCurrent(context) && request === launcherRequest) launcherErr = String(e);
+      if (pageContextIsCurrent(context) && request === launcherRequest) {
+        if (isDisconnectedError(e)) stopStorePoll();
+        launcherErr = String(e);
+      }
       return false;
     } finally {
       if (pageContextIsCurrent(context) && request === launcherRequest) {
@@ -1081,6 +1098,7 @@
     if (appMutationInFlight) appActionBusy = null;
     appActionMessage = "";
     appActionError = null; appActionWarning = null;
+    let appsSucceeded = false;
     try {
       const list = await api.appListForDevice(deviceType);
       if (!pageContextIsCurrent(context) || request !== appsRequest) return;
@@ -1118,6 +1136,7 @@
         })),
       };
       appsLoaded = true;
+      appsSucceeded = true;
     } catch (e) {
       if (!pageContextIsCurrent(context) || request !== appsRequest) return;
       appsErr = `Couldn't load the app list: ${e}. Refresh to try again.`;
@@ -1125,7 +1144,7 @@
     } finally {
       if (pageContextIsCurrent(context) && request === appsRequest) appsLoading = false;
     }
-    if (pageContextIsCurrent(context) && request === appsRequest) {
+    if (appsSucceeded && pageContextIsCurrent(context) && request === appsRequest) {
       void loadOtherPackages();
       void loadAppMemory();
     }
@@ -2739,11 +2758,7 @@
     otherRequest++;
     enrichmentRequest++;
     mutationRequest++;
-    if (liveRefreshTimer) {
-      clearInterval(liveRefreshTimer);
-      liveRefreshTimer = null;
-    }
-    liveRefresh = false;
+    stopLiveRefresh();
     activeTab = "overview";
     // Unmount the extracted tab components — their state dies with them.
     visited = {};

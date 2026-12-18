@@ -108,6 +108,17 @@ describe("suggest", () => {
     // Real failures still count.
     const failing = row({ installs: 5, action_ok: 1, action_fail: 9, top_errors: [{ code: "permission_denied", count: 9 }] });
     expect(suggest(at("beta"), failing, undefined)).toMatchObject({ kind: "not_supported" });
+    // pairing_required is an explained setup failure and does not count against the TV.
+    const unpairedOnly = row({ installs: 10, action_ok: 100, action_fail: 30, top_errors: [{ code: "pairing_required", count: 30 }] });
+    expect(suggest(at("beta"), unpairedOnly, row({ action_ok: 100, action_fail: 30, top_errors: [{ code: "pairing_required", count: 30 }] }))).toMatchObject({ kind: "move", to: "supported" });
+    // launcher_not_switched is an unexplained TV failure and blocks beta -> supported when >5% (#481).
+    const launcherBlocked = row({
+      installs: 10,
+      action_ok: 90,
+      action_fail: 10,
+      top_errors: [{ code: "launcher_not_switched", count: 10 }],
+    });
+    expect(suggest(at("beta"), launcherBlocked, launcherBlocked).why).toContain("`launcher_not_switched` is 10%");
   });
 
   it("never calls a TV broken from a success rate that hidden setup codes could explain", () => {

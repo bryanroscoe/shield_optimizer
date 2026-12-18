@@ -20,10 +20,15 @@ try {
     );
     writeFileSync(join(out, `${name}.mjs`), js);
   }
+  {
+    const themeSource = readFileSync(join(v2Root, "src", "lib", "theme.ts"), "utf8");
+    writeFileSync(join(out, "theme.mjs"), stripTypeScriptTypes(themeSource, { mode: "strip" }));
+  }
   const load = (name) => import(pathToFileURL(join(out, `${name}.mjs`)).href);
   const support = await load("support");
   const errors = await load("errors");
   const telemetry = await load("telemetry");
+  const theme = await load("theme");
 
   // ── support copy ──────────────────────────────────────────────────────────
   {
@@ -299,6 +304,97 @@ try {
     // The phone app sends no logs, and its notice says so.
     assert.doesNotMatch(MOBILE_NOTICE_TEXT, /log excerpt|excerpt of/);
     assert.match(MOBILE_NOTICE_TEXT, /No serial numbers, IP addresses, TV names, logs or app lists\./);
+
+    // Regression checks (#481, unpaired wireless ADB, REMOTE2_*, and missing-package pm path).
+    const fire = { tier: "not_supported", note: "Fire OS blocks the changes this app makes." };
+    for (const [raw, code] of [
+      [
+        "Home moved away from com.spocky.projengmenu after the setup helper was disabled. Re-enabling failed: Not connected to a device",
+        "launcher_not_switched",
+      ],
+      [
+        "Home moved away from com.spocky.projengmenu after the stock launcher was disabled. Re-enabling failed: device offline",
+        "launcher_not_switched",
+      ],
+      [
+        "This TV hasn't paired with this app's wireless debugging identity. On the TV, open Wireless debugging › Pair device with pairing code.",
+        "pairing_required",
+      ],
+      ["REMOTE2_UNREACHABLE: TV didn't answer", "unreachable"],
+      ["REMOTE2_UNREACHABLE: offline", "unreachable"],
+      ["REMOTE2_UNSUPPORTED_TV: not supported", "unsupported"],
+      ["REMOTE2_TIMEOUT: timed out", "timeout"],
+      ["REMOTE2_BAD_CODE: invalid", "wrong_pin"],
+      ["REMOTE2_CODE_REJECTED: denied", "wrong_pin"],
+      ["REMOTE2_NOT_PAIRED: pair first", "pairing_required"],
+      ["package com.example.gone not found (pm path returned no APK)", "package_not_found"],
+    ]) {
+      assert.equal(classifyError(raw), code, raw);
+    }
+    const unpaired = presentError(
+      "This TV hasn't paired with this app's wireless debugging identity.",
+      fire,
+    );
+    assert.equal(unpaired.code, "pairing_required");
+    assert.equal(unpaired.tierHint, null, "unpaired wireless ADB should not blame the TV tier");
+  }
+
+  // ── watchOsTheme legacy WebView fallback ──────────────────────────────────
+  {
+    const { watchOsTheme } = theme;
+    const prev = {
+      hasWindow: Object.hasOwn(globalThis, "window"),
+      window: globalThis.window,
+      hasDocument: Object.hasOwn(globalThis, "document"),
+      document: globalThis.document,
+      hasStorage: Object.hasOwn(globalThis, "localStorage"),
+      localStorage: globalThis.localStorage,
+    };
+    const restoreGlobals = () => {
+      if (prev.hasWindow) globalThis.window = prev.window;
+      else delete globalThis.window;
+      if (prev.hasDocument) globalThis.document = prev.document;
+      else delete globalThis.document;
+      if (prev.hasStorage) globalThis.localStorage = prev.localStorage;
+      else delete globalThis.localStorage;
+    };
+    try {
+      let attrs = {};
+      let isLight = false;
+      let legacyListener = null;
+      globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+      globalThis.document = {
+        documentElement: {
+          setAttribute: (k, v) => {
+            attrs[k] = v;
+          },
+        },
+      };
+      // Legacy MediaQueryList without addEventListener, only addListener.
+      globalThis.window = {
+        matchMedia: () => ({
+          get matches() {
+            return isLight;
+          },
+          addListener: (fn) => {
+            legacyListener = fn;
+          },
+        }),
+      };
+      assert.doesNotThrow(() => watchOsTheme());
+      assert.equal(typeof legacyListener, "function");
+      isLight = true;
+      legacyListener();
+      assert.equal(attrs["data-theme"], "light");
+
+      // MediaQueryList without either method must also not throw.
+      globalThis.window = {
+        matchMedia: () => ({ matches: false }),
+      };
+      assert.doesNotThrow(() => watchOsTheme());
+    } finally {
+      restoreGlobals();
+    }
   }
 } finally {
   rmSync(out, { recursive: true, force: true });
