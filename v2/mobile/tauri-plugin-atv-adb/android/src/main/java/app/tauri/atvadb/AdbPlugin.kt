@@ -196,14 +196,20 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  // Whether the phone is on mobile data alone (no Wi-Fi, Ethernet, VPN or tether), pushed on
-  // every change. Transports only: no Wi-Fi name, no location permission.
+  private fun PhoneNetworkSnapshot.toJson(): JSObject =
+    JSObject()
+      .put("state", state.state)
+      .put("localSubnets", JSONArray(localSubnets))
+
+  // Whether the phone is on mobile data alone (no Wi-Fi, Ethernet, VPN or tether), plus masked
+  // local Wi-Fi/Ethernet subnets when unambiguously local. Transports and link prefixes only:
+  // no Wi-Fi name, no location permission.
   @Command
   fun watchPhoneNetwork(invoke: Invoke) {
     try {
       val args = invoke.parseArgs(WatchNetworkArgs::class.java)
       PhoneNetworkWatcher.start(activity.applicationContext) { network ->
-        args.channel.send(JSObject().put("state", network.state))
+        args.channel.send(network.toJson())
       }
       invoke.resolve()
     } catch (error: Throwable) {
@@ -213,7 +219,7 @@ class AdbPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun phoneNetwork(invoke: Invoke) = scope.launch {
-    invoke.resolve(JSObject().put("state", PhoneNetworkWatcher.current().state))
+    invoke.resolve(PhoneNetworkWatcher.current().toJson())
   }
 
   // Save a copy: Android's create-document picker (Storage Access Framework). The user picks

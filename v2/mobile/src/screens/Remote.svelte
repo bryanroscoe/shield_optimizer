@@ -4,6 +4,7 @@
   import { api } from "../lib/api";
   import { normalizeHardwareId } from "../lib/identity";
   import { readLaunchMode, setFullLaunchMode } from "../lib/launchMode";
+  import { phoneNetwork } from "../lib/phoneNetwork.svelte";
   import { remote2 } from "../lib/remote2.svelte";
   import {
     adbFeaturesAvailable,
@@ -101,11 +102,84 @@
   });
 
   const isRouteLive = $derived(route.via !== "none");
+  let retryingRemote2 = $state(false);
+  const isRouteConnecting = $derived(
+    (route.via === "none" && route.reason === "connecting") ||
+      (effectiveTarget.kind === "remote2" && route.via === "none" && retryingRemote2),
+  );
+  const remote2ConnectingBanner = $derived(
+    effectiveTarget.kind === "remote2" &&
+      route.via === "none" &&
+      (retryingRemote2 ||
+        (route.reason === "connecting" && remote2.status.liveness === "reconnecting")),
+  );
   const remote2Lost = $derived(
     effectiveTarget.kind === "remote2" &&
       route.via === "none" &&
-      route.reason === "lost",
+      route.reason === "lost" &&
+      !retryingRemote2,
   );
+  const remote2Host = $derived(
+    effectiveTarget.kind === "remote2"
+      ? remote2.saved.find((t) => t.id === effectiveTarget.id)?.lastHost ?? null
+      : null,
+  );
+  function isReachabilityError(lastError: string | null | undefined): boolean {
+    if (!lastError) return true;
+    return !/^REMOTE2_(?:IDENTITY_CHANGED|NOT_PAIRED|UNSUPPORTED_TV|BAD_CODE|CODE_REJECTED|PAIRING_CLOSED)\b/.test(
+      lastError,
+    );
+  }
+  function formatRemote2LostDetail(
+    lastError: string | null | undefined,
+    hasNetworkHint: boolean,
+  ): string {
+    if (!lastError) {
+      return hasNetworkHint
+        ? "Couldn't reach the TV."
+        : "The TV stopped answering the remote.";
+    }
+    if (/^REMOTE2_(?:TIMEOUT|UNREACHABLE)\b/.test(lastError)) {
+      return hasNetworkHint
+        ? "Couldn't reach the TV."
+        : "Couldn't reach the TV. Check that it's on and on the same Wi-Fi.";
+    }
+    return lastError.replace(/^REMOTE2_[A-Z_]+:\s*/, "");
+  }
+  const remote2NetworkHint = $derived(
+    remote2Lost && isReachabilityError(remote2.status.lastError)
+      ? phoneNetwork.hintForHost(remote2Host)
+      : null,
+  );
+  const remote2LostDetail = $derived(
+    formatRemote2LostDetail(remote2.status.lastError, remote2NetworkHint !== null),
+  );
+
+  async function retryRemote2() {
+    if (retryingRemote2) return;
+    retryingRemote2 = true;
+    try {
+      void phoneNetwork.refresh();
+      await remote2.resume();
+    } finally {
+      retryingRemote2 = false;
+    }
+  }
+
+  $effect(() => {
+    void remote2.epoch;
+    untrack(() => {
+      retryingRemote2 = false;
+    });
+  });
+
+  $effect(() => {
+    if (remote2Lost) {
+      untrack(() => {
+        void phoneNetwork.refresh();
+      });
+    }
+  });
 
   // Presses are serialized through one promise chain so ordering is preserved.
   let queue: Promise<void> = Promise.resolve();
@@ -953,7 +1027,8 @@
         <span
           class="s-dot"
           class:live={isRouteLive}
-          class:lost={route.via === "none" && route.reason === "lost"}
+          class:connecting={isRouteConnecting}
+          class:lost={!isRouteConnecting && route.via === "none" && route.reason === "lost"}
           aria-hidden="true"
         ></span>
         <span class="s-name">{targetLabel}</span>
@@ -966,11 +1041,15 @@
           <span class="pdot blink"></span>queued: {queuedWork}
         </span>
       {/if}
-      {#if route.via === "remote2"}
+      {#if isRouteConnecting}
+        <span class="mono latency-badge connecting" data-testid="remote-connecting-badge" role="status">
+          <span class="l-dot"></span>Connecting…
+        </span>
+      {:else if route.via === "remote2"}
         <span class="mono latency-badge">
           <span class="l-dot"></span>Remote
         </span>
-      {:else if transport}
+      {:else if transport && isRouteLive}
         <span class="mono latency-badge" class:compat={transport === "shell"}>
           <span class="l-dot"></span>{transport !== "channel"
             ? "compat"
@@ -985,14 +1064,35 @@
     </div>
   </div>
 
-  {#if remote2Lost}
+  {#if remote2ConnectingBanner}
+    <div class="r2-lost-banner connecting" data-testid="remote2-connecting-banner" role="status">
+      <div class="r2-lost-copy">
+        <span class="r2-connecting-title">
+          <span class="msr r2-connecting-icon" aria-hidden="true">wifi_find</span>
+          Connecting to {targetLabel}…
+        </span>
+        <span class="r2-lost-detail">Looking for the TV on your network.</span>
+      </div>
+      <div class="r2-lost-actions">
+        <button class="ghost small" disabled>Retrying…</button>
+        <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
+      </div>
+    </div>
+  {:else if remote2Lost}
     <div class="r2-lost-banner" data-testid="remote2-lost-banner" role="alert">
       <div class="r2-lost-copy">
         <span class="r2-lost-title">Remote disconnected</span>
-        <span class="r2-lost-detail">{remote2.status.lastError || "The TV stopped answering the remote."}</span>
+        <span class="r2-lost-detail">{remote2LostDetail}</span>
+        {#if remote2NetworkHint}
+          <span
+            class="r2-network-hint"
+            data-network-hint={remote2NetworkHint.kind}
+            data-cellular-notice={remote2NetworkHint.kind === "cellular_only" ? "" : undefined}
+          >{remote2NetworkHint.message}</span>
+        {/if}
       </div>
       <div class="r2-lost-actions">
-        <button class="ghost small" onclick={() => remote2.resume()}>Retry</button>
+        <button class="ghost small" onclick={retryRemote2}>Retry</button>
         <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
       </div>
     </div>
@@ -1272,6 +1372,10 @@
   .s-dot.live {
     background: var(--teal);
   }
+  .s-dot.connecting {
+    background: var(--amber);
+    animation: r2-pulse 1.1s ease-in-out infinite;
+  }
   .s-dot.lost {
     background: var(--danger);
   }
@@ -1304,6 +1408,10 @@
     background: rgba(251, 107, 95, 0.08);
     margin-bottom: 10px;
   }
+  .r2-lost-banner.connecting {
+    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+    background: color-mix(in srgb, var(--amber) 8%, transparent);
+  }
   .r2-lost-copy {
     display: flex;
     flex-direction: column;
@@ -1316,14 +1424,34 @@
     font-weight: 700;
     color: var(--danger);
   }
+  .r2-connecting-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--amber);
+  }
+  .r2-connecting-icon {
+    font-size: 17px;
+    animation: r2-pulse 1.1s ease-in-out infinite;
+  }
   .r2-lost-detail {
     font-size: 12px;
     color: var(--text-soft);
+  }
+  .r2-network-hint {
+    font-size: 12px;
+    color: var(--amber);
+    margin-top: 2px;
   }
   .r2-lost-actions {
     display: flex;
     gap: 8px;
     flex: none;
+  }
+  .r2-lost-actions button {
+    white-space: nowrap;
   }
   .remote-only-footer {
     display: flex;
@@ -1370,12 +1498,32 @@
     background: color-mix(in srgb, var(--text) 6%, transparent);
     border-color: var(--line);
   }
+  .latency-badge.connecting {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 10%, transparent);
+    border-color: color-mix(in srgb, var(--amber) 28%, transparent);
+  }
+  .latency-badge.connecting .l-dot {
+    animation: r2-pulse 1.1s ease-in-out infinite;
+  }
   .l-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: currentColor;
     box-shadow: 0 0 8px currentColor;
+  }
+  @keyframes r2-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .s-dot.connecting,
+    .r2-connecting-icon,
+    .latency-badge.connecting .l-dot {
+      animation: none;
+    }
   }
 
   /* Closer to the header than the remote is: the picture belongs to this TV. */

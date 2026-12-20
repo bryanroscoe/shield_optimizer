@@ -37,11 +37,15 @@ impl NetworkChange {
 
 /// Payload of [`PHONE_NETWORK_EVENT`](crate::PHONE_NETWORK_EVENT) and the app's
 /// `phone_network` command: what the phone's networks say about reaching a TV on
-/// the local network. `state` is one of [`PhoneNetwork::STATES`]; only
-/// `cellular_only` warns, and anything unrecognized reads as `unknown`.
+/// the local network. `state` is one of [`PhoneNetwork::STATES`]; anything
+/// unrecognized reads as `unknown`. `local_subnets` carries masked CIDRs for
+/// active Wi-Fi/Ethernet interfaces when `state == "local"` and no VPN/tether
+/// is active (empty otherwise).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhoneNetwork {
     pub state: String,
+    #[serde(default, rename = "localSubnets")]
+    pub local_subnets: Vec<String>,
 }
 
 impl PhoneNetwork {
@@ -52,6 +56,7 @@ impl PhoneNetwork {
     pub fn unknown() -> Self {
         Self {
             state: "unknown".into(),
+            local_subnets: Vec::new(),
         }
     }
 
@@ -62,12 +67,21 @@ impl PhoneNetwork {
             .unwrap_or_else(|_| Self::unknown())
     }
 
-    pub fn normalized(self) -> Self {
-        if Self::STATES.contains(&self.state.as_str()) {
-            self
-        } else {
-            Self::unknown()
+    pub fn normalized(mut self) -> Self {
+        if !Self::STATES.contains(&self.state.as_str()) {
+            return Self::unknown();
         }
+        if self.state != "local" {
+            self.local_subnets.clear();
+        } else {
+            self.local_subnets = self
+                .local_subnets
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        self
     }
 }
 
@@ -254,7 +268,20 @@ mod tests {
         for state in PhoneNetwork::STATES {
             let json = format!(r#"{{"state":"{state}"}}"#);
             assert_eq!(PhoneNetwork::from_channel_json(&json).state, state);
+            assert!(PhoneNetwork::from_channel_json(&json)
+                .local_subnets
+                .is_empty());
         }
+        let local = PhoneNetwork::from_channel_json(
+            r#"{"state":"local","localSubnets":["10.42.0.0/16"," 192.168.1.0/24 ",""]}"#,
+        );
+        assert_eq!(local.state, "local");
+        assert_eq!(local.local_subnets, vec!["10.42.0.0/16", "192.168.1.0/24"]);
+        let cleared = PhoneNetwork::from_channel_json(
+            r#"{"state":"cellular_only","localSubnets":["10.42.0.0/16"]}"#,
+        );
+        assert_eq!(cleared.state, "cellular_only");
+        assert!(cleared.local_subnets.is_empty());
         for json in ["", "null", "{}", r#"{"state":"wifi"}"#, r#"{"state":3}"#] {
             assert_eq!(
                 PhoneNetwork::from_channel_json(json),
