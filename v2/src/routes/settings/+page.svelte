@@ -8,7 +8,7 @@
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
   import { api } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
-  import { useAppShell } from "$lib/app-shell";
+  import { externalUpdateHint, updateSourceName, useAppShell } from "$lib/app-shell";
   import { setBreadcrumbsEnabled } from "$lib/breadcrumbs";
   import { loadReports, reports, setReportsEnabled } from "$lib/reports.svelte";
   import {
@@ -449,7 +449,7 @@
 
   <section class="card" id="updates" aria-labelledby="updates-title">
     <h2 id="updates-title"><Icon name="download" size={18} /> Updates</h2>
-    {#if !shell.updatesViaFlatpak}
+    {#if shell.updateChannel === "self"}
     <div class="row">
       <div class="row-text">
         <HelpTip label="Auto-update" forId="auto-update">
@@ -483,16 +483,15 @@
             {shell.updateProgress}
           {:else if shell.pendingVersion}
             {shell.updateProgress ? `${shell.updateProgress} ` : ""}v{shell.pendingVersion} is available.
-          {:else if shell.rollingOutVersion && !shell.updatesViaFlatpak}
+          {:else if shell.rollingOutVersion && shell.updateChannel === "self"}
             v{shell.rollingOutVersion} is rolling out. The in-app updater will offer it within a few
             minutes.
           {:else if shell.checkMessage}
             {shell.checkMessage}
           {:else if shell.rollingOutVersion}
-            v{shell.rollingOutVersion} is out. Run flatpak update, or install the new .flatpak from the
-            Releases page if you downloaded this one.
-          {:else if shell.updatesViaFlatpak}
-            Updates arrive through Flatpak.
+            v{shell.rollingOutVersion} is out. {externalUpdateHint(shell.updateChannel)}
+          {:else if shell.updateChannel !== "self"}
+            Updates arrive through {updateSourceName(shell.updateChannel)}.
             {shell.checkMessage}
           {/if}
         </p>

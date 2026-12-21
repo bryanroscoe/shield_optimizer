@@ -1272,7 +1272,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         current_notes: null,
       };
     case "update_channel":
-      return demoFlag("flatpak") ? "flatpak" : "self";
+      return demoFlag("flatpak") ? "flatpak" : demoFlag("packaged") ? "package" : "self";
     case "list_devices":
       // The built-in engine is network-only, so it never lists a USB device.
       return adbEngineStatus().active === "builtin"
