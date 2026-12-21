@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Issue and verify signed ATV Optimizer Pro licenses"
 authors = ["Bryan Roscoe"]
 edition = "2021"
-rust-version = "1.81"
+rust-version = "1.88"
 license = "LicenseRef-Proprietary"
 publish = false
 
