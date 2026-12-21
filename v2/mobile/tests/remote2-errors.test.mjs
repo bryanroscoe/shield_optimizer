@@ -1089,3 +1089,262 @@ test("releases a held Remote v2 D-pad key even if preferred transport switches t
     { tvId: "r2:b", key: "down", action: "up" },
   ]);
 });
+
+test("unexpected Remote v2 live drop silently recovers (bounded against flapping), ignores suspend/NOT_PAIRED, and retries on network return", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, [], "no page errors"));
+
+  await page.addInitScript(() => {
+    localStorage.clear();
+    window.remote2ConnectCount = 0;
+    window.connectOutcome = "ok";
+    window.holdNextConnect = false;
+    window.releaseHeldConnect = null;
+    const tv = {
+      id: "r2:living",
+      short: "1122·3344",
+      name: "Living Room TV",
+      lastHost: "192.168.1.50",
+      lastPort: 6466,
+      model: "SHIELD Android TV",
+      vendor: "NVIDIA",
+      pairedAt: "2026-12-10T00:00:00Z",
+      lastUsed: "2026-12-10T00:00:00Z",
+      adbLink: null,
+    };
+    window.remote2Status = {
+      tvId: null,
+      generation: 0,
+      liveness: "idle",
+      power: "unknown",
+      volume: null,
+      textField: null,
+      currentApp: null,
+      lastError: null,
+    };
+    const callbacks = new Map();
+    let nextId = 0;
+    window.eventListeners = [];
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: (callback) => {
+        callbacks.set(++nextId, callback);
+        return nextId;
+      },
+      invoke: async (command, args = {}) => {
+        if (command === "plugin:event|listen") {
+          window.eventListeners.push({ event: args.event, handler: args.handler, id: ++nextId });
+          return nextId;
+        }
+        switch (command) {
+          case "phone_network":
+            return { state: "local" };
+          case "telemetry_settings":
+            return { enabled: false, available: true, notice_seen: true, support_id: null };
+          case "get_entitlement":
+            return "free";
+          case "billing_status":
+            return {
+              entitlement: "free",
+              sources: [],
+              distribution: "play",
+              license_key_entry: false,
+              available: true,
+              play: { state: "not_owned" },
+              offer: { product_id: "atvopt_pro", formatted_price: "$4.99", title: "Pro", name: "Pro", description: "" },
+              tips_available: false,
+              tip_offers: [],
+              tip_pending: false,
+              ack_pending: false,
+              product_id: "atvopt_pro",
+            };
+          case "wireless_status":
+            return { connected: false };
+          case "list_devices":
+            return [];
+          case "remote2_take_launch_target":
+            return null;
+          case "remote2_list_saved":
+            return [tv];
+          case "remote2_status":
+            return { ...window.remote2Status };
+          case "remote2_connect": {
+            window.remote2ConnectCount += 1;
+            const finish = (outcome) => {
+              if (outcome === "ok") {
+                window.remote2Status = {
+                  tvId: tv.id,
+                  generation: args.generation ?? 1,
+                  liveness: "live",
+                  power: "on",
+                  volume: null,
+                  textField: null,
+                  currentApp: null,
+                  lastError: null,
+                };
+                return { ok: true, code: null, message: "Connected", tv };
+              }
+              if (outcome === "not_paired") {
+                const msg = "REMOTE2_NOT_PAIRED: This phone isn't paired as a remote for that TV yet.";
+                window.remote2Status = {
+                  tvId: tv.id,
+                  generation: args.generation ?? 1,
+                  liveness: "lost",
+                  power: "unknown",
+                  volume: null,
+                  textField: null,
+                  currentApp: null,
+                  lastError: msg,
+                };
+                return { ok: false, code: "NOT_PAIRED", message: msg, tv };
+              }
+              const msg = "REMOTE2_UNREACHABLE: Could not reach that TV on the network.";
+              window.remote2Status = {
+                tvId: tv.id,
+                generation: args.generation ?? 1,
+                liveness: "lost",
+                power: "unknown",
+                volume: null,
+                textField: null,
+                currentApp: null,
+                lastError: msg,
+              };
+              return { ok: false, code: "UNREACHABLE", message: msg, tv };
+            };
+            if (window.holdNextConnect) {
+              window.holdNextConnect = false;
+              return new Promise((resolve) => {
+                window.releaseHeldConnect = (outcome = window.connectOutcome) => resolve(finish(outcome));
+              });
+            }
+            return finish(window.connectOutcome);
+          }
+          default:
+            return null;
+        }
+      },
+    };
+    window.emitTauriEvent = (event, payload) => {
+      for (const listener of window.eventListeners) {
+        if (listener.event === event) callbacks.get(listener.handler)?.({ event, id: listener.id, payload });
+      }
+    };
+  });
+  await page.goto(origin);
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    window.__remote2 = remote2;
+    await remote2.load();
+    await remote2.activate("r2:living");
+    router.reset("remote");
+  });
+  await page.waitForFunction(() => window.eventListeners.some((l) => l.event === "remote2-state"));
+
+  // 1) Transient live -> lost event triggers 1 silent reconnect and returns the app itself to live.
+  await page.evaluate(() => {
+    window.remote2ConnectCount = 0;
+    window.emitTauriEvent("remote2-state", {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_LOST: The TV stopped answering the remote.",
+    });
+  });
+  await page.waitForFunction(
+    () => window.remote2ConnectCount === 1 && window.__remote2.status.liveness === "live",
+  );
+  assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0);
+
+  // 2) Flapping TV (reaches live then immediately drops again before stability window) stops instead of looping.
+  await page.evaluate(() => {
+    window.remote2ConnectCount = 0;
+    window.emitTauriEvent("remote2-state", {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_LOST: The TV stopped answering the remote.",
+    });
+  });
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 0);
+
+  // 3) Key-failure refreshStatus() seeing backend lost-with-error before remote2-state still silently recovers.
+  await page.evaluate(async () => {
+    await window.__remote2.activate("r2:living");
+    window.remote2ConnectCount = 0;
+    window.remote2Status = {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_LOST: The TV stopped answering the remote.",
+    };
+    await window.__remote2.refreshStatus();
+  });
+  await page.waitForFunction(
+    () => window.remote2ConnectCount === 1 && window.__remote2.status.liveness === "live",
+  );
+
+  // 4) Background suspend (lastError: null) does NOT auto-reconnect.
+  await page.evaluate(async () => {
+    await window.__remote2.activate("r2:living");
+    window.remote2ConnectCount = 0;
+    window.emitTauriEvent("remote2-state", {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: null,
+    });
+  });
+  await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 0);
+
+  // 5) NOT_PAIRED connect failure (liveness: "idle") never auto-redials on network-changed or resume().
+  await page.evaluate(async () => {
+    window.connectOutcome = "not_paired";
+    await window.__remote2.activate("r2:living");
+    window.remote2ConnectCount = 0;
+    await window.__remote2.resume();
+    window.emitTauriEvent("network-changed", { reason: "changed" });
+  });
+  await page.waitForTimeout(1150);
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 0);
+
+  // 6) Network "changed" while a stale-route dial is in flight queues one settled retry without looping.
+  await page.evaluate(async () => {
+    window.connectOutcome = "ok";
+    await window.__remote2.activate("r2:living");
+    window.remote2ConnectCount = 0;
+    window.connectOutcome = "unreachable";
+    window.emitTauriEvent("remote2-state", {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_LOST: The TV stopped answering the remote.",
+    });
+  });
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 1);
+
+  await page.evaluate(() => {
+    window.remote2ConnectCount = 0;
+    window.holdNextConnect = true;
+    window.connectOutcome = "ok";
+  });
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.waitForFunction(() => Boolean(window.releaseHeldConnect));
+  await page.evaluate(() => {
+    window.emitTauriEvent("network-changed", { reason: "changed" });
+  });
+  // Wait past the 1 s createNetworkProbe debounce so pendingNetworkRetry is latched while dialing.
+  await page.waitForTimeout(1150);
+  await page.evaluate(() => {
+    const release = window.releaseHeldConnect;
+    window.releaseHeldConnect = null;
+    // Fail the held stale-route attempt; pendingNetworkRetry should immediately run a second attempt that succeeds.
+    release("unreachable");
+  });
+  await page.waitForFunction(
+    () => window.remote2ConnectCount === 2 && window.__remote2.status.liveness === "live",
+  );
+  assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0);
+});

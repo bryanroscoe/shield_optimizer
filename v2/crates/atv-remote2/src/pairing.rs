@@ -35,7 +35,7 @@ impl PairingSession {
         timeouts: Timeouts,
     ) -> Result<(Self, ServerKey), Error> {
         let (stream, server_key) =
-            net::connect_tls(host, port, &identity, Pin::Capture, timeouts, false).await?;
+            net::connect_tls(host, port, &identity, Pin::Capture, timeouts).await?;
 
         let mut session = Self {
             stream,

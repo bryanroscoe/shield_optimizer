@@ -422,6 +422,7 @@ pub async fn remote2_connect(
                 )?
                 .unwrap_or(saved_tv);
             let bucket = connect_ms_bucket(started.elapsed());
+            tracing::info!(generation, elapsed_bucket = bucket, "remote2 connected");
             record_telemetry(
                 &app_state.telemetry,
                 true,
@@ -436,6 +437,7 @@ pub async fn remote2_connect(
         }
         Err(e) => {
             let (err_code, msg) = map_remote2_error(&e);
+            tracing::warn!(generation, code = err_code, "remote2 connect failed");
             let full = remote2_err(err_code, &msg);
             manager
                 .mark_connect_failed(Some(app), &tv_id, generation, full.clone())

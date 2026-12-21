@@ -52,15 +52,23 @@ impl RemoteSession {
         timeouts: Timeouts,
     ) -> Result<Self, Error> {
         let (stream, _server_key) =
-            net::connect_tls(host, port, &identity, Pin::Exact(pin), timeouts, true).await?;
+            net::connect_tls(host, port, &identity, Pin::Exact(pin), timeouts).await?;
 
         let (mut reader, mut writer) = tokio::io::split(stream);
         let mut decoder = FrameDecoder::new();
         let mut machine = ControlMachine::new(Instant::now(), me);
+        let mut tv_code1: Option<i32> = None;
+        let mut tv_active: Option<i32> = None;
 
         let startup = tokio::time::timeout(timeouts.handshake, async {
             while !machine.state().ready {
                 let msg = read_control_frame(&mut reader, &mut decoder, true).await?;
+                if let Some(code1) = msg.remote_configure.as_ref().and_then(|c| c.code1) {
+                    tv_code1 = Some(code1);
+                }
+                if let Some(active) = msg.remote_set_active.as_ref().and_then(|a| a.active) {
+                    tv_active = Some(active);
+                }
                 let outcome = machine.on_message(msg, Instant::now());
                 for out in outcome.outgoing {
                     write_control_frame(&mut writer, &out, timeouts.write).await?;
@@ -71,7 +79,15 @@ impl RemoteSession {
         .await;
 
         match startup {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                tracing::info!(
+                    tv_code1 = ?tv_code1,
+                    tv_active = ?tv_active,
+                    negotiated = machine.negotiated_features(),
+                    idle_secs = timeouts.idle.as_secs(),
+                    "atv-remote2 control session ready"
+                );
+            }
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err(Error::Timeout(Stage::Control)),
         }
@@ -175,6 +191,10 @@ async fn run_actor(
                                 Error::Protocol(p) => CloseReason::Protocol(p),
                                 _ => CloseReason::Io,
                             };
+                            tracing::warn!(
+                                ?reason,
+                                "atv-remote2 reply write failed; closing session"
+                            );
                             machine.mark_closed(reason);
                             let _ = state_tx.send(machine.state().clone());
                             return;
@@ -186,6 +206,7 @@ async fn run_actor(
                 }
                 Err(_) => {
                     let reason = CloseReason::Protocol("Malformed protobuf control frame.");
+                    tracing::warn!(?reason, "atv-remote2 decode failed; closing session");
                     machine.mark_closed(reason);
                     let _ = state_tx.send(machine.state().clone());
                     return;
@@ -193,7 +214,10 @@ async fn run_actor(
             }
         }
 
+        // Poll socket reads before the idle timer so pings queued while the OS
+        // briefly froze the process always refresh `last_inbound` first.
         tokio::select! {
+            biased;
             read_res = reader.read(&mut chunk) => {
                 match read_res {
                     Ok(0) => break CloseReason::ClosedByPeer,
@@ -211,6 +235,7 @@ async fn run_actor(
                                                     Error::Protocol(p) => CloseReason::Protocol(p),
                                                     _ => CloseReason::Io,
                                                 };
+                                                tracing::warn!(?reason, "atv-remote2 reply write failed; closing session");
                                                 machine.mark_closed(reason);
                                                 let _ = state_tx.send(machine.state().clone());
                                                 return;
@@ -221,36 +246,49 @@ async fn run_actor(
                                         }
                                     }
                                     Err(Error::Protocol(p)) => {
-                                        machine.mark_closed(CloseReason::Protocol(p));
+                                        let reason = CloseReason::Protocol(p);
+                                        tracing::warn!(?reason, "atv-remote2 decode failed; closing session");
+                                        machine.mark_closed(reason);
                                         let _ = state_tx.send(machine.state().clone());
                                         return;
                                     }
                                     Err(_) => {
-                                        machine.mark_closed(CloseReason::Protocol("Control decode failed."));
+                                        let reason = CloseReason::Protocol("Control decode failed.");
+                                        tracing::warn!(?reason, "atv-remote2 decode failed; closing session");
+                                        machine.mark_closed(reason);
                                         let _ = state_tx.send(machine.state().clone());
                                         return;
                                     }
                                 },
                                 Ok(None) => break,
                                 Err(Error::FrameTooLarge) => {
-                                    machine.mark_closed(CloseReason::Protocol("Control frame exceeded 64 KiB."));
+                                    let reason = CloseReason::Protocol("Control frame exceeded 64 KiB.");
+                                    tracing::warn!(?reason, "atv-remote2 frame error; closing session");
+                                    machine.mark_closed(reason);
                                     let _ = state_tx.send(machine.state().clone());
                                     return;
                                 }
                                 Err(Error::Protocol(p)) => {
-                                    machine.mark_closed(CloseReason::Protocol(p));
+                                    let reason = CloseReason::Protocol(p);
+                                    tracing::warn!(?reason, "atv-remote2 frame error; closing session");
+                                    machine.mark_closed(reason);
                                     let _ = state_tx.send(machine.state().clone());
                                     return;
                                 }
                                 Err(_) => {
-                                    machine.mark_closed(CloseReason::Protocol("Control framing error."));
+                                    let reason = CloseReason::Protocol("Control framing error.");
+                                    tracing::warn!(?reason, "atv-remote2 frame error; closing session");
+                                    machine.mark_closed(reason);
                                     let _ = state_tx.send(machine.state().clone());
                                     return;
                                 }
                             }
                         }
                     }
-                    Err(_) => break CloseReason::Io,
+                    Err(err) => {
+                        tracing::warn!(io_kind = ?err.kind(), "atv-remote2 read failed");
+                        break CloseReason::Io;
+                    }
                 }
             }
             cmd = cmd_rx.recv() => {
@@ -296,6 +334,11 @@ async fn run_actor(
         }
     };
 
+    if close_reason == CloseReason::ClosedByClient {
+        tracing::info!(reason = ?close_reason, "atv-remote2 control session closed");
+    } else {
+        tracing::warn!(reason = ?close_reason, "atv-remote2 control session closed");
+    }
     machine.mark_closed(close_reason);
     let _ = state_tx.send(machine.state().clone());
 }
