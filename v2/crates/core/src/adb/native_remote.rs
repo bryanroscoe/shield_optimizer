@@ -626,10 +626,7 @@ impl RemoteSessionIo for NativeRemoteSession {
         // The resident shell ends when the helper exits, so a finished drain
         // means no server is listening on the control socket any more.
         self.poisoned
-            || self
-                .drain
-                .as_ref()
-                .map_or(true, |drain| drain.is_finished())
+            || self.drain.as_ref().is_none_or(|drain| drain.is_finished())
             || tokio::time::Instant::now() >= self.renew_at
     }
     fn holds_keys(&self) -> bool {

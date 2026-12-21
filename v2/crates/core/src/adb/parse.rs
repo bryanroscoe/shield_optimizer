@@ -104,7 +104,7 @@ pub fn split_ipv6_zone(text: &str) -> Option<(std::net::Ipv6Addr, Option<&str>)>
         Some((address, zone)) => (address, Some(zone)),
         None => (text, None),
     };
-    let valid_zone = zone.map_or(true, |zone| {
+    let valid_zone = zone.is_none_or(|zone| {
         !zone.is_empty()
             && zone
                 .chars()

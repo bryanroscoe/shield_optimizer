@@ -214,8 +214,8 @@ async fn unqueried_names(
         .filter(|e| {
             e.status == DeviceStatus::Unauthorized && e.connection == ConnectionType::Network
         })
-        .filter(|e| current.map_or(true, |current| current.contains(&e.serial)))
-        .filter(|e| named_only.map_or(true, |serial| serial == e.serial))
+        .filter(|e| current.is_none_or(|current| current.contains(&e.serial)))
+        .filter(|e| named_only.is_none_or(|serial| serial == e.serial))
         .filter_map(|e| serial_lookup_target(&e.serial))
         .collect();
     if hosts.is_empty() {

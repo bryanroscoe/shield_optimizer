@@ -500,7 +500,9 @@ impl<'a> AxmlStringPool<'a> {
             let end = p.checked_add(byte_len)?;
             let bytes = self.chunk.get(p..end)?;
             let units: Vec<u16> = bytes
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             Some(String::from_utf16_lossy(&units))
