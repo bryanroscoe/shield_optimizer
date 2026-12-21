@@ -51,18 +51,31 @@ pub async fn check_for_update() -> Result<UpdateInfo, String> {
 /// `update_channel` — who installs updates for this copy. `"flatpak"` inside a
 /// Flatpak sandbox, where `/app` is read-only and Flatpak (a software center or
 /// `flatpak update`) delivers new versions, so the in-app updater must stay
-/// out of the way. `"self"` everywhere else.
+/// out of the way. `"package"` when the build was compiled with
+/// `ATVOPT_UPDATE_CHANNEL=package`: a distribution package installs the app
+/// under a path only the system package manager writes (`/usr`), so the in-app
+/// updater could never replace it. `"self"` everywhere else.
 #[tauri::command]
 pub fn update_channel() -> Result<&'static str, String> {
     Ok(channel_for(
         std::env::var_os("FLATPAK_ID").is_some(),
         std::path::Path::new("/.flatpak-info").exists(),
+        option_env!("ATVOPT_UPDATE_CHANNEL"),
     ))
 }
 
-fn channel_for(flatpak_id_set: bool, flatpak_info_exists: bool) -> &'static str {
+/// The Flatpak markers are read at run time and win; `build_channel` is what
+/// the build declared. Anything but `package` there (unset, empty, a typo) is
+/// ignored, so a stray value can never turn the updater off by accident.
+fn channel_for(
+    flatpak_id_set: bool,
+    flatpak_info_exists: bool,
+    build_channel: Option<&str>,
+) -> &'static str {
     if flatpak_id_set || flatpak_info_exists {
         "flatpak"
+    } else if build_channel.map(str::trim) == Some("package") {
+        "package"
     } else {
         "self"
     }
@@ -215,9 +228,24 @@ mod tests {
 
     #[test]
     fn channel_is_flatpak_when_either_marker_is_present() {
-        assert_eq!(channel_for(false, false), "self");
-        assert_eq!(channel_for(true, false), "flatpak");
-        assert_eq!(channel_for(false, true), "flatpak");
+        assert_eq!(channel_for(false, false, None), "self");
+        assert_eq!(channel_for(true, false, None), "flatpak");
+        assert_eq!(channel_for(false, true, None), "flatpak");
+    }
+
+    #[test]
+    fn channel_is_package_only_when_the_build_says_so() {
+        assert_eq!(channel_for(false, false, Some("package")), "package");
+        assert_eq!(channel_for(false, false, Some(" package\n")), "package");
+        assert_eq!(channel_for(false, false, Some("")), "self");
+        assert_eq!(channel_for(false, false, Some("Package")), "self");
+        assert_eq!(channel_for(false, false, Some("flatpak")), "self");
+    }
+
+    #[test]
+    fn flatpak_markers_win_over_the_build_channel() {
+        assert_eq!(channel_for(true, false, Some("package")), "flatpak");
+        assert_eq!(channel_for(false, true, Some("package")), "flatpak");
     }
 
     fn release(tag: &str, body: &str) -> serde_json::Value {
