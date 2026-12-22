@@ -333,6 +333,7 @@ pub fn invoke_handler<R: tauri::Runtime>(
         input::send_key,
         input::open_settings,
         input::list_launchable_apps,
+        input::get_app_icon,
         input::launch_app,
         input::find_remote,
         sideload::install_apk,

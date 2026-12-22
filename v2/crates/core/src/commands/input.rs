@@ -571,6 +571,631 @@ pub async fn find_remote(
     }
 }
 
+/// Raster launcher icon extracted directly from an installed APK on the TV.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppIcon {
+    pub package: String,
+    pub mime: String,
+    pub base64: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+}
+
+const ICON_BLOCK_SIZE: u64 = 4096;
+/// 256 KiB per read. The built-in ADB engine cuts shell output off at 512 KiB, and base64 adds a
+/// third.
+const ICON_CHUNK_BLOCKS: u64 = 64;
+const ICON_LOCAL_HEADER_SLACK: usize = 256;
+const MAX_RESOURCE_REF_DEPTH: usize = 4;
+const MAX_FALLBACK_ICON_READS: usize = 6;
+/// Limits on what one crafted resource table can make the app look up or read.
+const MAX_RESOURCE_LOOKUPS: usize = 32;
+const MAX_RASTER_PATHS: usize = 24;
+const MAX_XML_PATHS: usize = 8;
+
+struct RemoteApk {
+    path: String,
+    len: u64,
+    cd: Vec<u8>,
+    entries: Vec<(String, crate::engine::apk_verify::ZipEntryLocation)>,
+}
+
+async fn read_remote_slice(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    apk_path: &str,
+    file_len: u64,
+    offset: u64,
+    want_len: usize,
+    max_len: usize,
+) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+
+    if file_len == 0 || want_len == 0 || want_len > max_len {
+        return None;
+    }
+    let end = offset.checked_add(want_len as u64)?;
+    if end > file_len {
+        return None;
+    }
+    let start_block = offset / ICON_BLOCK_SIZE;
+    let head_pad = (offset % ICON_BLOCK_SIZE) as usize;
+    let aligned_total = (head_pad as u64).checked_add(want_len as u64)?;
+    let total_blocks = aligned_total.div_ceil(ICON_BLOCK_SIZE);
+    let max_blocks = (max_len as u64)
+        .checked_add(ICON_BLOCK_SIZE * 2)?
+        .div_ceil(ICON_BLOCK_SIZE);
+    if total_blocks == 0 || total_blocks > max_blocks {
+        return None;
+    }
+
+    let cap = aligned_total.min(file_len.saturating_sub(start_block * ICON_BLOCK_SIZE)) as usize;
+    let mut raw = Vec::with_capacity(cap);
+    let mut done_blocks = 0u64;
+    while done_blocks < total_blocks {
+        let skip = start_block.checked_add(done_blocks)?;
+        let count = (total_blocks - done_blocks).min(ICON_CHUNK_BLOCKS);
+        let cmd =
+            format!("dd if={apk_path} bs=4096 skip={skip} count={count} 2>/dev/null | base64");
+        let out = adb.shell(serial, &cmd).await.ok()?;
+        if !out.success() {
+            return None;
+        }
+        let cleaned: Vec<u8> = out
+            .stdout
+            .bytes()
+            .filter(|b| !b.is_ascii_whitespace())
+            .collect();
+        if cleaned.is_empty() {
+            return None;
+        }
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&cleaned)
+            .ok()?;
+        if decoded.is_empty() {
+            return None;
+        }
+        let expected_len = (count * ICON_BLOCK_SIZE)
+            .min(file_len.saturating_sub(skip.checked_mul(ICON_BLOCK_SIZE)?));
+        if decoded.len() as u64 != expected_len {
+            return None;
+        }
+        raw.extend_from_slice(&decoded);
+        done_blocks += count;
+    }
+
+    let slice_end = head_pad.checked_add(want_len)?;
+    raw.get(head_pad..slice_end).map(<[u8]>::to_vec)
+}
+
+async fn read_remote_apk(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    path: String,
+    file_len: u64,
+) -> Option<RemoteApk> {
+    use crate::engine::apk_icon::{
+        list_zip_entries, locate_apk_eocd, INITIAL_EOCD_TAIL_BYTES, MAX_CD_BYTES,
+        MAX_EOCD_TAIL_BYTES,
+    };
+
+    if file_len < 22 {
+        return None;
+    }
+    let first_len = (INITIAL_EOCD_TAIL_BYTES as u64).min(file_len) as usize;
+    let first_tail = read_remote_slice(
+        adb,
+        serial,
+        &path,
+        file_len,
+        file_len - first_len as u64,
+        first_len,
+        MAX_EOCD_TAIL_BYTES,
+    )
+    .await?;
+    let eocd = match locate_apk_eocd(&first_tail, file_len) {
+        Some(found) => found,
+        None if file_len > first_len as u64 => {
+            let expanded_len = (MAX_EOCD_TAIL_BYTES as u64).min(file_len) as usize;
+            let expanded_tail = read_remote_slice(
+                adb,
+                serial,
+                &path,
+                file_len,
+                file_len - expanded_len as u64,
+                expanded_len,
+                MAX_EOCD_TAIL_BYTES,
+            )
+            .await?;
+            locate_apk_eocd(&expanded_tail, file_len)?
+        }
+        None => return None,
+    };
+    let (cd_offset, cd_size, _) = eocd;
+    let cd_len = usize::try_from(cd_size).ok()?;
+    if cd_len == 0 || cd_len > MAX_CD_BYTES {
+        return None;
+    }
+    let cd = read_remote_slice(
+        adb,
+        serial,
+        &path,
+        file_len,
+        cd_offset,
+        cd_len,
+        MAX_CD_BYTES,
+    )
+    .await?;
+    let entries = list_zip_entries(&cd)?;
+    Some(RemoteApk {
+        path,
+        len: file_len,
+        cd,
+        entries,
+    })
+}
+
+async fn extract_remote_entry(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    apk: &RemoteApk,
+    name: &str,
+    max_uncompressed: usize,
+) -> Option<Vec<u8>> {
+    use crate::engine::apk_verify::{extract_zip_entry_payload, find_zip_entry};
+
+    let entry = find_zip_entry(&apk.cd, name)?;
+    if entry.uncompressed_size == 0 || entry.uncompressed_size > max_uncompressed as u64 {
+        return None;
+    }
+    let max_compressed = max_uncompressed.saturating_add(65_536);
+    if entry.compressed_size > max_compressed as u64 {
+        return None;
+    }
+    let available = apk.len.checked_sub(entry.local_header_offset)?;
+    let max_slice = 30usize
+        .checked_add(entry.name_len)?
+        .checked_add(u16::MAX as usize)?
+        .checked_add(max_compressed)?;
+    let comp_len = usize::try_from(entry.compressed_size).ok()?;
+    let initial_want = 30usize
+        .checked_add(entry.name_len)?
+        .checked_add(ICON_LOCAL_HEADER_SLACK)?
+        .checked_add(comp_len)?
+        .min(available as usize)
+        .min(max_slice);
+    let mut slice = read_remote_slice(
+        adb,
+        serial,
+        &apk.path,
+        apk.len,
+        entry.local_header_offset,
+        initial_want,
+        max_slice,
+    )
+    .await?;
+    if slice.len() < 30 {
+        return None;
+    }
+    let local_name_len = u16::from_le_bytes([slice[26], slice[27]]) as usize;
+    let local_extra_len = u16::from_le_bytes([slice[28], slice[29]]) as usize;
+    let needed = 30usize
+        .checked_add(local_name_len)?
+        .checked_add(local_extra_len)?
+        .checked_add(comp_len)?;
+    if needed > slice.len() {
+        if needed as u64 > available || needed > max_slice {
+            return None;
+        }
+        slice = read_remote_slice(
+            adb,
+            serial,
+            &apk.path,
+            apk.len,
+            entry.local_header_offset,
+            needed,
+            max_slice,
+        )
+        .await?;
+    }
+    let bytes = extract_zip_entry_payload(&slice, &entry, name).ok()?;
+    (bytes.len() <= max_uncompressed).then_some(bytes)
+}
+
+type PathRank = (usize, std::cmp::Reverse<u8>, std::cmp::Reverse<u16>, usize);
+type ColorRank = (usize, std::cmp::Reverse<u8>, std::cmp::Reverse<u16>);
+
+struct ResolvedArscAssets {
+    rasters: Vec<(usize, String)>,
+    xmls: Vec<(usize, String)>,
+    color: Option<String>,
+}
+
+fn resolve_across_arscs(arscs: &[(usize, Vec<u8>)], initial_ids: &[u32]) -> ResolvedArscAssets {
+    use crate::engine::apk_icon::{density_rank, resolve_resource_candidates, IconCandidateKind};
+    use std::collections::{HashSet, VecDeque};
+
+    let mut queue = VecDeque::new();
+    let mut visited = HashSet::new();
+    for (prio, &id) in initial_ids.iter().enumerate() {
+        if visited.insert(id) {
+            queue.push_back((id, prio, 0usize));
+        }
+    }
+
+    let mut rasters: Vec<(PathRank, String)> = Vec::new();
+    let mut xmls: Vec<(PathRank, String)> = Vec::new();
+    let mut colors: Vec<(ColorRank, String)> = Vec::new();
+
+    while let Some((res_id, prio, depth)) = queue.pop_front() {
+        for (apk_idx, arsc) in arscs {
+            for cand in resolve_resource_candidates(arsc, &[res_id]) {
+                let d_rank = std::cmp::Reverse(density_rank(cand.density));
+                let d_raw = std::cmp::Reverse(cand.density);
+                match cand.kind {
+                    IconCandidateKind::RasterPath(path) => {
+                        rasters.push(((prio, d_rank, d_raw, *apk_idx), path));
+                    }
+                    IconCandidateKind::XmlPath(path) => {
+                        xmls.push(((prio, d_rank, d_raw, *apk_idx), path));
+                    }
+                    IconCandidateKind::Color(color) => {
+                        colors.push(((prio, d_rank, d_raw), color));
+                    }
+                    IconCandidateKind::Reference(next_id) => {
+                        if depth < MAX_RESOURCE_REF_DEPTH
+                            && visited.len() < MAX_RESOURCE_LOOKUPS
+                            && visited.insert(next_id)
+                        {
+                            queue.push_back((next_id, prio, depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    rasters.sort_by_key(|a| a.0);
+    xmls.sort_by_key(|a| a.0);
+    colors.sort_by_key(|a| a.0);
+
+    let mut seen_r = HashSet::new();
+    let unique_rasters = rasters
+        .into_iter()
+        .filter_map(|((_, _, _, apk_idx), path)| {
+            seen_r.insert(path.clone()).then_some((apk_idx, path))
+        })
+        .take(MAX_RASTER_PATHS)
+        .collect();
+    let mut seen_x = HashSet::new();
+    let unique_xmls = xmls
+        .into_iter()
+        .filter_map(|((_, _, _, apk_idx), path)| {
+            seen_x.insert(path.clone()).then_some((apk_idx, path))
+        })
+        .take(MAX_XML_PATHS)
+        .collect();
+    let first_color = colors.into_iter().next().map(|(_, c)| c);
+    ResolvedArscAssets {
+        rasters: unique_rasters,
+        xmls: unique_xmls,
+        color: first_color,
+    }
+}
+
+async fn try_read_raster_icon(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    package: &str,
+    apks: &[RemoteApk],
+    preferred_apk_idx: usize,
+    path: &str,
+    background: Option<String>,
+) -> Option<AppIcon> {
+    use crate::engine::apk_icon::{validate_raster_icon, MAX_ICON_BYTES};
+    use base64::Engine as _;
+
+    let order = std::iter::once(preferred_apk_idx)
+        .chain((0..apks.len()).filter(|&i| i != preferred_apk_idx));
+    for idx in order {
+        let Some(apk) = apks.get(idx) else {
+            continue;
+        };
+        let Some(bytes) = extract_remote_entry(adb, serial, apk, path, MAX_ICON_BYTES).await else {
+            continue;
+        };
+        if let Some(mime) = validate_raster_icon(&bytes) {
+            return Some(AppIcon {
+                package: package.to_string(),
+                mime: mime.to_string(),
+                base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                background,
+            });
+        }
+    }
+    None
+}
+
+async fn try_read_entry_across_apks(
+    adb: &dyn crate::adb::AdbDriver,
+    serial: &str,
+    apks: &[RemoteApk],
+    preferred_apk_idx: usize,
+    path: &str,
+    max_uncompressed: usize,
+) -> Option<Vec<u8>> {
+    let order = std::iter::once(preferred_apk_idx)
+        .chain((0..apks.len()).filter(|&i| i != preferred_apk_idx));
+    for idx in order {
+        let Some(apk) = apks.get(idx) else {
+            continue;
+        };
+        if let Some(bytes) = extract_remote_entry(adb, serial, apk, path, max_uncompressed).await {
+            return Some(bytes);
+        }
+    }
+    None
+}
+
+/// `get_app_icon` — extract an installed app's launcher icon directly from its
+/// APK(s) on the TV using bounded, 4 KiB-aligned POSIX reads. Never fails
+/// loudly when a TV lacks `base64`/`dd`/readable APKs; degrades to `Ok(None)`.
+#[tauri::command]
+pub async fn get_app_icon(
+    state: State<'_, AppState>,
+    serial: String,
+    package: String,
+    expected_hardware_id: String,
+) -> Result<Option<AppIcon>, String> {
+    get_app_icon_for_tv(state.inner(), &serial, &package, &expected_hardware_id).await
+}
+
+/// The caller stores the icon under a hardware id, and another TV can take over an address while
+/// the APK is being read, so the TV is checked after the last read.
+async fn get_app_icon_for_tv(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+    expected_hardware_id: &str,
+) -> Result<Option<AppIcon>, String> {
+    use super::devices::{read_hardware_id, verified_hardware_id};
+
+    let expected = verified_hardware_id(expected_hardware_id)
+        .ok_or_else(|| "The TV's hardware id is not known.".to_string())?;
+    let icon = get_app_icon_impl(state, serial, package).await?;
+    if icon.is_none() {
+        return Ok(None);
+    }
+    let adb = state.adb_snapshot().await;
+    if read_hardware_id(&*adb, serial).await.as_deref() != Some(expected) {
+        return Err("A different TV answered.".to_string());
+    }
+    Ok(icon)
+}
+
+pub async fn get_app_icon_impl(
+    state: &AppState,
+    serial: &str,
+    package: &str,
+) -> Result<Option<AppIcon>, String> {
+    use crate::adb::{parse_checked_batch_sections, parse_pm_path_apks, shell_checked_batch};
+    use crate::engine::apk_icon::{
+        fallback_zip_icon_candidates, parse_adaptive_icon_xml, parse_manifest_icon_refs,
+        pick_apk_paths_for_icon, AdaptiveBackground, IconRef, MAX_ARSC_BYTES, MAX_MANIFEST_BYTES,
+    };
+    use crate::engine::launcher::is_valid_package_name;
+
+    if !is_valid_package_name(package) {
+        return Err("Invalid package name.".to_string());
+    }
+    let adb = state.adb_snapshot().await;
+    let Ok(pm_out) = adb.shell(serial, &format!("pm path {package}")).await else {
+        return Ok(None);
+    };
+    if !pm_out.success() {
+        return Ok(None);
+    }
+    let Some(all_paths) = parse_pm_path_apks(&pm_out.stdout) else {
+        return Ok(None);
+    };
+    let selected_paths = pick_apk_paths_for_icon(&all_paths);
+    if selected_paths.is_empty() {
+        return Ok(None);
+    }
+
+    let stat_cmds: Vec<String> = selected_paths
+        .iter()
+        .map(|p| format!("stat -c %s {p}"))
+        .collect();
+    let stat_refs: Vec<&str> = stat_cmds.iter().map(String::as_str).collect();
+    let Ok(stat_out) = shell_checked_batch(&*adb, serial, &stat_refs).await else {
+        return Ok(None);
+    };
+    let Ok(stat_sections) = parse_checked_batch_sections(&stat_out.stdout, stat_refs.len(), &[])
+    else {
+        return Ok(None);
+    };
+    let mut sized_paths: Vec<(String, u64)> = Vec::new();
+    for (path, section) in selected_paths.into_iter().zip(stat_sections) {
+        if section.status != 0 {
+            continue;
+        }
+        if let Ok(len) = section.stdout.trim().parse::<u64>() {
+            if len >= 22 {
+                sized_paths.push((path, len));
+            }
+        }
+    }
+    if sized_paths.is_empty() {
+        return Ok(None);
+    }
+
+    let mut apks: Vec<RemoteApk> = Vec::new();
+    for (path, len) in sized_paths {
+        if let Some(apk) = read_remote_apk(&*adb, serial, path, len).await {
+            apks.push(apk);
+        }
+    }
+    if apks.is_empty() {
+        return Ok(None);
+    }
+
+    let base_idx = apks
+        .iter()
+        .position(|a| a.path.rsplit('/').next() == Some("base.apk"))
+        .unwrap_or(0);
+    let manifest_refs = match extract_remote_entry(
+        &*adb,
+        serial,
+        &apks[base_idx],
+        "AndroidManifest.xml",
+        MAX_MANIFEST_BYTES,
+    )
+    .await
+    {
+        Some(bytes) => parse_manifest_icon_refs(&bytes),
+        None => None,
+    };
+
+    if let Some(refs) = manifest_refs {
+        // Direct string paths from manifest (rare, zero ARSC read required).
+        for r in refs.prioritized_refs() {
+            if let IconRef::Path(path) = r {
+                if let Some(icon) =
+                    try_read_raster_icon(&*adb, serial, package, &apks, base_idx, path, None).await
+                {
+                    return Ok(Some(icon));
+                }
+            }
+        }
+
+        let target_ids: Vec<u32> = refs
+            .prioritized_refs()
+            .into_iter()
+            .filter_map(|r| match r {
+                IconRef::Resource(id) => Some(*id),
+                IconRef::Path(_) => None,
+            })
+            .collect();
+
+        if !target_ids.is_empty() {
+            // Read density splits' resources.arsc first (usually small), then base.apk.
+            let mut arscs: Vec<(usize, Vec<u8>)> = Vec::new();
+            let arsc_order: Vec<usize> = (0..apks.len())
+                .filter(|&i| i != base_idx)
+                .chain(std::iter::once(base_idx))
+                .collect();
+            for idx in arsc_order {
+                if let Some(arsc) = extract_remote_entry(
+                    &*adb,
+                    serial,
+                    &apks[idx],
+                    "resources.arsc",
+                    MAX_ARSC_BYTES,
+                )
+                .await
+                {
+                    arscs.push((idx, arsc));
+                }
+            }
+
+            if !arscs.is_empty() {
+                let resolved = resolve_across_arscs(&arscs, &target_ids);
+                for (apk_idx, path) in resolved.rasters {
+                    if let Some(icon) =
+                        try_read_raster_icon(&*adb, serial, package, &apks, apk_idx, &path, None)
+                            .await
+                    {
+                        return Ok(Some(icon));
+                    }
+                }
+                for (apk_idx, xml_path) in resolved.xmls {
+                    let Some(xml_bytes) = try_read_entry_across_apks(
+                        &*adb,
+                        serial,
+                        &apks,
+                        apk_idx,
+                        &xml_path,
+                        MAX_MANIFEST_BYTES,
+                    )
+                    .await
+                    else {
+                        continue;
+                    };
+                    let Some(adaptive) = parse_adaptive_icon_xml(&xml_bytes) else {
+                        continue;
+                    };
+                    let bg_color = match adaptive.background {
+                        Some(AdaptiveBackground::Color(c)) => Some(c),
+                        Some(AdaptiveBackground::Resource(bg_id)) => {
+                            resolve_across_arscs(&arscs, &[bg_id]).color
+                        }
+                        _ => None,
+                    };
+                    match adaptive.foreground {
+                        Some(IconRef::Path(fg_path)) => {
+                            if let Some(icon) = try_read_raster_icon(
+                                &*adb,
+                                serial,
+                                package,
+                                &apks,
+                                apk_idx,
+                                &fg_path,
+                                bg_color.clone(),
+                            )
+                            .await
+                            {
+                                return Ok(Some(icon));
+                            }
+                        }
+                        Some(IconRef::Resource(fg_id)) => {
+                            let fg_rasters = resolve_across_arscs(&arscs, &[fg_id]).rasters;
+                            for (fg_apk_idx, fg_path) in fg_rasters {
+                                if let Some(icon) = try_read_raster_icon(
+                                    &*adb,
+                                    serial,
+                                    package,
+                                    &apks,
+                                    fg_apk_idx,
+                                    &fg_path,
+                                    bg_color.clone(),
+                                )
+                                .await
+                                {
+                                    return Ok(Some(icon));
+                                }
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback: scan central directory names when resources.arsc is absent,
+    // oversized, unreadable, or yielded no valid raster payload.
+    let fallback_order: Vec<usize> = (0..apks.len())
+        .filter(|&i| i != base_idx)
+        .chain(std::iter::once(base_idx))
+        .collect();
+    let mut attempts = 0usize;
+    for idx in fallback_order {
+        for cand in fallback_zip_icon_candidates(&apks[idx].entries) {
+            if attempts >= MAX_FALLBACK_ICON_READS {
+                return Ok(None);
+            }
+            attempts += 1;
+            if let Some(icon) =
+                try_read_raster_icon(&*adb, serial, package, &apks, idx, cand, None).await
+            {
+                return Ok(Some(icon));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn classify_find_remote(out: AdbOutput) -> ConnectResult {
     let message = out.combined().trim().to_string();
     let ok = out.success() && !out.shell_reported_failure();
@@ -1176,5 +1801,428 @@ mod tests {
         // No arbitrary keycodes from the frontend.
         assert_eq!(keycode_for("42"), None);
         assert_eq!(keycode_for(""), None);
+    }
+
+    /// What the built-in ADB engine returns at most for one shell command.
+    const NATIVE_SHELL_OUTPUT_CAP: usize = 512 * 1024;
+
+    struct ApkMockAdb {
+        pm_path: String,
+        files: std::collections::HashMap<String, Vec<u8>>,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::adb::AdbDriver for ApkMockAdb {
+        async fn raw(&self, _: &[&str]) -> crate::adb::AdbResult<crate::adb::AdbOutput> {
+            Err(crate::adb::AdbError::Transport("unused".into()))
+        }
+
+        async fn shell(&self, _: &str, cmd: &str) -> crate::adb::AdbResult<crate::adb::AdbOutput> {
+            use base64::Engine as _;
+
+            self.calls.lock().unwrap().push(cmd.to_string());
+            if cmd == "getprop ro.serialno" {
+                return Ok(crate::adb::AdbOutput {
+                    stdout: "HW-SHIELD-1\n".into(),
+                    stderr: String::new(),
+                    exit_code: Some(0),
+                });
+            }
+            if cmd.starts_with("pm path ") {
+                return Ok(crate::adb::AdbOutput {
+                    stdout: self.pm_path.clone(),
+                    stderr: String::new(),
+                    exit_code: Some(0),
+                });
+            }
+            if cmd.contains("stat -c %s ") {
+                let mut sections = Vec::new();
+                for part in cmd.split("echo __SHIELDOPT_SEP__") {
+                    let Some(idx) = part.find("stat -c %s ") else {
+                        continue;
+                    };
+                    let after = &part[idx + "stat -c %s ".len()..];
+                    let path = after
+                        .split([';', ' ', '\n', ')'])
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if let Some(bytes) = self.files.get(path) {
+                        sections.push(format!("{}\n__SHIELDOPT_STATUS__0\n", bytes.len()));
+                    } else {
+                        sections.push("\n__SHIELDOPT_STATUS__1\n".to_string());
+                    }
+                }
+                return Ok(crate::adb::AdbOutput {
+                    stdout: sections.join("__SHIELDOPT_SEP__\n"),
+                    stderr: String::new(),
+                    exit_code: Some(0),
+                });
+            }
+            if let Some(rest) = cmd.strip_prefix("dd if=") {
+                let mut parts = rest.split_whitespace();
+                let path = parts.next().unwrap_or("");
+                let mut skip = 0usize;
+                let mut count = 0usize;
+                for tok in parts {
+                    if let Some(v) = tok.strip_prefix("skip=") {
+                        skip = v.parse().unwrap_or(0);
+                    } else if let Some(v) = tok.strip_prefix("count=") {
+                        count = v.parse().unwrap_or(0);
+                    }
+                }
+                let Some(data) = self.files.get(path) else {
+                    return Ok(crate::adb::AdbOutput {
+                        stdout: String::new(),
+                        stderr: "missing".into(),
+                        exit_code: Some(1),
+                    });
+                };
+                let start = skip.saturating_mul(4096).min(data.len());
+                let end = start
+                    .saturating_add(count.saturating_mul(4096))
+                    .min(data.len());
+                let mut b64 = base64::engine::general_purpose::STANDARD.encode(&data[start..end]);
+                b64.truncate(NATIVE_SHELL_OUTPUT_CAP);
+                return Ok(crate::adb::AdbOutput {
+                    stdout: b64,
+                    stderr: String::new(),
+                    exit_code: Some(0),
+                });
+            }
+            Ok(crate::adb::AdbOutput {
+                stdout: String::new(),
+                stderr: "unexpected command".into(),
+                exit_code: Some(1),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_rejects_invalid_package_before_any_shell_call() {
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mock = ApkMockAdb {
+            pm_path: String::new(),
+            files: std::collections::HashMap::new(),
+            calls: calls.clone(),
+        };
+        let state = AppState::new(
+            std::sync::Arc::new(mock),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        for bad in ["", "bad;reboot", "$(id)", "com.example/.Main", "single"] {
+            assert!(get_app_icon_impl(&state, "fixture-TV", bad).await.is_err());
+        }
+        assert!(calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_reads_base_apk_adaptive_icon_and_background_color() {
+        use crate::engine::apk_icon::tests::{
+            build_adaptive_icon_axml, build_arsc, build_manifest_axml, build_zip, TestTypeChunk,
+            TINY_PNG,
+        };
+        use base64::Engine as _;
+
+        let manifest = build_manifest_axml(Some(0x7f0e_0000), None, None, None, None);
+        let adaptive = build_adaptive_icon_axml(0x7f08_0001, Some(0xff12_3456), None);
+        let arsc = build_arsc(
+            &["res/ab.xml", "res/fg.png"],
+            0x7f,
+            &[
+                TestTypeChunk {
+                    type_id: 0x0e,
+                    flags: 0,
+                    density: 65534, // anydpi
+                    entry_count: 1,
+                    entries: vec![(0, 0x03, 0)],
+                    compact_entries: false,
+                },
+                TestTypeChunk {
+                    type_id: 0x08,
+                    flags: 0,
+                    density: 480, // xxhdpi
+                    entry_count: 2,
+                    entries: vec![(1, 0x03, 1)],
+                    compact_entries: false,
+                },
+            ],
+        );
+        let apk = build_zip(&[
+            ("AndroidManifest.xml", &manifest, true),
+            ("resources.arsc", &arsc, false),
+            ("res/ab.xml", &adaptive, true),
+            ("res/fg.png", TINY_PNG, false),
+        ]);
+        let base_path = "/data/app/~~1/com.example.app/base.apk";
+        let mut files = std::collections::HashMap::new();
+        files.insert(base_path.to_string(), apk);
+        let state = AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: format!("package:{base_path}\n"),
+                files,
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        let icon = get_app_icon_impl(&state, "fixture-TV", "com.example.app")
+            .await
+            .unwrap()
+            .expect("icon extracted");
+        assert_eq!(icon.package, "com.example.app");
+        assert_eq!(icon.mime, "image/png");
+        assert_eq!(icon.background.as_deref(), Some("#123456"));
+        assert_eq!(
+            icon.base64,
+            base64::engine::general_purpose::STANDARD.encode(TINY_PNG)
+        );
+    }
+
+    fn png_icon_app(package: &str, extra: &[(&str, &[u8], bool)]) -> AppState {
+        use crate::engine::apk_icon::tests::{
+            build_arsc, build_manifest_axml, build_zip, TestTypeChunk, TINY_PNG,
+        };
+
+        let manifest = build_manifest_axml(Some(0x7f0e_0000), None, None, None, None);
+        let arsc = build_arsc(
+            &["res/ab.png"],
+            0x7f,
+            &[TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0,
+                density: 480,
+                entry_count: 1,
+                entries: vec![(0, 0x03, 0)],
+                compact_entries: false,
+            }],
+        );
+        let mut entries: Vec<(&str, &[u8], bool)> = vec![
+            ("AndroidManifest.xml", &manifest, true),
+            ("resources.arsc", &arsc, false),
+            ("res/ab.png", TINY_PNG, false),
+        ];
+        entries.extend_from_slice(extra);
+        let path = format!("/data/app/~~1/{package}/base.apk");
+        AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: format!("package:{path}\n"),
+                files: std::iter::once((path, build_zip(&entries))).collect(),
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        )
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_reads_a_large_directory_within_the_shell_output_cap() {
+        let names: Vec<String> = (0..9_000)
+            .map(|i| format!("res/drawable-nodpi/unrelated_picture_{i:05}.bin"))
+            .collect();
+        let extra: Vec<(&str, &[u8], bool)> = names
+            .iter()
+            .map(|name| (name.as_str(), &b"x"[..], false))
+            .collect();
+        let state = png_icon_app("com.example.large", &extra);
+        assert!(get_app_icon_impl(&state, "fixture-TV", "com.example.large")
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_is_dropped_when_another_tv_answers() {
+        let state = png_icon_app("com.example.app", &[]);
+        let icon =
+            |expected| get_app_icon_for_tv(&state, "fixture-TV", "com.example.app", expected);
+        assert!(icon("HW-SHIELD-1").await.unwrap().is_some());
+        assert!(icon("HW-OTHER-2").await.is_err());
+        assert!(icon("unknown").await.is_err());
+    }
+
+    #[test]
+    fn resolving_references_stops_at_the_lookup_and_path_limits() {
+        use crate::engine::apk_icon::tests::{build_arsc, TestTypeChunk};
+
+        // One icon that points at 200 other resources, each with its own picture.
+        let paths: Vec<String> = (0..200).map(|i| format!("res/p{i}.png")).collect();
+        let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let mut types: Vec<TestTypeChunk> = (0..200)
+            .map(|i| TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0,
+                density: 480,
+                entry_count: 1,
+                entries: vec![(0, 0x01, 0x7f08_0000 + i)],
+                compact_entries: false,
+            })
+            .collect();
+        types.push(TestTypeChunk {
+            type_id: 0x08,
+            flags: 0,
+            density: 480,
+            entry_count: 200,
+            entries: (0..200u16).map(|i| (i, 0x03, u32::from(i))).collect(),
+            compact_entries: false,
+        });
+        let arscs = vec![(0, build_arsc(&path_refs, 0x7f, &types))];
+        let resolved = resolve_across_arscs(&arscs, &[0x7f0e_0000]);
+        assert_eq!(resolved.rasters.len(), MAX_RASTER_PATHS);
+        assert_eq!(resolved.rasters[0].1, "res/p0.png");
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_resolves_density_split_apk_icon_from_base_manifest() {
+        use crate::engine::apk_icon::tests::{
+            build_arsc, build_manifest_axml, build_zip, TestTypeChunk, TINY_PNG, TINY_WEBP,
+        };
+        use base64::Engine as _;
+
+        let manifest = build_manifest_axml(Some(0x7f0e_0000), None, None, None, None);
+        let base_arsc = build_arsc(
+            &["res/mdpi.png"],
+            0x7f,
+            &[TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0,
+                density: 160,
+                entry_count: 1,
+                entries: vec![(0, 0x03, 0)],
+                compact_entries: false,
+            }],
+        );
+        let split_arsc = build_arsc(
+            &["res/xxhdpi.webp"],
+            0x7f,
+            &[TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0x02, // FLAG_OFFSET16
+                density: 480,
+                entry_count: 1,
+                entries: vec![(0, 0x03, 0)],
+                compact_entries: false,
+            }],
+        );
+        let base_apk = build_zip(&[
+            ("AndroidManifest.xml", &manifest, true),
+            ("resources.arsc", &base_arsc, false),
+            ("res/mdpi.png", TINY_PNG, false),
+        ]);
+        let split_apk = build_zip(&[
+            ("resources.arsc", &split_arsc, false),
+            ("res/xxhdpi.webp", TINY_WEBP, false),
+        ]);
+        let base_path = "/data/app/~~1/com.example.split/base.apk";
+        let split_path = "/data/app/~~1/com.example.split/split_config.xxhdpi.apk";
+        let mut files = std::collections::HashMap::new();
+        files.insert(base_path.to_string(), base_apk);
+        files.insert(split_path.to_string(), split_apk);
+        let state = AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: format!("package:{base_path}\npackage:{split_path}\n"),
+                files,
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        let icon = get_app_icon_impl(&state, "fixture-TV", "com.example.split")
+            .await
+            .unwrap()
+            .expect("split icon extracted");
+        assert_eq!(icon.mime, "image/webp");
+        assert_eq!(icon.background, None);
+        assert_eq!(
+            icon.base64,
+            base64::engine::general_purpose::STANDARD.encode(TINY_WEBP)
+        );
+    }
+
+    #[tokio::test]
+    async fn get_app_icon_degrades_to_none_for_missing_corrupt_or_oversized_icon() {
+        use crate::engine::apk_icon::tests::{
+            build_arsc, build_manifest_axml, build_zip, TestTypeChunk, TINY_PNG,
+        };
+        use crate::engine::apk_icon::MAX_ICON_BYTES;
+
+        // Missing package.
+        let state = AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: String::new(),
+                files: std::collections::HashMap::new(),
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        assert_eq!(
+            get_app_icon_impl(&state, "fixture-TV", "com.example.missing")
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Corrupt APK.
+        let bad_path = "/data/app/~~1/com.example.bad/base.apk";
+        let mut files = std::collections::HashMap::new();
+        files.insert(bad_path.to_string(), vec![0u8; 64]);
+        let state = AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: format!("package:{bad_path}\n"),
+                files,
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        assert_eq!(
+            get_app_icon_impl(&state, "fixture-TV", "com.example.bad")
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Oversized icon payload.
+        let mut huge_png = TINY_PNG.to_vec();
+        huge_png.resize(MAX_ICON_BYTES + 1, 0);
+        let manifest = build_manifest_axml(Some(0x7f0e_0000), None, None, None, None);
+        let arsc = build_arsc(
+            &["res/mipmap-xxhdpi/ic_launcher.png"],
+            0x7f,
+            &[TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0,
+                density: 480,
+                entry_count: 1,
+                entries: vec![(0, 0x03, 0)],
+                compact_entries: false,
+            }],
+        );
+        let huge_apk = build_zip(&[
+            ("AndroidManifest.xml", &manifest, true),
+            ("resources.arsc", &arsc, false),
+            ("res/mipmap-xxhdpi/ic_launcher.png", &huge_png, false),
+        ]);
+        let huge_path = "/data/app/~~1/com.example.huge/base.apk";
+        let mut files = std::collections::HashMap::new();
+        files.insert(huge_path.to_string(), huge_apk);
+        let state = AppState::new(
+            std::sync::Arc::new(ApkMockAdb {
+                pm_path: format!("package:{huge_path}\n"),
+                files,
+                calls: std::sync::Arc::default(),
+            }),
+            crate::engine::AppListBundle::default(),
+            std::env::temp_dir(),
+        );
+        assert_eq!(
+            get_app_icon_impl(&state, "fixture-TV", "com.example.huge")
+                .await
+                .unwrap(),
+            None
+        );
     }
 }

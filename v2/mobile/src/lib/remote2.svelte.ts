@@ -51,12 +51,23 @@ class Remote2 {
   epoch = $state(0);
   loaded = $state(false);
   removedNote = $state("");
+  pendingPairTarget = $state<{ host: string; port?: number; name?: string | null } | null>(null);
 
   private currentGen = Math.max(1, Date.now() * 1000);
   private checkedLinks = new Set<string>();
   private recoveryAttempted = false;
   private pendingNetworkRetry = false;
   private liveSince = 0;
+
+  setPendingPairTarget(target: { host: string; port?: number; name?: string | null } | null): void {
+    this.pendingPairTarget = target;
+  }
+
+  consumePendingPairTarget(): { host: string; port?: number; name?: string | null } | null {
+    const next = this.pendingPairTarget;
+    this.pendingPairTarget = null;
+    return next;
+  }
 
   get active(): Remote2SavedTv | null {
     if (!this.activeId) return null;
@@ -97,6 +108,7 @@ class Remote2 {
   private mergeSaved(tv: Remote2SavedTv): void {
     const idx = this.saved.findIndex((item) => item.id === tv.id);
     if (idx >= 0) {
+      if (JSON.stringify(this.saved[idx]) === JSON.stringify(tv)) return;
       const next = [...this.saved];
       next[idx] = tv;
       this.saved = next;
@@ -397,6 +409,15 @@ class Remote2 {
   ): Promise<Awaited<ReturnType<typeof api.remote2VerifyAdbLink>>> {
     const res = await api.remote2VerifyAdbLink(id, serial);
     if (res.tv) this.mergeSaved(res.tv);
+    // The backend moved the link off any older pairing of the same TV.
+    const linkedHw = res.linked ? normalizeHardwareId(res.tv?.adbLink?.hardwareId) : null;
+    if (linkedHw) {
+      for (const other of this.saved) {
+        if (other.id !== id && normalizeHardwareId(other.adbLink?.hardwareId) === linkedHw) {
+          this.mergeSaved({ ...other, adbLink: null });
+        }
+      }
+    }
     return res;
   }
 
@@ -404,15 +425,20 @@ class Remote2 {
     id: Remote2Id,
     serial: string,
     hardwareId: string | null | undefined,
+    sessionGeneration = 0,
   ): Promise<void> {
     const hw = normalizeHardwareId(hardwareId);
     if (!hw || !serial) return;
-    const key = `${id}:${hw}`;
+    const existing = this.saved.find((t) => t.id === id);
+    // A changed Remote key means the link may be out of date, so it is checked again.
+    const identityChanged =
+      this.status.tvId === id && /^REMOTE2_IDENTITY_CHANGED\b/.test(this.status.lastError ?? "");
+    if (normalizeHardwareId(existing?.adbLink?.hardwareId) === hw && !identityChanged) return;
+    const key = `${id}:${hw}:${sessionGeneration}${identityChanged ? ":changed" : ""}`;
     if (this.checkedLinks.has(key)) return;
     this.checkedLinks.add(key);
     try {
-      const res = await api.remote2VerifyAdbLink(id, serial);
-      if (res.tv) this.mergeSaved(res.tv);
+      await this.verifyAdbLink(id, serial);
     } catch {
       // Background probe failure never interrupts ADB usage.
     }

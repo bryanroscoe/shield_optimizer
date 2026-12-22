@@ -60,6 +60,24 @@ async function moduleChecks(server) {
   s.setItem(KEY, "{not json");
   assert.deepEqual(m.pinnedApps(s, "TV-1"), []);
   assert.equal(m.togglePin(memoryStorage(true), "TV-1", [], "a.one").saved, false, "a refused write reports false");
+  assert.ok(m.COMMON_TV_APPS.some((a) => a.package === "com.google.android.youtube.tv" && a.name === "YouTube"));
+  assert.equal(m.commonAppName("com.netflix.ninja"), "Netflix");
+  assert.equal(m.commonAppName("com.unknown.custom"), null);
+  assert.equal(m.isValidPackageId("com.example.stream"), true);
+  assert.equal(m.isValidPackageId("not valid"), false);
+  const mig = memoryStorage();
+  mig.setItem(KEY, JSON.stringify({ "r2:abc": ["com.plexapp.android", "com.netflix.ninja"], "HW-1": ["com.google.android.youtube.tv"] }));
+  assert.deepEqual(
+    m.migratePins(mig, "r2:abc", "HW-1"),
+    ["com.google.android.youtube.tv", "com.plexapp.android", "com.netflix.ninja"],
+    "migratePins merges existing destination pins first and caps at MAX_PINS",
+  );
+  assert.deepEqual(m.pinnedApps(mig, "r2:abc"), [], "old r2 key is removed after migration");
+  assert.deepEqual(
+    m.pinnedApps(mig, "HW-1"),
+    ["com.google.android.youtube.tv", "com.plexapp.android", "com.netflix.ninja"],
+    "migrated pins persist under verified hardware id",
+  );
   console.log("Remote shortcuts module passed: labels, search, 3-pin cap, per-id storage, no-id and bad storage.");
 }
 

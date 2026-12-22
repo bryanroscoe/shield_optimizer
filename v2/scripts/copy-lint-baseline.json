@@ -28,7 +28,6 @@
   "v2/mobile/src/screens/Optimize.svelte\tem-dash\t{…} complete — {…} app{…} updated.": 1,
   "v2/mobile/src/screens/Optimize.svelte\tglossary\tNo apps on this tab match “{…}”.": 1,
   "v2/mobile/src/screens/Remote.svelte\tem-dash\tNot sent — still connecting.": 2,
-  "v2/mobile/src/screens/Remote.svelte\tglossary\tTap direction to move · hold to repeat · center to select. The phone’s volume buttons control this TV while Remote is open.": 1,
   "v2/mobile/src/screens/RemoteSetup.svelte\tai-phrase\tKeep your phone and TV on the same Wi-Fi network, and make sure the Google TV / Android TV Remote Service is turned on.": 1,
   "v2/mobile/src/screens/RiskGuide.svelte\thelper-length\tEvery app goes through the same safety checks Optimize uses. Protection rules always apply, but an app that matches no rule isn't proven safe.": 1,
   "v2/mobile/src/screens/Sideload.svelte\tglossary\tOn stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to {…} (or Wireless Debugging) with no root or background daemon. Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.": 1,

@@ -2,7 +2,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { normalizeHardwareId } from "../lib/identity";
-  import { setRemoteLaunchMode } from "../lib/launchMode";
+  import { setFullLaunchMode, setRemoteLaunchMode } from "../lib/launchMode";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
   import { remote2 } from "../lib/remote2.svelte";
   import { router, setLocalBack } from "../lib/router.svelte";
@@ -10,6 +10,7 @@
   import CellularOnlyNotice from "../components/CellularOnlyNotice.svelte";
   import type {
     Remote2DiscoveredTv,
+    Remote2Id,
     Remote2SavedTv,
   } from "../lib/remote2Types";
 
@@ -36,15 +37,10 @@
   let pairingSubmitting = $state(false);
   let pairingError = $state("");
   let pairingSessionEnded = $state(false);
-  let hexDigits = $state<string[]>(["", "", "", "", "", ""]);
-  let digitInputs = $state<(HTMLInputElement | null)[]>([
-    null,
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
+  let hexCode = $state("");
+  let hexHint = $state("");
+  let codeInput = $state<HTMLInputElement | null>(null);
+  let codeFocused = $state(false);
 
   let pairedTv = $state<Remote2SavedTv | null>(null);
   let customName = $state("");
@@ -55,13 +51,26 @@
   let pairingAttempt = 0;
   let destroyed = false;
 
-  const hexCode = $derived(hexDigits.join("").toUpperCase());
   const codeComplete = $derived(/^[0-9A-F]{6}$/.test(hexCode));
+  const adbHardwareId = $derived(
+    normalizeHardwareId(session.connectedDevice?.properties?.serial_number),
+  );
+  const adbAlreadyLinked = $derived(
+    Boolean(adbHardwareId) &&
+      remote2.saved.some(
+        (t) => normalizeHardwareId(t.adbLink?.hardwareId) === adbHardwareId,
+      ),
+  );
 
   onMount(() => {
     void phoneNetwork.refresh();
     void remote2.load();
-    void scan();
+    const pending = remote2.consumePendingPairTarget();
+    if (pending) {
+      void startPairing(pending.host, pending.port ?? 6467, pending.name ?? null);
+    } else {
+      void scan();
+    }
   });
 
   function savedNameFor(id: string | null): string | null {
@@ -102,7 +111,8 @@
     pairingSubmitting = false;
     pairingError = "";
     pairingSessionEnded = false;
-    hexDigits = ["", "", "", "", "", ""];
+    hexCode = "";
+    hexHint = "";
     pairingId = "";
     step = "code";
     if (existingId) {
@@ -121,7 +131,7 @@
       pairingId = res.pairingId;
       requestAnimationFrame(() => {
         if (!destroyed && attempt === pairingAttempt) {
-          digitInputs[0]?.focus();
+          codeInput?.focus();
         }
       });
     } catch (e) {
@@ -158,7 +168,12 @@
     const cancelPromise = cancelCurrentPairing();
     pairingError = "";
     pairingSessionEnded = false;
+    hexCode = "";
+    hexHint = "";
     step = "find";
+    if (discovered.length === 0 && !scanning) {
+      void scan();
+    }
     await cancelPromise;
   }
 
@@ -171,31 +186,34 @@
     void startPairing(manualHost, port, null);
   }
 
-  function onHexInput(idx: number, event: Event) {
-    const el = event.currentTarget as HTMLInputElement;
-    const raw = el.value.toUpperCase().replace(/[^0-9A-F]/g, "");
-    if (!raw) {
-      hexDigits[idx] = "";
-      return;
+  function openSavedRemote(tvId: Remote2Id) {
+    const saved = remote2.saved.find((t) => t.id === tvId);
+    if (!saved) return;
+    if (session.connectedDevice !== null) {
+      setFullLaunchMode();
+      void remote2.activate(saved.id);
+      router.navigate("remote");
+    } else {
+      setRemoteLaunchMode(saved.id, saved.name, true);
+      void remote2.activate(saved.id);
+      router.reset("remote");
     }
-    const next = [...hexDigits];
-    for (let offset = 0; offset < raw.length && idx + offset < 6; offset++) {
-      next[idx + offset] = raw[offset];
-    }
-    hexDigits = next;
-    const focusIdx = Math.min(5, idx + raw.length);
-    digitInputs[focusIdx]?.focus();
   }
 
-  function onHexKeydown(idx: number, event: KeyboardEvent) {
-    if (event.key === "Backspace" && !hexDigits[idx] && idx > 0) {
-      event.preventDefault();
-      const next = [...hexDigits];
-      next[idx - 1] = "";
-      hexDigits = next;
-      digitInputs[idx - 1]?.focus();
-    } else if (event.key === "Enter" && codeComplete) {
-      void submitCode();
+  function onHexInput(event: Event) {
+    const el = event.currentTarget as HTMLInputElement;
+    const upper = el.value.toUpperCase();
+    const clean = upper.replace(/[^0-9A-F]/g, "").slice(0, 6);
+    const nonSpace = upper.replace(/\s+/g, "").slice(0, 6);
+    hexHint =
+      clean.length < nonSpace.length
+        ? "Pairing codes only use numbers 0–9 and letters A–F."
+        : "";
+    hexCode = clean;
+    // Force DOM input value synchronously so invalid characters like "W"
+    // never linger or desync Backspace.
+    if (el.value !== clean) {
+      el.value = clean;
     }
   }
 
@@ -256,15 +274,22 @@
       }
     }
     if (destroyed) return;
-    setRemoteLaunchMode(activeTv.id, activeTv.name, true);
-    void remote2.activate(activeTv.id);
-    const hw = normalizeHardwareId(
-      session.connectedDevice?.properties?.serial_number,
-    );
-    if (session.isConnected && session.serial && hw) {
-      void remote2.maybeVerifyAdbLink(activeTv.id, session.serial, hw);
+    if (session.connectedDevice !== null) {
+      setFullLaunchMode();
+      void remote2.activate(activeTv.id);
+      const hw = normalizeHardwareId(
+        session.connectedDevice?.properties?.serial_number,
+      );
+      if (session.isConnected && session.serial && hw) {
+        void remote2.verifyAdbLink(activeTv.id, session.serial).catch(() => {});
+      }
+      if (destroyed) return;
+      router.navigate("remote");
+    } else {
+      setRemoteLaunchMode(activeTv.id, activeTv.name, true);
+      void remote2.activate(activeTv.id);
+      router.reset("remote");
     }
-    router.reset("remote");
   }
 
   $effect(() => {
@@ -304,6 +329,25 @@
     <p class="lede">No Developer options needed. Pick the TV you want to control.</p>
     <CellularOnlyNotice />
 
+    {#if session.isConnected && session.host && !adbAlreadyLinked}
+      <div class="adb-target-card" role="region" aria-label="Connected via ADB">
+        <div class="adb-target-head">
+          <span class="device-icon"><span class="msr">cast</span></span>
+          <span class="device-body">
+            <span class="adb-target-eyebrow">Connected via ADB</span>
+            <span class="device-name">{session.deviceLabel}</span>
+            <span class="mono device-addr">{session.host}</span>
+          </span>
+        </div>
+        <button
+          class="primary small"
+          onclick={() => startPairing(session.host, 6467, session.deviceLabel)}
+        >
+          Pair this TV
+        </button>
+      </div>
+    {/if}
+
     {#if scanError}
       <p class="inline-err" role="alert">{scanError}</p>
     {/if}
@@ -312,22 +356,43 @@
       <div class="devices">
         {#each discovered as tv (`${tv.host}:${tv.port}`)}
           {@const savedName = savedNameFor(tv.savedId)}
-          <button
-            class="device"
-            onclick={() => startPairing(tv.host, 6467, tv.advertisedName)}
-          >
-            <span class="device-icon"><span class="msr">tv</span></span>
-            <span class="device-body">
-              <span class="device-name">{tv.advertisedName ?? tv.host}</span>
-              <span class="mono device-addr">{tv.host}</span>
-              {#if savedName}
-                <span class="device-tag">Saved as {savedName}</span>
-              {:else if tv.identity}
-                <span class="device-tag mono">{tv.identity.short}</span>
-              {/if}
-            </span>
-            <span class="msr device-go">arrow_forward</span>
-          </button>
+          {#if tv.savedId}
+            {@const savedId = tv.savedId}
+            <div class="device saved-row">
+              <span class="device-icon"><span class="msr">tv</span></span>
+              <span class="device-body">
+                <span class="device-name">{tv.advertisedName ?? tv.host}</span>
+                <span class="mono device-addr">{tv.host}</span>
+                <span class="device-tag">Saved as {savedName ?? tv.host}</span>
+              </span>
+              <div class="saved-actions">
+                <button class="primary small" onclick={() => openSavedRemote(savedId)}>
+                  Open
+                </button>
+                <button
+                  class="ghost small"
+                  onclick={() => startPairing(tv.host, 6467, tv.advertisedName)}
+                >
+                  Re-pair
+                </button>
+              </div>
+            </div>
+          {:else}
+            <button
+              class="device"
+              onclick={() => startPairing(tv.host, 6467, tv.advertisedName)}
+            >
+              <span class="device-icon"><span class="msr">tv</span></span>
+              <span class="device-body">
+                <span class="device-name">{tv.advertisedName ?? tv.host}</span>
+                <span class="mono device-addr">{tv.host}</span>
+                {#if tv.identity}
+                  <span class="device-tag mono">{tv.identity.short}</span>
+                {/if}
+              </span>
+              <span class="msr device-go">arrow_forward</span>
+            </button>
+          {/if}
         {/each}
       </div>
     {:else if !scanning}
@@ -386,24 +451,45 @@
     </p>
     <CellularOnlyNotice />
 
-    <div class="hex-row" aria-label="6-character hex pairing code">
-      {#each hexDigits as val, idx (idx)}
-        <input
-          bind:this={digitInputs[idx]}
-          class="hex-box mono"
-          type="text"
-          inputmode="text"
-          autocapitalize="characters"
-          autocomplete="off"
-          maxlength="6"
-          aria-label={`Code character ${idx + 1}`}
-          value={val}
-          oninput={(e) => onHexInput(idx, e)}
-          onkeydown={(e) => onHexKeydown(idx, e)}
-          disabled={pairingStarting || pairingSessionEnded}
-        />
+    <div class="code-row hex-code-row">
+      <input
+        bind:this={codeInput}
+        class="code-input mono"
+        type="text"
+        inputmode="text"
+        autocapitalize="characters"
+        autocorrect="off"
+        spellcheck="false"
+        autocomplete="one-time-code"
+        enterkeyhint="done"
+        maxlength="6"
+        aria-label="6-character hex pairing code"
+        value={hexCode}
+        oninput={onHexInput}
+        onfocus={() => (codeFocused = true)}
+        onblur={() => (codeFocused = false)}
+        onkeydown={(e) => {
+          if (e.key === "Enter" && codeComplete) void submitCode();
+        }}
+        disabled={pairingStarting || pairingSessionEnded}
+      />
+      {#each Array(6) as _, i (i)}
+        {@const isActive =
+          codeFocused &&
+          ((i === hexCode.length && hexCode.length < 6) ||
+            (hexCode.length === 6 && i === 5))}
+        <div class="digit hex-digit" class:active={isActive} aria-hidden="true">
+          {#if hexCode[i]}
+            <span class="mono">{hexCode[i]}</span>
+          {:else if codeFocused && i === hexCode.length}
+            <span class="caret"></span>
+          {/if}
+        </div>
       {/each}
     </div>
+    {#if hexHint}
+      <p class="hex-hint" role="status">{hexHint}</p>
+    {/if}
 
     {#if pairingError}
       <div class="error-box" role="alert">
@@ -461,6 +547,10 @@
 </div>
 
 <style>
+  .screen {
+    overflow-x: clip;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+  }
   .topline {
     display: flex;
     align-items: center;
@@ -603,27 +693,54 @@
   .manual-fields .port-input {
     flex: 0 0 84px;
   }
-  .hex-row {
+  .adb-target-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    margin: 12px 0;
+  }
+  .adb-target-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .adb-target-eyebrow {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .device.saved-row {
+    flex-wrap: wrap;
+    cursor: default;
+  }
+  .saved-actions {
     display: flex;
     gap: 8px;
-    justify-content: center;
-    margin: 22px 0 14px 0;
+    width: 100%;
+    padding-left: 52px;
+    box-sizing: border-box;
   }
-  .hex-box {
-    width: 44px;
-    height: 52px;
-    text-align: center;
-    font-size: 20px;
-    font-weight: 700;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--text);
-    text-transform: uppercase;
+  .hex-code-row {
+    gap: clamp(5px, 2vw, 9px);
+    margin: 18px 0 12px;
   }
-  .hex-box:focus {
-    outline: 2px solid var(--accent);
-    border-color: var(--accent);
+  .hex-digit {
+    min-width: 0;
+    height: 54px;
+    font-size: 22px;
+  }
+  .hex-hint {
+    margin: 0 0 12px;
+    font-size: 12px;
+    color: var(--amber);
+    line-height: 1.4;
   }
   .done-card {
     padding: 20px;

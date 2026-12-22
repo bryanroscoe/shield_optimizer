@@ -66,7 +66,7 @@
   import { modal } from "../lib/modal";
   import { setRemoteLaunchMode, setFullLaunchMode } from "../lib/launchMode";
   import { remote2 } from "../lib/remote2.svelte";
-  import { listSavedDevices } from "../lib/savedDevices";
+  import { listSavedDevices, savedDeviceIsLiveConnection } from "../lib/savedDevices";
   import { session } from "../lib/session.svelte";
   import { normalizeHardwareId as normHw } from "../lib/identity";
   import type { RemoteTarget } from "../lib/remoteRoute";
@@ -78,6 +78,7 @@
     onAddRemote,
     onAddAdb,
     onDisconnectRemote,
+    onConnectError,
   }: {
     open: boolean;
     currentTarget?: RemoteTarget;
@@ -85,12 +86,12 @@
     onAddRemote: () => void;
     onAddAdb: () => void;
     onDisconnectRemote: () => void;
+    onConnectError?: (message: string) => void;
   } = $props();
 
   const id = $props.id();
-  const rows = $derived(
-    open ? buildSwitcherRows(remote2.saved, listSavedDevices()) : [],
-  );
+  const adbTvs = $derived(open ? listSavedDevices() : []);
+  const rows = $derived(open ? buildSwitcherRows(remote2.saved, adbTvs) : []);
 
   function rowState(row: SwitcherRow): string {
     const r = row.remoteTv;
@@ -101,8 +102,14 @@
     const isTargetAdb =
       d !== null &&
       target.kind === "adb" &&
-      session.connectedDevice &&
-      session.host === d.host;
+      session.connectedDevice !== null &&
+      savedDeviceIsLiveConnection(
+        d,
+        adbTvs,
+        session.host,
+        session.connectPort,
+        session.connectedDevice.properties?.serial_number,
+      );
 
     if (isTargetRemote) {
       if (remote2.live) return "Current";
@@ -134,6 +141,31 @@
     return "";
   }
 
+  function isSameLiveAdb(d: SavedDevice): boolean {
+    return (
+      session.isConnected &&
+      session.liveness === "live" &&
+      savedDeviceIsLiveConnection(
+        d,
+        adbTvs,
+        session.host,
+        session.connectPort,
+        session.connectedDevice?.properties?.serial_number,
+      )
+    );
+  }
+
+  function connectAdbWithError(d: SavedDevice) {
+    void session
+      .connectSaved(d, undefined, { allowWake: true })
+      .then((res) => {
+        if (!res.ok) onConnectError?.(res.message || `Couldn't connect to ${d.name}.`);
+      })
+      .catch((e) => {
+        onConnectError?.(String(e));
+      });
+  }
+
   function selectRow(row: SwitcherRow) {
     if (session.applyInProgress) return;
     onClose();
@@ -142,16 +174,24 @@
 
     if (r && d) {
       setRemoteLaunchMode(r.id, r.name, false);
-      void remote2.activate(r.id);
-      void session.connectSaved(d, undefined, { allowWake: true });
+      if (remote2.target.kind !== "remote2" || remote2.target.id !== r.id || !remote2.live) {
+        void remote2.activate(r.id);
+      }
+      if (!isSameLiveAdb(d)) {
+        connectAdbWithError(d);
+      }
     } else if (r) {
       setRemoteLaunchMode(r.id, r.name, true);
-      void remote2.activate(r.id);
+      if (remote2.target.kind !== "remote2" || remote2.target.id !== r.id || !remote2.live) {
+        void remote2.activate(r.id);
+      }
     } else if (d) {
       setFullLaunchMode();
       remote2.setTarget({ kind: "adb" });
       void remote2.deactivate(false);
-      void session.connectSaved(d, undefined, { allowWake: true });
+      if (!isSameLiveAdb(d)) {
+        connectAdbWithError(d);
+      }
     }
   }
 </script>

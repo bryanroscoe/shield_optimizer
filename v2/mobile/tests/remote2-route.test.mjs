@@ -114,6 +114,11 @@ test("routeFor respects auto, adb, and remote2 preferences for linked and unlink
     ),
     { via: "adb", serial: "192.168.1.42:5555", generation: 3, forceShell: false },
   );
+  // pref=remote2 cannot strand an ADB TV that has no Remote pairing
+  assert.deepEqual(
+    route.routeFor({ kind: "adb" }, { ...SESSION_LIVE, hardwareId: "HW-OTHER" }, REMOTE2_LIVE, "remote2", false),
+    { via: "adb", serial: "192.168.1.42:5555", generation: 3, forceShell: false },
+  );
   // target=adb picks linked remote2 when pref=auto and remote2 is live
   assert.deepEqual(
     route.routeFor({ kind: "adb" }, SESSION_LIVE, REMOTE2_LIVE, "auto", false),

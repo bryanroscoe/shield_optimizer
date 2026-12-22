@@ -79,6 +79,7 @@
   });
 
   async function openRemoteQuick() {
+    cancelReconnect();
     cancelSelfConnect();
     const list = remote2.saved.length ? remote2.saved : await remote2.load();
     if (list.length > 0) {
