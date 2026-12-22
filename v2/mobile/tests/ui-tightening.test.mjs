@@ -167,3 +167,15 @@ for (const screen of ["diagnostics", "apps"]) {
     assert.ok(overflow.scroll <= overflow.inner + 1, `${screen} tv-mode overflow: ${overflow.scroll} > ${overflow.inner}`);
   });
 }
+
+test("Diagnostics icons draw as glyphs, not as their names", async (t) => {
+  const page = await openDemo(t, "diagnostics");
+  await page.getByRole("region", { name: "RAM usage" }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const spelledOut = await page.evaluate(() =>
+    [...document.querySelectorAll(".msr")]
+      .filter((icon) => icon.getBoundingClientRect().width > parseFloat(getComputedStyle(icon).fontSize) * 1.5)
+      .map((icon) => icon.textContent.trim()),
+  );
+  assert.deepEqual(spelledOut, [], "run npm run subset-icons after adding an icon");
+});
