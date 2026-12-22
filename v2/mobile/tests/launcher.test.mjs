@@ -1034,3 +1034,125 @@ test("Fire OS keeps free Turn off for registered-but-inactive, Finish undo for r
     assert.equal(await page.getByRole("button", { name: /Advanced: set another app as Home/ }).count(), 0);
   }
 });
+
+test("opening the Play Store shows a modal popover with Check now and Done", async (t) => {
+  const page = await open(t, {
+    launchers: [stock(true), row(FLAUNCHER, { installed: false, enabled: false, entry: { name: "FLauncher" } })],
+    current: STOCK,
+  });
+  await page.evaluate(() => {
+    window.handlers.open_play_store = () => ({ ok: true, message: "Opened." });
+  });
+  await page.locator(".launcher-row", { hasText: "FLauncher" }).getByRole("button", { name: /Install/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Install launcher from Play Store" });
+  await dialog.waitFor();
+  await dialog.getByText(/Opened the Play Store on the TV\. Confirm the install there/).waitFor();
+  await dialog.getByRole("button", { name: "Check now", exact: true }).click();
+  await dialog.waitFor();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+});
+
+test("setting a custom launcher always prompts to disable stock with launcher-settings tip", async (t) => {
+  const page = await open(t, {
+    launchers: [stock(true), row(PROJECTIVY, { installed: true, enabled: true, entry: { name: "Projectivy Launcher" } })],
+    current: STOCK,
+  });
+  await page.evaluate(() => {
+    window.handlers.set_default_launcher = () => {
+      window.current = "com.spocky.projengmenu";
+      return {
+        ok: true,
+        strategy: "role_holder",
+        current_launcher: "com.spocky.projengmenu",
+        last_error: null,
+        stock_takeover_available: false,
+      };
+    };
+    window.handlers.disable_launcher = ({ package: pkg }) => {
+      window.launchers = window.launchers.map((l) => (l.entry.package === pkg ? { ...l, enabled: false } : l));
+      return { ok: true, message: "Disabled stock." };
+    };
+  });
+  await page.locator(".launcher-row", { hasText: "Projectivy Launcher" }).getByRole("button", { name: /Set default/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Disable the stock launcher?" });
+  await dialog.waitFor();
+  await dialog.getByText(/turn on Override current launcher in its Settings › General/).waitFor();
+  await dialog.getByRole("button", { name: "Disable stock launcher", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_launcher"));
+  assert.equal(
+    (await page.evaluate(() => window.calls.find((c) => c.command === "disable_launcher")?.args?.package)),
+    STOCK,
+  );
+});
+
+async function switchToProjectivy(t) {
+  const page = await open(t, {
+    launchers: [
+      stock(true),
+      wraith(true),
+      row(PROJECTIVY, { entry: { name: "Projectivy Launcher" } }),
+      row(FLAUNCHER, { entry: { name: "FLauncher" } }),
+    ],
+    current: STOCK,
+  });
+  await page.evaluate((projectivy) => {
+    window.handlers.set_default_launcher = () => {
+      window.current = projectivy;
+      return { ok: true, strategy: "role_holder", current_launcher: projectivy, last_error: null, stock_takeover_available: false };
+    };
+    window.handlers.disable_launcher = () => ({ ok: true, message: "Disabled stock." });
+  }, PROJECTIVY);
+  await page.locator(".launcher-row", { hasText: "Projectivy Launcher" }).getByRole("button", { name: /Set default/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Disable the stock launcher?" });
+  await dialog.waitFor();
+  return { page, dialog };
+}
+
+test("the prompt after a switch says that Setup Wraith is disabled too", async (t) => {
+  const { dialog } = await switchToProjectivy(t);
+  await dialog.getByText(/Also disables Google TV's setup helper \(Setup Wraith\)/).waitFor();
+});
+
+test("the prompt after a switch disables nothing when the Home app changed while it was open", async (t) => {
+  const { page, dialog } = await switchToProjectivy(t);
+  await page.evaluate((flauncher) => (window.current = flauncher), FLAUNCHER);
+  await dialog.getByRole("button", { name: "Disable stock launcher", exact: true }).click();
+  await page.getByText(/Couldn't confirm that Projectivy Launcher is still the Home app\. Nothing was disabled\./).first().waitFor();
+  assert.equal(await page.evaluate(() => window.calls.filter((c) => c.command === "disable_launcher").length), 0);
+});
+
+test("a slow Play Store check for one launcher leaves the next launcher's dialog open", async (t) => {
+  const absent = { installed: false, enabled: false };
+  const page = await open(t, {
+    launchers: [
+      stock(true),
+      row(PROJECTIVY, { ...absent, entry: { name: "Projectivy Launcher" } }),
+      row(FLAUNCHER, { ...absent, entry: { name: "FLauncher" } }),
+    ],
+    current: STOCK,
+  });
+  await page.evaluate(() => {
+    window.handlers.open_play_store = () => ({ ok: true, message: "Opened." });
+  });
+  const install = (name) =>
+    page.locator(".launcher-row", { hasText: name }).getByRole("button", { name: /Install/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Install launcher from Play Store" });
+  await install("Projectivy Launcher");
+  await dialog.waitFor();
+  await page.evaluate((projectivy) => {
+    window.handlers.list_launchers = () =>
+      new Promise((resolve) => {
+        window.finishCheck = () =>
+          resolve(window.launchers.map((l) => (l.entry.package === projectivy ? { ...l, installed: true, enabled: true } : l)));
+      });
+  }, PROJECTIVY);
+  await dialog.getByRole("button", { name: "Check now", exact: true }).click();
+  await page.waitForFunction(() => window.finishCheck);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await install("FLauncher");
+  await dialog.getByText("Install FLauncher on your TV").waitFor();
+  await page.evaluate(() => window.finishCheck());
+  await page.locator(".launcher-row", { hasText: "Projectivy Launcher" }).getByText("Installed", { exact: true }).waitFor();
+  assert.equal(await dialog.count(), 1);
+});

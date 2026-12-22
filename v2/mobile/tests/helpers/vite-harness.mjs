@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
 
 /// Every bare package the app imports, pre-bundled before the first page
@@ -6,6 +7,17 @@ import { createServer } from "vite";
 /// More.svelte once caused) unable to reload a page mid-test.
 /// tests/optimize-deps.test.mjs keeps it complete.
 export const OPTIMIZE_DEPS_INCLUDE = ["@tauri-apps/api/app", "@tauri-apps/api/core", "@tauri-apps/api/event"];
+
+const { version } = JSON.parse(await readFile(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+
+/// Suites that start with a saved TV would otherwise get the What's new sheet over the screen they
+/// test. Runs after a suite's own init scripts, which often clear storage.
+const whatsNewAlreadySeen = {
+  name: "whats-new-already-seen",
+  transformIndexHtml: () => [
+    { tag: "script", injectTo: "head-prepend", children: `localStorage["atv.whatsNewSeen.v1"] ??= ${JSON.stringify(version)};` },
+  ],
+};
 
 /// Start a Vite dev server for a browser suite.
 ///
@@ -20,10 +32,11 @@ export const OPTIMIZE_DEPS_INCLUDE = ["@tauri-apps/api/app", "@tauri-apps/api/co
 /// than something Vite steps around. Overriding the port alone is not enough --
 /// `strictPort` has to be turned off too, and picking a port up front cannot be
 /// made safe, because anything can take it between the check and the bind.
-export async function startViteServer() {
+export async function startViteServer({ whatsNewSeen = true } = {}) {
   const server = await createServer({
     root: fileURLToPath(new URL("../../", import.meta.url)),
     logLevel: "silent",
+    plugins: whatsNewSeen ? [whatsNewAlreadySeen] : [],
     optimizeDeps: { include: OPTIMIZE_DEPS_INCLUDE },
     server: { host: "127.0.0.1", port: 5200, strictPort: false },
   });

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const V2 = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PROTECTED = "com.teamsmart.videomanager.tv";
+const PROTECTED = "air.com.shirogames.evoland12";
 const REASON = "Fixture: the TV needs this to boot";
 
 async function main() {

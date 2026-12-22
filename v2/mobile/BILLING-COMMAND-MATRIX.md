@@ -31,7 +31,7 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `send_app_review` | Free | `src-tauri/src/app_review_commands.rs` | `src/screens/More.svelte` |
 | `read_device_logs` | Free | `../crates/core/src/commands/logcat.rs` | `src/screens/Logs.svelte` |
 | `run_shell` | ShellRunner | `../crates/core/src/commands/shell.rs` | `src/screens/Shell.svelte` |
-| `telemetry_settings` | Free | `../crates/core/src/commands/telemetry.rs` | `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/components/TelemetryNotice.svelte` |
+| `telemetry_settings` | Free | `../crates/core/src/commands/telemetry.rs` | `src/App.svelte`, `src/components/BugReportSheet.svelte`, `src/components/SupportReports.svelte`, `src/components/TelemetryNotice.svelte` |
 | `set_telemetry_enabled` | Free | `../crates/core/src/commands/telemetry.rs` | `src/components/SupportReports.svelte`, `src/components/TelemetryNotice.svelte` |
 | `dismiss_telemetry_notice` | Free | `../crates/core/src/commands/telemetry.rs` | `src/components/TelemetryNotice.svelte` |
 | `telemetry_action` | Free | `../crates/core/src/commands/telemetry.rs` | `src/lib/api.ts` |

@@ -340,7 +340,7 @@
         </div>
 
         <div class="health-details">
-          <span class="health-title">Review apps</span>
+          <span class="health-title">Optimize</span>
           <span class="health-desc">
             {#if session.bloatLoading}
               Checking installed recommended apps…
@@ -364,7 +364,7 @@
 
       <button class="cta-btn" onclick={() => navigate("optimize")}>
         <span class="msr" aria-hidden="true">auto_fix_high</span>
-        <span class="cta-label">Review app choices</span>
+        <span class="cta-label">Optimize</span>
         <span class="msr cta-arrow" aria-hidden="true">arrow_forward</span>
       </button>
     </div>

@@ -59,13 +59,13 @@ after(async () => {
   await server?.close();
 });
 
-async function openApps(t, { openerFails = false, modalEvidence = false, safetyEvidence = false, catalogSafetyOverride = null } = {}) {
+async function openApps(t, { openerFails = false, modalEvidence = false, safetyEvidence = false, catalogSafetyOverride = null, catalog = null, states = null, memory = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 384, height: 812 }, ...(modalEvidence || safetyEvidence ? { recordVideo: { dir: safetyEvidence ? "evidence/report-safety-2026-10-17/raw" : "evidence/modal-handoffs-2026-10-17/raw", size: { width: 384, height: 812 } } } : {}) });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   t.after(() => context.close());
   await page.addInitScript(
-    ({ fixture, openerFails, catalogSafetyOverride }) => {
+    ({ fixture, openerFails, catalogSafetyOverride, catalog, states, memory }) => {
       window.calls = [];
       window.handlers = {};
       window.copied = [];
@@ -99,11 +99,11 @@ async function openApps(t, { openerFails = false, modalEvidence = false, safetyE
             case "list_other_packages":
               return fixture.others.map((app) => ({ ...app }));
             case "app_list_for_device":
-              return fixture.catalog.map((entry) => ({ ...entry }));
+              return (catalog ?? fixture.catalog).map((entry) => ({ ...entry }));
             case "package_states":
-              return { ...fixture.states };
+              return { ...(states ?? fixture.states) };
             case "app_memory_map":
-              return { "com.google.android.katniss": 0 };
+              return memory ? { ...memory } : { "com.google.android.katniss": 0 };
             case "app_usage_map":
               return {};
             case "app_storage_map":
@@ -133,7 +133,7 @@ async function openApps(t, { openerFails = false, modalEvidence = false, safetyE
         },
       };
     },
-    { fixture, openerFails, catalogSafetyOverride },
+    { fixture, openerFails, catalogSafetyOverride, catalog, states, memory },
   );
   await page.goto(origin);
   await page.evaluate(async () => {
@@ -168,7 +168,7 @@ test("a disabled katniss is found by package and by name, and can be re-enabled"
     assert.deepEqual(await rowPackages(page), [katniss.package]);
   }
   const row = page.locator(`.app-row[data-package="${katniss.package}"]`);
-  assert.equal(await row.locator(".status-badge").textContent(), "OFF");
+  assert.equal(await row.locator(".status-badge").textContent(), "Disabled");
   await row.locator(".verdict-chip", { hasText: "Caution" }).waitFor();
 
   await search.fill("");
@@ -610,4 +610,74 @@ test("the Uninstall button marks Pro only while the plan is Free", async (t) => 
   assert.equal(await uninstall.locator(".pro-badge").count(), 0);
   await page.evaluate(() => { window.session.entitlement = "free"; });
   await uninstall.locator(".pro-badge", { hasText: "PRO" }).waitFor();
+});
+
+test("Apps list shows Enabled/Disabled consistently without duplicating Already disabled and shows live RAM", async (t) => {
+  const feedback = {
+    package: "com.google.android.feedback",
+    name: "Google Feedback",
+    method: "disable",
+    risk: "safe",
+    category: "bloat",
+    optimize_description: "Sends feedback.",
+    restore_description: "Restores feedback.",
+    default_optimize: true,
+    default_restore: true,
+    play_store: false,
+    defunct: false,
+    review: false,
+    reviewed_at: "2026-09-19",
+    sources: [],
+  };
+  const print = {
+    package: "com.android.printspooler",
+    name: "Print Spooler",
+    method: "disable",
+    risk: "safe",
+    category: "bloat",
+    optimize_description: "Printing plumbing.",
+    restore_description: "Restores printing.",
+    default_optimize: false,
+    default_restore: true,
+    play_store: false,
+    defunct: false,
+    review: false,
+    reviewed_at: "2026-09-19",
+    sources: [],
+  };
+  const streambox = {
+    package: "com.example.streambox",
+    name: "StreamBox",
+    method: "disable",
+    risk: "safe",
+    category: "streaming",
+    optimize_description: "Sample streaming app.",
+    restore_description: "Restores StreamBox.",
+    default_optimize: false,
+    default_restore: true,
+    play_store: false,
+    defunct: false,
+    review: false,
+    reviewed_at: "2026-09-19",
+    sources: [],
+  };
+  const page = await openApps(t, {
+    catalog: [feedback, print, streambox],
+    states: {
+      [feedback.package]: "disabled",
+      [print.package]: "disabled",
+      [streambox.package]: "enabled",
+    },
+    memory: { [streambox.package]: 243.7 },
+  });
+  const fbRow = page.locator(`.app-row[data-package="${feedback.package}"]`);
+  const prRow = page.locator(`.app-row[data-package="${print.package}"]`);
+  const stRow = page.locator(`.app-row[data-package="${streambox.package}"]`);
+  await fbRow.waitFor();
+  assert.equal(await fbRow.locator(".status-badge").textContent(), "Disabled");
+  assert.equal(await prRow.locator(".status-badge").textContent(), "Disabled");
+  assert.equal(await stRow.locator(".status-badge").textContent(), "Enabled");
+  assert.equal(await fbRow.getByText(/Already disabled/).count(), 0);
+  assert.equal(await prRow.getByText(/Already disabled/).count(), 0);
+  assert.match(await stRow.locator(".ram-chip").innerText(), /244 MB RAM/);
 });

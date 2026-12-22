@@ -317,7 +317,7 @@ test("Restore purchases unlocks only when the backend reports a verified Play pu
   });
   await card.getByRole("button", { name: "Restore purchases" }).click();
   await card.getByText("Pro restored from Google Play.").waitFor();
-  await card.getByText("Source: Google Play purchase").waitFor();
+  assert.equal(await card.getByText(/Source:/).count(), 0);
   assert.equal(await card.locator(".license-badge").textContent(), "Pro");
   const restore = await page.evaluate(() => window.calls.filter((c) => c.command === "billing_refresh").at(-1));
   assert.deepEqual(restore.args, { force: true });
@@ -420,7 +420,8 @@ test("Restore purchases says it is for a purchase or promo code made outside the
 test("a refund seen on resume drops Pro, and emergency recovery stays available", async (t) => {
   const page = await open(t, status({ play: { state: "owned", acknowledged: true, verified_at_ms: 1, cached: false } }));
   const card = licensing(page);
-  await card.getByText("Source: Google Play purchase").waitFor();
+  await card.locator(".license-badge", { hasText: "Pro" }).waitFor();
+  assert.equal(await card.getByText(/Source:/).count(), 0);
   await page.evaluate(() => {
     window.billingStatus = { ...window.billingStatus, entitlement: "free", sources: [], play: { state: "not_owned" } };
     document.dispatchEvent(new Event("visibilitychange"));
@@ -547,7 +548,8 @@ test("a pending purchase that completes while the app stays open unlocks without
   });
   const before = await count(page, "billing_refresh");
   await page.clock.runFor(31_000);
-  await card.getByText("Source: Google Play purchase").waitFor();
+  await card.locator(".license-badge", { hasText: "Pro" }).waitFor();
+  assert.equal(await card.getByText(/Source:/).count(), 0);
   assert.ok((await count(page, "billing_refresh")) > before);
   const after = await count(page, "billing_refresh");
   await page.clock.runFor(61_000);

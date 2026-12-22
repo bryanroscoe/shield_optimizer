@@ -12,6 +12,7 @@
   import { phoneNetwork } from "./lib/phoneNetwork.svelte";
   import { tvMode } from "./lib/tvMode.svelte";
   import { normalizeHardwareId } from "./lib/identity";
+  import { listSavedDevices } from "./lib/savedDevices";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
   import { targetConnectedAdbTv } from "./lib/adbConnected";
@@ -39,6 +40,21 @@
   import Toast from "./components/Toast.svelte";
   import TelemetryNotice from "./components/TelemetryNotice.svelte";
   import TvNavRail from "./components/TvNavRail.svelte";
+  import { version as appVersion } from "../src-tauri/tauri.conf.json";
+  import WhatsNewSheet from "./components/WhatsNewSheet.svelte";
+  import {
+    decideWhatsNewArrival,
+    readWhatsNewSeen,
+    writeWhatsNewSeen,
+  } from "./lib/whatsNew";
+  import { BUNDLED_WHATS_NEW } from "./lib/whatsNewNotes";
+
+  const bundledReleases = BUNDLED_WHATS_NEW;
+  let whatsNewOpen = $state(false);
+  function dismissWhatsNew() {
+    whatsNewOpen = false;
+    writeWhatsNewSeen(appVersion);
+  }
 
   function navigate(screen: Screen) {
     router.navigate(screen);
@@ -91,6 +107,22 @@
   }
 
   onMount(() => {
+    const arrival = decideWhatsNewArrival({
+      running: appVersion,
+      seenVersion: readWhatsNewSeen(),
+      hasNotes: bundledReleases.some((r) => r.version === appVersion),
+      usedBefore: listSavedDevices().length > 0 || readLaunchMode() !== null,
+    });
+    if (arrival.record) writeWhatsNewSeen(arrival.record);
+    if (arrival.show) {
+      // The notice about anonymous reports has the opt-out, so it isn't covered. The sheet waits
+      // for the next launch.
+      void api
+        .telemetrySettings()
+        .then((s) => s.available && !s.notice_seen)
+        .catch(() => false)
+        .then((noticePending) => (whatsNewOpen = !noticePending));
+    }
     session.loadEntitlement();
     // Owned-purchase check on launch and every return to the app: restores Pro
     // on a new install and drops it after a refund or revocation.
@@ -342,6 +374,14 @@
 {:else if router.current === "sideload"}
   <Sideload {back} {navigate} />
 {/if}
+
+<WhatsNewSheet
+  open={whatsNewOpen}
+  runningVersion={appVersion}
+  mode="arrival"
+  releases={bundledReleases}
+  onClose={dismissWhatsNew}
+/>
 
 <style>
   .bottom-stack {
