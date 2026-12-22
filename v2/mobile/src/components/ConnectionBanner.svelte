@@ -2,17 +2,35 @@
   // Global connection strip. Lives in App so every connected screen shows the
   // same honest state during a drop: a silent redial first, then a banner with
   // the two things a user can do — retry this TV, or switch to another.
+  import { untrack } from "svelte";
   import { session } from "../lib/session.svelte";
+  import { isSavedTvIdentityFailure } from "../lib/connectFailure";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
 
   let { onSwitch }: { onSwitch: () => void } = $props();
 
   let reconnecting = $state(false);
+  const isReachabilityLoss = $derived(
+    !isSavedTvIdentityFailure(session.reconnectFailure) &&
+      !/authorization|declined|denied/i.test(session.reconnectFailure),
+  );
+  const networkHint = $derived(
+    session.connectedDevice && session.liveness === "lost" && isReachabilityLoss
+      ? phoneNetwork.hintForHost(session.host)
+      : null,
+  );
+
+  $effect(() => {
+    if (session.connectedDevice && session.liveness === "lost") {
+      return untrack(() => phoneNetwork.watchDuringLoss());
+    }
+  });
 
   async function reconnect() {
     if (reconnecting) return;
     reconnecting = true;
     try {
+      void phoneNetwork.refresh();
       await session.reconnect({ allowWake: true });
     } catch {
       // session.liveness already reflects the failure
@@ -37,8 +55,12 @@
     <span class="msr">wifi_off</span>
     <span class="cb-text">
       {session.reconnectFailure || `Lost ${session.deviceLabel} (${session.host}).`}
-      {#if phoneNetwork.cellularOnly}
-        <span class="cb-cellular" data-cellular-notice>Your phone is using mobile data only. Join the TV's <span class="nowrap">Wi-Fi</span>.</span>
+      {#if networkHint}
+        <span
+          class="cb-cellular"
+          data-network-hint={networkHint.kind}
+          data-cellular-notice={networkHint.kind === "cellular_only" ? "" : undefined}
+        >{networkHint.message}</span>
       {/if}
     </span>
     <button class="cb-btn ghost" onclick={onSwitch}>Switch TV</button>
@@ -84,9 +106,6 @@
     color: var(--text-soft);
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .nowrap {
-    white-space: nowrap;
   }
   .cb-cellular {
     display: block;
