@@ -3156,7 +3156,7 @@
               </div>
             {/if}
             <div class="stat-foot mono">
-              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null} · {100 - ramPct}% free{/if}</span>
+              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null}{` · ${100 - ramPct}% free`}{/if}</span>
               <button
                 class="small-action subtle"
                 onclick={trimMemory}

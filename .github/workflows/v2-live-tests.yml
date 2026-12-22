@@ -1,0 +1,96 @@
+# The app against a real Google TV system image: real adbd, package manager and
+# settings provider, on a throwaway emulator. The simulated suite in v2-tests.yml
+# can only be as right as our model of a TV; this checks the model.
+
+name: v2 Live Tests
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'v2/e2e/live/**'
+      - 'v2/e2e/testadb.mjs'
+      - 'v2/e2e/emulator.sh'
+      - 'v2/e2e/emulator/**'
+      - 'v2/e2e/lib/**'
+      - 'v2/crates/direct-adb/**'
+      - 'v2/crates/e2e-server/**'
+      - 'v2/src-tauri/src/adb/**'
+      - '.github/workflows/v2-live-tests.yml'
+
+concurrency:
+  group: v2-live-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  google-tv:
+    name: Google TV 14 emulator
+    if: github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'skip-ci')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Use official Ubuntu package mirrors
+        run: sudo python3 -B .github/scripts/ubuntu-mirrors.py
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Restore the e2e job's cargo cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: ${{ runner.os }}-cargo-v2-e2e-${{ hashFiles('v2/Cargo.lock') }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        working-directory: v2
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # Uses the SDK licenses the runner image already accepted.
+      - name: Install the emulator
+        working-directory: v2
+        run: npm run testadb -- emulator install
+
+      - name: Start the emulator
+        working-directory: v2
+        run: npm run testadb -- emulator start
+
+      - name: Live scenarios
+        working-directory: v2
+        run: npm run testadb -- run emulator
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-screenshots
+          path: v2/e2e/artifacts/
+          retention-days: 14
+          if-no-files-found: ignore

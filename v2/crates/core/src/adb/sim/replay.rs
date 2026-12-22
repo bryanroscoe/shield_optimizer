@@ -83,6 +83,16 @@ pub fn normalise_args(args: &[String]) -> Vec<String> {
 /// True when every device command in the call only reads state, so its
 /// position relative to other reads does not matter.
 fn is_read(args: &[String]) -> bool {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["-s", _, "shell", command] => is_read_command(command),
+        ["devices", ..] | ["mdns", ..] | ["version"] => true,
+        _ => false,
+    }
+}
+
+/// True when every simple command in a shell line is a known read.
+pub fn is_read_command(command: &str) -> bool {
     const READS: &[&str] = &[
         "getprop",
         "pm list",
@@ -91,6 +101,7 @@ fn is_read(args: &[String]) -> bool {
         "dumpsys",
         "settings get",
         "settings list",
+        "device_config get",
         "cmd package query-activities",
         "cmd package query-receivers",
         "cmd package resolve-activity",
@@ -105,18 +116,14 @@ fn is_read(args: &[String]) -> bool {
         "stat",
         "find",
         "sleep",
+        "ip -o",
+        "grep",
         "echo",
         "printf",
         "true",
         ":",
         "exit",
     ];
-    let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let command = match words.as_slice() {
-        ["-s", _, "shell", cmd] => *cmd,
-        ["devices", ..] | ["mdns", ..] | ["version"] => return true,
-        _ => return false,
-    };
     let is_write_wm = |c: &str| {
         (c.starts_with("wm size ") || c.starts_with("wm density "))
             && c.split_whitespace().count() > 2

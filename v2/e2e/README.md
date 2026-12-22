@@ -206,6 +206,47 @@ e2e/capture-device.sh --scrub-only crates/core/tests/fixtures/devices/<name>
 The same read-only and scrubbing rules apply as for a capture. Read the result before
 committing it.
 
+## Live runs and cassettes
+
+The simulator is only as right as our model of a TV. `testadb` runs the same UI and command layer
+against a real one, through the built-in ADB engine, and can record what the TV said so CI can
+play it back.
+
+```sh
+npm run testadb -- emulator install            # once; ~1.2 GB download, 9 GB on disk
+npm run testadb -- emulator start              # a disposable Google TV 14, wiped on every start
+npm run testadb -- run emulator                # every scenario in e2e/live
+npm run testadb -- run emulator --record       # the same, and save cassettes
+
+npm run testadb -- enroll living-room 192.168.1.50 --ask   # a real TV; --ask shows its prompt
+npm run testadb -- run living-room health                  # scenarios whose name contains a filter
+```
+
+**Read-only by default.** A TV is enrolled read-only unless `--writes` is given. `LiveGuard`
+(`crates/e2e-server/src/live.rs`) then refuses every device command that isn't on the reviewed
+read list, so nothing can change a setting, press a key or play media, and a refusal fails the run.
+It also refuses any call naming another address, and nothing runs if the TV's `ro.serialno` isn't
+the enrolled one. Use `--writes` only for a TV you can afford to break. The reads are not free:
+`dumpsys` costs a TV that is playing something a little CPU, so don't loop them on a TV in use.
+
+**Scenarios** live in `e2e/live/*.mjs` and take `(ctx, tv)`. `tv.shell(command)` asks the TV
+directly, past the app, and that answer decides the assertion. Mark a scenario that changes the TV
+`writes: true`, and put back what it changed. Wait with `settle()` from `lib/live-page.mjs`:
+Playwright's `networkidle` fires once per page load, long before a real TV has answered.
+
+**Cassettes** are `e2e/cassettes/<tv>/<scenario>.jsonl`. `npm run e2e` plays each one through the
+same scenario with no TV. A command the cassette never recorded fails playback: either the app
+regressed, or it changed on purpose and the cassette needs `--record` again. Cassettes go through
+the same scrubber as device profiles (`lib/scrub.py`), and the serial is replaced. This repo is
+public and a cassette lists the TV's apps, so commit the emulator's, or read one from a personal TV
+line by line first.
+
+The key and the TV list are in `~/.config/atvopt-testadb` (`TESTADB_HOME`), never in the repo. The
+emulator uses `$TESTADB_SDK` or `$ANDROID_HOME`. If you can't open `/dev/kvm`, it runs in Docker.
+The `v2 Live Tests` workflow runs the emulator scenarios weekly and on PRs that touch this code.
+
+Not covered live yet: Remote, installs, files, pairing, discovery, and the Android app.
+
 ## Explicit offline aggregate
 
 Run `npm run e2e:offline` for the reviewed selection in

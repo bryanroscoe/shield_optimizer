@@ -170,6 +170,12 @@ Before a release, also run `npm run e2e` from `v2/`. It drives the real UI throu
 command layer against simulated devices built from scrubbed captures of real hardware, and leaves
 a screenshot of every step in `v2/e2e/artifacts/`. See `v2/e2e/README.md`.
 
+For anything that talks to a TV, also run it on one: `npm run testadb -- emulator start`, then
+`npm run testadb -- run emulator` (a disposable Google TV on this machine), or a TV enrolled
+read-only. `--record` saves cassettes that `npm run e2e` plays back in CI. See `v2/e2e/README.md`
+› Live runs and cassettes. A new feature that reads or writes TV state gets a scenario in
+`v2/e2e/live/`.
+
 The Linux runner needs `libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf` — the workflow installs these; if you're reproducing CI failures locally on Linux, install them too.
 
 ## Keep the screenshots in sync

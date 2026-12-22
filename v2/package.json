@@ -61,6 +61,7 @@
     "e2e": "node e2e/run.mjs",
     "e2e:offline": "node e2e/run.mjs --offline",
     "e2e:replay": "node e2e/replay.mjs",
+    "testadb": "node e2e/testadb.mjs",
     "screenshots": "node screenshots/capture.mjs && bash screenshots/build-gif.sh",
     "tauri": "tauri",
     "subset-icons": "python3 scripts/subset-material-symbols.py",

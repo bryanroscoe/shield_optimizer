@@ -1,0 +1,2 @@
+{"kind": "cassette", "scenario": "a-protected-app-is-never-disabled", "device": "emulator", "model": "AOSP TV on x86", "serial": "TESTTV0000001", "address": "127.0.0.1:5581", "android": "14", "recorded": "2026-12-22"}
+{"kind": "truth", "command": "pm list packages -d --user 0", "stdout": "package:com.google.android.tvrecommendations\n"}

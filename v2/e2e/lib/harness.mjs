@@ -48,8 +48,8 @@ export async function buildServer() {
   await run("cargo", ["build", "-p", "e2e-server", "--bin", "e2e_server"], { cwd: V2 });
 }
 
-export async function startServer() {
-  const child = spawn(serverBinary(), ["--port", "0"], { cwd: V2, stdio: ["ignore", "pipe", "pipe"] });
+export async function startServer(options = []) {
+  const child = spawn(serverBinary(), ["--port", "0", ...options], { cwd: V2, stdio: ["ignore", "pipe", "pipe"] });
   const lines = [];
   const port = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -120,6 +120,8 @@ export function control(url) {
     invoke: (cmd, args = {}) => call("POST", "/invoke", { cmd, args }),
     replay: (path, profile = true) => call("POST", "/control/replay", { path, profile }),
     replayReport: () => call("GET", "/control/replay"),
+    live: () => call("GET", "/control/live"),
+    clearLive: () => call("POST", "/control/live/clear", {}),
   };
 }
 

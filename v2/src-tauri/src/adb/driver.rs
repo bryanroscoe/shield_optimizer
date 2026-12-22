@@ -501,6 +501,62 @@ fn record_failure(args: &[&str], started: Instant, error: &AdbError, stream: &'s
     }
 }
 
+/// Session line for a call whose driver returns only the finished result.
+pub(crate) fn record_text(args: &[&str], started: Instant, result: &AdbResult<AdbOutput>) {
+    if !session::is_recording() {
+        return;
+    }
+    let (exit_code, stdout, stderr) = match result {
+        Ok(out) => (out.exit_code, out.stdout.as_str(), out.stderr.as_str()),
+        // The device answered; keep its status so a replay fails the same way.
+        Err(AdbError::NonZeroExit { code, stderr }) => (*code, "", stderr.as_str()),
+        Err(e) => return record_failure(args, started, e, "text"),
+    };
+    session::record(adb_session_line(
+        args,
+        started.elapsed().as_millis(),
+        SessionResult::Output {
+            exit_code,
+            stdout,
+            stderr,
+        },
+        "text",
+    ));
+}
+
+pub(crate) fn record_bytes(args: &[&str], started: Instant, result: &AdbResult<Vec<u8>>) {
+    if !session::is_recording() {
+        return;
+    }
+    match result {
+        Ok(bytes) => session::record(adb_session_line(
+            args,
+            started.elapsed().as_millis(),
+            SessionResult::Bytes {
+                exit_code: Some(0),
+                len: bytes.len(),
+                stderr: "",
+            },
+            "bytes",
+        )),
+        Err(e) => record_failure(args, started, e, "bytes"),
+    }
+}
+
+pub(crate) fn record_bounded(
+    serial: &str,
+    started: Instant,
+    result: &AdbResult<BoundedShellOutput>,
+) {
+    if session::is_recording() {
+        session::record(bounded_session_line(
+            serial,
+            started.elapsed().as_millis(),
+            result,
+        ));
+    }
+}
+
 /// One `kind:"adb"` session line, redacted the same way as the debug log:
 /// no pairing PIN and no typed Remote text, in the args or echoed back.
 fn adb_session_line(
@@ -819,13 +875,7 @@ impl AdbDriver for SubprocessAdb {
         super::pin_working_directory(&mut cmd);
         let started = Instant::now();
         let result = collect_bounded_shell(cmd, SHELL_TIMEOUT, &self.children).await;
-        if session::is_recording() {
-            session::record(bounded_session_line(
-                serial,
-                started.elapsed().as_millis(),
-                &result,
-            ));
-        }
+        record_bounded(serial, started, &result);
         match &result {
             // Expert shell and logcat use this path. Their commands and output
             // may contain private data, so neither is logged: the
