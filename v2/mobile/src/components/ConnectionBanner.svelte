@@ -4,13 +4,15 @@
   // the two things a user can do — retry this TV, or switch to another.
   import { untrack } from "svelte";
   import { session } from "../lib/session.svelte";
+  import { isSavedTvIdentityFailure } from "../lib/connectFailure";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
 
   let { onSwitch }: { onSwitch: () => void } = $props();
 
   let reconnecting = $state(false);
   const isReachabilityLoss = $derived(
-    !/different TV|authorization|declined|denied/i.test(session.reconnectFailure || ""),
+    !isSavedTvIdentityFailure(session.reconnectFailure) &&
+      !/authorization|declined|denied/i.test(session.reconnectFailure),
   );
   const networkHint = $derived(
     session.connectedDevice && session.liveness === "lost" && isReachabilityLoss
@@ -20,9 +22,7 @@
 
   $effect(() => {
     if (session.connectedDevice && session.liveness === "lost") {
-      untrack(() => {
-        void phoneNetwork.refresh();
-      });
+      return untrack(() => phoneNetwork.watchDuringLoss());
     }
   });
 

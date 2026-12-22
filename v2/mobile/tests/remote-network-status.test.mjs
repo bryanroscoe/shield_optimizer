@@ -179,6 +179,7 @@ async function openPage(t, options = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, [], "no page errors"));
+  if (options.fakeClock) await page.clock.install();
   await page.addInitScript(installBackend, options);
   await page.goto(origin);
   return page;
@@ -198,6 +199,9 @@ test("isDifferentNetworkHost and networkHintForHost classify IPv4, IPv6, loopbac
       crossFamilyUnknown: isDifferentNetworkHost("192.168.1.88", "local", ["fd12::/64"]),
       loopbackIgnored: isDifferentNetworkHost("127.0.0.1", "local", ["10.42.0.0/16"]),
       linkLocalIgnored: isDifferentNetworkHost("[fe80::1%wlan0]", "local", ["fd12::/64"]),
+      linkLocalV4Ignored: isDifferentNetworkHost("169.254.1.50", "local", ["192.168.1.0/24"]),
+      linkLocalV4MappedIgnored: isDifferentNetworkHost("::ffff:169.254.1.50", "local", ["192.168.1.0/24"]),
+      linkLocalSubnetIgnored: isDifferentNetworkHost("192.168.1.88", "local", ["169.254.0.0/16"]),
       hostnameIgnored: isDifferentNetworkHost("shield.local", "local", ["10.42.0.0/16"]),
       emptySubnetsUnknown: isDifferentNetworkHost("192.168.1.88", "local", []),
       otherStateUnknown: isDifferentNetworkHost("192.168.1.88", "other", ["10.42.0.0/16"]),
@@ -217,6 +221,9 @@ test("isDifferentNetworkHost and networkHintForHost classify IPv4, IPv6, loopbac
   assert.equal(results.crossFamilyUnknown, false);
   assert.equal(results.loopbackIgnored, false);
   assert.equal(results.linkLocalIgnored, false);
+  assert.equal(results.linkLocalV4Ignored, false);
+  assert.equal(results.linkLocalV4MappedIgnored, false);
+  assert.equal(results.linkLocalSubnetIgnored, false);
   assert.equal(results.hostnameIgnored, false);
   assert.equal(results.emptySubnetsUnknown, false);
   assert.equal(results.otherStateUnknown, false);
@@ -294,7 +301,7 @@ test("Remote lost banner shows different-network, mobile-data, and offline hints
   await lost.waitFor();
   const diffHint = lost.locator('[data-network-hint="different_network"]');
   await diffHint.waitFor();
-  assert.match(await diffHint.innerText(), /Wi-Fi looks different/);
+  assert.match(await diffHint.innerText(), /last address isn't on your phone's current network/);
 
   // Switch to offline: hint updates to offline.
   await page.evaluate(async () => {
@@ -308,6 +315,7 @@ test("Remote lost banner shows different-network, mobile-data, and offline hints
     const { phoneNetwork } = await import("/src/lib/phoneNetwork.svelte.ts");
     phoneNetwork.report("cellular_only");
   });
+  assert.equal(await lost.locator("[data-network-hint]").count(), 0, "the offline hint is gone at once");
   await lost.locator('[data-network-hint="cellular_only"][data-cellular-notice]').waitFor({ timeout: 4000 });
 
   // Identity changed error: we reached a TV, so no network hint should appear.
@@ -415,5 +423,106 @@ test("ADB ConnectionBanner surfaces different-network and offline hints when los
     const { phoneNetwork } = await import("/src/lib/phoneNetwork.svelte.ts");
     phoneNetwork.report("local", ["192.168.1.0/24"]);
   });
+  assert.equal(await banner.locator("[data-network-hint]").count(), 0);
+});
+
+test("A hotspot started while the subnet hint shows clears it without a network callback", async (t) => {
+  const page = await openPage(t, {
+    networkState: "local",
+    localSubnets: ["10.42.0.0/16"],
+    connectMode: "fail",
+    fakeClock: true,
+  });
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:living");
+    router.reset("remote");
+  });
+  const hint = page.locator('[data-testid="remote2-lost-banner"] [data-network-hint="different_network"]');
+  await hint.waitFor();
+  await page.evaluate(() => (window.phoneNetworkPayload = { state: "local", localSubnets: [] }));
+  await page.clock.runFor(10_000);
+  await hint.waitFor({ state: "detached" });
+});
+
+test("A linked ADB redial leaves Remote v2's Retry usable", async (t) => {
+  const page = await openPage(t, {
+    connectMode: "fail",
+    connectErrorCode: "NOT_PAIRED",
+    connectErrorMessage: "REMOTE2_NOT_PAIRED: The TV no longer knows this phone.",
+    adbDevice: { host: "192.168.1.88", name: "Living Room Shield" },
+  });
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    window.remote2Saved[0].adbLink = { hardwareId: "HW-LIVING", verifiedAt: "2026-12-10T00:00:00Z" };
+    await session.connect("192.168.1.88", 5555);
+    session.liveness = "lost";
+    await remote2.load();
+    await remote2.activate("r2:living");
+    router.reset("remote");
+  });
+  const lost = page.locator('[data-testid="remote2-lost-banner"]');
+  await lost.waitFor();
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    session.liveness = "reconnecting";
+  });
+  await page.locator('[data-testid="remote-connecting-badge"]').waitFor();
+  assert.equal(await page.locator('[data-testid="remote2-connecting-banner"]').count(), 0);
+  assert.equal(await lost.getByRole("button", { name: "Retry" }).isEnabled(), true);
+});
+
+test("Switching ADB TVs names the TV being dialed, not the one left behind", async (t) => {
+  const page = await openPage(t, { adbDevice: { host: "192.168.1.42", name: "Living Room Shield" } });
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    router.reset("remote");
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === "wireless_connect"
+        ? new Promise((resolve) => (window.failSwitch = () => resolve({ ok: false, message: "Connection timed out." })))
+        : invoke(command, args);
+    void session.connectSaved({
+      host: "192.168.1.60",
+      connectPort: 5555,
+      name: "Bedroom TV",
+      hardwareId: "HW-BEDROOM",
+      lastUsed: "2026-12-10T00:00:00Z",
+    });
+  });
+  const pill = page.locator('[data-testid="remote-switcher-pill"]');
+  await page.locator('[data-testid="remote-connecting-badge"]').waitFor();
+  assert.match(await pill.innerText(), /Bedroom TV/);
+  await page.evaluate(() => window.failSwitch());
+  await pill.getByText("Living Room Shield").waitFor();
+});
+
+test("An unverifiable TV answered over ADB, so no network hint shows", async (t) => {
+  const page = await openPage(t, {
+    networkState: "local",
+    localSubnets: ["10.42.0.0/16"],
+    adbDevice: { host: "192.168.1.42", name: "Living Room Shield" },
+  });
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    session.liveness = "lost";
+    session.reconnectFailure = "Connection timed out: the TV didn't answer.";
+    router.reset("dashboard");
+  });
+  const banner = page.locator(".conn-banner.lost");
+  await banner.locator('[data-network-hint="different_network"]').waitFor();
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    session.reconnectFailure = "Couldn't verify the saved TV's identity. Scan for TVs or enter its address to connect as a new TV.";
+  });
+  await banner.getByText("Couldn't verify the saved TV's identity").waitFor();
   assert.equal(await banner.locator("[data-network-hint]").count(), 0);
 });

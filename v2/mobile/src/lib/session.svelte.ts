@@ -8,7 +8,7 @@
 import { api } from "./api";
 import { onConnectionLost, setConnectionGeneration } from "./connectionEvents";
 import { findDiscoveredEndpointForSaved } from "./discoveryRows";
-import { normalizeHardwareId } from "./identity";
+import { normalizeHardwareId, savedDeviceMatchesConnection } from "./identity";
 import {
   cachedDeviceName,
   listSavedDevices,
@@ -86,6 +86,9 @@ class Session {
   /// than silently keeping the old TV's name.
   identityNote = $state("");
   reconnectFailure = $state("");
+  /// Name of the saved TV being dialed while a different TV's profile is still held.
+  switchingTo = $state("");
+  private savedDial = 0;
 
   private setReconnectFailure(message: string, changed = false): void {
     this.reconnectFailure = message;
@@ -343,6 +346,24 @@ class Session {
   }
 
   async connectSaved(
+    device: SavedDevice,
+    onAttempt?: (generation: number) => void,
+    opts?: { allowWake?: boolean },
+  ): Promise<ConnectResult> {
+    const dial = ++this.savedDial;
+    const currentId = this.connectedDevice?.properties?.serial_number ?? undefined;
+    const isSwitch =
+      this.connectedDevice !== null &&
+      !savedDeviceMatchesConnection(device, this.host, this.connectPort, currentId);
+    this.switchingTo = isSwitch ? device.name : "";
+    try {
+      return await this.dialSaved(device, onAttempt, opts);
+    } finally {
+      if (dial === this.savedDial) this.switchingTo = "";
+    }
+  }
+
+  private async dialSaved(
     device: SavedDevice,
     onAttempt?: (generation: number) => void,
     opts?: { allowWake?: boolean },

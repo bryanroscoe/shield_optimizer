@@ -83,22 +83,29 @@ internal object PhoneNetworkClassifier {
   /**
    * Masked CIDRs for active Wi-Fi/Ethernet links, used only as a post-failure hint when a TV's
    * last IP falls outside them. Empty whenever a VPN, Bluetooth, USB, hotspot, tether, or
-   * unreadable interface could route to another subnet.
+   * unreadable interface could route to another subnet. The default network counts even before
+   * the callback has listed it.
    */
   fun localSubnets(
     state: PhoneNetwork,
     networks: Collection<NetworkSnapshot>?,
+    defaultTransports: Set<Int>?,
+    hasDefault: Boolean,
     otherLocalInterface: Boolean?,
   ): List<String> {
     if (state != PhoneNetwork.LOCAL || networks == null || otherLocalInterface != false) {
       return emptyList()
     }
-    if (networks.any { net -> net.transports.any { it !in DIRECT_TRANSPORTS } }) {
+    if (hasDefault && defaultTransports == null) return emptyList()
+    val transportSets = networks.map { it.transports } + listOf(defaultTransports.orEmpty())
+    if (transportSets.any { transports -> transports.any { it !in DIRECT_TRANSPORTS } }) {
       return emptyList()
     }
+    val localNetworks =
+      networks.filter { TRANSPORT_WIFI in it.transports || TRANSPORT_ETHERNET in it.transports }
+    if (localNetworks.any { it.subnets.isEmpty() }) return emptyList()
     val cidrs = LinkedHashSet<String>()
-    for (net in networks) {
-      if (TRANSPORT_WIFI !in net.transports && TRANSPORT_ETHERNET !in net.transports) continue
+    for (net in localNetworks) {
       for (subnet in net.subnets) {
         formatSubnetCidr(subnet.bytes, subnet.prefixLength)?.let(cidrs::add)
       }
@@ -113,7 +120,7 @@ internal object PhoneNetworkClassifier {
     otherLocalInterface: Boolean?,
   ): PhoneNetworkSnapshot {
     val state = classify(networks, defaultTransports, hasDefault, otherLocalInterface)
-    return PhoneNetworkSnapshot(state, localSubnets(state, networks, otherLocalInterface))
+    return PhoneNetworkSnapshot(state, localSubnets(state, networks, defaultTransports, hasDefault, otherLocalInterface))
   }
 
   /**
