@@ -76,7 +76,20 @@ assert.equal(
 assert.ok(syntheticMd.includes("| Acme | ``TV`One`` | `dev\\|1` | Works \\| tested across builds. |"));
 assert.ok(syntheticMd.includes("| brand: `OnlyBrand` | _Any model_ | — | Brand-only rule. |"));
 
-// 5. Validation errors for malformed input.
+// 5. The hand-written pages never call a rated TV "Not verified".
+const ruledDevices = new Set(realDoc.rules.map((rule) => rule.match.device).filter(Boolean));
+for (const page of ["README.md", "docs/SUPPORTED-DEVICES.md"]) {
+  let section = "";
+  for (const line of readFileSync(new URL(`../../${page}`, import.meta.url), "utf8").split("\n")) {
+    if (line.startsWith("#")) section = line;
+    if (!line.startsWith("|") || !/Not verified/.test(section + line)) continue;
+    for (const [, code] of line.matchAll(/`([^`]+)`/g)) {
+      assert.ok(!ruledDevices.has(code), `${page} calls ${code} Not verified, but device-support.json rates it`);
+    }
+  }
+}
+
+// 6. Validation errors for malformed input.
 assert.throws(
   () => renderCompatibilityTable({ schema: 2, updated: "2026-12-17", rules: [] }),
   /Unsupported device-support\.json schema/,
@@ -100,7 +113,7 @@ assert.throws(
   /at least one match key/,
 );
 
-// 6. CLI --write and --check drift detection in an isolated temp directory.
+// 7. CLI --write and --check drift detection in an isolated temp directory.
 const dir = mkdtempSync(join(tmpdir(), "atvopt-compat-"));
 try {
   const inputPath = join(dir, "device-support.json");

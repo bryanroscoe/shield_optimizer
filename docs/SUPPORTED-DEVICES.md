@@ -53,9 +53,9 @@ These models currently match a Beta rule in `device-support.json`, but #273 flag
 - **Sony BRAVIA** (`BRAVIA_ATV3_4K`, `BRAVIA_VH1`)
 - **TCL** (`BeyondTV4`, `G05`, `G07`, `UnionTV`)
 
-### ○ Reported by users — not yet rated (`Not verified`)
+### ◐ Beta — rated since this snapshot
 
-The app currently displays **Not verified** for these models because they do not yet have rules in `device-support.json`, though community telemetry shows them working:
+These models had no rule on 2026-12-01 and are **Beta** in `device-support.json` now. The figures are the snapshot's; [`COMPATIBILITY.md`](COMPATIBILITY.md) lists every current rule.
 
 | Device | Codename | Installs | Action success |
 |---|---|---:|---:|
