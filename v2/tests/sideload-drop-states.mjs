@@ -3,7 +3,8 @@
 //     empty drop box;
 //   - a drag over the tab highlights it in every state;
 //   - a successful install re-reads install state, so the row reads INSTALLED;
-//   - with a list longer than the window, the drop label stays on screen.
+//   - with a list longer than the window, the drop label stays on screen;
+//   - the companion install says its checksum matches only when one was entered.
 // Tauri's drag-drop stream is stood in for at the module level, as in
 // files-drop.mjs.
 //
@@ -81,6 +82,7 @@ async function main() {
             installed = true;
             return { ok: true, message: "Success", hint: null };
           }
+          if (command === "plugin:dialog|open") return `${folder}/companion.apk`;
           return original(command, args);
         };
       }, 0);
@@ -129,7 +131,16 @@ async function main() {
       await panel.locator(".drop-overlay").waitFor({ state: "detached" });
     }
 
-    console.log("Sideload drop states passed: with a watch folder saved, a drag highlights the tab, a bad drop shows an alert, and an install re-reads state.");
+    const companion = panel.locator(".companion-panel");
+    const checksum = companion.locator(".companion-sha-out");
+    await companion.getByRole("button", { name: /companion on this TV/ }).click();
+    await checksum.waitFor();
+    assert.match((await checksum.innerText()).trim(), /^SHA-256: [0-9a-f]{64}$/, "no checksum entered, so nothing is claimed");
+    await companion.getByLabel("Expected SHA-256 (optional)").fill("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    await companion.getByRole("button", { name: /companion on this TV/ }).click();
+    await checksum.filter({ hasText: "SHA-256 matches: " }).waitFor();
+
+    console.log("Sideload drop states passed: with a watch folder saved, a drag highlights the tab, a bad drop shows an alert, an install re-reads state, and a checksum match is claimed only when one was compared.");
   } finally {
     await browser?.close().catch((e) => console.error("browser cleanup failed", e));
     await server?.close().catch((e) => console.error("Vite cleanup failed", e));

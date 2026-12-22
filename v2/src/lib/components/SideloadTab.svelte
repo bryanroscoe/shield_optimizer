@@ -53,6 +53,8 @@
   let companionLoading = $state(false);
   let companionBusy = $state<"idle" | "installing" | "launching">("idle");
   let companionSha256 = $state("");
+  // Whether the last install compared the APK with a checksum the person entered.
+  let companionShaCompared = $state(false);
   let companionResult = $state<CompanionInstallResult | null>(null);
   let companionNotice = $state("");
   let companionNoticeOk = $state(false);
@@ -104,6 +106,7 @@
       const res = await api.installCompanionApk(targetSerial, selected, expected, true);
       if (!destroyed && serial === targetSerial) {
         companionResult = res;
+        companionShaCompared = expected !== undefined;
         companionNotice = res.message;
         companionNoticeOk = res.ok;
         if (res.installed) await refreshCompanionStatus();
@@ -556,7 +559,7 @@
           {:else if companionStatus}
             {companionStatus.summary}
           {:else}
-            Push the non-Play tv-sideload APK directly to this TV with SHA-256 verification.
+            Push the non-Play tv-sideload APK directly to this TV.
           {/if}
         </p>
       </div>
@@ -608,7 +611,9 @@
     </HelpDetails>
 
     {#if companionResult?.sha256}
-      <p class="muted small mono companion-sha-out">Verified SHA-256: {companionResult.sha256}</p>
+      <p class="muted small mono companion-sha-out">
+        {companionShaCompared ? "SHA-256 matches" : "SHA-256"}: {companionResult.sha256}
+      </p>
     {/if}
     {#if companionNotice}
       <div class="install-result" class:ok={companionNoticeOk} class:bad={!companionNoticeOk} role="status">

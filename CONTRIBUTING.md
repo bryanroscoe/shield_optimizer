@@ -6,7 +6,7 @@ Keep PR summaries focused on the problem and resulting behavior. Follow the repo
 
 Contributions are welcome — bug fixes, app catalog entries (`v2/crates/core/data/app-lists/`), brand connection guides (`v2/catalogs/connection-setup/`), and desktop or Android improvements.
 
-Because [LICENSE](LICENSE) publishes the source code as source-available with distribution rights reserved, external contributions need an explicit inbound license so official builds (including Google Play and Flathub packages) can ship them:
+Because [LICENSE](LICENSE) publishes the source code as source-available with distribution rights reserved, external contributions need an explicit inbound license so official builds (including Google Play and Flatpak packages) can ship them:
 
 - By submitting a pull request, patch, or code/data attached to an issue, you confirm that you have the right to contribute it and grant **Bryan Roscoe** (and his successors and assigns) a perpetual, worldwide, non-exclusive, irrevocable, royalty-free license to use, reproduce, modify, sublicense, and distribute your contribution as part of ATV Optimizer across all distributions, free or commercial.
 - You retain copyright to your own original code, and accepted commits credit you as author (or via `Co-Authored-By:`).
