@@ -140,7 +140,8 @@ export function routeFor(
         generation: remote2.status.generation,
       };
     }
-    if (pref !== "remote2" && adbLive) {
+    // "Remote only" can't apply to a TV with no Remote pairing.
+    if ((pref !== "remote2" || linked === null) && adbLive) {
       return {
         via: "adb",
         serial: session.serial,

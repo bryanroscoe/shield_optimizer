@@ -61,7 +61,7 @@
   /* Widest a screen's content or a bottom sheet grows on a tablet. */
   --content-max: 720px;
   /* BottomTabs' rendered height; scroll padding keeps focus clear of it. */
-  --tabbar-height: calc(70px + env(safe-area-inset-bottom));
+  --tabbar-height: calc(76px + env(safe-area-inset-bottom));
   color-scheme: dark;
   accent-color: var(--accent);
 }

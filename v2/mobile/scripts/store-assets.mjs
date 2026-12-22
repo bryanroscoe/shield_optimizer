@@ -40,6 +40,8 @@ const CAPTURE_H = Math.ceil(((H - CARD_TOP + 16) * CAPTURE_W) / CARD_W);
 // Per-screen tweaks so the card shows the part of the screen that tells the
 // story rather than an empty lower half.
 const PREPARE = {
+  // The caption is about the controls, so the one-time mode prompt stays out of the shot.
+  remote: (page) => page.getByRole("button", { name: "Dismiss mode prompt" }).click(),
   // The caption names CEC, frame rate, animations and DNS; they start at
   // Picture & sound, below the remote-button settings that open the screen.
   tweaks: (page) => scrollToTop(page.locator(".section-label", { hasText: "Picture & sound" })),

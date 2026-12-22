@@ -14,6 +14,7 @@
   import { normalizeHardwareId } from "./lib/identity";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
+  import { targetConnectedAdbTv } from "./lib/adbConnected";
   import type { Remote2SavedTv } from "./lib/remote2Types";
   import { api } from "./lib/api";
   import Onboarding from "./screens/Onboarding.svelte";
@@ -49,7 +50,7 @@
   function handleConnected() {
     // Onboarding has already populated the session via session.connect().
     setFullLaunchMode();
-    if (remote2.target.kind === "none") remote2.setTarget({ kind: "adb" });
+    targetConnectedAdbTv();
     router.reset("dashboard");
   }
   async function handleDisconnect() {
@@ -223,7 +224,7 @@
     if (!hw) return;
     for (const tv of remote2.saved) {
       if (tv.lastHost === session.host || tv.id === remote2.activeId) {
-        void remote2.maybeVerifyAdbLink(tv.id, session.serial, hw);
+        void remote2.maybeVerifyAdbLink(tv.id, session.serial, hw, session.generation);
       }
     }
   });

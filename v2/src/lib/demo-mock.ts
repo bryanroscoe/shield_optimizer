@@ -1209,6 +1209,68 @@ const DEMO_RECENT_BACKGROUND: RecentBackgroundApp[] = [
   { package: "com.google.android.videos", process_count: 1, background_percent: 0.8, cached_percent: null, summary: "Bg 0.8%" },
 ];
 
+const DEMO_APP_ICONS: Record<string, { label: string; from: string; to: string }> = {
+  "com.netflix.ninja": { label: "N", from: "#b91c1c", to: "#450a0a" },
+  "com.google.android.youtube.tv": { label: "Y", from: "#dc2626", to: "#7f1d1d" },
+  "com.plexapp.android": { label: "P", from: "#d97706", to: "#451a03" },
+  "com.amazon.amazonvideo.livingroom": { label: "A", from: "#0284c7", to: "#0c4a6e" },
+  "com.disney.disneyplus": { label: "D", from: "#2563eb", to: "#172554" },
+  "com.crunchyroll.crunchyroid": { label: "C", from: "#ea580c", to: "#7c2d12" },
+  "org.videolan.vlc": { label: "V", from: "#f97316", to: "#7c2d12" },
+  "com.teamsmart.videomanager.tv": { label: "S", from: "#0d9488", to: "#134e4a" },
+  "org.xbmc.kodi": { label: "K", from: "#0ea5e9", to: "#082f49" },
+  "com.spocky.projengmenu": { label: "P", from: "#65a30d", to: "#1a2e05" },
+  "com.spotify.tv.android": { label: "S", from: "#16a34a", to: "#052e16" },
+};
+const demoAppIconCache = new Map<string, string>();
+
+// Draw a 96x96 rounded monogram PNG at runtime so demo mode shows crisp app
+// tiles without committing third-party logos. Returns null for unknown apps
+// (including com.example.homecam) so fallback badges are exercised.
+function demoAppIcon(pkg: string): { package: string; mime: string; base64: string; background: null } | null {
+  if (typeof document === "undefined") return null;
+  const spec = Object.prototype.hasOwnProperty.call(DEMO_APP_ICONS, pkg) ? DEMO_APP_ICONS[pkg] : null;
+  if (!spec) return null;
+  let base64 = demoAppIconCache.get(pkg);
+  if (!base64) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 96;
+    canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const r = 20;
+    const w = 96;
+    const h = 96;
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(w - r, 0);
+    ctx.quadraticCurveTo(w, 0, w, r);
+    ctx.lineTo(w, h - r);
+    ctx.quadraticCurveTo(w, h, w - r, h);
+    ctx.lineTo(r, h);
+    ctx.quadraticCurveTo(0, h, 0, h - r);
+    ctx.lineTo(0, r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, spec.from);
+    grad.addColorStop(1, spec.to);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fillRect(0, 0, w, 2);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "700 46px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(spec.label, 48, 51);
+    base64 = canvas.toDataURL("image/png").split(",")[1] ?? "";
+    if (!base64) return null;
+    demoAppIconCache.set(pkg, base64);
+  }
+  return { package: pkg, mime: "image/png", base64, background: null };
+}
+
 // Map of command name → handler. Unlisted commands fall through to a benign
 // success so a stray click during capture never throws. Exported so the mobile
 // app's demo layer answers the commands both apps share from the same fixtures.
@@ -2347,6 +2409,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         { package: "com.example.homecam", name: null, tv: true },
         { package: "com.example.phoneonly", name: null, tv: false },
       ];
+    case "get_app_icon":
+      return demoAppIcon(String(args.package ?? ""));
     case "launch_app":
       return { ok: true, message: `Opened ${String(args.package)}.`, transport: "shell" };
     case "capture_screen_frame":
