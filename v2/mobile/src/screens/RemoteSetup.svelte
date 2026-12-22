@@ -281,7 +281,7 @@
         session.connectedDevice?.properties?.serial_number,
       );
       if (session.isConnected && session.serial && hw) {
-        await remote2.verifyAdbLink(activeTv.id, session.serial).catch(() => {});
+        void remote2.verifyAdbLink(activeTv.id, session.serial).catch(() => {});
       }
       if (destroyed) return;
       router.navigate("remote");

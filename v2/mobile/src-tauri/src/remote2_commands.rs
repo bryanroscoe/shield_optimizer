@@ -422,6 +422,7 @@ pub async fn remote2_connect(
                 )?
                 .unwrap_or(saved_tv);
             let bucket = connect_ms_bucket(started.elapsed());
+            tracing::info!(generation, elapsed_bucket = bucket, "remote2 connected");
             record_telemetry(
                 &app_state.telemetry,
                 true,
@@ -436,6 +437,7 @@ pub async fn remote2_connect(
         }
         Err(e) => {
             let (err_code, msg) = map_remote2_error(&e);
+            tracing::warn!(generation, code = err_code, "remote2 connect failed");
             let full = remote2_err(err_code, &msg);
             manager
                 .mark_connect_failed(Some(app), &tv_id, generation, full.clone())
@@ -662,11 +664,6 @@ pub async fn remote2_forget(
     manager.store().lock().await.forget(&tv_id)
 }
 
-fn lan_tcp_6466_service(serial: &str) -> Option<String> {
-    let addr = SocketAddr::from_str(serial.trim()).ok()?;
-    Some(format!("tcp:6466:{}", addr.ip()))
-}
-
 pub(crate) async fn verify_adb_link_inner(
     adb: &dyn AdbDriver,
     manager: &Remote2Manager,
@@ -710,29 +707,19 @@ pub(crate) async fn verify_adb_link_inner(
         let s = manager.status().await;
         s.tv_id.as_deref() == Some(tv_id) && s.liveness == "live"
     };
-    let lan_svc = lan_tcp_6466_service(&binding.serial);
-    let mut candidates: Vec<String> = Vec::with_capacity(3);
-    if live_same_tv {
-        // Probe pairing port 6467 first when control port 6466 is already live for this TV,
-        // avoiding kicking single-client 6466 sessions while verifying the same RSA SPKI.
-        candidates.push("tcp:6467".to_string());
-        candidates.push("tcp:6466".to_string());
-        if let Some(svc) = lan_svc {
-            candidates.push(svc);
-        }
+    // A TV may accept a single control session, so a live Remote is checked on its pairing port
+    // first: both ports present the same key.
+    let candidates = if live_same_tv {
+        ["tcp:6467", "tcp:6466"]
     } else {
-        candidates.push("tcp:6466".to_string());
-        if let Some(svc) = lan_svc {
-            candidates.push(svc);
-        }
-        candidates.push("tcp:6467".to_string());
-    }
+        ["tcp:6466", "tcp:6467"]
+    };
 
     let identity = manager.identity().await?;
     let mut probe_key = None;
     for candidate in candidates {
         let service = match adb
-            .open_bound_device_service(&binding, &candidate, Duration::from_secs(8))
+            .open_bound_device_service(&binding, candidate, Duration::from_secs(3))
             .await
         {
             Ok(svc) => svc,
@@ -1008,21 +995,8 @@ mod tests {
         mock_b.shutdown().await;
     }
 
-    #[test]
-    fn lan_tcp_6466_service_uses_adbd_port_host_syntax() {
-        assert_eq!(
-            lan_tcp_6466_service("192.168.42.196:5555").as_deref(),
-            Some("tcp:6466:192.168.42.196")
-        );
-        assert_eq!(
-            lan_tcp_6466_service("[fd00::1]:5555").as_deref(),
-            Some("tcp:6466:fd00::1")
-        );
-        assert_eq!(lan_tcp_6466_service("not-an-addr"), None);
-    }
-
     #[tokio::test]
-    async fn adb_loopback_link_falls_back_to_lan_and_pairing_port() {
+    async fn adb_loopback_link_falls_back_to_pairing_port() {
         let dir = tempfile::tempdir().unwrap();
         let manager = Remote2Manager::new(dir.path().to_path_buf());
         let mock = MockTv::start(MockOptions {
@@ -1037,16 +1011,6 @@ mod tests {
             mock.control_port(),
         )
         .await;
-
-        let driver_lan = MockAdbDriver {
-            mode: MockLinkMode::FallbackOnly("tcp:6466:192.168.42.196"),
-            control_addr: mock.control_addr(),
-        };
-        let res_lan = verify_adb_link_inner(&driver_lan, &manager, &tv_id, "192.168.42.196:5555")
-            .await
-            .unwrap();
-        assert!(res_lan.linked);
-        assert_eq!(res_lan.reason, "match");
 
         let driver_pair_port = MockAdbDriver {
             mode: MockLinkMode::FallbackOnly("tcp:6467"),

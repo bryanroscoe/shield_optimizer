@@ -1,10 +1,9 @@
 //! Async TCP/TLS connection setup, timeouts, and shared rustls session cache.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
-use rustls::client::ClientSessionMemoryCache;
 use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, ClientConfig};
 use socket2::{SockRef, TcpKeepalive};
@@ -31,17 +30,13 @@ impl Default for Timeouts {
             connect: Duration::from_secs(3),
             handshake: Duration::from_secs(5),
             code_wait: Duration::from_secs(120),
-            idle: Duration::from_secs(60),
+            // Allow TV ping jitter, playback/screensaver pauses, and sub-30 s
+            // background freezes without false timeouts; TCP_USER_TIMEOUT (10 s
+            // on Android/Linux) and keepalive probes still catch dead sockets.
+            idle: Duration::from_secs(45),
             write: Duration::from_secs(2),
         }
     }
-}
-
-fn shared_session_cache() -> Arc<ClientSessionMemoryCache> {
-    static CACHE: OnceLock<Arc<ClientSessionMemoryCache>> = OnceLock::new();
-    CACHE
-        .get_or_init(|| Arc::new(ClientSessionMemoryCache::new(32)))
-        .clone()
 }
 
 pub(crate) fn format_socket_addr(host: &str, port: u16) -> String {
@@ -82,7 +77,6 @@ pub(crate) fn server_name_for(host: &str, pin: Pin) -> ServerName<'static> {
 pub(crate) fn build_client_config(
     identity: &ClientIdentity,
     verifier: Arc<PinVerifier>,
-    enable_session_cache: bool,
 ) -> Result<Arc<ClientConfig>, Error> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut cfg = ClientConfig::builder_with_provider(provider)
@@ -93,9 +87,9 @@ pub(crate) fn build_client_config(
         .with_client_auth_cert(vec![identity.client_cert_der()], identity.client_key_der())
         .map_err(|_| Error::Protocol("Invalid remote client certificate or key."))?;
 
-    if enable_session_cache {
-        cfg.resumption = rustls::client::Resumption::store(shared_session_cache());
-    }
+    // Every dial builds a fresh PinVerifier, so disable TLS resumption explicitly
+    // instead of keeping an unused client session cache.
+    cfg.resumption = rustls::client::Resumption::disabled();
     Ok(Arc::new(cfg))
 }
 
@@ -155,7 +149,6 @@ pub(crate) async fn connect_tls(
     identity: &ClientIdentity,
     pin: Pin,
     timeouts: Timeouts,
-    enable_session_cache: bool,
 ) -> Result<(TlsStream<TcpStream>, ServerKey), Error> {
     let target = format_socket_addr(host, port);
     let tcp = tokio::time::timeout(timeouts.connect, TcpStream::connect(&target))
@@ -164,13 +157,17 @@ pub(crate) async fn connect_tls(
         .map_err(|_| Error::Unreachable)?;
 
     let _ = tcp.set_nodelay(true);
+    let sock = SockRef::from(&tcp);
     let keepalive = TcpKeepalive::new()
         .with_time(Duration::from_secs(10))
-        .with_interval(Duration::from_secs(5));
-    let _ = SockRef::from(&tcp).set_tcp_keepalive(&keepalive);
+        .with_interval(Duration::from_secs(5))
+        .with_retries(3);
+    let _ = sock.set_tcp_keepalive(&keepalive);
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    let _ = sock.set_tcp_user_timeout(Some(Duration::from_secs(10)));
 
     let verifier = Arc::new(PinVerifier::new(pin));
-    let cfg = build_client_config(identity, verifier.clone(), enable_session_cache)?;
+    let cfg = build_client_config(identity, verifier.clone())?;
     let connector = TlsConnector::from(cfg);
     let server_name = server_name_for(host, pin);
 
@@ -187,13 +184,7 @@ pub(crate) async fn connect_tls(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_socket_addr, Timeouts};
-    use std::time::Duration;
-
-    #[test]
-    fn default_idle_timeout_tolerates_slow_tv_pings() {
-        assert!(Timeouts::default().idle >= Duration::from_secs(60));
-    }
+    use super::format_socket_addr;
 
     #[test]
     fn formats_ipv4_ipv6_and_scoped_addrs() {

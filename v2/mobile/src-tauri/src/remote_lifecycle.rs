@@ -23,6 +23,10 @@ impl RemoteLifecycle {
         epoch
     }
 
+    pub fn is_epoch(&self, epoch: u64) -> bool {
+        self.epoch.load(Ordering::Acquire) == epoch
+    }
+
     pub fn claim_cleanup(&self, epoch: u64) -> bool {
         if self.epoch.load(Ordering::Acquire) != epoch {
             return false;
@@ -49,12 +53,20 @@ pub fn handle_window_event(app: &tauri::AppHandle, event: &tauri::WindowEvent) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(REMOTE_BACKGROUND_GRACE).await;
-                if app.state::<RemoteLifecycle>().claim_cleanup(epoch) {
+                let lifecycle = app.state::<RemoteLifecycle>();
+                if lifecycle.claim_cleanup(epoch) {
                     tracing::info!("background grace expired; closing remote sessions");
-                    app.state::<AppState>().drop_all_remote_sessions().await;
-                    app.state::<crate::remote2_manager::Remote2Manager>()
-                        .suspend(Some(&app))
-                        .await;
+                    // Suspend Remote v2 first (fast in-memory slot update) while still
+                    // confirmed in the same background epoch, so resuming during ADB
+                    // teardown can never lose a newly foregrounded Remote v2 session.
+                    if lifecycle.is_epoch(epoch) {
+                        app.state::<crate::remote2_manager::Remote2Manager>()
+                            .suspend(Some(&app))
+                            .await;
+                    }
+                    if lifecycle.is_epoch(epoch) {
+                        app.state::<AppState>().drop_all_remote_sessions().await;
+                    }
                 }
             });
         }
@@ -96,5 +108,16 @@ mod tests {
 
         assert!(!lifecycle.claim_cleanup(old_epoch));
         assert!(lifecycle.claim_cleanup(current_epoch));
+    }
+
+    #[test]
+    fn resume_after_claim_invalidates_epoch_check() {
+        let lifecycle = RemoteLifecycle::default();
+        let epoch = lifecycle.suspend();
+
+        assert!(lifecycle.claim_cleanup(epoch));
+        assert!(lifecycle.is_epoch(epoch));
+        lifecycle.resume();
+        assert!(!lifecycle.is_epoch(epoch));
     }
 }

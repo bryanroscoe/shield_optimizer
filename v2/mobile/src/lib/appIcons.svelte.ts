@@ -10,6 +10,8 @@ import type { AppIcon } from "./types";
 const STORAGE_KEY = "atvopt.appIcons.v1";
 const MAX_ICONS_PER_TV = 12;
 const MAX_BASE64_CHARS = 128 * 1024;
+// Saved TVs share this storage, so icons may only use a part of its ~5M characters.
+const MAX_PERSISTED_CHARS = 1024 * 1024;
 const ALLOWED_MIMES = new Set(["image/png", "image/webp", "image/jpeg"]);
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
@@ -106,10 +108,27 @@ function loadStore(): Record<string, Record<string, CachedIconEntry>> {
   }
 }
 
+function newestIconsWithinBudget(
+  store: Record<string, Record<string, CachedIconEntry>>,
+): Record<string, Record<string, CachedIconEntry>> {
+  const icons = Object.entries(store).flatMap(([scope, bucket]) =>
+    Object.entries(bucket).map(([pkg, entry]) => ({ scope, pkg, entry })),
+  );
+  icons.sort((a, b) => b.entry.usedAt - a.entry.usedAt);
+  const kept: Record<string, Record<string, CachedIconEntry>> = {};
+  let used = 0;
+  for (const { scope, pkg, entry } of icons) {
+    used += entry.base64.length;
+    if (used > MAX_PERSISTED_CHARS) break;
+    (kept[scope] ??= {})[pkg] = entry;
+  }
+  return kept;
+}
+
 function persistStore(store: Record<string, Record<string, CachedIconEntry>>): void {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(newestIconsWithinBudget(store)));
   } catch {
     // Storage quota or restricted mode; keep icons in memory for this session.
   }

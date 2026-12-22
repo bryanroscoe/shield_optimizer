@@ -566,7 +566,7 @@ Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_
    fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing), plus the 6
    Remote v2 `P0-verify` physical-TV checks:
    - `FEATURES` mask (`615` vs `622`) accepted by real TVs (`atv-remote2/src/machine/control.rs`).
-   - Ping cadence & 60 s idle timeout vs real TV ping interval (~5 s).
+   - Ping cadence & 45 s idle timeout vs real TV ping interval (~5 s).
    - `RemoteImeBatchEdit` replace vs append behavior on real TV text fields.
    - `market://launch?id=<pkg>` app launching on Google TV, SHIELD, and Sony TVs (`core/src/engine/remote_links.rs`).
    - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
