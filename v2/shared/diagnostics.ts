@@ -152,10 +152,10 @@ export function connectionLabel(kind: ConnectionKind, iface?: string | null): st
 
 export function formatPingSummary(ping: PingStats | null | undefined): string {
   if (!ping) return "Not measured";
-  const loss = `${Math.round(ping.loss_percent)}% loss`;
+  const loss = `${Math.round(ping.loss_percent)}% lost`;
   if (typeof ping.avg_ms === "number" && Number.isFinite(ping.avg_ms)) {
     const avg = Math.round(ping.avg_ms * 10) / 10;
-    return `${loss} · ${avg} ms avg`;
+    return `${loss} · ${avg} ms average`;
   }
   return loss;
 }

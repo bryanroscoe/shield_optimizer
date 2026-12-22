@@ -78,8 +78,8 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `process_safety_info` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
 | `trim_caches` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
 | `trim_memory` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Dashboard.svelte`, `src/screens/Diagnostics.svelte` |
-| `list_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
-| `reclaim_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/screens/Diagnostics.svelte` |
+| `list_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/components/DisabledUpdatesCard.svelte` |
+| `reclaim_disabled_system_updates` | Free | `../crates/core/src/commands/apps.rs` | `src/components/DisabledUpdatesCard.svelte` |
 | `disable_package` | conditional: 1 free disable for Safe non-launcher catalog apps when configured; otherwise CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `enable_package` | Free | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Launcher.svelte`, `src/screens/Optimize.svelte`, `src/screens/Tweaks.svelte` |
 | `uninstall_package` | CuratedDebloat | `../crates/core/src/commands/apps.rs` | `src/components/AppSheetHost.svelte`, `src/screens/Apps.svelte`, `src/screens/Optimize.svelte` |

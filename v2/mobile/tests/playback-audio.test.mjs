@@ -78,14 +78,14 @@ test("Free diagnostics reports are explicit, honest and per-interface", async (t
   const page = await open(t);
   assert.equal(await page.evaluate(() => calls.filter((call) => ["media_report", "resource_sample"].includes(call.command)).length), 0);
   await page.getByRole("button", { name: "Read playback report" }).click();
-  await page.getByText("Listed; acceleration unknown", { exact: true }).waitFor();
+  await page.getByText("Listed · Hardware support unknown", { exact: true }).waitFor();
   assert.equal(await page.getByText("Not reported", { exact: true }).count(), 2);
-  assert.equal(await page.getByText("Default / unset", { exact: true }).count(), 2);
-  await page.getByRole("button", { name: "Sample resources" }).click();
-  const wlan = page.getByRole("listitem", { name: "Interface wlan0", exact: true });
+  assert.equal(await page.getByText("Default", { exact: true }).count(), 2);
+  await page.getByRole("button", { name: "Sample CPU and network activity" }).click();
+  const wlan = page.getByRole("listitem", { name: "Connection wlan0", exact: true });
   await wlan.getByText("2.0 KiB/s", { exact: true }).waitFor();
   await wlan.getByText("1.0 KiB/s", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("listitem", { name: "Interface tun0", exact: true }).getByText("Unavailable", { exact: true }).count(), 2);
+  assert.equal(await page.getByRole("listitem", { name: "Connection tun0", exact: true }).getByText("Unavailable", { exact: true }).count(), 2);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 });
 
@@ -96,14 +96,14 @@ for (const command of ["resource_sample", "media_report"]) {
       await page.evaluate((command) => {
         handlers[command] = () => new Promise((resolve, reject) => { window.pending = { resolve, reject }; });
       }, command);
-      await page.getByRole("button", { name: command === "media_report" ? "Read playback report" : "Sample resources" }).click();
+      await page.getByRole("button", { name: command === "media_report" ? "Read playback report" : "Sample CPU and network activity" }).click();
       await page.waitForFunction(() => !!window.pending);
       await page.evaluate(async ({ command, outcome }) => {
         await session.connect("A", 5555);
         if (outcome === "reject") pending.reject("Old connection failed");
         else pending.resolve(command === "media_report" ? { ...media, verdicts: [{ level: "info", title: "Old report", detail: "Stale result" }] } : { cpu_percent: 99.9, interval_ms: 1000, interfaces: [] });
       }, { command, outcome });
-      await page.getByRole("button", { name: command === "media_report" ? "Read playback report" : "Sample resources" }).waitFor();
+      await page.getByRole("button", { name: command === "media_report" ? "Read playback report" : "Sample CPU and network activity" }).waitFor();
       assert.equal(await page.getByText("Old connection failed", { exact: true }).count(), 0);
       assert.equal(await page.getByText("Old report", { exact: true }).count(), 0);
       assert.equal(await page.getByText("99.9%", { exact: true }).count(), 0);
@@ -117,8 +117,8 @@ test("resource sampling admits one request and no live-refresh polling", async (
   await page.evaluate(() => {
     handlers.resource_sample = () => new Promise((resolve) => { window.finishSample = resolve; });
   });
-  await page.getByRole("button", { name: "Sample resources" }).click();
-  assert.equal(await page.getByRole("button", { name: "Sampling…" }).isDisabled(), true);
+  await page.getByRole("button", { name: "Sample CPU and network activity" }).click();
+  assert.equal(await page.getByRole("button", { name: "Sample CPU and network activity" }).isDisabled(), true);
   assert.equal(await page.getByRole("button", { name: "Read playback report" }).isDisabled(), true);
   await page.locator(".live-refresh-btn").click();
   await page.clock.fastForward(10000);
@@ -152,11 +152,11 @@ test("manual audio toggle preserves unknown and newer encodings through readback
 
 test("playback errors do not replace existing health metrics", async (t) => {
   const page = await open(t);
-  await page.getByText("3072 / 4096 MB used", { exact: true }).waitFor();
+  await page.getByText("About 3072 / 4096 MB used", { exact: true }).waitFor();
   await page.evaluate(() => { handlers.media_report = () => Promise.reject("Playback unavailable"); });
   await page.getByRole("button", { name: "Read playback report" }).click();
   await page.getByText("Playback unavailable", { exact: true }).waitFor();
-  assert.equal(await page.getByText("3072 / 4096 MB used", { exact: true }).count(), 1);
+  assert.equal(await page.getByText("About 3072 / 4096 MB used", { exact: true }).count(), 1);
 });
 
 test("Free audio writes use the existing paywall and do not fabricate readback", async (t) => {
@@ -199,7 +199,7 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2]]) {
     }, { playbackFixture, resourceFixture, scale });
     await page.getByRole("button", { name: "Read playback report" }).click();
     const playback = page.getByRole("region", { name: "Playback report", exact: true });
-    for (const label of ["Listed; acceleration unknown", "Not advertised in available configuration", "Software decoder listed", "3840×2160 @ 59.94006 Hz", "1920×1080 @ 23.976024 Hz", "(active)", "Unknown (vendor-policy-999)", ...playbackFixture.verdicts.map(v => v.detail)]) await playback.getByText(label, { exact: true }).waitFor();
+    for (const label of ["Listed · Hardware support unknown", "Not in the list we could read", "Software decoder listed", "3840×2160 · 59.94006 Hz", "1920×1080 · 23.976024 Hz", "(current)", "Unknown (vendor-policy-999)", ...playbackFixture.verdicts.map(v => v.detail)]) await playback.getByText(label, { exact: true }).waitFor();
     await playback.getByText(playbackFixture.hdr_types.join(", "), { exact: true }).waitFor();
     await playback.getByText(playbackFixture.audio.enabled_formats.join(", "), { exact: true }).waitFor();
     assert.equal(await playback.locator(".mode-list li").count(), 3);
@@ -208,10 +208,10 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2]]) {
       await playback.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${dir}/playback-${width}-${scale * 100}-simulated.png`, fullPage: true });
     }
-    await page.getByRole("button", { name: "Sample resources" }).click();
+    await page.getByRole("button", { name: "Sample CPU and network activity" }).click();
     const resources = page.getByRole("region", { name: "Resource sample", exact: true });
     for (const value of ["22.6%", "1.12 s", "123456789.3 KiB/s", "Unavailable", "0.0 KiB/s", "0.5 KiB/s"]) await resources.getByText(value, { exact: true }).waitFor();
-    for (const network of resourceFixture.interfaces) await resources.getByRole("listitem", { name: `Interface ${network.name}`, exact: true }).waitFor();
+    for (const network of resourceFixture.interfaces) await resources.getByRole("listitem", { name: `Connection ${network.name}`, exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => ({ playback: media, resources: resourceData })), { playback: playbackFixture, resources: resourceFixture });
     assert.deepEqual(await page.locator(".reports").evaluate(root => [...root.querySelectorAll("*")].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)), []);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");
@@ -221,7 +221,7 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2]]) {
       await resources.screenshot({ path: `${dir}/resources-${width}-${scale * 100}-simulated.png` });
     }
     if (record) {
-      for (const region of [playback.locator("h3"), playback.getByRole("heading", { name: "Display", exact: true }), playback.getByRole("heading", { name: "Interpretation", exact: true }), resources.locator("h3"), resources.getByRole("heading", { name: "Network interfaces", exact: true })]) {
+      for (const region of [playback.locator("h3"), playback.getByRole("heading", { name: "Display", exact: true }), playback.getByRole("heading", { name: "What this means", exact: true }), resources.locator("h3"), resources.getByRole("heading", { name: "Connections", exact: true })]) {
         await region.scrollIntoViewIfNeeded();
         await page.waitForTimeout(1000);
       }
@@ -240,13 +240,13 @@ test("empty reports and failed rereads retain honest unavailable states and keyb
   const read = page.getByRole("button", { name: "Read playback report" });
   await read.focus();
   await page.keyboard.press("Enter");
-  await page.getByText("None / unset", { exact: true }).waitFor();
+  await page.getByText("None listed", { exact: true }).waitFor();
   assert.equal(await page.getByText("Not reported", { exact: true }).count(), 2);
-  await page.getByRole("button", { name: "Sample resources" }).click();
-  await page.getByText("No network stats available.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sample CPU and network activity" }).click();
+  await page.getByText("The TV didn't report network activity.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Resource sample" }).getByText("Unavailable", { exact: true }).count(), 2);
   await page.evaluate(() => { handlers.media_report = () => Promise.reject("Configuration could not be read from this TV."); });
   await read.click();
   await page.getByRole("alert").getByText("Configuration could not be read from this TV.", { exact: true }).waitFor();
-  assert.equal(await page.getByText("None / unset", { exact: true }).count(), 0);
+  assert.equal(await page.getByText("None listed", { exact: true }).count(), 0);
 });

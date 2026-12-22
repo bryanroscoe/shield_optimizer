@@ -32,19 +32,19 @@ test('storage retains reported percentages and distinguishes missing/invalid fro
 });
 test('temperature comparison uses only a matching sensor own threshold', () => {
   const low = present.temperatureContext(health());
-  assert.match(low.sensor, /CPU reading 2/); assert.equal(low.comparison, '59°C below reported sensor threshold');
-  assert.equal(present.temperatureContext(health({ temperature_c: 89, temperature_reading: reading(89) })).comparison, 'At reported sensor threshold');
-  assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) })).comparison, '11°C above reported sensor threshold');
+  assert.match(low.sensor, /CPU 2/); assert.equal(low.comparison, '59°C below sensor threshold'); assert.equal(low.compactComparison, '59°C below');
+  assert.equal(present.temperatureContext(health({ temperature_c: 89, temperature_reading: reading(89) })).comparison, 'At sensor threshold');
+  assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) })).comparison, '11°C above sensor threshold');
   const legacy = present.temperatureContext({ temperature_c: 100 });
-  assert.equal(legacy.sensor, 'Sensor not reported'); assert.equal(legacy.status, null); assert.equal(legacy.throttle, null);
+  assert.equal(legacy.sensor, 'Sensor unknown'); assert.equal(legacy.status, null); assert.equal(legacy.throttle, null);
   const mismatched = present.temperatureContext({ temperature_c: 30, temperature_reading: reading(100) });
-  assert.equal(mismatched.throttle, null); assert.equal(mismatched.sensor, 'Sensor not reported');
+  assert.equal(mismatched.throttle, null); assert.equal(mismatched.sensor, 'Sensor unknown');
   const cached = present.temperatureContext(health({ temperature_c: 80, temperature_reading: reading(80, { source: 'thermalservice_cached', status: 4 }) }));
-  assert.equal(cached.statusScope, 'Cached sensor status'); assert.match(cached.statusHelp, /may not reflect current/);
+  assert.equal(cached.statusScope, 'Cached sensor'); assert.match(cached.statusHelp, /earlier reading and may have changed/);
 });
 test('reported device status is independent of hottest sensor status; no temperature-derived grade', () => {
   for (let status = 0; status <= 6; status++) {
-    const ctx = present.temperatureContext(health({ thermal_status: status })); assert.equal(ctx.status, status); assert.equal(ctx.statusScope, 'Device status');
+    const ctx = present.temperatureContext(health({ thermal_status: status })); assert.equal(ctx.status, status); assert.equal(ctx.statusScope, 'TV');
   }
   const ctx = present.temperatureContext(health({ thermal_status: 4, temperature_reading: reading(30, { status: 0 }) }));
   assert.equal(ctx.statusLabel, 'Critical thermal status');
@@ -92,55 +92,55 @@ test('both visible bars mean used, share neutral styling and show 0/50/100 hones
   }
   await show(page, health({ ram: {}, storage: {}, temperature_c: null, temperature_reading: null }));
   assert.equal(await page.getByRole('progressbar').count(), 0);
-  await page.getByText('Temperature unavailable', { exact: true }).waitFor();
+  await page.getByText("The TV didn't report a temperature or thermal status.", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 test('legacy100C stays unknown; a device-reported critical status is shown even at30C', async t => {
   const page = await open(t);
   await show(page, health({ temperature_c: 100, temperature_reading: null, thermal_status: null }));
-  await page.getByText('Sensor not reported', { exact: true }).waitFor();
+  await page.getByText('Sensor unknown', { exact: true }).waitFor();
   assert.equal(await page.locator('.thermal-critical').count(), 0);
   await show(page, health({ thermal_status: 4 }));
-  await page.getByText('Device status: Critical thermal status', { exact: true }).waitFor();
+  await page.getByText('TV · Critical thermal status', { exact: true }).waitFor();
   assert.equal(await page.locator('.thermal-critical').count(), 1);
   await page.getByText('30 °C', { exact: true }).waitFor();
   await show(page, health({ thermal_status: 0, temperature_reading: reading(30, { status: 4 }) }));
-  await page.getByText('Selected sensor: Critical thermal status', { exact: true }).waitFor();
-  await page.getByText('Device status: No throttling reported', { exact: true }).waitFor();
+  await page.getByText('Sensor · Critical thermal status', { exact: true }).waitFor();
+  await page.getByText('TV · No throttling reported', { exact: true }).waitFor();
   await show(page, health({ temperature_c: null, temperature_reading: null, thermal_status: 4 }));
   await page.getByText('Temperature unavailable', { exact: true }).waitFor();
-  await page.getByText('Device status: Critical thermal status', { exact: true }).waitFor();
+  await page.getByText('TV · Critical thermal status', { exact: true }).waitFor();
   await show(page, health({ temperature_c: 80, thermal_status: 0, temperature_reading: reading(80, { source: 'thermalservice_current', sensor_name: 'cpu0', status: 4, throttling_c: null, shutdown_c: null }) }));
-  await page.getByText('Selected sensor: Critical thermal status', { exact: true }).waitFor();
+  await page.getByText('Sensor · Critical thermal status', { exact: true }).waitFor();
   await page.getByText('80 °C', { exact: true }).waitFor();
   await show(page, health({ temperature_c: 80, thermal_status: null, temperature_reading: reading(80, { source: 'thermalservice_cached', sensor_name: 'cpu0', status: 4, throttling_c: null, shutdown_c: null }) }));
-  await page.getByText('Cached sensor status: Critical thermal status', { exact: true }).waitFor();
-  await page.getByText('No live sensor reading available; showing a cached value.', { exact: true }).waitFor();
+  await page.getByText('Cached sensor · Critical thermal status', { exact: true }).waitFor();
+  await page.getByText('No live reading. This is the last recorded temperature.', { exact: true }).waitFor();
 });
 
 test('routine RAM and thermal notes sit behind help; throttling advice stays on the card', async t => {
   const page = await open(t);
   const region = page.getByRole('region', { name: 'Temperature context' });
   await show(page, health({ thermal_status: 0 }));
-  await region.getByText('Device status: No throttling reported', { exact: true }).waitFor();
-  assert.equal(await page.getByText(/not a temperature safety rating/).count(), 0, 'routine status note is not inline');
+  await region.getByText('TV · No throttling reported', { exact: true }).waitFor();
+  assert.equal(await page.getByText(/whether the temperature is safe/).count(), 0, 'routine status note is not inline');
   await region.getByRole('button', { name: 'About temperature readings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'About temperature readings' }).getByText(/not a temperature safety rating/).waitFor();
+  await page.getByRole('dialog', { name: 'About temperature readings' }).getByText(/whether the temperature is safe/).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  assert.equal(await page.getByText(/high RAM use alone doesn't mean the TV is low on memory/).count(), 0);
+  assert.equal(await page.getByText(/High RAM use alone doesn't mean the TV is running out/).count(), 0);
   await page.getByRole('button', { name: 'About RAM use', exact: true }).click();
-  await page.getByRole('dialog', { name: 'About RAM use' }).getByText(/high RAM use alone doesn't mean the TV is low on memory/).waitFor();
+  await page.getByRole('dialog', { name: 'About RAM use' }).getByText(/High RAM use alone doesn't mean the TV is running out/).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  // A sensor reporting throttling keeps the status sentence beside it, even when the device says none.
+  // A sensor reporting throttling keeps the sensor's actionable advice beside it, even when the TV says none.
   await show(page, health({ thermal_status: 0, temperature_reading: reading(30, { status: 4 }) }));
-  await region.getByText('Selected sensor: Critical thermal status', { exact: true }).waitFor();
-  assert.equal(await region.locator('.temp-note', { hasText: /not a temperature safety rating/ }).count(), 1);
+  await region.getByText('Sensor · Critical thermal status', { exact: true }).waitFor();
+  assert.equal(await region.locator('.temp-note', { hasText: /give the TV time to cool down/ }).count(), 1);
   await show(page, health({ thermal_status: 3 }));
-  await region.getByText(/Pause heavy workloads and recheck/).waitFor();
+  await region.getByText(/Pause demanding apps and check again/).waitFor();
   assert.equal(await region.getByRole('button', { name: 'About temperature readings' }).count(), 0);
   // With no severity, the sentence about the limits below stays beside them.
   await show(page, health({ temperature_c: 70, temperature_reading: reading(70) }));
-  await region.locator('.temp-note', { hasText: /the limits below belong to this reported sensor/ }).waitFor();
+  await region.locator('.temp-note', { hasText: /The limits shown belong to this sensor/ }).waitFor();
 });
 
 if (process.env.METRICS_EVIDENCE === '1') test('capture synthetic capacity and sensor-aware thermal boundaries', async t => {
@@ -166,7 +166,8 @@ async function contextClose(page) { await page.context().close(); }
 test('below-threshold light/moderate readings do not describe throttling onset or infer HAL severity', () => {
   for (const status of [1, 2]) {
     const ctx = present.temperatureContext(health({ temperature_c: 70, thermal_status: status, temperature_reading: reading(70) }));
-    assert.equal(ctx.comparison, '19°C below reported sensor threshold');
+    assert.equal(ctx.comparison, '19°C below sensor threshold');
+    assert.equal(ctx.compactComparison, '19°C below');
     assert.equal(ctx.status, status);
   }
 });
@@ -175,9 +176,9 @@ test('threshold provenance stays unspecified for hardware, HIDL-like and unknown
   for (const source of ['hardware_properties', 'legacy_hidl', 'unknown', 'thermalservice_current']) {
     const ctx = present.temperatureContext(health({ temperature_c: 70, temperature_reading: reading(70, { source }) }));
     assert.equal(ctx.status, null);
-    assert.equal(ctx.comparison, '19°C below reported sensor threshold');
-    assert.match(ctx.thresholdHelp, /may already be active below/);
-    assert.match(ctx.thresholdHelp, /does not identify this threshold's severity/);
+    assert.equal(ctx.comparison, '19°C below sensor threshold');
+    assert.match(ctx.thresholdHelp, /can start below/);
+    assert.match(ctx.thresholdHelp, /doesn't say which severity/);
     assert.equal(ctx.throttle, 89);
     assert.equal(ctx.shutdown, 102.5);
   }
@@ -189,22 +190,22 @@ test('visible thresholds retain reported status and never claim onset or a sever
   const region = page.getByRole('region', { name: 'Temperature context' });
   for (const [status, label] of [[1, 'Light throttling'], [2, 'Moderate throttling']]) {
     await show(page, health({ temperature_c: 70, thermal_status: status, temperature_reading: reading(70) }));
-    await region.getByText(`Device status: ${label}`, { exact: true }).waitFor();
-    await region.getByText('Reported sensor threshold: 89 °C', { exact: true }).waitFor();
-    await region.getByText('19°C below reported sensor threshold', { exact: true }).waitFor();
-    await region.getByText(/Throttling may already be active below this value/).waitFor();
+    await region.getByText(`TV · ${label}`, { exact: true }).waitFor();
+    await region.getByText('Threshold 89 °C', { exact: true }).waitFor();
+    await region.getByText('19°C below', { exact: true }).waitFor();
+    await region.getByText(/Throttling can start below this temperature/).waitFor();
     assert.equal(await region.getByText(/Reported throttle point|severe.throttling threshold/i).count(), 0);
   }
   await show(page, health({ temperature_c: 70, temperature_reading: reading(70, { source: 'unknown' }) }));
   await region.getByText('Thermal status not reported', { exact: true }).waitFor();
-  assert.equal(await region.getByText('CPU/GPU hardware report', { exact: true }).count(), 0);
+  assert.equal(await region.getByText('CPU/GPU', { exact: true }).count(), 0);
   assert.equal(await region.getByText(/No throttling reported|Severe throttling/).count(), 0);
   await show(page, health({ temperature_c: 100, thermal_status: 4, temperature_reading: reading(100) }));
-  await region.getByText('Device status: Critical thermal status', { exact: true }).waitFor();
-  await region.getByText('11°C above reported sensor threshold', { exact: true }).waitFor();
+  await region.getByText('TV · Critical thermal status', { exact: true }).waitFor();
+  await region.getByText('11°C above', { exact: true }).waitFor();
   await show(page, health({ temperature_c: 70, temperature_reading: reading(70, { throttling_c: null }) }));
-  await region.getByText('Matching sensor threshold not reported', { exact: true }).waitFor();
-  assert.equal(await region.getByText(/Throttling may already be active below/).count(), 0);
+  await region.getByText('No threshold reported for this sensor', { exact: true }).waitFor();
+  assert.equal(await region.getByText(/Throttling can start below/).count(), 0);
   assert.equal(await region.evaluate(el => el.scrollWidth <= el.clientWidth), true);
 });
 
@@ -224,7 +225,7 @@ if (process.env.THERMAL_WORDING_EVIDENCE === '1') test('capture conservative thr
 test('checked-in Shield meminfo keeps explicit Used despite non-complementary Free accounting', () => {
   assert.deepEqual(shieldRam, { total_mb: 2946, used_mb: 1711, free_mb: 1384 });
   assert.ok(shieldRam.used_mb + shieldRam.free_mb > shieldRam.total_mb);
-  assert.deepEqual(present.memoryUsage(shieldRam), { used: 1711, total: 2946, free: 1384, percent: 58 });
+  assert.deepEqual(present.memoryUsage(shieldRam), { used: 1711, total: 2946, free: 1384, percent: 58, estimated: false });
 });
 
 test('Shield accounting renders explicit used/free without changing the source report', async t => {
@@ -235,7 +236,7 @@ test('Shield accounting renders explicit used/free without changing the source r
   await show(page, health({ ram: shieldRam }));
   assert.equal(await page.getByRole('progressbar', { name: 'RAM used', exact: true }).getAttribute('aria-valuenow'), '58');
   await page.getByText('1711 / 2946 MB used', { exact: true }).waitFor();
-  await page.getByText('1384 MB reported free/available', { exact: true }).waitFor();
+  await page.getByText('1384 MB available', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.mockHealth.ram), shieldRam);
   if (evidence) { await page.screenshot({ path: `${dir}/shield-ram.png`, fullPage: true }); await page.waitForTimeout(900); }
   await page.evaluate(() => document.documentElement.style.fontSize = '24px');
@@ -251,9 +252,9 @@ test('temperatures convert to Fahrenheit on request; differences scale without t
   assert.equal(present.formatTemperature(30, 'F'), '86 °F');
   assert.equal(present.formatTemperature(102.5, 'F'), '216.5 °F');
   assert.equal(present.formatTemperature(41.6, 'F', { whole: true, space: false }), '107°F');
-  assert.equal(present.temperatureContext(health(), 'F').comparison, '106.2°F below reported sensor threshold');
-  assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) }), 'F').comparison, '19.8°F above reported sensor threshold');
-  for (const unit of ['C', 'F']) assert.equal(present.temperatureContext(health({ temperature_c: 89.02, temperature_reading: reading(89.02) }), unit).comparison, 'At reported sensor threshold');
+  assert.equal(present.temperatureContext(health(), 'F').comparison, '106.2°F below sensor threshold');
+  assert.equal(present.temperatureContext(health({ temperature_c: 100, temperature_reading: reading(100) }), 'F').comparison, '19.8°F above sensor threshold');
+  for (const unit of ['C', 'F']) assert.equal(present.temperatureContext(health({ temperature_c: 89.02, temperature_reading: reading(89.02) }), unit).comparison, 'At sensor threshold');
   // Values stay in Celsius; only the words change.
   assert.equal(present.temperatureContext(health(), 'F').throttle, 89);
 });
@@ -275,9 +276,9 @@ test('More › Settings switches every phone temperature to Fahrenheit and back,
   assert.equal(await page.evaluate(() => localStorage.getItem('atv.temperatureUnit.v1')), 'F');
   await go('diagnostics');
   await region.getByText('158 °F', { exact: true }).waitFor();
-  await region.getByText('Reported sensor threshold: 192.2 °F', { exact: true }).waitFor();
-  await region.getByText('34.2°F below reported sensor threshold', { exact: true }).waitFor();
-  await region.getByText('Reported shutdown point: 216.5 °F', { exact: true }).waitFor();
+  await region.getByText('Threshold 192.2 °F', { exact: true }).waitFor();
+  await region.getByText('34.2°F below', { exact: true }).waitFor();
+  await region.getByText('Shutdown 216.5 °F', { exact: true }).waitFor();
   assert.equal(await page.getByText(/°C/).count(), 0);
   await go('dashboard');
   await page.getByText('158°F', { exact: true }).waitFor();
