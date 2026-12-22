@@ -1347,4 +1347,22 @@ test("unexpected Remote v2 live drop silently recovers (bounded against flapping
     () => window.remote2ConnectCount === 2 && window.__remote2.status.liveness === "live",
   );
   assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0);
+
+  // 7) A permanent error blocks automatic redials, but the Retry button still dials.
+  await page.evaluate(async () => {
+    window.remote2ConnectCount = 0;
+    window.emitTauriEvent("remote2-state", {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_IDENTITY_CHANGED: That address answered as a different TV.",
+    });
+    await window.__remote2.resume();
+  });
+  await page.locator('[data-testid="remote2-lost-banner"]').waitFor();
+  assert.equal(await page.evaluate(() => window.remote2ConnectCount), 0);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await page.waitForFunction(
+    () => window.remote2ConnectCount === 1 && window.__remote2.status.liveness === "live",
+  );
+  assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0);
 });

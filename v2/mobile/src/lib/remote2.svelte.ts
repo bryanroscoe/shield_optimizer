@@ -273,6 +273,20 @@ class Remote2 {
     });
   }
 
+  /** Unlike `resume()`, dials even after a permanent error: the person may have fixed the cause. */
+  async retry(): Promise<void> {
+    const id = this.activeId;
+    if (
+      !id ||
+      this.status.liveness === "connecting" ||
+      this.status.liveness === "reconnecting"
+    ) {
+      return;
+    }
+    this.recoveryAttempted = false;
+    await this.activate(id, { asTarget: false, reconnecting: true });
+  }
+
   private onNetworkChange(reason: unknown): void {
     if (!isDocumentVisible() || !this.activeId) return;
     if (isPermanentRemote2Error(this.status.lastError)) return;
