@@ -156,7 +156,7 @@ export async function startDemoServer() {
   const server = await createServer({
     root: join(HERE, ".."),
     logLevel: "error",
-    server: { host: "127.0.0.1", port: 5300, strictPort: false },
+    server: { host: "127.0.0.1", port: 5300, strictPort: false, hmr: false },
   });
   await server.listen();
   return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, close: () => server.close() };

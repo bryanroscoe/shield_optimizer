@@ -25,7 +25,9 @@ export async function startViteServer() {
     root: fileURLToPath(new URL("../../", import.meta.url)),
     logLevel: "silent",
     optimizeDeps: { include: OPTIMIZE_DEPS_INCLUDE },
-    server: { host: "127.0.0.1", port: 5200, strictPort: false },
+    // No live reload: Vite can ask for one mid-test, and it destroys the page
+    // the test is driving.
+    server: { host: "127.0.0.1", port: 5200, strictPort: false, hmr: false },
   });
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
