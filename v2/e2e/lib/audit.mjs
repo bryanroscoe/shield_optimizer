@@ -278,6 +278,13 @@ export async function auditPage(page, app, step = "") {
   return findings;
 }
 
+/// The findings that fail a run, as one message, or null.
+export function auditFailure(findings) {
+  const flagged = findings.filter((f) => !f.allowed);
+  if (!flagged.length) return null;
+  return `UI audit: ${flagged.map((f) => `step ${f.step} ${f.kind} ${f.where} "${f.text}" ${f.detail ?? ""}`).join("; ")}`;
+}
+
 /// One finding per distinct fault: the same control seen on ten steps is one finding.
 export function findingKey(f) {
   return `${f.kind}|${f.where}|${f.text}`;

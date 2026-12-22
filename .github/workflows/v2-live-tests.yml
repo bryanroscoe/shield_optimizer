@@ -86,13 +86,13 @@ jobs:
 
       - name: Live scenarios
         working-directory: v2
-        run: npm run testadb -- run emulator
+        run: npm run testadb -- run emulator --video
 
-      - name: Upload screenshots
+      - name: Upload report, video and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: live-screenshots
+          name: live-report
           path: v2/e2e/artifacts/
           retention-days: 14
           if-no-files-found: ignore

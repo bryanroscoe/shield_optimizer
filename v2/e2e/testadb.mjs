@@ -4,8 +4,8 @@
 //                      remember a TV. --ask shows the "Allow debugging?" prompt on it;
 //                      --writes marks a TV you can afford to break.
 //   list
-//   run <name> [filter…] [--record]
-//                      run e2e/live on it; --record saves cassettes
+//   run <name> [filter…] [--record] [--video]
+//                      run e2e/live on it; --record saves cassettes, --video films the app
 //   emulator install|start|stop
 //                      a disposable Google TV on this computer, enrolled as "emulator"
 
@@ -16,7 +16,9 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 
 import { liveScenarios, readLines, saveCassette } from "./lib/cassette.mjs";
-import { E2E, buildServer, control, scenarioContext, serverBinary, startServer, startVite } from "./lib/harness.mjs";
+import { auditFailure } from "./lib/audit.mjs";
+import { ARTIFACTS, E2E, buildServer, control, scenarioContext, serverBinary, startServer, startVite } from "./lib/harness.mjs";
+import { writeContactSheet, writeReport } from "./lib/report.mjs";
 
 const HOME = process.env.TESTADB_HOME || join(homedir(), ".config", "atvopt-testadb");
 const KEY = join(HOME, "identity.pem");
@@ -67,7 +69,8 @@ function realTv(server, tv, truths) {
 async function runScenario({ browser, ui, url, name, tv, scenario, record }) {
   const server = control(url);
   await server.clearLive();
-  const ctx = await scenarioContext({ browser, base: ui, serverUrl: url, name: `live-${name}-${scenario.name}` });
+  const ctx = await scenarioContext({ browser, base: ui, serverUrl: url, name: `live-${name}-${scenario.name}`, video: flags.has("--video") });
+  const report = { name: scenario.name, dir: ctx.dir, consoleErrors: ctx.consoleErrors };
   const truths = [];
   const session = (await server.live()).session;
   const from = existsSync(session) ? readFileSync(session, "utf8").split("\n").length - 1 : 0;
@@ -75,7 +78,9 @@ async function runScenario({ browser, ui, url, name, tv, scenario, record }) {
     await scenario.run(ctx, realTv(server, tv, truths));
     const { refused } = await server.live();
     if (refused.length) throw new Error(`the live guard refused: ${[...new Set(refused)].join(" | ")}`);
-    if (!record) return;
+    const faults = auditFailure(ctx.findings());
+    if (faults) throw new Error(faults);
+    if (!record) return { ...report, ok: true };
     // Leaving the page stops its polls, so the tape ends here.
     await ctx.page.goto("about:blank");
     const header = {
@@ -91,11 +96,13 @@ async function runScenario({ browser, ui, url, name, tv, scenario, record }) {
     const calls = readLines(session, from).filter((line) => line.kind === "adb");
     const identity = await server.shell(tv.serial, IDENTITY);
     console.log(`    saved ${saveCassette({ header, identity, calls, truths, raw: join(HOME, "raw") })}`);
+    return { ...report, ok: true };
   } catch (error) {
     await ctx.step("FAILED").catch(() => {});
-    throw error;
+    return { ...report, ok: false, error: String(error?.stack ?? error) };
   } finally {
     await ctx.close();
+    await writeContactSheet(browser, ctx.dir, ctx.steps, { title: `${scenario.name} on ${name}` });
   }
 }
 
@@ -109,20 +116,17 @@ async function run(name, filters) {
   ]);
   let vite;
   let browser;
-  let failed = 0;
+  const results = [];
   try {
     vite = await startVite();
     browser = await chromium.launch();
     for (const scenario of scenarios) {
       const started = Date.now();
       console.log(`\n▶ ${scenario.name} on ${name}`);
-      try {
-        await runScenario({ browser, ui: vite.url, url: server.url, name, tv, scenario, record: flags.has("--record") });
-        console.log(`  ✓ ${scenario.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
-      } catch (error) {
-        failed += 1;
-        console.log(`  ✗ ${scenario.name}: ${error?.stack ?? error}`);
-      }
+      const result = await runScenario({ browser, ui: vite.url, url: server.url, name, tv, scenario, record: flags.has("--record") });
+      results.push({ ...result, ms: Date.now() - started });
+      if (result.ok) console.log(`  ✓ ${scenario.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+      else console.log(`  ✗ ${scenario.name}: ${result.error}`);
     }
   } finally {
     await browser?.close().catch(() => {});
@@ -131,7 +135,9 @@ async function run(name, filters) {
     // The session file in here is what the TV said, unscrubbed.
     rmSync(server.dataDir, { recursive: true, force: true });
   }
-  console.log(`\n${scenarios.length - failed}/${scenarios.length} live scenarios passed on ${name}`);
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\nReport: ${writeReport(ARTIFACTS, results, { title: `ATV Optimizer on ${name}` })}`);
+  console.log(`${scenarios.length - failed}/${scenarios.length} live scenarios passed on ${name}`);
   process.exit(failed ? 1 : 0);
 }
 

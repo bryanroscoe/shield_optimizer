@@ -255,6 +255,7 @@ npm run testadb -- emulator install            # once; ~1.2 GB download, 9 GB on
 npm run testadb -- emulator start              # a disposable Google TV 14, wiped on every start
 npm run testadb -- run emulator                # every scenario in e2e/live
 npm run testadb -- run emulator --record       # the same, and save cassettes
+npm run testadb -- run emulator --video        # the same, filmed; every run is audited and writes report.html
 
 npm run testadb -- enroll living-room 192.168.1.50 --ask   # a real TV; --ask shows its prompt
 npm run testadb -- run living-room health                  # scenarios whose name contains a filter

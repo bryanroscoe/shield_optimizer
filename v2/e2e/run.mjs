@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
+import { auditFailure } from "./lib/audit.mjs";
 import { ARTIFACTS, E2E, buildServer, control, scenarioContext, startServer, startVite } from "./lib/harness.mjs";
 import { writeContactSheet, writeReport } from "./lib/report.mjs";
 
@@ -79,10 +80,8 @@ try {
         // A flow that reached an unsimulated command was never really tested.
         throw new Error(`unsimulated commands: ${[...new Set(state.gaps)].join(" | ")}`);
       }
-      const flagged = ctx.findings().filter((f) => !f.allowed);
-      if (flagged.length) {
-        throw new Error(`UI audit: ${flagged.map((f) => `step ${f.step} ${f.kind} ${f.where} "${f.text}" ${f.detail ?? ""}`).join("; ")}`);
-      }
+      const faults = auditFailure(ctx.findings());
+      if (faults) throw new Error(faults);
       results.push({ ...report, ok: true, ms: Date.now() - started, gaps: state.gaps });
       console.log(`  ✓ ${scenario.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
     } catch (error) {

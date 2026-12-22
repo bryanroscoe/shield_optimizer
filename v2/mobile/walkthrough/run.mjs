@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
+import { auditFailure } from "../../e2e/lib/audit.mjs";
 import { createRecorder, videoContextOptions } from "../../e2e/lib/recorder.mjs";
 import { writeContactSheet, writeReport } from "../../e2e/lib/report.mjs";
 import { SCREENS, openScreen, seedSavedTv, startDemoServer } from "../screenshots/screens.mjs";
@@ -89,8 +90,8 @@ async function walk(browser, origin, profile) {
   }
   await context.close().catch(() => {});
   await recorder.finish();
-  const flagged = recorder.findings().filter((f) => !f.allowed);
-  if (flagged.length) errors.push(`UI audit: ${flagged.map((f) => `step ${f.step} ${f.kind} ${f.where} "${f.text}" ${f.detail ?? ""}`).join("; ")}`);
+  const faults = auditFailure(recorder.findings());
+  if (faults) errors.push(faults);
   await writeContactSheet(browser, dir, recorder.steps, { title: profile.name, columns: 6, cell: 300, ratio: 2.3 });
   return { name: profile.name, dir, consoleErrors, ok: !errors.length, error: errors.join("\n") || undefined };
 }
