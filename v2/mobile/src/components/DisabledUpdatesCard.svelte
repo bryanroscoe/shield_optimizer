@@ -298,7 +298,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 0.9375rem;
+    font-size: 1.0625rem;
     line-height: 1.3;
     color: var(--text);
   }
@@ -323,7 +323,7 @@
   .result-note,
   .error {
     margin: 0;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.45;
   }
   .report-note {
@@ -393,4 +393,5 @@
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
+  .report-run .chip-face { font-size: .875rem; }
 </style>
