@@ -712,15 +712,15 @@
                   {/if}
                 </span>
               </div>
+              <HelpSheet compact title="About System Hooks">
+                <p class="t-note">
+                  The hooks make the Xbox Guide button act as Home. Disabling them can fix Guide
+                  button conflicts in Steam Link and Moonlight. They don't control the Shield remote's
+                  Netflix button, which is handled in firmware; use a button remapper app for that.
+                  Re-enabling the hooks is always free.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About System Hooks">
-              <p class="t-note">
-                The hooks make the Xbox Guide button act as Home. Disabling them can fix Guide
-                button conflicts in Steam Link and Moonlight. They don't control the Shield remote's
-                Netflix button, which is handled in firmware; use a button remapper app for that.
-                Re-enabling the hooks is always free.
-              </p>
-            </HelpSheet>
             {#if hooksError}
               {@render readError(hooksError)}
             {:else}
@@ -801,6 +801,9 @@
                   Current: <span class="state">{longPress != null ? `${longPress} ms` : "Unset (default 400 ms)"}</span>
                 </span>
               </div>
+              <HelpSheet compact title="About long presses">
+                <p class="t-note">How long you hold OK before it counts as a long press.</p>
+              </HelpSheet>
               <button
                 class="reset-btn"
                 class:busy={busy === "lp-reset"}
@@ -811,9 +814,6 @@
                 <span class="msr">restart_alt</span>Reset
               </button>
             </div>
-            <HelpSheet title="About long presses">
-              <p class="t-note">How long you hold OK before it counts as a long press.</p>
-            </HelpSheet>
             <p class="t-note">Shorter reacts sooner but makes accidental long presses more likely.</p>
             <div class="segmented">
               {#each longPressPresets as ms (ms)}
@@ -867,7 +867,7 @@
                     onclick={() => toggleCec(row)}
                     aria-label={`${row.title}: ${triLabel(row.value)}`}
                   >
-                    <span class="knob"></span>
+                    <span class="switch-track"><span class="knob"></span></span>
                   </button>
                 </div>
               {/each}
@@ -881,6 +881,12 @@
                 <span class="t-title">Match content frame rate</span>
                 <span class="t-desc">Current: <span class="state">{frameLabel(frameRate)}</span></span>
               </div>
+              <HelpSheet compact title="About frame-rate matching">
+                <p class="t-note">
+                  Lets apps switch the TV's refresh rate to match the video, such as 24 Hz for films.
+                  Seamless only switches without a black screen. The app and TV both have to support it.
+                </p>
+              </HelpSheet>
               <button
                 class="reset-btn"
                 class:busy={busy === "fr-reset"}
@@ -891,12 +897,6 @@
                 <span class="msr">restart_alt</span>Reset
               </button>
             </div>
-            <HelpSheet title="About frame-rate matching">
-              <p class="t-note">
-                Lets apps switch the TV's refresh rate to match the video, such as 24 Hz for films.
-                Seamless only switches without a black screen. The app and TV both have to support it.
-              </p>
-            </HelpSheet>
             <div class="segmented">
               {#each framePresets as p (p.value)}
                 <button
@@ -917,6 +917,12 @@
                 <span class="t-title">Audio passthrough</span>
                 <span class="t-desc">Current: <span class="state">{surroundModes.find((mode) => mode.value === surroundMode)?.label ?? (surroundMode == null ? "Default / unset" : `Unknown (${surroundMode})`)}</span></span>
               </div>
+              <HelpSheet compact title="About audio passthrough">
+                <p class="t-note">
+                  Actual playback depends on your receiver and app. In Manual, only the formats you
+                  check are enabled; formats this list doesn't show are left as they are.
+                </p>
+              </HelpSheet>
               <button
                 class="reset-btn"
                 class:busy={busy === "audio-reset"}
@@ -928,12 +934,6 @@
               </button>
             </div>
             <p class="t-note">Manual overrides can cause silence on unsupported equipment.</p>
-            <HelpSheet title="About audio passthrough">
-              <p class="t-note">
-                Actual playback depends on your receiver and app. In Manual, only the formats you
-                check are enabled; formats this list doesn't show are left as they are.
-              </p>
-            </HelpSheet>
             <div class="segmented">
               {#each surroundModes as mode (mode.value)}
                 <button class="seg" class:active={surroundMode === mode.value} class:busy={busy === `audio-${mode.value}`} disabled={busy !== ""} onclick={() => setSurroundMode(mode.value)} aria-label={`Surround ${mode.label}`}>{mode.label}</button>
@@ -967,24 +967,24 @@
               <span class="t-title">Display scaling (advanced)</span>
               <span class="t-desc mono">{scalingError ? "Couldn't read the current size" : scaleLine}{scalingCustom ? " · Custom size / density" : ""}</span>
             </div>
+            <HelpSheet compact title="About display scaling">
+              <p class="t-note">
+                The resolution and size Android draws its menus at. The TV's output resolution doesn't
+                change, and video still plays at its own resolution.
+              </p>
+              <p class="t-note">
+                Most Android TV devices, the Shield included, draw menus at 1080p and upscale them on a
+                4K TV. 4K draws them natively for sharper text, mostly useful with a third-party launcher
+                built for it, at the cost of more load on the TV.
+              </p>
+              <p class="t-note">
+                This is an advanced setting. The stock launcher and many apps are designed for their
+                device's default, so other sizes can look too small, cropped or oddly spaced. If you
+                don't have a reason to change it, leave it on Reset.
+              </p>
+            </HelpSheet>
           </div>
           <p class="t-note">Restarting the TV does not undo this; use Reset.</p>
-          <HelpSheet title="About display scaling">
-            <p class="t-note">
-              The resolution and size Android draws its menus at. The TV's output resolution doesn't
-              change, and video still plays at its own resolution.
-            </p>
-            <p class="t-note">
-              Most Android TV devices, the Shield included, draw menus at 1080p and upscale them on a
-              4K TV. 4K draws them natively for sharper text, mostly useful with a third-party launcher
-              built for it, at the cost of more load on the TV.
-            </p>
-            <p class="t-note">
-              This is an advanced setting. The stock launcher and many apps are designed for their
-              device's default, so other sizes can look too small, cropped or oddly spaced. If you
-              don't have a reason to change it, leave it on Reset.
-            </p>
-          </HelpSheet>
           <div class="segmented scaling-presets">
             {#each scalePresets as p (p.value)}
               <button
@@ -1015,17 +1015,17 @@
                 <span class="t-title">Screensaver</span>
                 <span class="t-desc">Current: <span class="state wrap">{screensaverLabel(ssComponent, ssEnabled)}</span></span>
               </div>
+              <HelpSheet compact title="About screensavers">
+                <p class="t-note">
+                  Chooses the screensaver (Daydream) that runs when the TV is idle. Basic Daydream is
+                  Android's built-in one. Names come from the app catalog; Restore previous also
+                  brings back a custom screensaver this app can't name.
+                </p>
+                <p class="t-note">
+                  Previous is what was set when Tweaks first read this TV.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About screensavers">
-              <p class="t-note">
-                Chooses the screensaver (Daydream) that runs when the TV is idle. Basic Daydream is
-                Android's built-in one. Names come from the app catalog; Restore previous also
-                brings back a custom screensaver this app can't name.
-              </p>
-              <p class="t-note">
-                Previous is what was set when Tweaks first read this TV.
-              </p>
-            </HelpSheet>
             <div class="segmented">
               <button
                 class="seg"
@@ -1077,6 +1077,9 @@
                 <span class="t-title">Animation speed</span>
                 <span class="t-desc">Current: <span class="state">{animLabel()}</span></span>
               </div>
+              <HelpSheet compact title="About animation speed">
+                <p class="t-note">Sets Android's three animation speeds together. 0.5× makes menus feel quicker.</p>
+              </HelpSheet>
               <button
                 class="reset-btn"
                 class:busy={busy === "anim-reset"}
@@ -1087,9 +1090,6 @@
                 <span class="msr">restart_alt</span>Reset
               </button>
             </div>
-            <HelpSheet title="About animation speed">
-              <p class="t-note">Sets Android's three animation speeds together. 0.5× makes menus feel quicker.</p>
-            </HelpSheet>
             <div class="segmented">
               {#each animPresets as p (p.value)}
                 <button
@@ -1162,6 +1162,16 @@
                   Current: <span class="state">{cachedCap != null ? `Up to ${cachedCap} cached apps` : "Not reported"}</span>{capOverride ? ` · override ${capOverride}` : ""}
                 </span>
               </div>
+              <HelpSheet compact title="About background process cap">
+                <p class="t-note">
+                  Limits how many idle apps Android keeps in memory. A lower limit may free up RAM,
+                  especially on TVs with 2–3 GB. Apps may take longer to reopen.
+                </p>
+                <p class="t-note">
+                  Requires Android 10 or later. Some Google TVs reset this setting after a restart
+                  or when Google updates their settings.
+                </p>
+              </HelpSheet>
               <button
                 class="reset-btn"
                 class:busy={busy === "perf-cap-reset"}
@@ -1172,20 +1182,8 @@
                 <span class="msr">restart_alt</span>Reset
               </button>
             </div>
-            <HelpSheet title="About background process cap">
-              <p class="t-note">
-                Caps how many idle apps Android keeps cached in RAM using <code>device_config</code>
-                (<code>activity_manager/max_cached_processes</code>). Lower caps free RAM on 2–3 GB
-                devices, though background apps may cold-start more often.
-              </p>
-              <p class="t-note">
-                Requires Android 10 or newer. On some Google TV builds, Google Play Services
-                background flag sync (Phenotype) may reset <code>device_config</code> overrides back
-                to defaults after a sync or reboot.
-              </p>
-            </HelpSheet>
             {#if !dcSupported}
-              <p class="t-note">Requires Android 10 or newer (<code>device_config</code> unavailable).</p>
+              <p class="t-note">Requires Android 10 or later and a TV that supports this setting.</p>
             {/if}
             <div class="segmented" role="group" aria-label="Background process cap">
               <button
@@ -1206,7 +1204,7 @@
               >4 apps</button>
             </div>
             {#if legacyBgLimit != null}
-              <p class="t-note">Old setting <code>global.background_process_limit = {legacyBgLimit}</code> is ignored on Android 11.</p>
+              <p class="t-note">Android 11 ignores the old background app limit of {legacyBgLimit}.</p>
               <button
                 class="restore-btn"
                 class:busy={busy === "legacy-bg-clear"}
@@ -1230,19 +1228,18 @@
                   Current: <span class="state">{perf?.use_compaction_live === true ? "Enabled" : perf?.use_compaction_live === false ? "Disabled" : perf?.use_compaction_override === "true" ? "Override set" : "Not reported"}</span>
                 </span>
               </div>
+              <HelpSheet compact title="About app compaction">
+                <p class="t-note">
+                  Android can reduce the memory used by idle apps. This takes a little extra CPU
+                  time in the background.
+                </p>
+                <p class="t-note">
+                  Requires Android 10 or later. Some Google TVs may reset this setting automatically.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About app compaction">
-              <p class="t-note">
-                Enables Android's <code>CachedAppOptimizer</code> (<code>activity_manager/use_compaction</code>)
-                to compress inactive background app memory pages, at the cost of slight background CPU work.
-              </p>
-              <p class="t-note">
-                Requires Android 10 or newer. On some Google TV builds, Play Services Phenotype sync
-                may reset <code>device_config</code> flags.
-              </p>
-            </HelpSheet>
             {#if !dcSupported}
-              <p class="t-note">Requires Android 10 or newer (<code>device_config</code> unavailable).</p>
+              <p class="t-note">Requires Android 10 or later and a TV that supports this setting.</p>
             {/if}
             <div class="segmented" role="group" aria-label="App compaction">
               <button
@@ -1271,15 +1268,13 @@
                 <span class="t-title">Slow service restarts</span>
                 <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.slow_service_restarts)}</span></span>
               </div>
+              <HelpSheet compact title="About slow service restarts">
+                <p class="t-note">
+                  Makes background services wait longer before restarting after Android stops them.
+                  Features that rely on those services may take longer to resume.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About slow service restarts">
-              <p class="t-note">
-                Increases background service restart backoff in <code>global.activity_manager_constants</code>
-                (<code>service_restart_duration=30000</code>, <code>service_min_restart_time_between=60000</code>)
-                so killed services wait longer before respawning. Preserves all other keys in
-                <code>activity_manager_constants</code>.
-              </p>
-            </HelpSheet>
             <div class="segmented" role="group" aria-label="Slow service restarts">
               <button
                 class="seg"
@@ -1307,15 +1302,13 @@
                 <span class="t-title">Background CPU limit</span>
                 <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.bg_cpu_limit)}</span></span>
               </div>
+              <HelpSheet compact title="About background CPU limit">
+                <p class="t-note">
+                  Android checks background CPU use more often and limits busy apps sooner.
+                  Downloads and media library scans may slow down.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About background CPU limit">
-              <p class="t-note">
-                Tightens background CPU checks in <code>global.activity_manager_constants</code>
-                (<code>power_check_interval=60000</code>, <code>power_check_max_cpu_1..4=10/10/5/2</code>).
-                Background downloads or library scans may be throttled faster. Preserves all other
-                keys in <code>activity_manager_constants</code>.
-              </p>
-            </HelpSheet>
             <div class="segmented" role="group" aria-label="Background CPU limit">
               <button
                 class="seg"
@@ -1343,21 +1336,17 @@
                 <span class="t-title">Fewer background wake-ups</span>
                 <span class="t-desc">Current: <span class="state">{toggleLabel(perf?.fewer_wakeups)}</span></span>
               </div>
+              <HelpSheet compact title="About fewer wake-ups">
+                <p class="t-note">
+                  Makes apps wait longer between timed wake-ups and run fewer background jobs at
+                  once. Background sync and notifications may arrive less often.
+                </p>
+                <p class="t-note">
+                  Android 8 and 9 limit timed wake-ups only. Some Google TVs may reset this setting
+                  automatically.
+                </p>
+              </HelpSheet>
             </div>
-            <HelpSheet title="About fewer wake-ups">
-              <p class="t-note">
-                Widens Alarm Manager interval limits and caps JobScheduler background concurrency
-                (verified against live <code>dumpsys alarm</code> and <code>dumpsys jobscheduler</code>).
-                Background sync and notifications may arrive less often.
-              </p>
-              <p class="t-note">
-                Backend follows the TV's Android version: Android 10–11 use
-                <code>global.alarm_manager_constants</code> and <code>global.job_scheduler_constants</code>;
-                Android 12+ use <code>device_config</code> (<code>alarm_manager</code> and
-                <code>jobscheduler</code>), where Play Services Phenotype sync may reset flags on
-                some Google TV builds. Android 8–9 update Alarm Manager only.
-              </p>
-            </HelpSheet>
             {#if wakeupsUnsupported}
               <p class="t-note">Unavailable on this TV (Android version could not be confirmed).</p>
             {/if}
@@ -1499,7 +1488,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 14px 15px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--line);
   }
   .tweak-row:last-child {
@@ -1508,7 +1497,7 @@
   .tweak-row.column {
     flex-direction: column;
     align-items: stretch;
-    gap: 11px;
+    gap: 10px;
   }
   .t-row-head {
     display: flex;
@@ -1680,7 +1669,7 @@
     flex: 1;
   }
   .l-btn {
-    min-height: 38px;
+    min-height: 44px;
     padding: 0 14px;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 11px;
@@ -1697,7 +1686,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 12px;
     border: 1px solid var(--line);
     border-radius: 11px;
@@ -1720,21 +1709,35 @@
   }
 
   .switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    flex: none;
+    cursor: pointer;
+  }
+  .switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 999px;
+  }
+  .switch-track {
     position: relative;
+    display: block;
     width: 44px;
     height: 26px;
     border-radius: 999px;
     background: #2a2e36;
-    border: none;
-    flex: none;
-    cursor: pointer;
-    padding: 0;
     transition: background-color 0.2s;
   }
-  .switch.on {
+  .switch.on .switch-track {
     background: var(--accent);
   }
-  .switch.unset {
+  .switch.unset .switch-track {
     background: color-mix(in srgb, var(--amber) 20%, #2a2e36);
   }
   .switch.busy {
@@ -1764,7 +1767,7 @@
 
   .segmented {
     display: flex;
-    padding: 3px;
+    padding: 2px;
     border-radius: 11px;
     background: var(--canvas);
     gap: 3px;
@@ -1779,8 +1782,12 @@
   }
   .seg {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
     text-align: center;
-    padding: 8px 4px;
+    padding: 0 4px;
     border-radius: 9px;
     border: none;
     background: transparent;

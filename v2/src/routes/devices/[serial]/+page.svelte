@@ -3155,7 +3155,7 @@
               </div>
             {/if}
             <div class="stat-foot mono">
-              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null} · {100 - ramPct}% free{/if}</span>
+              <span>{ramFreeMb != null ? `${ramFreeMb} MB available` : "—"}</span>
               <button
                 class="small-action subtle"
                 onclick={trimMemory}
@@ -3254,7 +3254,7 @@
                 <HelpTip label="Temperature">
                   {#if thermal.value != null}
                     <p>Highest reported temperature: <strong>{metricNumber(thermal.value)} °C</strong></p>
-                    <p>{thermal.sensor}{thermal.source ? ` · ${thermal.source}` : ""}</p>
+                    <p>Sensor: {thermal.sensor}{thermal.source ? ` · Source: ${thermal.source}` : ""}</p>
                     {#if thermal.cached}<p>No live sensor reading available; showing the last cached value.</p>{/if}
                   {:else}
                     <p>Temperature unavailable.</p>
@@ -3262,7 +3262,7 @@
                   {#if thermal.value != null || thermal.status != null}
                     <p>{thermal.status == null ? thermal.statusLabel : `${thermal.statusScope}: ${thermal.statusLabel}`}</p>
                     {#if thermal.deviceStatus != null && thermal.sensorStatus != null && thermal.deviceStatus !== thermal.sensorStatus}
-                      <p>{thermal.cached ? "Cached sensor" : "Selected sensor"}: {thermal.sensorStatusLabel}</p>
+                      <p>{thermal.cached ? "Cached sensor" : "Sensor"}: {thermal.sensorStatusLabel}</p>
                     {/if}
                     <p>{thermal.statusHelp}</p>
                     {#if thermal.value != null && thermal.throttle != null}
@@ -3638,7 +3638,7 @@
             {/if}
           {/if}
           {#if updatesLoaded && disabledUpdates.length === 0 && !updatesErr}
-            <p class="muted small">No disabled preinstalled apps are carrying updates on /data.</p>
+            <p class="muted small">No updates found for disabled preinstalled apps.</p>
           {:else if disabledUpdates.length > 0}
             <div class="diag-crash-list">
               {#each disabledUpdates as item (item.package)}

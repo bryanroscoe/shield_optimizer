@@ -265,11 +265,12 @@ pub fn check_scoped_system_update_uninstall_support(
     pm_help_output: &str,
 ) -> Result<(), String> {
     let sdk: u32 = sdk_raw.trim().parse().map_err(|_| {
-        "Refusing update reclaim: couldn't verify Android SDK version (Android 10 / SDK 29+ is required for package-scoped pm uninstall-system-updates).".to_string()
+        "Couldn't verify the Android version. Removing updates requires Android 10 or later."
+            .to_string()
     })?;
     if sdk < MIN_SCOPED_UNINSTALL_SYSTEM_UPDATES_SDK {
         return Err(format!(
-            "Refusing update reclaim on Android SDK {sdk}: Android 9 and earlier ignore the package name in pm uninstall-system-updates and remove updates from every system app on the TV (Android 10+ required)."
+            "Requires Android 10 or later (this TV reported API {sdk}). Older versions could remove updates from every system app."
         ));
     }
     let has_pkg_arg = pm_help_output.lines().any(|line| {
@@ -285,7 +286,7 @@ pub fn check_scoped_system_update_uninstall_support(
     });
     if !has_pkg_arg {
         return Err(
-            "Refusing update reclaim: this TV's `pm help` did not confirm package-scoped `uninstall-system-updates [<PACKAGE_NAME>]` support, so running it could strip updates from unrelated system apps."
+            "This TV couldn't confirm it can remove updates from individual apps. No updates were removed."
                 .to_string(),
         );
     }
@@ -501,7 +502,7 @@ Filesystem     1K-blocks    Used Available Use% Mounted on\n\
             "  uninstall-system-updates\n    Remove updates to all system applications.\n",
         )
         .unwrap_err();
-        assert!(err_pie.contains("SDK 28"), "{err_pie}");
+        assert!(err_pie.contains("API 28"), "{err_pie}");
 
         // SDK >= 29 whose pm help still lacks a package argument fails closed too.
         assert!(

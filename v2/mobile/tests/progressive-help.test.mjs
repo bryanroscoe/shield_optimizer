@@ -118,12 +118,12 @@ test("app descriptions remain available on tap while row safety stays visible", 
 
 test("playback uncertainty remains visible and optional measurement context does not sample", async t => {
   const page = await open(t, "diagnostics");
-  await page.getByText("Reported capabilities only, not a playback test.", { exact: true }).waitFor();
-  const trigger = page.getByRole("button", { name: "How samples are measured", exact: true });
-  assert.equal(await page.getByText(/VPN traffic can also show up/).count(), 0);
+  await page.getByText("Shows what the TV reports. No playback test is run.", { exact: true }).waitFor();
+  const trigger = page.getByRole("button", { name: "About this sample", exact: true });
+  assert.equal(await page.getByText(/VPN can count the same traffic/).count(), 0);
   await trigger.tap();
-  await page.getByRole("dialog", { name: "How samples are measured" }).getByText(/VPN traffic can also show up/).waitFor();
-  assert.equal(await page.getByText("No network stats available.", { exact: true }).count(), 0);
+  await page.getByRole("dialog", { name: "About this sample" }).getByText(/VPN can count the same traffic/).waitFor();
+  assert.equal(await page.getByText("The TV didn't report network activity.", { exact: true }).count(), 0);
   assert.deepEqual(await page.evaluate(() => helpCalls.filter(command => ["resource_sample", "media_report"].includes(command))), []);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });

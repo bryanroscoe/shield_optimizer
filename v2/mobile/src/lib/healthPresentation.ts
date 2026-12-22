@@ -13,10 +13,17 @@ export function memoryUsage(ram: Partial<RamInfo> | null | undefined) {
   const amount = used ?? (free != null ? total - free : null);
   // Android reports Used and Free RAM with separate cache/swap accounting.
   if (amount == null) return null;
-  return { used: amount, total, free: free ?? null, percent: Math.round(amount / total * 100) };
+  return { used: amount, total, free: free ?? null, percent: Math.round(amount / total * 100), estimated: used == null };
 }
 
 export function storageUsage(storage: Partial<StorageInfo> | null | undefined) {
   const percent = storage?.used_percent;
   return finite(percent) && percent >= 0 && percent <= 100 ? percent : null;
+}
+
+export function formatStorageUnit(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.replace(/^(\d+(?:\.\d+)?)\s*([KMGT])i?$/i, (_, num: string, unit: string) => `${num} ${unit.toUpperCase()}B`);
 }

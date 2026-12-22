@@ -14,20 +14,19 @@
     type InstalledState,
   } from "../lib/memorySuggestion";
   import { catalogItem, otherItem, type AppItem } from "../lib/appsList";
-  import type {
-    DisabledSystemUpdate,
-    MemoryEntry,
-    OtherPackage,
-    ReclaimUpdatesResult,
-    ResourceSample,
-  } from "../lib/types";
-  import { formatBytesMb } from "../../../shared/diagnostics";
+  import type { MemoryEntry, OtherPackage, ResourceSample } from "../lib/types";
   import AppSheetHost from "../components/AppSheetHost.svelte";
-  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Toast from "../components/Toast.svelte";
   import DiagnosticReports from "../components/DiagnosticReports.svelte";
   import { type MediaCapabilities } from "../../../shared/media";
-  import { memoryUsage, storageUsage, temperatureContext, metricNumber, formatTemperature } from "../lib/healthPresentation";
+  import {
+    formatStorageUnit,
+    formatTemperature,
+    memoryUsage,
+    metricNumber,
+    storageUsage,
+    temperatureContext,
+  } from "../lib/healthPresentation";
   import { preferences } from "../lib/preferences.svelte";
   import { parseFireOsVersion } from "../../../shared/fire-os";
 
@@ -70,6 +69,7 @@
     ++safetyRetry;
     void session.loadHealth(true);
   }
+
   // Real catalog names (app_list_for_device). Missing package = no name, and we
   // then show the package itself rather than inventing one from its last dot
   // segment ("…youtube.tv" is not an app called "Tv").
@@ -86,19 +86,10 @@
   let resourceRequest = 0;
 
   let ramTrimBusy = $state(false);
-  let ramTrimMessage = $state("");
+  let ramTrimError = $state("");
   let cacheTrimBusy = $state(false);
-  let cacheTrimMessage = $state("");
-  let disabledUpdates = $state<DisabledSystemUpdate[]>([]);
-  let updatesLoaded = $state(false);
-  let updatesBusy = $state(false);
-  let updatesError = $state("");
-  let updatesRequest = 0;
   let reclaimBusy = $state(false);
-  let reclaimConfirmOpen = $state(false);
-  let reclaimTarget = $state<{ serial: string; generation: number; packages: string[] } | null>(null);
-  let reclaimResult = $state<ReclaimUpdatesResult | null>(null);
-  let reclaimError = $state("");
+  let cacheTrimError = $state("");
 
   $effect(() => {
     void session.serial;
@@ -106,7 +97,6 @@
     void session.liveness;
     ++playbackRequest;
     ++resourceRequest;
-    ++updatesRequest;
     playback = null;
     resources = null;
     playbackError = "";
@@ -114,18 +104,9 @@
     playbackBusy = false;
     resourceBusy = false;
     ramTrimBusy = false;
-    ramTrimMessage = "";
+    ramTrimError = "";
     cacheTrimBusy = false;
-    cacheTrimMessage = "";
-    disabledUpdates = [];
-    updatesLoaded = false;
-    updatesBusy = false;
-    updatesError = "";
-    reclaimBusy = false;
-    reclaimConfirmOpen = false;
-    reclaimTarget = null;
-    reclaimResult = null;
-    reclaimError = "";
+    cacheTrimError = "";
   });
 
   async function readPlayback() {
@@ -172,11 +153,11 @@
     const generation = session.generation;
     const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
     ramTrimBusy = true;
-    ramTrimMessage = "";
+    ramTrimError = "";
     try {
       const res = await api.trimMemory(serial);
       if (!current()) return;
-      ramTrimMessage = res.message;
+      if (!res.ok) ramTrimError = res.message;
       showToast(res.message, res.ok ? "success" : "error");
       if (res.ok) {
         session.invalidateHealth();
@@ -184,8 +165,8 @@
       }
     } catch (error) {
       if (current()) {
-        ramTrimMessage = String(error);
-        showToast(ramTrimMessage, "error");
+        ramTrimError = String(error);
+        showToast(ramTrimError, "error");
       }
     } finally {
       if (!destroyed && serial === session.serial && generation === session.generation) ramTrimBusy = false;
@@ -198,11 +179,11 @@
     const generation = session.generation;
     const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
     cacheTrimBusy = true;
-    cacheTrimMessage = "";
+    cacheTrimError = "";
     try {
       const res = await api.trimCaches(serial);
       if (!current()) return;
-      cacheTrimMessage = res.message;
+      if (!res.ok) cacheTrimError = res.message;
       showToast(res.message, res.ok ? "success" : "error");
       if (res.ok) {
         session.invalidateHealth();
@@ -210,90 +191,13 @@
       }
     } catch (error) {
       if (current()) {
-        cacheTrimMessage = String(error);
-        showToast(cacheTrimMessage, "error");
+        cacheTrimError = String(error);
+        showToast(cacheTrimError, "error");
       }
     } finally {
       if (!destroyed && serial === session.serial && generation === session.generation) cacheTrimBusy = false;
     }
   }
-
-  async function scanDisabledUpdates(preserveReclaim = false) {
-    if (updatesBusy || reclaimBusy || !session.isConnected) return;
-    const serial = session.serial;
-    const generation = session.generation;
-    const request = ++updatesRequest;
-    const current = () =>
-      !destroyed &&
-      request === updatesRequest &&
-      serial === session.serial &&
-      generation === session.generation &&
-      session.isConnected;
-    updatesBusy = true;
-    updatesError = "";
-    if (!preserveReclaim) {
-      reclaimResult = null;
-      reclaimError = "";
-    }
-    try {
-      const list = await api.listDisabledSystemUpdates(serial);
-      if (!current()) return;
-      disabledUpdates = list;
-      updatesLoaded = true;
-    } catch (error) {
-      if (current()) updatesError = String(error);
-    } finally {
-      if (current()) updatesBusy = false;
-    }
-  }
-
-  function askReclaimUpdates() {
-    if (reclaimBusy || updatesBusy || disabledUpdates.length === 0 || !session.isConnected) return;
-    reclaimTarget = {
-      serial: session.serial,
-      generation: session.generation,
-      packages: disabledUpdates.map((u) => u.package),
-    };
-    reclaimConfirmOpen = true;
-  }
-
-  async function confirmReclaimUpdates() {
-    const target = reclaimTarget;
-    reclaimConfirmOpen = false;
-    reclaimTarget = null;
-    if (!target || reclaimBusy || target.packages.length === 0 || target.serial !== session.serial || target.generation !== session.generation || !session.isConnected) {
-      return;
-    }
-    const current = () =>
-      !destroyed &&
-      target.serial === session.serial &&
-      target.generation === session.generation &&
-      session.isConnected;
-    reclaimBusy = true;
-    reclaimError = "";
-    reclaimResult = null;
-    try {
-      const res = await api.reclaimDisabledSystemUpdates(target.serial, target.packages);
-      if (!current()) return;
-      reclaimResult = res;
-      showToast(res.message, res.ok ? "success" : "error");
-      if (res.reclaimed_count > 0 || res.ok) {
-        const reclaimedSet = new Set(res.packages.filter((p) => p.ok).map((p) => p.package));
-        disabledUpdates = disabledUpdates.filter((u) => !reclaimedSet.has(u.package));
-        session.invalidateHealth();
-        void session.loadHealth(true);
-        await scanDisabledUpdates(true);
-      }
-    } catch (error) {
-      if (current()) {
-        reclaimError = String(error);
-        showToast(reclaimError, "error");
-      }
-    } finally {
-      if (!destroyed && target.serial === session.serial && target.generation === session.generation) reclaimBusy = false;
-    }
-  }
-
 
   let liveMode = $state(false);
   let liveTimer: ReturnType<typeof setInterval> | undefined;
@@ -446,7 +350,6 @@
     ++catalogRequest;
     ++playbackRequest;
     ++resourceRequest;
-    ++updatesRequest;
     stopLive();
     clearTimeout(toastTimer);
   });
@@ -458,6 +361,9 @@
   // Both capacity bars represent USED space, with neutral color (not severity).
   const memory = $derived(memoryUsage(health?.ram));
   const storagePercent = $derived(storageUsage(health?.storage));
+  const storageUsedText = $derived(formatStorageUnit(health?.storage?.used));
+  const storageTotalText = $derived(formatStorageUnit(health?.storage?.total));
+  const storageAvailText = $derived(formatStorageUnit(health?.storage?.available));
   const thermal = $derived(temperatureContext(health, preferences.temperatureUnit));
   /// The status sentence stays on the card when it asks the person to act (the
   /// device or the selected sensor reports throttling) or points at the limits
@@ -469,7 +375,7 @@
   const totalRam = $derived(health?.ram?.total_mb ?? null);
 
   // --- Display & audio ---
-  const displayRes = $derived(health?.display?.resolution ?? "—");
+  const displayRes = $derived(health?.display?.resolution ?? "Unavailable");
   const displayHz = $derived(
     health?.display?.refresh_hz != null ? `${health.display.refresh_hz} Hz` : "",
   );
@@ -494,25 +400,37 @@
     if (release === "—") return sdk === "—" ? "—" : `API ${sdk}`;
     return sdk === "—" ? release : `${release} (API ${sdk})`;
   });
+  const aboutSummary = $derived.by(() => {
+    if (!deviceProps) return "";
+    const parts: string[] = [];
+    const model = shown(deviceProps.model);
+    if (model !== "—") parts.push(model);
+    if (fireOsVersion) {
+      parts.push(`Fire OS ${fireOsVersion}`);
+    } else {
+      const release = shown(deviceProps.android_release);
+      if (release !== "—") parts.push(`Android ${release}`);
+    }
+    return parts.join(" · ");
+  });
   const totalRamText = $derived(
     totalRam != null ? `${Math.round(totalRam)} MB` : "—",
   );
-  const totalStorageText = $derived(shown(health?.storage?.total));
+  const totalStorageText = $derived(storageTotalText ?? shown(health?.storage?.total));
   const aboutRows = $derived([
     ...(fireOsVersion ? [{ label: "Fire OS", value: fireOsVersion }] : []),
-    { label: "Android version", value: androidText },
+    { label: "Android", value: androidText },
     { label: "Manufacturer", value: shown(deviceProps?.manufacturer || deviceProps?.brand) },
     { label: "Model", value: shown(deviceProps?.model) },
     { label: "Codename", value: shown(deviceProps?.device_codename) },
     { label: "Chipset", value: shown(deviceProps?.board_platform) },
     { label: "Build ID", value: shown(deviceProps?.build_id) },
-    { label: "Total RAM", value: totalRamText },
-    { label: "Total storage", value: totalStorageText },
+    { label: "RAM", value: totalRamText },
+    { label: "Storage", value: totalStorageText },
     // The same id saved-TV matching trusts. Shown so a user can tell two
     // identical TVs apart, and so a missing id is visible rather than silent.
     { label: "Hardware ID", value: shown(deviceProps?.serial_number) },
   ]);
-
 </script>
 
 <div class="screen">
@@ -525,12 +443,17 @@
     <h3 class="header-title">Diagnostics</h3>
     {#if session.connectedDevice}
       <button
+        type="button"
         class="live-refresh-btn"
         class:on={liveMode}
         onclick={toggleLive}
         aria-pressed={liveMode}
+        aria-label="Live updates"
       >
-        <span class="msr" class:blink={liveMode && session.healthLoading}>refresh</span>live
+        <span class="live-pill-face">
+          <span class="live-dot" class:blink={liveMode && session.healthLoading} aria-hidden="true"></span>
+          <span>{liveMode ? "Live on" : "Live off"}</span>
+        </span>
       </button>
     {:else}
       <span style="width:44px"></span>
@@ -548,7 +471,7 @@
     <div class="spacer"></div>
   {:else if session.healthLoading && !health}
     <div class="center">
-      <span class="statuspill live"><span class="pdot blink"></span>Gathering metrics…</span>
+      <span class="statuspill live"><span class="pdot blink"></span>Reading TV stats…</span>
     </div>
   {:else if session.healthError && !health}
     <p class="error">{session.healthError}</p>
@@ -557,205 +480,282 @@
     {#if session.healthError}
       <div class="stale-warning" role="alert">
         <span class="msr">cloud_off</span>
-        <span>Couldn't refresh. Showing the last readings from this TV.</span>
+        <span>Couldn't refresh. Showing the last readings.</span>
       </div>
     {/if}
     <div class="diagnostics-content">
       <section class="diagnostic-card" aria-label="RAM usage">
-        <div class="card-header">
-          <span class="card-title">RAM used</span>
-          <span class="mono card-value">{memory ? `${memory.percent}% used` : "Unavailable"}</span>
+        <div class="metric-head">
+          <h3 class="card-title">RAM</h3>
+          <span class="mono metric-pct">
+            {memory ? `${memory.estimated ? "About " : ""}${memory.percent}% used` : "Unavailable"}
+          </span>
+          <HelpSheet compact title="About RAM use">
+            <p>
+              Android counts used and available RAM separately, so the numbers can add up to more
+              than the total. High RAM use alone doesn't mean the TV is running out. Android can
+              reuse memory it keeps for apps.
+            </p>
+            <p>
+              Trim RAM asks background apps to release memory. It skips system apps and the app
+              you're using. You may see little or no change.
+            </p>
+          </HelpSheet>
         </div>
         {#if memory}
-          <div class="progress-track" role="progressbar" aria-label="RAM used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memory.percent} aria-valuetext={`${memory.percent}% used`}>
+          <div
+            class="progress-track"
+            role="progressbar"
+            aria-label="RAM used"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={memory.percent}
+            aria-valuetext={`${memory.estimated ? "About " : ""}${memory.percent}% used`}
+          >
             <div class="progress-fill usage-fill" style={`width: ${memory.percent}%`}></div>
           </div>
-          <p class="metric-detail mono">{metricNumber(memory.used)} / {metricNumber(memory.total)} MB used</p>
-          <p class="metric-detail">{memory.free == null ? "Free/available RAM not reported" : `${metricNumber(memory.free)} MB reported free/available`}</p>
         {/if}
-        <div class="card-actions">
-          <button class="inline-action" disabled={ramTrimBusy || !session.isConnected} onclick={trimRam}>
-            <span class="msr" aria-hidden="true">sync_alt</span>
-            <span>{ramTrimBusy ? "Trimming RAM…" : "Trim background RAM"}</span>
+        <div class="metric-foot">
+          <p class="metric-lines mono">
+            <span>
+              {memory
+                ? `${memory.estimated ? "About " : ""}${metricNumber(memory.used)} / ${metricNumber(memory.total)} MB used`
+                : "RAM use unavailable"}
+            </span>
+            <span>
+              {memory?.free == null
+                ? "Available RAM not reported"
+                : `${metricNumber(memory.free)} MB available`}
+            </span>
+          </p>
+          <button
+            type="button"
+            class="chip-action"
+            disabled={ramTrimBusy || !session.isConnected}
+            aria-label="Trim RAM on this TV"
+            onclick={trimRam}
+          >
+            <span class="chip-face">
+              <span class="msr" aria-hidden="true">sync_alt</span>
+              <span>{ramTrimBusy ? "Trimming…" : "Trim RAM"}</span>
+            </span>
           </button>
         </div>
-        {#if ramTrimMessage}
-          <p class="metric-detail mono" role="status">{ramTrimMessage}</p>
+        {#if ramTrimError}
+          <p class="error-note" role="alert">{ramTrimError}</p>
         {/if}
-        <HelpSheet title="About RAM use">
-          <p>Android can reclaim cached memory, so high RAM use alone doesn't mean the TV is low on memory. Trim background RAM asks background third-party apps to trim memory without closing the active app.</p>
-        </HelpSheet>
       </section>
 
       <section class="diagnostic-card" aria-label="Storage usage">
-        <div class="card-header">
-          <span class="card-title">Storage used</span>
-          <span class="mono card-value">{storagePercent == null ? "Percentage unavailable" : `${storagePercent}% used`}</span>
+        <div class="metric-head">
+          <h3 class="card-title">Storage</h3>
+          <span class="mono metric-pct">{storagePercent == null ? "Unavailable" : `${storagePercent}% used`}</span>
+          <HelpSheet compact title="About clearing caches">
+            <p>
+              Clear caches removes temporary files from apps across the TV. Logins and settings stay
+              in place. Anything an app keeps in its cache, which can include downloads, may have to
+              be downloaded again.
+            </p>
+            <p>
+              On supported TVs, Android also tells the storage drive which space it can reuse.
+            </p>
+          </HelpSheet>
         </div>
         {#if storagePercent != null}
-          <div class="progress-track" role="progressbar" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={storagePercent} aria-valuetext={`${storagePercent}% used`}>
+          <div
+            class="progress-track"
+            role="progressbar"
+            aria-label="Storage used"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={storagePercent}
+            aria-valuetext={`${storagePercent}% used`}
+          >
             <div class="progress-fill usage-fill" style={`width: ${storagePercent}%`}></div>
           </div>
         {/if}
-        <p class="metric-detail mono">{health.storage?.used != null && health.storage?.total != null ? `${health.storage.used} / ${health.storage.total} used` : "Used size not reported"}</p>
-        <p class="metric-detail">{health.storage?.available != null ? `${health.storage.available} available on /data` : "Available storage not reported"}</p>
-        <div class="card-actions">
-          <button class="inline-action" disabled={cacheTrimBusy || reclaimBusy || !session.isConnected} onclick={trimStorageCaches}>
-            <span class="msr" aria-hidden="true">cleaning_services</span>
-            <span>{cacheTrimBusy ? "Clearing…" : "Clear caches"}</span>
+        <div class="metric-foot">
+          <p class="metric-lines mono">
+            <span>
+              {storageUsedText && storageTotalText
+                ? `${storageUsedText} / ${storageTotalText} used`
+                : "Storage use unavailable"}
+            </span>
+            <span>
+              {storageAvailText ? `${storageAvailText} available` : "Available space not reported"}
+            </span>
+          </p>
+          <button
+            type="button"
+            class="chip-action"
+            disabled={cacheTrimBusy || reclaimBusy || !session.isConnected}
+            onclick={trimStorageCaches}
+          >
+            <span class="chip-face">
+              <span class="msr" aria-hidden="true">cleaning_services</span>
+              <span>{cacheTrimBusy ? "Clearing…" : "Clear caches"}</span>
+            </span>
           </button>
-          <button class="inline-action" disabled={updatesBusy || reclaimBusy || !session.isConnected} onclick={() => scanDisabledUpdates()}>
-            <span class="msr" aria-hidden="true">refresh</span>
-            <span>{updatesBusy ? "Scanning…" : updatesLoaded ? "Rescan updates" : "Scan disabled app updates"}</span>
-          </button>
-          {#if disabledUpdates.length > 0}
-            <button class="inline-action danger-action" disabled={reclaimBusy || updatesBusy || !session.isConnected} onclick={askReclaimUpdates}>
-              <span class="msr" aria-hidden="true">delete</span>
-              <span>{reclaimBusy ? "Reclaiming…" : `Reclaim (${disabledUpdates.length})`}</span>
-            </button>
-          {/if}
         </div>
-        {#if cacheTrimMessage}
-          <p class="metric-detail mono" role="status">{cacheTrimMessage}</p>
+        {#if cacheTrimError}
+          <p class="error-note" role="alert">{cacheTrimError}</p>
         {/if}
-        {#if updatesError}
-          <p class="error-note" role="alert">{updatesError}</p>
-        {:else if reclaimError}
-          <p class="error-note" role="alert">{reclaimError}</p>
-        {/if}
-        {#if reclaimResult}
-          <p class="metric-detail mono" role="status">{reclaimResult.message}</p>
-          {#if reclaimResult.packages.length > 0}
-            <ul class="update-list">
-              {#each reclaimResult.packages as outcome (outcome.package)}
-                <li class:error-note={!outcome.ok}>
-                  <span class="mono">{outcome.package}</span> — {outcome.message}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        {/if}
-        {#if updatesLoaded && disabledUpdates.length === 0 && !updatesError}
-          <p class="metric-detail">No disabled preinstalled apps are carrying updates on /data.</p>
-        {:else if disabledUpdates.length > 0}
-          <ul class="update-list">
-            {#each disabledUpdates as item (item.package)}
-              <li class="update-item">
-                <div>
-                  <strong>{item.name ?? item.package}</strong>
-                  {#if item.name}<div class="mono muted-line">{item.package}</div>{/if}
-                </div>
-                <span class="mono update-size">{formatBytesMb(item.app_bytes)}</span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        <HelpSheet title="About storage cleanup">
-          <p>Clear caches trims app cache across the TV and runs fstrim when supported. Scanning finds disabled preinstalled apps still carrying downloaded updates under /data/app/; reclaiming (Android 10+ only) downgrades them back to factory versions — permanently deleting saved app data (logins, settings, and downloads) — and immediately re-disables each app for user 0 (Protected apps are excluded).</p>
-        </HelpSheet>
       </section>
 
       <section class="diagnostic-card" aria-label="Temperature context">
-        <div class="card-header thermal-header">
-          <span class="card-title inline-title"><span class="msr temp-icon">thermostat</span>{thermal.value == null ? "Temperature" : "Highest reported temperature"}</span>
-          {#if thermal.source}<span class="mono card-value">{thermal.source}</span>{/if}
+        <div class="metric-head">
+          <h3 class="card-title inline-title">
+            <span class="msr temp-icon" aria-hidden="true">thermostat</span>Temperature
+          </h3>
+          {#if thermal.source}<span class="mono metric-pct">{thermal.source}</span>{/if}
+          {#if !statusHelpInline && (thermal.value != null || thermal.status != null)}
+            <HelpSheet compact title="About temperature readings">
+              <p>
+                This is the highest reading from the sensors in this report. The TV and the sensor
+                can report different levels of throttling. Throttling means the TV slows down to
+                reduce heat.
+              </p>
+              <p>{thermal.statusHelp}</p>
+            </HelpSheet>
+          {/if}
         </div>
         {#if thermal.value != null}
-          <div class="temp-readout"><span class="mono temp-value">{formatTemperature(thermal.value, preferences.temperatureUnit)}</span></div>
-        {:else}
+          <div class="temp-readout">
+            <span class="mono temp-value">{formatTemperature(thermal.value, preferences.temperatureUnit)}</span>
+            <span class="temp-sensor">{thermal.sensor}</span>
+          </div>
+        {:else if thermal.status != null}
           <p class="metric-detail">Temperature unavailable</p>
         {/if}
-        {#if thermal.value != null}<p class="metric-detail">{thermal.sensor}</p>{/if}
-        {#if thermal.cached}<p class="temp-note">No live sensor reading available; showing a cached value.</p>{/if}
+        {#if thermal.cached}
+          <p class="temp-note">No live reading. This is the last recorded temperature.</p>
+        {/if}
         {#if thermal.value != null || thermal.status != null}
-        <p class="thermal-status" class:thermal-warning={thermal.status != null && thermal.status >= 2} class:thermal-critical={thermal.status != null && thermal.status >= 4}>
-          {thermal.status == null ? thermal.statusLabel : `${thermal.statusScope}: ${thermal.statusLabel}`}
-        </p>
-        {#if thermal.deviceStatus != null && thermal.sensorStatus != null && thermal.deviceStatus !== thermal.sensorStatus}
-          <p class="thermal-status" class:thermal-warning={thermal.sensorStatus >= 2} class:thermal-critical={thermal.sensorStatus >= 4}>{thermal.cached ? "Cached sensor" : "Selected sensor"}: {thermal.sensorStatusLabel}</p>
+          <div class="thermal-chips">
+            <span
+              class="thermal-chip"
+              class:thermal-warning={thermal.status != null && thermal.status >= 2}
+              class:thermal-critical={thermal.status != null && thermal.status >= 4}
+            >
+              {thermal.status == null ? thermal.statusLabel : `${thermal.statusScope} · ${thermal.statusLabel}`}
+            </span>
+            {#if thermal.deviceStatus != null && thermal.sensorStatus != null && thermal.deviceStatus !== thermal.sensorStatus}
+              <span
+                class="thermal-chip"
+                class:thermal-warning={thermal.sensorStatus >= 2}
+                class:thermal-critical={thermal.sensorStatus >= 4}
+              >
+                {thermal.cached ? "Cached sensor" : "Sensor"} · {thermal.sensorStatusLabel}
+              </span>
+            {/if}
+          </div>
+          {#if statusHelpInline}<p class="temp-note">{thermal.statusHelp}</p>{/if}
+          {#if thermal.value != null && thermal.throttle != null}
+            <p class="thermal-limits mono">
+              <span>Threshold {formatTemperature(thermal.throttle, preferences.temperatureUnit)}</span>
+              <span aria-hidden="true">·</span>
+              <span class:threshold-exceeded={thermal.value >= thermal.throttle}>{thermal.compactComparison}</span>
+              {#if thermal.shutdown != null}
+                <span aria-hidden="true">·</span>
+                <span>Shutdown {formatTemperature(thermal.shutdown, preferences.temperatureUnit)}</span>
+              {/if}
+            </p>
+            <p class="temp-note">{thermal.thresholdHelp}</p>
+          {:else if thermal.value != null}
+            <p class="thermal-limits mono">
+              <span>No threshold reported for this sensor</span>
+              {#if thermal.shutdown != null}
+                <span aria-hidden="true">·</span>
+                <span>Shutdown {formatTemperature(thermal.shutdown, preferences.temperatureUnit)}</span>
+              {/if}
+            </p>
+          {/if}
+        {:else}
+          <p class="temp-note">The TV didn't report a temperature or thermal status.</p>
         {/if}
-        {#if statusHelpInline}<p class="temp-note">{thermal.statusHelp}</p>{/if}
-        {#if thermal.value != null && thermal.throttle != null}
-          <p class="metric-detail">Reported sensor threshold: <strong>{formatTemperature(thermal.throttle, preferences.temperatureUnit)}</strong></p>
-          <p class="metric-detail" class:threshold-exceeded={thermal.value != null && thermal.value >= thermal.throttle}>{thermal.comparison}</p>
-          <p class="temp-note">{thermal.thresholdHelp}</p>
-        {:else if thermal.value != null}
-          <p class="metric-detail">Matching sensor threshold not reported</p>
-        {/if}
-        {#if thermal.shutdown != null}<p class="metric-detail">Reported shutdown point: {formatTemperature(thermal.shutdown, preferences.temperatureUnit)}</p>{/if}
-        {#if !statusHelpInline}
-          <HelpSheet title="About temperature readings"><p>{thermal.statusHelp}</p></HelpSheet>
-        {/if}
-        {:else}<p class="temp-note">Temperature and thermal status weren't reported.</p>{/if}
       </section>
 
       <!-- Display & Audio -->
-      <div class="grid2">
-        <div class="diagnostic-card">
-          <span class="card-sub-label">Display</span>
-          <span class="grid-card-value">{displayRes}{displayHz ? ` · ${displayHz}` : ""}</span>
-          {#if hdrText}
-            <span class="hdr-tag"><span class="msr">hdr_on</span>{hdrText}</span>
-          {/if}
-        </div>
-        <div class="diagnostic-card">
-          <span class="card-sub-label">Audio</span>
-          <span class="grid-card-value">{audioOutput}</span>
-        </div>
-      </div>
+      <section class="diagnostic-card" aria-label="Display and audio">
+        <dl class="av-grid">
+          <div class="av-item">
+            <dt class="card-sub-label">Display</dt>
+            <dd class="grid-card-value">
+              {displayRes}{displayHz ? ` · ${displayHz}` : ""}
+              {#if hdrText}
+                <span class="hdr-tag"><span class="msr" aria-hidden="true">hdr_on</span>{hdrText}</span>
+              {/if}
+            </dd>
+          </div>
+          <div class="av-item">
+            <dt class="card-sub-label">Audio output</dt>
+            <dd class="grid-card-value">{audioOutput}</dd>
+          </div>
+        </dl>
+      </section>
 
       <!-- About this TV -->
-      <div class="diagnostic-card">
-        <div class="card-header">
-          <span class="card-title">About this TV</span>
+      <details class="diagnostic-card about-disclosure">
+        <summary class="about-summary">
+          <span class="about-heading">About this TV</span>
+          {#if aboutSummary}<span class="about-preview mono">{aboutSummary}</span>{/if}
+          <span class="msr about-chevron" aria-hidden="true">expand_more</span>
+        </summary>
+        <div class="about-body">
+          {#if deviceProps}
+            <dl class="about-list">
+              {#each aboutRows as row (row.label)}
+                <dt>{row.label}</dt>
+                <dd class="mono">{row.value}</dd>
+              {/each}
+            </dl>
+          {:else}
+            <p class="lede empty">
+              Couldn't read the TV details. Reconnect to the TV. If it asks to allow debugging,
+              select "Always allow from this computer", then "Allow".
+            </p>
+          {/if}
         </div>
-        {#if deviceProps}
-          <dl class="about-list">
-            {#each aboutRows as row (row.label)}
-              <dt>{row.label}</dt>
-              <dd class="mono">{row.value}</dd>
-            {/each}
-          </dl>
-        {:else}
-          <p class="lede empty">
-            The TV hasn't reported its details. Reconnect, and if the TV shows
-            "Allow debugging?", check Always allow from this computer and select Allow.
-          </p>
-        {/if}
-      </div>
+      </details>
 
       <!-- Top Memory Consumers -->
       <div class="top-memory-section">
-        <span class="section-label">Top memory consumers</span>
-        <HelpSheet title="About process suggestions">
-          <p class="consumers-note">
-            An app's suggestion matches the one in Apps and Optimize — tap it for details. Names we
-            can't match to an installed app are processes, not apps, so there's nothing to
-            remove.
-          </p>
-        </HelpSheet>
+        <div class="section-head">
+          <span class="section-label nomargin">What's using RAM</span>
+          <HelpSheet compact title="About this list">
+            <p>
+              These processes use the most RAM right now. Tap a confirmed app for details and the
+              same recommendation you'll see in Apps and Optimize.
+            </p>
+            <p>
+              Some processes belong to Android or run inside another app. If the TV can't confirm a
+              matching app, there's nothing to remove here.
+            </p>
+          </HelpSheet>
+        </div>
         {#if installed.status === "failed"}
           <div class="stale-warning" role="alert">
             <span class="msr">warning</span>
-            <span>Couldn't read the TV's installed apps, so no row is confirmed as an app.</span>
-            <button class="retry-link" onclick={() => ++safetyRetry}>Retry</button>
+            <span>Couldn't check which apps are installed. App actions are unavailable.</span>
+            <button type="button" class="retry-link" onclick={() => ++safetyRetry}>Retry</button>
           </div>
         {:else if safetyFailed}
           <div class="stale-warning" role="alert">
             <span class="msr">warning</span>
-            <span>Couldn't check some names against the safety list.</span>
-            <button class="retry-link" onclick={() => ++safetyRetry}>Retry</button>
+            <span>Couldn't check the safety of some entries.</span>
+            <button type="button" class="retry-link" onclick={() => ++safetyRetry}>Retry</button>
           </div>
         {/if}
-        {#if (health.top_memory?.length ?? 0) === 0}
-          <p class="lede empty">No process memory data available.</p>
-        {:else}
-          <div class="consumers-list">
+        <div class="consumers-group">
+          {#if (health.top_memory?.length ?? 0) === 0}
+            <p class="consumers-empty">No RAM readings for individual processes.</p>
+          {:else}
             {#each health.top_memory.slice(0, 8) as consumer, index (`${consumer.process}#${consumer.pid ?? index}`)}
               {@const status = memorySafety[consumer.process]}
               {@const suggestion = memorySuggestion(consumer, installed, catalog, status)}
               {@const shownSuggestion = suggestionDisplay(suggestion)}
               {@const appPkg = suggestion.kind === "recommendation" || suggestion.kind === "verdict" ? suggestion.pkg : null}
+              {@const catName = catalogNames[consumer.process] ?? ""}
               <svelte:element
                 this={appPkg ? "button" : "div"}
                 class="consumer-row"
@@ -766,24 +766,26 @@
               >
                 <span class="consumer-details">
                   <span class="mono consumer-name">{consumer.process}</span>
-                  {#if consumer.pid !== null}
-                    <span class="consumer-pkg">pid {consumer.pid}</span>
-                  {/if}
-                  {#if catalogNames[consumer.process]}
-                    <span class="consumer-pkg">Looks like {catalogNames[consumer.process]}</span>
-                  {/if}
-                  {#if suggestion.kind === "recommendation"}
-                    <span class="consumer-pkg">Safety: {safetyLabel(status)}</span>
-                  {/if}
-                  <span class="risk-badge {shownSuggestion.tone}">
-                    {shownSuggestion.label}
+                  <span class="consumer-meta">
+                    <span class="risk-badge {shownSuggestion.tone}">
+                      {shownSuggestion.label}
+                    </span>
+                    {#if consumer.pid !== null || catName || suggestion.kind === "recommendation"}
+                      <span class="consumer-facts">
+                        {[
+                          consumer.pid !== null ? `PID ${consumer.pid}` : "",
+                          catName ? (appPkg ? catName : `Possible match · ${catName}`) : "",
+                          suggestion.kind === "recommendation" ? safetyLabel(status) : "",
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                    {/if}
                   </span>
                 </span>
                 <span class="mono consumer-mb">{Math.round(consumer.mb)} MB</span>
               </svelte:element>
             {/each}
-          </div>
-        {/if}
+          {/if}
+        </div>
       </div>
     </div>
   {/if}
@@ -806,23 +808,9 @@
         void session.loadHealth(true);
       }}
       onToast={showToast}
+      bind:reclaimBusy
     />
   {/if}
-
-  <ConfirmDialog
-    open={reclaimConfirmOpen}
-    icon="delete"
-    danger
-    title="Reclaim disabled app updates?"
-    warning="Downgrading updated system apps back to factory versions permanently deletes their saved data (logins, settings, and downloads) and cannot be undone by re-enabling them."
-    message={`Requires Android 10+. Removes downloaded /data/app/ updates for ${reclaimTarget?.packages.length ?? disabledUpdates.length} disabled preinstalled app(s) and immediately re-disables each one for user 0 so none come back enabled. Protected apps are excluded.`}
-    confirmLabel="Reclaim updates"
-    onConfirm={confirmReclaimUpdates}
-    onCancel={() => {
-      reclaimConfirmOpen = false;
-      reclaimTarget = null;
-    }}
-  />
 
   <AppSheetHost
     app={sheetApp}
@@ -861,23 +849,61 @@
     min-width: 44px;
     min-height: 44px;
     flex-shrink: 0;
-    background: transparent;
-    border: none;
-    font-family: var(--mono);
-    font-size: .6875rem;
-    color: var(--muted);
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    font-family: var(--sans);
+    font-size: 0.75rem;
     cursor: pointer;
     margin-left: auto;
-    padding: 6px;
+    padding: 0;
   }
-  .live-refresh-btn.on {
+  .live-pill-face {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex: none;
+  }
+  .live-refresh-btn.on .live-pill-face {
     color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   }
-  .live-refresh-btn .msr {
-    font-size: 15px;
+  .live-refresh-btn.on .live-dot {
+    background: var(--accent);
+  }
+  .live-refresh-btn:focus-visible {
+    outline: none;
+  }
+  .live-refresh-btn:focus-visible .live-pill-face {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  :global(html.tv-mode) .live-refresh-btn:focus,
+  :global(html.tv-mode) .live-refresh-btn:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  :global(html.tv-mode) .live-refresh-btn:focus .live-pill-face,
+  :global(html.tv-mode) .live-refresh-btn:focus-visible .live-pill-face {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .empty-state {
@@ -909,60 +935,67 @@
   .diagnostics-content {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 10px;
   }
   .stale-warning {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 14px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
     border-radius: 12px;
     background: color-mix(in srgb, var(--amber) 9%, transparent);
     color: var(--amber);
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.4;
   }
   .stale-warning .msr {
     font-size: 18px;
+    flex: none;
   }
 
   .diagnostic-card {
-    padding: 16px;
-    border-radius: 18px;
+    padding: 14px 16px;
+    border-radius: 16px;
     background: var(--surface);
     border: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
+    min-width: 0;
   }
-  .card-header {
+  .metric-head {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-height: 24px;
   }
   .card-title {
-    font-size: 13px;
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-soft);
   }
   .card-title.inline-title {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
   }
   .card-title.inline-title .temp-icon {
     font-size: 18px;
     color: var(--teal);
   }
-  .card-value {
-    font-size: 12px;
+  .metric-pct {
+    font-size: 0.75rem;
     color: var(--muted);
+    overflow-wrap: anywhere;
   }
 
   .progress-track {
-    height: 9px;
+    height: 8px;
     border-radius: 5px;
     background: var(--canvas);
     overflow: hidden;
@@ -971,107 +1004,261 @@
   .progress-fill {
     height: 100%;
   }
-  .thermal-header { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .usage-fill { background: var(--text-soft); }
-  .metric-detail { margin: 8px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-  .thermal-status { margin: 12px 0 0; font-size: 13px; color: var(--text-soft); font-weight: 600; }
-  .thermal-warning, .threshold-exceeded { color: var(--amber); }
-  .thermal-critical { color: var(--danger); }
+  .usage-fill {
+    background: var(--text-soft);
+  }
 
-  .temp-readout {
+  .metric-foot {
     display: flex;
-    align-items: flex-end;
-    gap: 14px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
   }
-  .temp-value {
-    font-size: 32px;
-    font-weight: 600;
-    line-height: 0.9;
-  }
-  .temp-note {
+  .metric-lines {
     margin: 0;
-    font-size: 11px;
-    color: var(--muted);
+    flex: 1 1 9.5rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.75rem;
     line-height: 1.4;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
   }
-
-  .grid2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-  }
-  .card-sub-label {
-    font-size: 11px;
+  .metric-lines span + span {
     color: var(--muted);
   }
-  .grid-card-value {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .about-list {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 8px 16px;
+  .metric-detail {
     margin: 0;
-    align-items: baseline;
-  }
-  .about-list dt {
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .about-list dd {
-    margin: 0;
-    font-size: 12px;
-    text-align: right;
+    color: var(--text-soft);
+    font-size: 0.75rem;
+    line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
+  .temp-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .temp-value {
+    font-size: 2rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .temp-sensor {
+    font-size: 0.75rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .thermal-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .thermal-chip {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-soft);
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+    overflow-wrap: anywhere;
+  }
+  .thermal-warning,
+  .threshold-exceeded {
+    color: var(--amber);
+  }
+  .thermal-critical {
+    color: var(--danger);
+  }
+  .thermal-limits {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .temp-note {
+    margin: 0;
+    font-size: 0.6875rem;
+    color: var(--muted);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .av-grid {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 8px 16px;
+  }
+  .av-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .card-sub-label {
+    font-size: 0.6875rem;
+    color: var(--muted);
+  }
+  .grid-card-value {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-wrap: anywhere;
+  }
   .hdr-tag {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 11px;
+    gap: 4px;
+    font-size: 0.6875rem;
+    font-weight: 500;
     color: var(--teal);
   }
   .hdr-tag .msr {
     font-size: 14px;
   }
 
+  .about-disclosure {
+    padding: 4px 16px;
+    gap: 0;
+  }
+  .about-summary {
+    list-style: none;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    padding: 4px 0;
+  }
+  .about-summary::-webkit-details-marker {
+    display: none;
+  }
+  .about-summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  .about-heading {
+    flex: none;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-soft);
+  }
+  .about-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: right;
+    font-size: 0.75rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .about-chevron {
+    flex: none;
+    font-size: 20px;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  .about-disclosure[open] .about-chevron {
+    transform: rotate(180deg);
+  }
+  .about-body {
+    border-top: 1px solid var(--line);
+    padding: 10px 0 10px;
+  }
+  .about-list {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 16px;
+    margin: 0;
+    align-items: baseline;
+  }
+  .about-list dt {
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .about-list dd {
+    margin: 0;
+    font-size: 0.75rem;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
   .top-memory-section {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin-top: 2px;
+    gap: 8px;
+    margin-top: 8px;
   }
-  .consumers-list {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-  }
-  .consumer-row {
+  .section-head {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 14px;
+    gap: 8px;
+    padding-inline: 2px;
+  }
+  .section-label.nomargin {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .consumers-group {
     background: var(--surface);
     border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .consumers-empty {
+    margin: 0;
+    padding: 14px 16px;
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+  .consumer-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 10px 14px;
+    min-height: 44px;
+    box-sizing: border-box;
+    border: 0;
+    background: transparent;
+  }
+  .consumer-row + .consumer-row {
+    border-top: 1px solid var(--line);
   }
   .consumer-details {
-    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
   .consumer-name {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 500;
     color: var(--text);
     overflow-wrap: anywhere;
   }
-  .consumer-pkg {
-    font-size: 10px;
+  .consumer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 0.6875rem;
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -1082,14 +1269,23 @@
     text-align: left;
     cursor: pointer;
   }
-  .risk-badge {
+  .consumer-row.tappable:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .consumer-mb {
+    font-size: 0.75rem;
+    color: var(--text-soft);
     align-self: flex-start;
-    margin-top: 4px;
+    padding-top: 1px;
+    flex: none;
+  }
+  .risk-badge {
     max-width: 100%;
     box-sizing: border-box;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
-    padding: 3px 8px;
+    padding: 2px 7px;
     border-radius: 6px;
     overflow-wrap: anywhere;
   }
@@ -1122,94 +1318,24 @@
     color: var(--muted);
     background: color-mix(in srgb, var(--text) 7%, transparent);
   }
-  .consumer-mb {
-    font-size: 12px;
-    color: var(--text-soft);
-    flex: none;
-  }
-  .consumers-note {
-    margin: 2px 0 0;
-    font-size: 11px;
-    color: var(--muted);
-    line-height: 1.4;
-  }
   .retry-link {
     margin-left: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
     font-weight: 700;
     cursor: pointer;
-  }
-  .card-actions {
-    margin-top: 12px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .inline-action {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface-2);
-    color: var(--accent);
-    font-family: var(--sans);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    text-align: left;
-  }
-  .inline-action .msr {
-    font-size: 17px;
-  }
-  .inline-action.danger-action {
-    color: var(--danger);
-    border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-  }
-  .inline-action:disabled {
-    opacity: 0.55;
-    cursor: default;
+    flex: none;
   }
   .error-note {
-    margin: 8px 0 0;
-    font-size: 12px;
+    margin: 0;
+    font-size: 0.75rem;
     color: var(--danger);
-    line-height: 1.45;
+    line-height: 1.4;
     overflow-wrap: anywhere;
-  }
-  .update-list {
-    margin: 10px 0 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .update-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 10px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface-2);
-    overflow-wrap: anywhere;
-  }
-  .muted-line {
-    font-size: 11px;
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .update-size {
-    flex: none;
-    color: var(--text-soft);
   }
 </style>

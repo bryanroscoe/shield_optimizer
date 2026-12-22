@@ -38,8 +38,8 @@ export interface MediaCapabilities {
 }
 
 export function formatSupport(v: VideoFormat): { label: string; cls: string } {
-  if (!v.advertised) return { label: "Not advertised in available configuration", cls: "" };
-  if (v.acceleration_unknown) return { label: v.software ? "Listed; software + unknown acceleration" : "Listed; acceleration unknown", cls: "" };
+  if (!v.advertised) return { label: "Not in the list that could be read", cls: "" };
+  if (v.acceleration_unknown) return { label: v.software ? "Software listed · Hardware support unknown" : "Listed · Hardware support unknown", cls: "" };
   return { label: "Software decoder listed", cls: "" };
 }
 
@@ -54,6 +54,6 @@ export const surroundLabel: Record<SurroundMode, string> = {
   never: "Never",
   always: "Always",
   manual: "Manual",
-  unset: "Default/unset",
+  unset: "Default",
   unknown: "Unknown setting",
 };

@@ -4,7 +4,7 @@
   // Routine help behind a "?" link: tapping it opens a short bottom sheet instead of
   // expanding text into the screen. Closes on Done, a tap above the sheet, Escape or Back;
   // focus returns to the link (lib/modal.ts). Risks and consequences stay on the screen.
-  let { title, children }: { title: string; children: Snippet } = $props();
+  let { title, children, compact = false }: { title: string; children: Snippet; compact?: boolean } = $props();
   const id = $props.id();
   let open = $state(false);
   const close = () => (open = false);
@@ -13,12 +13,14 @@
 <button
   type="button"
   class="help-link"
+  class:compact
   aria-haspopup="dialog"
   aria-expanded={open}
+  aria-label={compact ? title : undefined}
   onclick={() => (open = true)}
 >
   <span class="help-mark" aria-hidden="true">?</span>
-  <span class="help-label">{title}</span>
+  {#if !compact}<span class="help-label">{title}</span>{/if}
 </button>
 
 {#if open}
@@ -90,6 +92,32 @@
   .help-label {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .help-link.compact {
+    flex: none;
+    align-self: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: -10px 0;
+  }
+  .help-link.compact .help-mark {
+    width: 1.55em;
+    height: 1.55em;
+    min-width: 22px;
+    min-height: 22px;
+    font-size: 0.75rem;
+  }
+  .help-link.compact:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -6px;
+    border-radius: 50%;
+  }
+  :global(html.tv-mode) .help-link.compact {
+    margin: 0;
   }
 
   .help-overlay {
