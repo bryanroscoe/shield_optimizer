@@ -50,7 +50,7 @@
           ? `Couldn't ask ${name}`
           : `Allow this computer on ${name}`,
   );
-  const promptName = $derived(usb ? "“Allow USB debugging?”" : "“Allow debugging?”");
+  const promptName = $derived(usb ? '"Allow USB debugging?"' : '"Allow debugging?"');
 
   let now = $state(Date.now());
   $effect(() => {
@@ -148,7 +148,7 @@
       <summary>Not seeing the prompt?</summary>
       <ul>
         <li>Wake the TV. The prompt can be hidden behind the screensaver.</li>
-        <li>Look for {promptName}{#if !usb} (some TVs still say “USB” even over the network){/if}.</li>
+        <li>Look for {promptName}{#if !usb} (some TVs still say "USB" even over the network){/if}.</li>
         <li>
           Pressed Cancel on the TV? The TV doesn't tell this computer, so click Cancel request
           here, then try again.

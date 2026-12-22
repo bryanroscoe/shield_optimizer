@@ -68,7 +68,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [720, 1.5]]) test(`volume even
     assert.equal(await page.evaluate(() => window.keyCalls[0].key), 'volume_up');
     await stage('phone Volume Up event sent to demo TV');
     await page.getByRole('button', { name: 'Remote controls', exact: true }).click();
-    await page.getByText('The phone’s volume buttons control this TV while Remote is open.', { exact: false }).waitFor();
+    await page.getByText('The phone\'s volume buttons control this TV while Remote is open.', { exact: false }).waitFor();
     await page.waitForFunction(() => window.volumeCalls.at(-1)?.enabled === false);
     await page.evaluate(() => window.emitVolume('volume_down'));
     assert.equal(await page.evaluate(() => window.keyCalls.length), 1);

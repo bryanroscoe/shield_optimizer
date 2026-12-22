@@ -331,7 +331,7 @@
             : `Downloading ${megabytes(received)} MB…`;
         } else if (event.event === "Finished") {
           updateProgress = installerRelaunches
-            ? "Installing — the app will close and reopen on its own…"
+            ? "Installing. The app will close and reopen on its own…"
             : "Installing…";
         }
       });
@@ -531,7 +531,7 @@
       bugCopied = true;
     } catch (e) {
       // Clipboard access can be refused; the textarea is still selectable.
-      bugMessage = `Couldn't reach the clipboard (${e}) — select the text above and copy it.`;
+      bugMessage = `Couldn't reach the clipboard (${e}). Select the text above and copy it.`;
     }
   }
 
@@ -554,7 +554,7 @@
         <button
           class="version"
           onclick={openHistory}
-          aria-label={`v${currentVersion} — what's new`}
+          aria-label={`What's new in v${currentVersion}`}
           data-tip="What's new"
           data-tip-side="bottom"
         >
@@ -576,7 +576,7 @@
             {#if restartFailed}
               Quit and reopen the app to finish
             {:else}
-              Update installed — Restart now <Icon name="restart_alt" size={16} />
+              Restart to update <Icon name="restart_alt" size={16} />
             {/if}
           </button>
         {:else if updateBusy}
@@ -640,7 +640,7 @@
       <div class="telemetry-notice" role="status">
         <Icon name="info" size={18} />
         <span>
-          {telemetryNotice} Turn it off any time in Settings (the gear icon above).
+          {telemetryNotice} Turn it off anytime in Settings (the gear icon above).
         </span>
         <span class="telemetry-notice-actions">
           <button onclick={reviewTelemetry}>Change setting</button>
@@ -703,7 +703,6 @@
   >
     {#if arrived}
       <h2 id="notes-title">Updated to v{currentVersion}</h2>
-      <p class="notes-current muted">Here's what changed.</p>
     {:else}
       <h2 id="notes-title">What's new</h2>
       {#if currentVersion}

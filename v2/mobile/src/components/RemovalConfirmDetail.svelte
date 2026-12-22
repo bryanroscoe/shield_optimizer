@@ -35,7 +35,7 @@
     {#if action === "disable"}
       <li>Disable is reversible with Enable</li>
       {#if freeDisable}
-        <li>Uses your 1 free disable — re-enabling stays free</li>
+        <li>Uses your 1 free disable. Re-enabling is always free</li>
       {/if}
     {:else if outcome}
       <li>{outcome.removes}</li>

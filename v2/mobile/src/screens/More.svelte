@@ -764,7 +764,7 @@
           onclick={() => {
             const next = !preferences.performanceTuning;
             preferences.setPerformanceTuning(next);
-            if (next) showToast("Enabled — open Tweaks to adjust performance & memory settings.", "info");
+            if (next) showToast("Performance & memory tuning is on. Change it in Tweaks.", "info");
           }}
         >
           <span class="msr tool-icon" aria-hidden="true">memory</span>
@@ -823,7 +823,7 @@
             <span class="pref-switch-detail">
               {tvMode.detectedTelevision
                 ? "Auto-detected on Android TV"
-                : "For Android TVs (D-pad) — not recommended on phones"}
+                : "For Android TVs, not phones"}
             </span>
           </span>
           <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>

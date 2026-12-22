@@ -123,7 +123,7 @@ async function emptyConnectionHelp(browser, base) {
 
     await page.evaluate(() => emptyHelp.mode = 'error');
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await page.getByText('Failed to list devices: Simulated device-list failure', { exact: true }).waitFor();
+    await page.getByText("Couldn't list devices: Simulated device-list failure", { exact: true }).waitFor();
     assert.equal(await help.evaluate(el => el.open), false, 'a failed list does not claim empty discovery');
     await page.evaluate(() => emptyHelp.mode = 'empty');
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();

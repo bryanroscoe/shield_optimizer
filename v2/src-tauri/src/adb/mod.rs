@@ -12,6 +12,8 @@ pub mod driver;
 #[cfg(feature = "direct-adb")]
 pub mod identity;
 pub mod install;
+#[cfg(feature = "direct-adb")]
+pub mod recorded;
 pub mod scan;
 pub mod selection;
 pub mod server_repair;

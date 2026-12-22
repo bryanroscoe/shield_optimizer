@@ -194,13 +194,13 @@ impl EngineStarter for DesktopEngines {
                 None => adb::identity::load_platform_tools_key(self.platform_tools_key.as_deref()),
             };
             match identity {
-                Ok(key) => Ok(Arc::new(
+                Ok(key) => Ok(Arc::new(adb::recorded::RecordedAdb::new(Arc::new(
                     adb::direct::DirectNetworkAdb::with_shared_operations_and_keys(
                         key,
                         preferred,
                         Arc::clone(operations),
                     ),
-                )),
+                )))),
                 Err(message) => Err(format!("The built-in engine couldn't set up its key, so this session uses Google platform-tools. Existing keys were not replaced. Details: {message}")),
             }
         }

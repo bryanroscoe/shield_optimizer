@@ -94,7 +94,7 @@ export function driftItemSummary(item: DriftItem): string {
 export function launcherSkipReason(plan: SnapshotApplyPlan): string | null {
   if (plan.launcher_to_set) return null;
   if (plan.launcher_skipped_fire_os) {
-    return `${plan.launcher_skipped_fire_os} skipped on Fire OS — configure Fire OS launchers in Launcher`;
+    return `${plan.launcher_skipped_fire_os} skipped on Fire OS. Configure Fire OS launchers in Launcher`;
   }
   if (plan.launcher_not_installed) return `${plan.launcher_not_installed} isn't installed; skipped`;
   if (plan.launcher_disabled) return `${plan.launcher_disabled} is disabled; re-enable it first, then restore`;

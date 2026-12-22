@@ -554,11 +554,11 @@
           <span class="reason-text">{reason}</span>
           {#if rec}
             <span class="rec-line" data-rec={rec.label}>
-              Our suggestion: <strong>{rec.label}</strong>
+              Suggestion: <strong>{rec.label}</strong>
             </span>
           {/if}
           <button class="tier-toggle" onclick={() => (tierOpen = !tierOpen)} aria-expanded={tierOpen}>
-            What does “{tier.label}” mean?
+            What does "{tier.label}" mean?
             <span class="msr" class:open={tierOpen}>expand_more</span>
           </button>
           {#if tierOpen}
@@ -630,7 +630,7 @@
       {:else if app.entry && !offerUninstall && !missing && !uninstalled}
         <p class="fine-note">
           {onFireOs
-            ? "Can't be uninstalled here: Fire TV has no Google Play Store. Use Disable instead."
+            ? "Can't be uninstalled here: Fire TV has no Play Store. Use Disable instead."
             : "Can't be uninstalled here: the Play Store can't reinstall it. Use Disable instead."}
         </p>
       {/if}
@@ -722,7 +722,7 @@
               </button>
             </div>
             {#if bgProtected}
-              <p class="blocked-note">Protected app — Keep asleep and Strict block are disabled. Wake up can still reset defaults.</p>
+              <p class="blocked-note">Protected app. Keep asleep and Strict block are disabled. Wake up can still reset defaults.</p>
             {/if}
             {#if bgStatus}
               <p class="fine-note" class:bg-err={!bgStatus.ok} role="status">{bgStatus.text}</p>

@@ -302,5 +302,5 @@ export function rankedPlanItems(
 /// The plan-sources help, in each app's own help control.
 export const PLAN_SOURCES_HELP: readonly string[] = [
   "The plan comes from ATV Optimizer's own catalog first. For apps the catalog has no record of, it uses CleanYourTV, a community project where TV owners share the apps they turned off on their exact model, starting with the list that best matches this TV. The first list that mentions an app decides it.",
-  "Apps from a CleanYourTV list sit under that list's name. None is selected for you, they can only be disabled, never uninstalled, and the do-not-disable list still refuses anything on it. Each note is the list author's, not reviewed by us. The lists are a pinned copy, used under the MIT license.",
+  "Apps from a CleanYourTV list sit under that list's name. None is selected for you, they can only be disabled, never uninstalled, and the do-not-disable list still refuses anything on it. Each note is the list author's, not reviewed by ATV Optimizer. The lists are a pinned copy, used under the MIT license.",
 ];

@@ -199,7 +199,7 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2]]) {
     }, { playbackFixture, resourceFixture, scale });
     await page.getByRole("button", { name: "Read playback report" }).click();
     const playback = page.getByRole("region", { name: "Playback report", exact: true });
-    for (const label of ["Listed · Hardware support unknown", "Not in the list we could read", "Software decoder listed", "3840×2160 · 59.94006 Hz", "1920×1080 · 23.976024 Hz", "(current)", "Unknown (vendor-policy-999)", ...playbackFixture.verdicts.map(v => v.detail)]) await playback.getByText(label, { exact: true }).waitFor();
+    for (const label of ["Listed · Hardware support unknown", "Not in the list that could be read", "Software decoder listed", "3840×2160 · 59.94006 Hz", "1920×1080 · 23.976024 Hz", "(current)", "Unknown (vendor-policy-999)", ...playbackFixture.verdicts.map(v => v.detail)]) await playback.getByText(label, { exact: true }).waitFor();
     await playback.getByText(playbackFixture.hdr_types.join(", "), { exact: true }).waitFor();
     await playback.getByText(playbackFixture.audio.enabled_formats.join(", "), { exact: true }).waitFor();
     assert.equal(await playback.locator(".mode-list li").count(), 3);

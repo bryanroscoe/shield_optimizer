@@ -1077,7 +1077,7 @@ test("setting a custom launcher always prompts to disable stock with launcher-se
   await page.locator(".launcher-row", { hasText: "Projectivy Launcher" }).getByRole("button", { name: /Set default/ }).click();
   const dialog = page.getByRole("dialog", { name: "Disable the stock launcher?" });
   await dialog.waitFor();
-  await dialog.getByText(/Projectivy Launcher › Settings › General › Override current launcher/).waitFor();
+  await dialog.getByText(/turn on Override current launcher in its Settings › General/).waitFor();
   await dialog.getByRole("button", { name: "Disable stock launcher", exact: true }).click();
   await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_launcher"));
   assert.equal(

@@ -712,7 +712,7 @@
           {:else}
             <p class="lede empty">
               Couldn't read the TV details. Reconnect to the TV. If it asks to allow debugging,
-              select “Always allow from this computer”, then “Allow”.
+              select "Always allow from this computer", then "Allow".
             </p>
           {/if}
         </div>

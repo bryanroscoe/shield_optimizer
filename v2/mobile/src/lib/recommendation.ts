@@ -202,7 +202,7 @@ export function uninstallOutcome(
       removes,
       recover: "Fire TV has no Play Store: back up its APK first",
       help: [
-        "Fire TV doesn't have the Google Play Store. Getting it back needs the Amazon Appstore (if listed there) or its APK.",
+        "Fire TV has no Play Store. Getting it back needs the Amazon Appstore (if listed there) or its APK.",
         reinstall,
       ],
     };
@@ -211,6 +211,6 @@ export function uninstallOutcome(
     short: "May not be on the Play Store",
     removes,
     recover: "May not be on the Play Store: back up its APK first",
-    help: ["We can't confirm this is on the Play Store. If it isn't, getting it back needs its APK.", reinstall],
+    help: ["ATV Optimizer can't confirm this is on the Play Store. If it isn't, getting it back needs its APK.", reinstall],
   };
 }

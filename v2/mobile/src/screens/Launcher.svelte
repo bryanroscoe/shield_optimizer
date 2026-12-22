@@ -80,9 +80,9 @@
 
   function launcherSettingsHint(pkg: string, name?: string): string {
     if (pkg === "com.spocky.projengmenu") {
-      return "Tip: Open Projectivy Launcher › Settings › General › Override current launcher to keep Home mapped cleanly.";
+      return "To keep the Home button on Projectivy, turn on Override current launcher in its Settings › General.";
     }
-    return `Tip: Check ${name || "your new launcher"}'s own Settings for any Home-button or default-launcher options.`;
+    return `${name || "Your new launcher"}'s own Settings may also have a Home button or default launcher option.`;
   }
 
   // The last not-ok row action, kept on screen (a toast is gone before a long
@@ -1344,7 +1344,7 @@
     open={takeover !== null}
     icon="home"
     title="Disable the stock launcher?"
-    message={`On this TV the only way to hand Home to ${takeover?.name ?? "this launcher"} is to disable the stock launcher. Your other launchers are left alone, and the stock launcher can be re-enabled here anytime. ${takeover ? launcherSettingsHint(takeover.pkg, takeover.name) : ""}`}
+    message={`This TV gives Home to ${takeover?.name ?? "this launcher"} only while its own launcher is off. Your other launchers are left alone. Re-enable the stock launcher here anytime. ${takeover ? launcherSettingsHint(takeover.pkg, takeover.name) : ""}`}
     warning={takeoverTurnsOffWraith
       ? "Also disables Google TV's setup helper (Setup Wraith), or it takes the Home button back. You may need to re-enable it briefly to sign in to Google again or pair a remote."
       : ""}
@@ -1359,7 +1359,7 @@
     icon="home"
     title="Disable the stock launcher?"
     message={postSwitchStockPrompt
-      ? `${postSwitchStockPrompt.launcherName} is now your Home app, but ${postSwitchStockPrompt.stock.entry.name} is still enabled and can take the Home button back after a reboot. Disabling it is recommended and reversible here anytime. ${launcherSettingsHint(postSwitchStockPrompt.launcherPkg, postSwitchStockPrompt.launcherName)}`
+      ? `${postSwitchStockPrompt.launcherName} is now your Home app, but ${postSwitchStockPrompt.stock.entry.name} is still enabled and can take the Home button back after a reboot. Disable it to keep Home on ${postSwitchStockPrompt.launcherName}. Re-enable it here anytime. ${launcherSettingsHint(postSwitchStockPrompt.launcherPkg, postSwitchStockPrompt.launcherName)}`
       : ""}
     warning={takeoverTurnsOffWraith
       ? "Also disables Google TV's setup helper (Setup Wraith), or it takes the Home button back. You may need to re-enable it briefly to sign in to Google again or pair a remote."

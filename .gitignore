@@ -88,7 +88,8 @@ tramp
 # ===================
 # AI Assistant / Claude
 # ===================
-.claude/
+.claude/*
+!.claude/skills/
 .anthropic/
 claude.json
 .aider*

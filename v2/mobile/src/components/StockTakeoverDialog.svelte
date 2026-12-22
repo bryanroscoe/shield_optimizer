@@ -61,8 +61,8 @@
           </p>
           <p class="dialog-tip">
             {target === "com.spocky.projengmenu"
-              ? "Tip: Open Projectivy Launcher › Settings › General › Override current launcher to keep Home mapped cleanly."
-              : "Tip: Check your new launcher's own Settings for any Home-button or default-launcher options."}
+              ? "To keep the Home button on Projectivy, turn on Override current launcher in its Settings › General."
+              : "Your new launcher's own Settings may also have a Home button or default launcher option."}
           </p>
           {#if turnsOffSetupHelper}
             <p class="dialog-warning">
