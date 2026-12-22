@@ -688,14 +688,13 @@
       </div>
     {/if}
 
-    <div class="callout accent">
+    <div class="callout accent files-info-row">
       <span class="msr" aria-hidden="true">info</span>
       <span class="callout-text">
         Files copied from the TV go to ATV Optimizer's private storage on this phone,
         not to Downloads.
       </span>
-    </div>
-    <HelpSheet title="About file transfers">
+      <HelpSheet compact title="About file transfers">
       <p>
         Tap a file to copy it. Files move over your local network and never go through the cloud.
         Copied this session lists the copies made since you opened Files. Items on the TV's storage
@@ -718,7 +717,8 @@
         space on this phone while it's copied, and about twice its size free on the TV or drive
         while the upload finishes. FAT32 drives can't hold files of 4 GB or more.
       </p>
-    </HelpSheet>
+      </HelpSheet>
+    </div>
 
     {#if uploadProblems.length > 0}
       <div class="upload-problems" role="alert">
@@ -1197,6 +1197,13 @@
   }
   .upload-status:empty {
     display: none;
+  }
+  .files-info-row {
+    align-items: center;
+  }
+  .files-info-row .callout-text {
+    flex: 1;
+    min-width: 0;
   }
   .upload-problems {
     margin-top: 12px;

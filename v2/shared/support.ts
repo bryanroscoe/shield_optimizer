@@ -50,14 +50,14 @@ export function supportLine(info: SupportInfo): string {
       return (
         "Beta: this TV may not work fully. " +
         (info.note ? `${info.note} ` : "") +
-        "Reports from it help us improve support."
+        "Reports from it help improve support."
       );
     case "supported":
       return info.note ?? "This TV is supported.";
     case "fully_supported":
       return info.note ?? "This TV is fully supported.";
     default:
-      return "We haven't verified this TV model yet.";
+      return "This TV model isn't verified yet.";
   }
 }
 

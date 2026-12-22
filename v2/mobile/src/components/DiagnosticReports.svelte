@@ -304,7 +304,6 @@
       <span class="msr heading-icon" aria-hidden="true">speed</span>
       <div class="report-title">
         <h3>CPU &amp; network</h3>
-        <p class="report-sub">CPU use and network activity.</p>
       </div>
       <HelpSheet compact title="About this sample">
         <p class="report-note">
@@ -529,7 +528,8 @@
   .reports-heading { display: block; margin-top: 18px; margin-bottom: 10px; }
   .reports { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .report-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
-  .report-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  /* Wrapped rows clear the help button, whose touch area is taller than its row. */
+  .report-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
   .heading-icon { font-size: 19px; color: var(--teal); flex: none; }
   .report-title { flex: 1 1 9rem; min-width: 0; }
   h3 { margin: 0; font-size: 1.0625rem; line-height: 1.3; color: var(--text); }

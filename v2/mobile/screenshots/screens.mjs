@@ -4,10 +4,12 @@
 // Every capture boots the app against the VITE_DEMO=1 fixture layer
 // (../src/lib/demo-mock.ts): simulated data rendered by the real UI.
 
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const APP_VERSION = JSON.parse(readFileSync(join(HERE, "../src-tauri/tauri.conf.json"), "utf8")).version;
 
 // Each step starts from a freshly connected Dashboard. `open` gets there and
 // `ready` waits for the screen's data to land so no frame shows a spinner.
@@ -165,8 +167,10 @@ export async function startDemoServer() {
 // One saved TV so the launch screen shows the picker, with auto-dial off so
 // it stays on that screen instead of connecting. Runs on every page load.
 export async function seedSavedTv(page) {
-  await page.addInitScript(() => {
+  await page.addInitScript((appVersion) => {
     localStorage.clear();
+    // Otherwise the What's new sheet covers every screen.
+    localStorage.setItem("atv.whatsNewSeen.v1", appVersion);
     localStorage.setItem("atv.autoConnect.v1", "0");
     localStorage.setItem("atv.savedDevices.v1", JSON.stringify([{
       host: "192.168.1.42",
@@ -176,7 +180,7 @@ export async function seedSavedTv(page) {
       hardwareId: "0323220012345",
       lastUsed: "2026-10-21T20:14:00.000Z",
     }]));
-  });
+  }, APP_VERSION);
 }
 
 // Loads the app fresh, connects to the demo TV (unless the screen opts out),

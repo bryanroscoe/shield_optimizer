@@ -159,7 +159,7 @@ async function exercise({ browser, base }) {
     return text;
   };
   const netHelp = await dialogHelp(net, "192.168.42.143:5555");
-  assert.match(netHelp, /“Allow debugging\?”/, netHelp);
+  assert.match(netHelp, /"Allow debugging\?"/, netHelp);
   assert.doesNotMatch(netHelp.split("Revoke")[0], /Allow USB debugging/,
     "a network device must not be told to look for a USB dialog");
   // No-dialog fallback: the app's own controls, never a terminal adb (the
@@ -187,7 +187,7 @@ async function exercise({ browser, base }) {
     };
   });
   const usbHelp = await dialogHelp(usb, "0323220012345");
-  assert.match(usbHelp, /“Allow USB debugging\?”/, usbHelp);
+  assert.match(usbHelp, /"Allow USB debugging\?"/, usbHelp);
   assert.match(usbHelp, /Unplug the USB cable/, usbHelp);
   assert.doesNotMatch(usbHelp, /Click Forget/, "a USB row has no Forget");
   assert.doesNotMatch(usbHelp, /terminal|adb disconnect/);

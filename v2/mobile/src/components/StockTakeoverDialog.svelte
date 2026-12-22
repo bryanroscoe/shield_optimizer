@@ -59,6 +59,11 @@
             doesn't open it, the stock launcher is re-enabled right away. You can re-enable it from
             the launcher list anytime.
           </p>
+          <p class="dialog-tip">
+            {target === "com.spocky.projengmenu"
+              ? "To keep the Home button on Projectivy, turn on Override current launcher in its Settings › General."
+              : "Your new launcher's own Settings may also have a Home button or default launcher option."}
+          </p>
           {#if turnsOffSetupHelper}
             <p class="dialog-warning">
               <span class="msr" aria-hidden="true">warning</span>
@@ -145,6 +150,12 @@
     font-family: var(--mono);
     font-size: 12px;
     overflow-wrap: anywhere;
+  }
+  .dialog-tip {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
   }
   .dialog-warning {
     margin: 0;

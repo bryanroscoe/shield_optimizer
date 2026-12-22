@@ -278,7 +278,7 @@
   <p class="muted">
     A snapshot records which apps are disabled, which catalog apps weren't installed, your Home app and a set of display, audio, HDMI-CEC and screensaver settings. Restore disables any of those apps it finds enabled and restores settings. It never uninstalls, re-enables or reinstalls apps.
     Restore to the same device, or to another one to copy its setup. Delete removes only the
-    saved file from this computer. Files live at <code>{snapshotDir || "(unknown)"}</code> — copy them anywhere to share.
+    saved file from this computer. Files live at <code>{snapshotDir || "(unknown)"}</code>. Copy them anywhere to share.
   </p>
 </HelpDetails>
 

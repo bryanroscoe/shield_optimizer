@@ -375,6 +375,11 @@ jobs:
         working-directory: v2
         run: npm run build
 
+      # UI text rules from .claude/skills/ui-copy/SKILL.md; the baseline may only shrink.
+      - name: Copy lint
+        working-directory: v2
+        run: npm run test:copy-lint && npm run copy:lint
+
       - name: Device compatibility table
         working-directory: v2
         run: npm run compatibility:check && npm run test:compatibility-table

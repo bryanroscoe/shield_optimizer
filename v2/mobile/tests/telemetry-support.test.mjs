@@ -206,7 +206,7 @@ test("an unsupported TV gets a prominent banner, and a destructive confirm warns
 
 test("unknown and beta tiers say only what is known, behind help", async (t) => {
   for (const [support, badge, help, expected] of [
-    [undefined, "Not verified", "About unverified TVs", "We haven't verified this TV model yet."],
+    [undefined, "Not verified", "About unverified TVs", "This TV model isn't verified yet."],
     [{ tier: "beta", note: "TCL Google TV has had limited testing so far." }, "Beta", "About beta support", "Beta: this TV may not work fully. TCL Google TV has had limited testing so far."],
     [{ tier: "fully_supported", note: "NVIDIA SHIELD is the device this app is built and tested on." }, "Fully supported", null, null],
   ]) {

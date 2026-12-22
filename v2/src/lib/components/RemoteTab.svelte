@@ -34,11 +34,11 @@
       const res = await api.findRemote(target);
       if (serial !== target) return;
       findMessage = res.ok
-        ? { ok: true, text: "Ringing your Shield remote — listen for the beep." }
-        : { ok: false, text: `${res.message || "Couldn't ring the remote."} Make sure the TV is on.` };
+        ? { ok: true, text: "Ringing your Shield remote. Listen for the beep." }
+        : { ok: false, text: `${res.message || "Couldn't ring the remote."} Check that the TV is on.` };
     } catch (error) {
       if (serial !== target) return;
-      findMessage = { ok: false, text: `${String(error)} Make sure the TV is on.` };
+      findMessage = { ok: false, text: `${String(error)} Check that the TV is on.` };
     } finally {
       findBusy = false;
     }
@@ -479,7 +479,7 @@
           class:focused={remoteCaptureFocused}
           tabindex="0"
           role="textbox"
-          aria-label="Live typing capture — keystrokes and pasted text are sent to the TV"
+          aria-label="Live typing capture: keystrokes and pasted text are sent to the TV"
           onkeydown={remoteKeydown}
           oncompositionend={compositionEnd}
           onpaste={remotePaste}
@@ -500,7 +500,7 @@
           {#if remoteEcho}
             <span class="mono">{remoteEcho}</span><span class="caret">▏</span>
           {:else if remoteCaptureFocused}
-            <span class="muted">Type now — sending to the TV…</span><span class="caret">▏</span>
+            <span class="muted">Type now. Sending to the TV…</span><span class="caret">▏</span>
           {:else}
             <span class="muted">Click here, then type</span>
           {/if}

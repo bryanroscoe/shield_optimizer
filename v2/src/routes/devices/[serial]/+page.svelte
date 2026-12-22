@@ -1931,7 +1931,7 @@
           : "";
       homePickerOk = r.ok;
       homePickerMessage = r.ok
-        ? `The stock launcher is disabled and ${pkg} is now Home.${wraithNote} You can re-enable the stock launcher from the list above at any time.`
+        ? `The stock launcher is disabled and ${pkg} is now Home.${wraithNote} Re-enable the stock launcher from the list above anytime.`
         : (r.last_error ?? "The stock launcher wasn't changed.");
       launcherDiagnostics = r.ok ? [] : (r.diagnostics ?? []);
       stockHoldsHomeFor = null;
@@ -2058,7 +2058,7 @@
     const question =
       `Turn on ${entry.name}'s accessibility service on this Fire TV?\n\n` +
       `An accessibility service can see what's on the TV screen and respond to your remote's buttons. ${entry.name} uses it so it may open whenever Amazon's home screen appears. Amazon's launcher stays enabled and untouched.\n\n` +
-      `You can turn this off here at any time.`;
+      `Turn this off here anytime.`;
     if (
       !(await confirmAction(tierWarning ? `${question}\n\n${tierWarning}` : question)) ||
       !pageContextIsCurrent(context)
@@ -2177,7 +2177,7 @@
     }
     const name = row?.entry.name ?? pkg;
     const advice = row?.other
-      ? "\n\nTip: save a snapshot first (Snapshot tab) to record today's setup."
+      ? "\n\nSave a snapshot first (Snapshot tab) to record today's setup."
       : "";
     // Setup Wraith is Google TV's setup wizard. Custom-launcher guides do
     // disable it, but it is also where Home lands when no launcher is left,
@@ -2254,7 +2254,7 @@
           [
             `Disable the stock launcher and switch to ${name}?`,
             r.last_error ?? "This TV ignores the standard launcher-switch commands.",
-            "You can re-enable the stock launcher from this list at any time.",
+            "Re-enable the stock launcher from this list anytime.",
             destructiveWarning(device?.support) ?? "",
           ].filter(Boolean).join("\n\n"),
         );
@@ -2265,7 +2265,7 @@
       if (r.ok) {
         message =
           r.strategy === "disable_stock_takeover"
-            ? `${name} is now your Home app.\nThe stock launcher was disabled to hand over Home. You can re-enable it from this list at any time.`
+            ? `${name} is now your Home app.\nThe stock launcher was disabled to hand over Home. Re-enable it from this list anytime.`
             : `${name} is now your Home app.`;
         // A successful switch only carries `last_error` as a follow-up note
         // (e.g. the setup helper couldn't be re-enabled).
@@ -2641,7 +2641,7 @@
     if (disconnectBusy) return;
     const context = capturePageContext();
     if (device?.connection === "usb") {
-      if (!(await confirmAction("This is a USB device — disconnect will only forget it from the ADB server until you replug. Continue?"))
+      if (!(await confirmAction("This is a USB device. Disconnect only forgets it from the ADB server until you replug it. Continue?"))
         || disconnectBusy
         || !pageContextIsCurrent(context)) return;
     }
@@ -3053,9 +3053,8 @@
           </HelpDetails>
         {:else}
           <p class="muted small">
-            This device hasn't reported its details. It's usually still waiting on
-            the debugging authorization prompt on the TV — over the network some
-            TVs still title that "Allow USB debugging?".
+            No details yet. It's probably waiting for you to allow debugging on the
+            TV (some TVs say "Allow USB debugging?" even over the network).
           </p>
         {/if}
       </div>
@@ -3975,7 +3974,7 @@
                         disabled={launcherActionBusy !== null || stockBlocked}
                         aria-describedby={stockBlocked ? `stock-blocked-${l.entry.package}` : undefined}
                         title={l.stock
-                          ? `pm disable-user --user 0 ${l.entry.package} — this is the TV's stock home app`
+                          ? `pm disable-user --user 0 ${l.entry.package} (the TV's stock Home app)`
                           : `pm disable-user --user 0 ${l.entry.package}`}
                       >{busy ? "Disabling…" : "Disable"}</button>
                     {:else if isCurrent}
@@ -3984,7 +3983,7 @@
                            states the why — once, rather than on every row. -->
                       <span
                         class="current-default"
-                        title="Disabling the launcher you're currently using would leave the TV with no Home screen. Set another launcher as default first."
+                        title="Disabling the launcher you're currently using would leave the TV with no home screen. Set another launcher as default first."
                       >Current default</span>
                     {/if}
                   {/if}
@@ -4071,7 +4070,7 @@
             <div class="callout callout-warn launcher-callout">
               <Icon name="warning" size={16} />
               <span>
-                Disabling the current home app without setting a replacement first leaves the
+                Disabling the current Home app without setting a replacement first leaves the
                 TV with no home screen. Save a snapshot before you change this.
               </span>
               <button class="callout-link" onclick={() => (activeTab = "snapshot")}>
@@ -4093,7 +4092,7 @@
               </div>
             {:else}
               <div class="foot-card" data-tip="What the TV launches when you press Home" title={currentLauncher?.note ?? undefined}>
-                <span class="foot-label">Current home app</span>
+                <span class="foot-label">Current Home app</span>
                 <!-- The device reports a `package/activity` component and the
                      command splits it; the activity alone (".MainActivity")
                      names nothing, so put it back together. -->
@@ -4204,7 +4203,7 @@
                     </p>
                     <ul>
                       <li>If Home doesn't open it, the stock launcher is re-enabled right away.</li>
-                      <li>You can re-enable it from the list above at any time.</li>
+                      <li>Re-enable it from the list above anytime.</li>
                       {#if takeoverTurnsOffSetupHelper}
                         <li>
                           Also disables Google TV's setup helper (Setup Wraith), or it takes the Home
@@ -4787,7 +4786,7 @@
           (preview.packages_protected ?? []).length +
           (launcherUnchanged || launcherSkip ? 1 : 0) +
           skippedByUser}
-        <p class="rail-label">Restore plan — preview before running</p>
+        <p class="rail-label">Restore preview</p>
         {#if preview.cross_device_warning}
           <div class="warning">{preview.cross_device_warning}</div>
         {/if}
@@ -5017,7 +5016,7 @@
         </div>
         {/if}
       {:else}
-        <p class="rail-label">Restore plan — preview before running</p>
+        <p class="rail-label">Restore preview</p>
         <div class="plan-empty">
           <Icon name="history" size={28} />
           <strong>No snapshot selected</strong>

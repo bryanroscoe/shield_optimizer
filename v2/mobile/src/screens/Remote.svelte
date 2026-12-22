@@ -1364,7 +1364,7 @@
       </div>
     </div>
     <HelpSheet title="Remote controls">
-      <span class="helper-text">Tap direction to move · hold to repeat · center to select. Recents switches between recent TV apps, Settings opens Android TV Settings, and Wake turns on a sleeping screen without toggling an awake TV off like Power. The phone’s volume buttons control this TV while Remote is open.</span>
+      <span class="helper-text">Tap direction to move · hold to repeat · center to select. Recents switches between recent TV apps, Settings opens Android TV Settings, and Wake turns on a sleeping screen without toggling an awake TV off like Power. The phone's volume buttons control this TV while Remote is open.</span>
     </HelpSheet>
 
     <div class="media-row">

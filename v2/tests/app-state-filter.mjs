@@ -52,8 +52,8 @@ try {
         return { [packages[0]]: "enabled", [packages[1]]: "disabled", [packages[2]]: "missing" };
       }
       if (command === "list_other_packages") return [
-        { package: "com.teamsmart.videomanager.tv", name: "Fixture enabled app", enabled: true, system: false },
-        { package: "ca.devmesh.overseerrtv", name: "Fixture disabled app", enabled: false, system: false },
+        { package: "air.com.shirogames.evoland12", name: "Fixture enabled app", enabled: true, system: false },
+        { package: "com.overdevs.at4k", name: "Fixture disabled app", enabled: false, system: false },
         { package: "com.android.vending", name: "Fixture enabled system", enabled: true, system: true },
         { package: "com.nvidia.ota", name: "Fixture disabled system", enabled: false, system: true },
       ];
@@ -96,24 +96,24 @@ try {
   await state.waitFor();
   assert.equal(await state.inputValue(), "all", "All states is the default");
   await packages(0, [curated[0], curated[1], curated[3]]);
-  await packages(1, ["com.teamsmart.videomanager.tv", "ca.devmesh.overseerrtv"]);
+  await packages(1, ["air.com.shirogames.evoland12", "com.overdevs.at4k"]);
   await counts(3, 2);
   if (evidence) await page.waitForTimeout(1000);
 
   await state.selectOption("enabled");
   await packages(0, [curated[0]]);
-  await packages(1, ["com.teamsmart.videomanager.tv"]);
+  await packages(1, ["air.com.shirogames.evoland12"]);
   await counts(1, 1);
   if (evidence) await page.waitForTimeout(1000);
   await state.selectOption("disabled");
   await packages(0, [curated[1]]);
-  await packages(1, ["ca.devmesh.overseerrtv"]);
+  await packages(1, ["com.overdevs.at4k"]);
   await counts(1, 1);
   if (evidence) await page.screenshot({ path: join(evidence, "disabled-only-simulated.png") });
   if (evidence) await page.waitForTimeout(1500);
 
   await showSystem.check();
-  await packages(1, ["ca.devmesh.overseerrtv", "com.nvidia.ota"]);
+  await packages(1, ["com.overdevs.at4k", "com.nvidia.ota"]);
   await search.fill("system");
   await packages(0, []);
   await packages(1, ["com.nvidia.ota"]);
@@ -130,7 +130,7 @@ try {
   await packages(0, [curated[1]]);
   await state.selectOption("all");
   await packages(0, curated);
-  await packages(1, ["com.teamsmart.videomanager.tv", "ca.devmesh.overseerrtv", "com.android.vending", "com.nvidia.ota"]);
+  await packages(1, ["air.com.shirogames.evoland12", "com.overdevs.at4k", "com.android.vending", "com.nvidia.ota"]);
   await counts(4, 4);
   if (evidence) await page.screenshot({ path: join(evidence, "all-states-simulated.png") });
   if (evidence) await page.waitForTimeout(1000);

@@ -1191,6 +1191,7 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/telemetry.rs",
       "callers": [
+        "src/App.svelte",
         "src/components/BugReportSheet.svelte",
         "src/components/SupportReports.svelte",
         "src/components/TelemetryNotice.svelte"

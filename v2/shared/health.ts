@@ -46,7 +46,7 @@ const statusNames = [
   'Thermal shutdown reported',
 ];
 const statusHelp = [
-  "No throttling was reported for this reading. That doesn't tell us whether the temperature is safe.",
+  "No throttling was reported for this reading. That doesn't show whether the temperature is safe.",
   'Performance may be slightly reduced to control heat.',
   'Pause demanding apps and check again.',
   'Performance may drop noticeably. Pause demanding apps and check again.',

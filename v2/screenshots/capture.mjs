@@ -9,6 +9,7 @@
 // Run via `npm run screenshots` from v2/.
 
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -16,7 +17,16 @@ import { chromium } from "playwright";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const V2 = join(HERE, "..");
-const PORT = 1421;
+// A fixed port could already be another checkout's server, whose screens would
+// be captured without a word.
+const PORT = await new Promise((resolve, reject) => {
+  const probe = createServer();
+  probe.on("error", reject);
+  probe.listen(0, () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
 const BASE = `http://localhost:${PORT}`;
 const SERIAL = "192.168.1.42:5555";
 const DEVICE_URL = `${BASE}/devices/${encodeURIComponent(SERIAL)}`;

@@ -347,7 +347,7 @@
 </script>
 
 {#snippet snapshotHelp()}
-  <HelpSheet title="What snapshots include">
+  <HelpSheet compact title="What snapshots include">
     <p>A snapshot records disabled and absent apps, your Home app and display, audio, HDMI-CEC and screensaver settings. Use it to set this TV up the same way again, for example after a factory reset.</p>
     <p>Restoring lets you choose which recorded apps and settings to apply or skip in Preview restore, and never re-enables, uninstalls, or reinstalls apps. Recorded absent apps are skipped because this TV's hardware ID isn't verified against the snapshot. Fire OS launcher accessibility settings aren't stored in snapshots; turn them on again from Launcher after restoring.</p>
   </HelpSheet>
@@ -399,13 +399,15 @@
   {:else if locked}
     <div class="locked-card">
       <span class="locked-icon msr">photo_camera_back</span>
-      <h2>Snapshots are a Pro feature</h2>
+      <div class="card-head-row">
+        <h2>Snapshots are a Pro feature</h2>
+        {@render snapshotHelp()}
+      </div>
       <ul class="locked-list" aria-label="What a snapshot does">
         <li>Records disabled apps, catalog apps that aren't installed, your Home app, and display, audio, HDMI-CEC, and screensaver settings</li>
         <li>Restoring disables any recorded apps that are currently enabled and puts the settings back</li>
         <li>It never re-enables anything, and never uninstalls or reinstalls apps</li>
       </ul>
-      {@render snapshotHelp()}
       <button class="primary" onclick={() => (showPaywall = true)}>
         <span class="msr">bolt</span>Unlock Pro
       </button>
@@ -420,11 +422,13 @@
     <div class="spacer"></div>
   {:else}
     <p class="intro">Restoring disables the apps a snapshot recorded as disabled and restores settings. It never re-enables anything or reinstalls apps.</p>
-    {@render snapshotHelp()}
 
     <!-- Create -->
     <div class="create-card">
-      <span class="card-label">Save current setup</span>
+      <div class="card-head-row">
+        <span class="card-label">Save current setup</span>
+        {@render snapshotHelp()}
+      </div>
       <div class="create-row">
         <input class="label-input" aria-label="Snapshot label (optional)" bind:value={label} placeholder="Label (optional)" onkeydown={(e) => e.key === "Enter" && save()} />
         <button class="primary small-inline" disabled={saving} onclick={save}>
@@ -800,6 +804,12 @@
     max-width: 260px;
   }
 
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
   .create-card {
     padding: 16px;
     border-radius: 18px;

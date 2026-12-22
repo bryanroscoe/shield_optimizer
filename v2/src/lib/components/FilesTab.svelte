@@ -101,7 +101,7 @@
       return;
     }
     if (fileCopyTargets.length === 0) {
-      filesMessage = "No other connected device to copy to — connect the target device first.";
+      filesMessage = "No other connected device to copy to. Connect the target device first.";
       return;
     }
     fileCopyName = name;
@@ -427,12 +427,12 @@
           <!-- The search never ran against these, so "no matches" would be a
                claim we cannot make. Say what actually happened instead. -->
           <p class="muted small found-list">
-            Couldn't search {unsearched.join(", ")} — the TV didn't respond. Check the
+            Couldn't search {unsearched.join(", ")}: the TV didn't respond. Check the
             connection and try again.
           </p>
         {/if}
         {#if found.length === 0 && unsearched.length === 0}
-          <p class="muted small found-list">No matches — export from the app first, then search again.</p>
+          <p class="muted small found-list">No matches. Export from the app first, then search again.</p>
         {:else if found.length > 0}
           <ul class="found-list">
             {#each found as path (path)}
