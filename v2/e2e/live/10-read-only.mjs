@@ -39,7 +39,7 @@ export const scenarios = [
       const home = resolved.split("\n").find((line) => line.includes("/")).split("/")[0].trim();
       await openTab(ctx, tv, "launcher");
       const row = ctx.page.locator("ul.launcher-list li").filter({ hasText: home });
-      ctx.assert.match(await row.innerText(), /current|default/i, `${home} is marked as the TV's Home`);
+      ctx.assert.match(await row.innerText(), /current default/i, `${home} is marked as the TV's Home`);
       await ctx.step("launcher");
     },
   },

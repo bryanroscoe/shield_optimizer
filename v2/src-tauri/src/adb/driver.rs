@@ -502,6 +502,7 @@ fn record_failure(args: &[&str], started: Instant, error: &AdbError, stream: &'s
 }
 
 /// Session line for a call whose driver returns only the finished result.
+#[cfg(feature = "direct-adb")]
 pub(crate) fn record_text(args: &[&str], started: Instant, result: &AdbResult<AdbOutput>) {
     if !session::is_recording() {
         return;
@@ -524,6 +525,7 @@ pub(crate) fn record_text(args: &[&str], started: Instant, result: &AdbResult<Ad
     ));
 }
 
+#[cfg(feature = "direct-adb")]
 pub(crate) fn record_bytes(args: &[&str], started: Instant, result: &AdbResult<Vec<u8>>) {
     if !session::is_recording() {
         return;

@@ -9,19 +9,18 @@ on:
     - cron: '17 9 * * 1'
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
     paths:
-      - 'v2/e2e/live/**'
-      - 'v2/e2e/testadb.mjs'
-      - 'v2/e2e/emulator.sh'
-      - 'v2/e2e/emulator/**'
-      - 'v2/e2e/lib/**'
-      - 'v2/crates/direct-adb/**'
-      - 'v2/crates/e2e-server/**'
-      - 'v2/src-tauri/src/adb/**'
+      - 'v2/src/**'
+      - 'v2/src-tauri/**'
+      - 'v2/crates/**'
+      - 'v2/e2e/**'
+      - '!v2/e2e/**/*.md'
       - '.github/workflows/v2-live-tests.yml'
 
+# Removing any label but skip-ci must neither start tests nor cancel a run.
 concurrency:
-  group: v2-live-${{ github.ref }}
+  group: v2-live-${{ github.ref }}-${{ github.event.action == 'unlabeled' && github.event.label.name != 'skip-ci' && github.run_id || 'ci' }}
   cancel-in-progress: true
 
 permissions:
@@ -30,7 +29,10 @@ permissions:
 jobs:
   google-tv:
     name: Google TV 14 emulator
-    if: github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'skip-ci')
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!contains(github.event.pull_request.labels.*.name, 'skip-ci') &&
+       (github.event.action != 'unlabeled' || github.event.label.name == 'skip-ci'))
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:

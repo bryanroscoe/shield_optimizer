@@ -24,6 +24,8 @@ interface E2EState {
 declare global {
   interface Window {
     __E2E__?: E2EState;
+    /** Set by the harness before the page loads; carries the run's token. */
+    __E2E_SERVER__?: string;
   }
 }
 
@@ -36,7 +38,7 @@ function pluginStub(cmd: string, args: Record<string, unknown>, state: E2EState)
 }
 
 export function installE2EBridge(): void {
-  const server = (import.meta.env.VITE_E2E_URL as string | undefined) ?? "http://127.0.0.1:1423";
+  const server = window.__E2E_SERVER__ ?? (import.meta.env.VITE_E2E_URL as string | undefined) ?? "http://127.0.0.1:1423";
   const state: E2EState = { server, calls: [], clipboard: [], dialogResult: null, pending: 0 };
   window.__E2E__ = state;
   const callbacks = new Map<number, unknown>();

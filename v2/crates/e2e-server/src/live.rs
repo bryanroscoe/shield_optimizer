@@ -128,7 +128,10 @@ impl LiveGuard {
         }
         let call = args.join(" ");
         self.refused.lock().unwrap().push(call.clone());
-        Err(AdbError::Transport(format!("live guard refused: {call}")))
+        // The error reaches the session file, which never holds expert-shell text.
+        Err(AdbError::Transport(
+            "the live guard refused a command".into(),
+        ))
     }
 }
 
@@ -145,30 +148,49 @@ fn permitted(address: &str, writes: bool, args: &[&str]) -> bool {
 /// `replay::is_read_command` names the read commands; this also refuses the
 /// shell syntax and arguments that turn one of them into a write.
 fn reads_only(command: &str) -> bool {
-    const WRITING_ARGS: &[&str] = &[
-        "-delete",
-        "-exec",
-        "-execdir",
-        "-ok",
-        "-fprint",
-        "set",
-        "reset",
-        "unplug",
-        "force-idle",
-        "whitelist",
-        "clear",
-        "enable",
-        "disable",
-    ];
+    const FIND_ACTIONS: &[&str] = &["-delete", "-exec", "-ok", "-fprint", "-fls"];
     let quiet = command
         .replace("2>/dev/null", "")
         .replace(">/dev/null", "")
         .replace("2>&1", "");
     !quiet.contains(['>', '`', '\n'])
-        && !quiet
-            .split([' ', ';', '|', '&', '(', ')'])
-            .any(|word| WRITING_ARGS.contains(&word))
         && replay::is_read_command(&quiet)
+        && quiet.split([';', '|', '&', '(', ')']).all(|simple| {
+            let words: Vec<&str> = simple.split_whitespace().collect();
+            match words.split_first() {
+                Some((&"dumpsys", args)) => dump_only(args),
+                Some((&"find", args)) => !args
+                    .iter()
+                    .any(|a| FIND_ACTIONS.iter().any(|action| a.starts_with(action))),
+                _ => true,
+            }
+        })
+}
+
+/// Many services take dump options that change them (`batterystats --reset`,
+/// `battery unplug`), so only the dumps the app itself asks for are reads.
+fn dump_only(args: &[&str]) -> bool {
+    match args {
+        ["alarm"
+        | "audio"
+        | "diskstats"
+        | "display"
+        | "dropbox"
+        | "hardware_properties"
+        | "jobscheduler"
+        | "meminfo"
+        | "procstats"
+        | "thermalservice"
+        | "usagestats"
+        | "webviewupdate"
+        | "wifi"]
+        | ["activity", "activities" | "settings"]
+        | ["dropbox", "--print"]
+        | ["procstats", "--hours", "3"] => true,
+        ["dropbox", "--print", tag] => !tag.starts_with('-'),
+        ["package" | "meminfo", package] => !package.starts_with('-') && package.contains('.'),
+        _ => false,
+    }
 }
 
 #[async_trait]
@@ -295,6 +317,10 @@ mod tests {
             "getprop ro.serialno",
             "pm list packages -d --user 0",
             "dumpsys meminfo",
+            "dumpsys package com.example.app",
+            "dumpsys procstats --hours 3",
+            "dumpsys usagestats | grep appLaunchCount=",
+            "dumpsys dropbox --print data_app_crash 2>&1",
             "cat /proc/meminfo 2>/dev/null",
             "ip -o link show 2>/dev/null; echo ---; grep -H . /sys/class/net/*/address 2>/dev/null; true",
             "(device_config get alarm_manager min_interval) 2>/dev/null; printf '\\n%s\\n' $?",
@@ -314,6 +340,13 @@ mod tests {
             "cat /proc/version > /sdcard/x",
             "getprop a\nreboot",
             "find /sdcard -name x -delete",
+            "find /sdcard -execdir rm {} +",
+            "find /sdcard -fprint0 /sdcard/x",
+            "dumpsys batterystats --reset",
+            "dumpsys batterystats --enable full-wake-history",
+            "dumpsys procstats --clear",
+            "dumpsys usagestats | dumpsys deviceidle force-idle",
+            "ip -o addr add 192.0.2.7/24 dev wlan0",
             "dumpsys battery unplug",
             "settings put global a 1",
             "wm size 1280x720",
@@ -325,6 +358,15 @@ mod tests {
         ] {
             assert!(!shell(false, command), "{command}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_keeps_the_command_out_of_the_error() {
+        let key = std::env::temp_dir().join("atvopt-no-such-key.pem");
+        let guard = LiveGuard::new(DirectNetworkAdb::new(key), TV.into(), false);
+        let error = guard.shell_bounded(TV, "rm secret").await.unwrap_err();
+        assert!(!error.to_string().contains("secret"), "{error}");
+        assert_eq!(guard.refused(), [format!("-s {TV} shell rm secret")]);
     }
 
     #[test]

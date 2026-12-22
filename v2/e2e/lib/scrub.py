@@ -24,7 +24,7 @@ SSID_KEYS = re.compile(r"ssid", re.I)
 SECRET_KEYS = re.compile(r"(^android_id$|bluetooth_address|advertising_id|token|gaia|account|"
                          r"wifimacaddr|btmacaddr|ethaddr|^ro\.boot\.mac$|imei|meid|iccid|imsi|"
                          r"msisdn|phone_number|line1|^ro\.boot\.cpuid$|instance_id|install_id|session_id|"
-                         r"client_id)", re.I)
+                         r"client_id|private_dns_specifier|global_http_proxy_host)", re.I)
 
 
 def scrub(files, model, literals=None):

@@ -101,6 +101,7 @@ pub fn is_read_command(command: &str) -> bool {
         "dumpsys",
         "settings get",
         "settings list",
+        "settings --user 0 get",
         "device_config get",
         "cmd package query-activities",
         "cmd package query-receivers",
@@ -116,7 +117,9 @@ pub fn is_read_command(command: &str) -> bool {
         "stat",
         "find",
         "sleep",
-        "ip -o",
+        "ip -o link show",
+        "ip -o addr show",
+        "ip -o -4 addr show",
         "grep",
         "echo",
         "printf",
@@ -164,9 +167,11 @@ pub enum Divergence {
         seq: usize,
         args: Vec<String>,
         expected: Vec<String>,
+        /// A change moved, or this read crossed one.
+        write: bool,
     },
     /// Recorded commands the app never sent.
-    NotReplayed { args: Vec<String> },
+    NotReplayed { args: Vec<String>, write: bool },
 }
 
 /// One recorded answer.
@@ -298,6 +303,7 @@ impl Replay {
                     .get(self.cursor)
                     .map(|l| l.args.clone())
                     .unwrap_or_default(),
+                write: !all_reads,
             });
             self.used[i] = true;
             return Some(Self::recorded(&self.calls[i]));
@@ -330,6 +336,7 @@ impl Replay {
             if !self.used[i] && !is_poll(&normalise_args(&l.args)) {
                 out.push(Divergence::NotReplayed {
                     args: l.args.clone(),
+                    write: !is_read(&l.args),
                 });
             }
         }

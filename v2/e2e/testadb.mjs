@@ -10,7 +10,7 @@
 //                      a disposable Google TV on this computer, enrolled as "emulator"
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -111,7 +111,7 @@ async function run(name, filters) {
   let browser;
   let failed = 0;
   try {
-    vite = await startVite(server.url);
+    vite = await startVite();
     browser = await chromium.launch();
     for (const scenario of scenarios) {
       const started = Date.now();
@@ -127,7 +127,9 @@ async function run(name, filters) {
   } finally {
     await browser?.close().catch(() => {});
     await vite?.vite.close().catch(() => {});
-    server.child.kill();
+    server.child.kill("SIGKILL");
+    // The session file in here is what the TV said, unscrubbed.
+    rmSync(server.dataDir, { recursive: true, force: true });
   }
   console.log(`\n${scenarios.length - failed}/${scenarios.length} live scenarios passed on ${name}`);
   process.exit(failed ? 1 : 0);

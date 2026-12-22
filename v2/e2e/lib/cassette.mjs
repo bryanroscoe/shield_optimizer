@@ -74,8 +74,10 @@ export async function playCassette(ctx, scenario, path) {
   await ctx.replay(path);
   await scenario.run(ctx, tapedTv(path));
   const { divergences } = await ctx.replayReport();
-  // A screen left open polls a different number of times on each run, so only
-  // commands the TV never answered count here, not ones left over at the end.
-  const unanswered = divergences.filter((d) => d.kind === "unrecorded").map((d) => d.args.join(" "));
-  ctx.assert.deepEqual(unanswered, [], "the app sent commands this cassette never recorded; record it again");
+  // Reads run side by side and polls vary in number, so their order and any left
+  // over don't count. Every recorded change must happen, in order.
+  const different = divergences
+    .filter((d) => d.kind === "unrecorded" || d.write)
+    .map((d) => `${d.kind}: ${d.args.join(" ")}`);
+  ctx.assert.deepEqual(different, [], "the app and this cassette disagree; if the change is intended, record it again");
 }

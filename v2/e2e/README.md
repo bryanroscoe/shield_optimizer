@@ -231,12 +231,12 @@ the enrolled one. Use `--writes` only for a TV you can afford to break. The read
 
 **Scenarios** live in `e2e/live/*.mjs` and take `(ctx, tv)`. `tv.shell(command)` asks the TV
 directly, past the app, and that answer decides the assertion. Mark a scenario that changes the TV
-`writes: true`, and put back what it changed. Wait with `settle()` from `lib/live-page.mjs`:
+`writes: true`, and put back what it changed with `thenRestore()`. Wait with `settle()` from `lib/live-page.mjs`:
 Playwright's `networkidle` fires once per page load, long before a real TV has answered.
 
 **Cassettes** are `e2e/cassettes/<tv>/<scenario>.jsonl`. `npm run e2e` plays each one through the
-same scenario with no TV. A command the cassette never recorded fails playback: either the app
-regressed, or it changed on purpose and the cassette needs `--record` again. Cassettes go through
+same scenario with no TV. Playback fails on a command the cassette never recorded, and on a recorded
+change that is skipped or moved: either the app regressed, or it changed on purpose and the cassette needs `--record` again. Cassettes go through
 the same scrubber as device profiles (`lib/scrub.py`), and the serial is replaced. This repo is
 public and a cassette lists the TV's apps, so commit the emulator's, or read one from a personal TV
 line by line first.

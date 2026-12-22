@@ -4,6 +4,7 @@
 // screenshot-per-step helper.
 
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -49,9 +50,14 @@ export async function buildServer() {
 }
 
 export async function startServer(options = []) {
-  const child = spawn(serverBinary(), ["--port", "0", ...options], { cwd: V2, stdio: ["ignore", "pipe", "pipe"] });
+  const token = randomBytes(24).toString("hex");
+  const child = spawn(serverBinary(), ["--port", "0", ...options], {
+    cwd: V2,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, E2E_TOKEN: token },
+  });
   const lines = [];
-  const port = await new Promise((resolve, reject) => {
+  const { port, dataDir } = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       // Kill it, or its open pipes keep Node (and a CI job) alive forever.
       child.kill("SIGKILL");
@@ -62,10 +68,10 @@ export async function startServer(options = []) {
     child.stdout.on("data", (chunk) => {
       const text = chunk.toString();
       lines.push(text);
-      const m = text.match(/E2E_SERVER_LISTENING port=(\d+)/);
+      const m = text.match(/E2E_SERVER_LISTENING port=(\d+) data_dir=(.*)/);
       if (m) {
         clearTimeout(timer);
-        resolve(Number(m[1]));
+        resolve({ port: Number(m[1]), dataDir: m[2].trim() });
       }
     });
     child.stderr.on("data", (chunk) => lines.push(chunk.toString()));
@@ -74,13 +80,12 @@ export async function startServer(options = []) {
   // Keep the pipes drained; the server logs every invoke at info.
   child.stdout.on("data", () => {});
   child.stderr.on("data", () => {});
-  return { child, url: `http://127.0.0.1:${port}` };
+  return { child, dataDir, url: `http://127.0.0.1:${port}/${token}` };
 }
 
-export async function startVite(serverUrl) {
+export async function startVite() {
   const { createServer } = await import("vite");
   process.env.VITE_E2E = "1";
-  process.env.VITE_E2E_URL = serverUrl;
   delete process.env.VITE_DEMO;
   delete process.env.TAURI_DEV_HOST;
   const port = await freePort();
@@ -159,6 +164,8 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
     networkDenied.push(url);
     return route.abort("blockedbyclient");
   });
+  // Not through Vite, whose modules any local process can read.
+  await context.addInitScript((url) => { window.__E2E_SERVER__ = url; }, serverUrl);
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   const consoleErrors = [];

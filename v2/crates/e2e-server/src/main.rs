@@ -72,6 +72,7 @@ struct Server {
     data_dir: PathBuf,
     invokes: Mutex<Vec<Value>>,
     live: Option<(Arc<live::LiveGuard>, live::LiveTv)>,
+    token: String,
 }
 
 #[derive(Deserialize)]
@@ -348,6 +349,16 @@ impl Server {
         result
     }
 
+    /// The route in `path`, or `None` without this run's token in front. The
+    /// port is open to every process on the machine, and to web pages.
+    fn authorized<'a>(&self, path: &'a str) -> Option<&'a str> {
+        if self.token.is_empty() {
+            return Some(path);
+        }
+        let rest = path.strip_prefix('/')?.strip_prefix(self.token.as_str())?;
+        rest.starts_with('/').then_some(rest)
+    }
+
     async fn route(
         self: &Arc<Self>,
         method: &str,
@@ -563,7 +574,11 @@ async fn serve_conn(server: Arc<Server>, mut stream: TcpStream) {
         ("204 No Content", String::new())
     } else {
         let body: Value = serde_json::from_slice(&buf[header_end..]).unwrap_or(Value::Null);
-        match server.route(&method, &path, body).await {
+        let routed = match server.authorized(&path) {
+            Some(path) => server.route(&method, path, body).await,
+            None => Err("wrong token".into()),
+        };
+        match routed {
             Ok(v) => ("200 OK", v.to_string()),
             Err(e) => ("400 Bad Request", json!({"error": e}).to_string()),
         }
@@ -646,9 +661,23 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(sim::fixtures_dir);
 
+    // Kept out of argv, which other users of the machine can read.
+    let token = std::env::var("E2E_TOKEN").unwrap_or_default();
+    if live_options.is_some() && token.is_empty() {
+        eprintln!("--live needs E2E_TOKEN");
+        std::process::exit(2);
+    }
+
     let data_dir = std::env::temp_dir().join(format!("atvopt-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data_dir);
     std::fs::create_dir_all(&data_dir).expect("create data dir");
+    // A live run's session file holds what a real TV said about its owner.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700))
+            .expect("make the data dir private");
+    }
     // The scan's port sweep is answered from the simulated LAN (192.0.2.x).
     std::env::set_var("ATV_OPTIMIZER_SUBNET", offline::FIXTURE_SUBNET);
     let log_control = diagnostics::init_logging(&data_dir);
@@ -706,6 +735,7 @@ fn main() {
         data_dir: data_dir.clone(),
         invokes: Mutex::new(Vec::new()),
         live,
+        token,
     });
 
     tauri::async_runtime::block_on(async move {
