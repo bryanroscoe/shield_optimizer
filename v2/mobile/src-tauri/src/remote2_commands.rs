@@ -1,7 +1,6 @@
 //! Tauri IPC commands for Android TV Remote Protocol v2 and ADB loopback linking.
 
 use std::collections::HashSet;
-use std::net::SocketAddr;
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -821,6 +820,7 @@ mod tests {
     };
     use atv_remote2::mock_tv::{MockOptions, MockTv};
     use atv_remote2::ServerKey;
+    use std::net::SocketAddr;
 
     #[derive(Default)]
     struct DummyCancel;
