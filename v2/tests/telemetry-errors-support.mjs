@@ -69,6 +69,8 @@ try {
       ["The TV didn't finish trimming RAM within 35 seconds.", "timeout"],
       ["Couldn't confirm cache clearing within 20 seconds.", "timeout"],
       ["The update scan took too long. Try again.", "timeout"],
+      ["Couldn't confirm all changes within 60 seconds. Check the apps before trying again.", "timeout"],
+      ["The TV didn't approve debugging in time. Try again, then choose Allow on the TV within 30 seconds (and select Always allow when offered).", "unknown"],
       ["error: no route to host", "unreachable"],
       ["Failed: wrong password or connection was dropped", "wrong_pin"],
       ["Refusing to disable com.android.systemui: core system UI", "protected_package"],
