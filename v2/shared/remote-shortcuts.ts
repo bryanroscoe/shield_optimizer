@@ -18,7 +18,7 @@ export const COMMON_TV_APPS: readonly LaunchableRow[] = [
   { package: "org.xbmc.kodi", name: "Kodi" },
   { package: "com.spotify.tv.android", name: "Spotify" },
   { package: "com.hulu.livingroomplus", name: "Hulu" },
-  { package: "com.wbd.stream", name: "Max" },
+  { package: "com.wbd.stream", name: "HBO Max" },
   { package: "com.apple.atve.androidtv.appletv", name: "Apple TV" },
   { package: "com.peacocktv.peacockandroid", name: "Peacock" },
   { package: "com.cbs.ott", name: "Paramount+" },

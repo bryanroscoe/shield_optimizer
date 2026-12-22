@@ -525,3 +525,39 @@ test("BottomTabs centers prominent Remote tab with settings_remote and Remote la
     await page.close();
   }
 });
+
+test("a failed Remote v2 press is reported or falls back while the target is the linked ADB TV", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, { savedDevices: [SAVED_ADB], remote2Saved: [LINKED_TV] });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    const { preferences } = await import("/src/lib/preferences.svelte.ts");
+    preferences.setRemoteTransportPref("auto");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    await remote2.activate("r2:shield");
+    remote2.setTarget({ kind: "adb" });
+    router.reset("remote");
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === "remote2_send_key"
+        ? Promise.resolve({ ok: false, message: "The TV dropped that press.", transport: "remote2", delivered: window.delivered })
+        : invoke(command, args);
+    window.delivered = "unknown";
+  });
+  await page.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  const adbPresses = () => page.evaluate(() => window.calls.filter((c) => c.command === "send_key").length);
+
+  await page.getByRole("button", { name: "Mute" }).click();
+  await page.getByText("The TV dropped that press.").waitFor();
+  assert.equal(await adbPresses(), 0, "a press that may have landed is never replayed");
+
+  await page.evaluate(() => (window.delivered = "not-sent"));
+  await page.getByRole("button", { name: "Mute" }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "send_key"));
+  assert.equal(await adbPresses(), 1);
+});

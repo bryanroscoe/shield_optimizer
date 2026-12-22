@@ -136,7 +136,7 @@
             <span class="mode-icon"><span class="msr" aria-hidden="true">settings_remote</span></span>
             <div class="mode-copy">
               <span class="mode-title">Remote mode (Wi-Fi)</span>
-              <span class="mode-desc">Fast Wi-Fi remote — no Developer options needed.</span>
+              <span class="mode-desc">No Developer options needed.</span>
             </div>
             <span class="mode-chip" class:live={remoteActive}>
               {remoteActive ? "Active" : linkedRemote ? "Paired" : "Not paired"}
@@ -186,7 +186,7 @@
             <span class="mode-icon"><span class="msr" aria-hidden="true">cast</span></span>
             <div class="mode-copy">
               <span class="mode-title">ADB mode (Full tools)</span>
-              <span class="mode-desc">Unlocks Home, Apps, Tweaks, Optimize, Launcher, Screen view &amp; full app list.</span>
+              <span class="mode-desc">Adds Home, Apps, Tweaks and screen view.</span>
             </div>
             <span class="mode-chip" class:live={adbActive || hasAdbFeatures}>
               {adbActive

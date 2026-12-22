@@ -1293,7 +1293,7 @@
       <span class="mode-prompt-text">
         {linkedRemote
           ? "Remote mode is paired for this TV."
-          : "Try Remote mode — fast Wi-Fi remote without ADB."}
+          : "Remote mode works without ADB."}
       </span>
       <div class="mode-prompt-actions">
         <button

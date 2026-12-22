@@ -471,7 +471,7 @@ test("A linked ADB redial leaves Remote v2's Retry usable", async (t) => {
     const { session } = await import("/src/lib/session.svelte.ts");
     session.liveness = "reconnecting";
   });
-  await page.locator('[data-testid="remote-connecting-badge"]').waitFor();
+  await page.locator('[data-testid="connection-mode-pill"].connecting').waitFor();
   assert.equal(await page.locator('[data-testid="remote2-connecting-banner"]').count(), 0);
   assert.equal(await lost.getByRole("button", { name: "Retry" }).isEnabled(), true);
 });
@@ -497,7 +497,7 @@ test("Switching ADB TVs names the TV being dialed, not the one left behind", asy
     });
   });
   const pill = page.locator('[data-testid="remote-switcher-pill"]');
-  await page.locator('[data-testid="remote-connecting-badge"]').waitFor();
+  await page.locator('[data-testid="connection-mode-pill"].connecting').waitFor();
   assert.match(await pill.innerText(), /Bedroom TV/);
   await page.evaluate(() => window.failSwitch());
   await pill.getByText("Living Room Shield").waitFor();
