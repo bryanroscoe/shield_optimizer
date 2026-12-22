@@ -430,10 +430,15 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     }
     case "remote2_take_launch_target":
       return null;
-    // `?network=cellular_only` previews the mobile-data warning.
+    // `?network=cellular_only` previews the mobile-data warning; `&subnets=10.42.0.0/16` previews subnet hints.
     case "phone_network": {
-      const wanted = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("network");
-      return { state: wanted ?? "local" };
+      const params = typeof location === "undefined" ? null : new URLSearchParams(location.search);
+      const wanted = params?.get("network");
+      const subnetsRaw = params?.get("subnets");
+      const localSubnets = subnetsRaw
+        ? subnetsRaw.split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+      return { state: wanted ?? "local", localSubnets };
     }
     // The phone holds exactly one connection; its serial is the dialed address.
     case "list_devices": {
