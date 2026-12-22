@@ -271,7 +271,29 @@
   </div>
 
   <div class="sl-card">
-    <span class="card-label">To {session.deviceLabel}</span>
+    <div class="card-head-row">
+      <span class="card-label">To {session.deviceLabel}</span>
+      <HelpSheet compact title="About installing APKs">
+        <p class="card-desc">
+          Choose one .apk, or every part of a split app (base.apk and its split_config files)
+          together, up to 32 files and 2 GiB at a time. The files are copied into this app, then
+          removed when the install ends or you cancel.
+        </p>
+        <p class="card-desc">
+          Nothing installs until you confirm. If the app is already installed, it's updated and
+          keeps its data, as long as the new file is signed by the same developer.
+        </p>
+        <p class="card-desc">
+          Get opens a popular app's official download page in your browser. Download the APK on this
+          phone, then pick it here.
+        </p>
+        <p class="card-desc">
+          The compatibility check compares the processor types the APK is built for with what the
+          TV reports. It doesn't read the app's name or version, and it doesn't check the signature
+          or what the app does.
+        </p>
+      </HelpSheet>
+    </div>
     <div class="actions">
       <button class="primary small" onclick={pick} disabled={!canPick}>
         <span class="msr" aria-hidden="true">android</span>
@@ -281,26 +303,6 @@
         <span class="msr" aria-hidden="true">cloud_sync</span>Restore a backup
       </button>
     </div>
-    <HelpSheet title="About installing APKs">
-      <p class="card-desc">
-        Choose one .apk, or every part of a split app (base.apk and its split_config files)
-        together, up to 32 files and 2 GiB at a time. The files are copied into this app, then
-        removed when the install ends or you cancel.
-      </p>
-      <p class="card-desc">
-        Nothing installs until you confirm. If the app is already installed, it's updated and
-        keeps its data, as long as the new file is signed by the same developer.
-      </p>
-      <p class="card-desc">
-        Get opens a popular app's official download page in your browser. Download the APK on this
-        phone, then pick it here.
-      </p>
-      <p class="card-desc">
-        The compatibility check compares the processor types the APK is built for with what the
-        TV reports. It doesn't read the app's name or version, and it doesn't check the signature
-        or what the app does.
-      </p>
-    </HelpSheet>
     {#if !session.isConnected}
       <span class="status" role="status">Connect a TV to install an app on it.</span>
     {:else if phase === "installing"}
@@ -312,7 +314,21 @@
 
   {#if !tvMode.active}
     <div class="sl-card companion-card" role="region" aria-label="TV Companion APK">
-      <span class="card-label">TV Companion APK</span>
+      <div class="card-head-row">
+        <span class="card-label">TV Companion APK</span>
+        <HelpSheet compact title="About the TV companion">
+          <p class="card-desc">
+            Pick the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
+            the app confirms the APK declares <code>com.atvoptimizer.mobile</code> and verifies its
+            full-file SHA-256 when you supply a checksum.
+          </p>
+          <p class="card-desc">
+            On stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to
+            <code>127.0.0.1:5555</code> (or Wireless Debugging) with no root or background daemon.
+            Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.
+          </p>
+        </HelpSheet>
+      </div>
       <p class="card-desc">
         {#if companionLoading}
           Checking whether ATV Optimizer is installed on {session.deviceLabel}…
@@ -361,18 +377,6 @@
           </button>
         {/if}
       </div>
-      <HelpSheet title="About the TV companion">
-        <p class="card-desc">
-          Pick the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
-          the app confirms the APK declares <code>com.atvoptimizer.mobile</code> and verifies its
-          full-file SHA-256 when you supply a checksum.
-        </p>
-        <p class="card-desc">
-          On stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to
-          <code>127.0.0.1:5555</code> (or Wireless Debugging) with no root or background daemon.
-          Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.
-        </p>
-      </HelpSheet>
       {#if companionResult?.sha256}
         <span class="mono sha-verified">SHA-256: {companionResult.sha256}</span>
       {/if}
@@ -477,6 +481,12 @@
     font-size: 22px;
     font-weight: 700;
     letter-spacing: -0.01em;
+  }
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   .sl-card {
     padding: 16px;

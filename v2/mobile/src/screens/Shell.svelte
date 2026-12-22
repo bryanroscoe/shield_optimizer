@@ -239,10 +239,17 @@
     <div class="shell-warning" role="group" aria-label="Expert shell warning">
       <span class="msr" aria-hidden="true">warning</span>
       <div class="warning-body">
-        <p class="warning-text">
-          Expert mode runs any command via <code>adb shell</code> and can erase data or make the
-          TV unusable. It is an exception to the app's protected-app safeguards.
-        </p>
+        <div class="warning-head-row">
+          <p class="warning-text">
+            Expert mode runs any command via <code>adb shell</code> and can erase data or make the
+            TV unusable. It is an exception to the app's protected-app safeguards.
+          </p>
+          <HelpSheet compact title="Shell limits">
+            <p class="card-desc">A basic check catches some obvious dangerous commands, but shell expressions can bypass it.</p>
+            <p class="card-desc">Commands time out after 30 seconds, and output is capped at 256 KiB per stream. Leaving this screen doesn't stop a command that is already running on the TV.</p>
+            <p class="card-desc">Your choice is remembered for this TV until you uncheck it. Shell needs a TV that reports a hardware ID.</p>
+          </HelpSheet>
+        </div>
         <label class="ack">
           <input
             type="checkbox"
@@ -252,11 +259,6 @@
           />
           <span>I understand these risks and want to enable expert shell on {session.isConnected ? session.deviceLabel : "this TV"}.</span>
         </label>
-        <HelpSheet title="Shell limits">
-          <p class="card-desc">A basic check catches some obvious dangerous commands, but shell expressions can bypass it.</p>
-          <p class="card-desc">Commands time out after 30 seconds, and output is capped at 256 KiB per stream. Leaving this screen doesn't stop a command that is already running on the TV.</p>
-          <p class="card-desc">Your choice is remembered for this TV until you uncheck it. Shell needs a TV that reports a hardware ID.</p>
-        </HelpSheet>
       </div>
     </div>
 
@@ -446,6 +448,15 @@
   }
   .locked-card .primary {
     max-width: 260px;
+  }
+  .warning-head-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .warning-head-row .warning-text {
+    flex: 1;
+    min-width: 0;
   }
   .shell-warning {
     display: flex;

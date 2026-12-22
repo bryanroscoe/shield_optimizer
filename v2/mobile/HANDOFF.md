@@ -185,8 +185,9 @@ Not on mobile yet, and why: export of APK bundles and snapshots needs its own fo
 decisions; Install APK can't read an APK's package id or say whether it is already installed (see
 above). Desktop's Send logs upload
 (`upload_diagnostics`) is not offered on the phone (owner decision); Report a bug sends a
-description and summary, never a log. A patch-notes viewer is
-deferred.
+description and summary, never a log. What's New (`WhatsNewSheet.svelte`, `src/lib/whatsNew.ts`)
+bundles `store-listing/whats-new/*.txt`, opens once after an upgrade, and is reachable from
+More › About › What's new.
 
 ## 2. Transport
 

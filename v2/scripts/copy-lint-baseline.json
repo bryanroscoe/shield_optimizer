@@ -14,7 +14,6 @@
   "v2/mobile/src/screens/Devices.svelte\tglossary\tCould not verify link right now.": 1,
   "v2/mobile/src/screens/Launcher.svelte\thelper-length\tDisabling the current Home app without setting a replacement first leaves the TV with no home screen, so save a snapshot before you change this.": 1,
   "v2/mobile/src/screens/Launcher.svelte\tnarrates-ui\tUnder Advanced, you can try any installed app as Home. Android only accepts apps built to act as a home screen, and this screen tells you when Android refuses one.": 1,
-  "v2/mobile/src/screens/Launcher.svelte\trepeats-label\tOn this TV the only way to hand Home to {…} is to disable the stock launcher. Your other launchers are left alone, and the stock launcher can be re-enabled here anytime.": 1,
   "v2/mobile/src/screens/More.svelte\trepeats-label\tRe-enables every app currently disabled on {…}, including bloat you disabled on purpose. You can run Optimize again afterward.": 1,
   "v2/mobile/src/screens/More.svelte\tstatus-note\tThis is experimental (Beta): defaults stay unchanged until you turn a control on.": 1,
   "v2/mobile/src/screens/More.svelte\tstatus-note\tThis is experimental: it may be slow, or not work, on some TVs.": 1,

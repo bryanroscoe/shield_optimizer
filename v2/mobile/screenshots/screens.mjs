@@ -4,10 +4,12 @@
 // Every capture boots the app against the VITE_DEMO=1 fixture layer
 // (../src/lib/demo-mock.ts): simulated data rendered by the real UI.
 
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const APP_VERSION = JSON.parse(readFileSync(join(HERE, "../src-tauri/tauri.conf.json"), "utf8")).version;
 
 // Each step starts from a freshly connected Dashboard. `open` gets there and
 // `ready` waits for the screen's data to land so no frame shows a spinner.
@@ -179,8 +181,10 @@ export async function captureScreen(browser, origin, screen, { viewport, scale, 
     const page = await context.newPage();
     if (fixedTime) await page.clock.setFixedTime(fixedTime);
     page.on("pageerror", (e) => console.error(`  [${screen.name}] page error: ${e.message}`));
-    await page.addInitScript(() => {
+    await page.addInitScript((appVersion) => {
       localStorage.clear();
+      // Otherwise the What's new sheet covers every screen.
+      localStorage.setItem("atv.whatsNewSeen.v1", appVersion);
       // One saved TV so the launch screen shows the picker, with auto-dial off
       // so it stays on that screen instead of connecting.
       localStorage.setItem("atv.autoConnect.v1", "0");
@@ -192,7 +196,7 @@ export async function captureScreen(browser, origin, screen, { viewport, scale, 
         hardwareId: "0323220012345",
         lastUsed: "2026-10-21T20:14:00.000Z",
       }]));
-    });
+    }, APP_VERSION);
     await page.goto(origin + (screen.query ?? ""), { waitUntil: "networkidle" });
     await page.evaluate(async ({ connect, open }) => {
       const { session } = await import("/src/lib/session.svelte.ts");

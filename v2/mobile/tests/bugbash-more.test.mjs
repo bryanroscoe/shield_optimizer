@@ -189,9 +189,10 @@ test("activating a license key shows its source and license details without a re
   const card = page.locator(".more-card").filter({ hasText: "Licensing" });
   await card.getByPlaceholder("ATVOPT-…").fill("ATVOPT-TEST-KEY");
   await card.getByRole("button", { name: "Activate" }).click();
-  await card.getByText("Source: License key").waitFor();
+  await card.locator(".license-badge", { hasText: "Pro" }).waitFor();
   await card.getByText("supporter@example.com").waitFor();
   await card.getByText("Perpetual").waitFor();
+  assert.equal(await card.getByText(/Source:/).count(), 0);
   assert.equal(await card.locator(".license-badge").textContent(), "Pro");
 });
 

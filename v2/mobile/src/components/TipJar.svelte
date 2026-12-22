@@ -3,6 +3,7 @@
   // A quiet, optional tip for Pro owners in Google Play builds. It opens only
   // when tapped, lists only the tips Play returned a price for, and unlocks
   // nothing. The backend verifies and finishes every tip with Google Play.
+  let { compact = false }: { compact?: boolean } = $props();
   const id = $props.id();
   let open = $state(false);
   const tips = $derived(billing.tipOffers);
@@ -10,7 +11,7 @@
 </script>
 
 {#if tips.length > 0}
-  <div class="tip-jar">
+  <div class="tip-jar" class:compact>
     <button
       type="button"
       class="tip-link"
@@ -72,6 +73,11 @@
     font: inherit;
     font-size: 13px;
     cursor: pointer;
+  }
+  .tip-jar.compact .tip-link {
+    padding: 4px 0;
+    font-size: 12px;
+    color: var(--muted);
   }
   .tip-link .msr {
     font-size: 18px;

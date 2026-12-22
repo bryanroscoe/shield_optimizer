@@ -120,7 +120,7 @@ test("Dashboard counts enabled among installed recommended apps", async (t) => {
   await page.getByText("1 of 2 installed recommended apps are enabled.").waitFor();
   assert.equal(await page.getByText("Enabled", { exact: true }).count(), 1);
   assert.equal(await page.getByText("System optimized", { exact: true }).count(), 0);
-  const cta = page.getByRole("button", { name: /Review app choices/ });
+  const cta = page.getByRole("button", { name: /Optimize/ });
   assert.equal(await cta.locator(".pro-marker").count(), 0);
   await cta.click();
   await page.getByRole("heading", { name: "Optimize" }).waitFor();
