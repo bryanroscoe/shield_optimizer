@@ -634,7 +634,10 @@ mod tests {
         }
         let promoted = [
             ("com.wolf.google.lm", crate::engine::types::RiskTier::Medium),
-            ("com.spocky.projengmenu", crate::engine::types::RiskTier::Safe),
+            (
+                "com.spocky.projengmenu",
+                crate::engine::types::RiskTier::Safe,
+            ),
             ("org.smarttube.beta", crate::engine::types::RiskTier::Safe),
             (
                 "com.liskovsoft.smarttubetv.beta",
@@ -645,7 +648,10 @@ mod tests {
                 "com.teamsmart.videomanager.tv",
                 crate::engine::types::RiskTier::Safe,
             ),
-            ("ca.devmesh.overseerrtv", crate::engine::types::RiskTier::Safe),
+            (
+                "ca.devmesh.overseerrtv",
+                crate::engine::types::RiskTier::Safe,
+            ),
             (
                 "tv.projectivy.plugin.wallpaperprovider.overflight",
                 crate::engine::types::RiskTier::Safe,
