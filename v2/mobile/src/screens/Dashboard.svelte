@@ -2,6 +2,8 @@
   import { onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { remote2 } from "../lib/remote2.svelte";
+  import { targetConnectedAdbTv } from "../lib/adbConnected";
   import { preferences } from "../lib/preferences.svelte";
   import { formatTemperature } from "../lib/healthPresentation";
   import { router } from "../lib/router.svelte";
@@ -129,6 +131,7 @@
       const result = await session.connectSaved(device, undefined, { allowWake: true });
       if (result.ok) {
         savedTvs = listSavedDevices();
+        targetConnectedAdbTv();
         // The global identity-note toast in App.svelte owns showing a
         // mismatch; suppress only the now-misleading success toast here.
         if (!session.identityNote) {

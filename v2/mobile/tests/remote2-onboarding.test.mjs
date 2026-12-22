@@ -229,13 +229,13 @@ test("full RemoteSetup flow handles bad 6-hex code without dropping session and 
   await page.getByRole("heading", { name: "Enter TV pairing code" }).waitFor();
 
   // Bad code keeps pairing session alive and shows inline error.
-  const firstInput = page.getByLabel("Code character 1");
-  await firstInput.fill("DEAD00");
+  const codeInput = page.getByLabel("6-character hex pairing code");
+  await codeInput.fill("DEAD00");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
   await page.getByText("That doesn't match the code on the TV.").waitFor();
 
   // Retry with valid 6-hex code succeeds.
-  await firstInput.fill("1A2B3C");
+  await codeInput.fill("1A2B3C");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
   await page.getByRole("heading", { name: "Remote paired" }).waitFor();
 
@@ -321,7 +321,7 @@ test("Back while remote2_pair_start is pending cancels the abandoned pairing ses
   assert.deepEqual(cancelledIds, ["p-1"]);
 
   // Complete pairing with TV 2.
-  await page.getByLabel("Code character 1").fill("1A2B3C");
+  await page.getByLabel("6-character hex pairing code").fill("1A2B3C");
   await page.getByRole("button", { name: "Pair", exact: true }).click();
   await page.getByRole("heading", { name: "Remote paired" }).waitFor();
   await page.getByRole("button", { name: "Open Remote" }).click();
@@ -364,4 +364,112 @@ test("unmounting RemoteSetup while remote2_pair_start is pending cancels the ses
     (id) => window.calls.some((c) => c.command === "remote2_pair_cancel" && c.args?.pairingId === id),
     abandonedId,
   );
+});
+
+test("hex pairing code boxes fit narrow viewports and reject non-hex characters cleanly", async (t) => {
+  for (const [width, scale] of [
+    [320, 1],
+    [384, 1],
+    [412, 1],
+    [320, 2],
+  ]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 812 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(installBackend, {});
+    await page.goto(origin);
+    if (scale > 1) {
+      await page.evaluate((s) => {
+        document.documentElement.style.fontSize = `${16 * s}px`;
+      }, scale);
+    }
+
+    await page.getByRole("button", { name: /Use as a remote/ }).click();
+    await page.getByRole("button", { name: /Living Room TV/ }).click();
+    await page.getByRole("heading", { name: "Enter TV pairing code" }).waitFor();
+
+    const fits = await page.evaluate((vpWidth) => {
+      const boxes = [...document.querySelectorAll(".hex-digit")];
+      const rects = boxes.map((b) => b.getBoundingClientRect());
+      return {
+        count: boxes.length,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+        allInside: rects.every((r) => r.x >= 0 && r.x + r.width <= vpWidth + 1),
+      };
+    }, width);
+    assert.deepEqual(fits, { count: 6, overflow: false, allInside: true }, `${width}px @ ${scale}x`);
+
+    if (width === 384 && scale === 1) {
+      const input = page.getByLabel("6-character hex pairing code");
+      await input.fill("3W");
+      assert.equal(await input.inputValue(), "3", "invalid W must be stripped from DOM input");
+      await page.getByText("Pairing codes only use numbers 0–9 and letters A–F.").waitFor();
+      await input.press("Backspace");
+      assert.equal(await input.inputValue(), "", "Backspace deletes 3 with no ghost W");
+      await input.fill("1A2B3C");
+      assert.equal(await input.inputValue(), "1A2B3C");
+    }
+
+    assert.deepEqual(errors, [], "no page errors");
+    await page.close();
+  }
+});
+
+test("pairing RemoteSetup while ADB is connected keeps BottomTabs and full launch mode", async (t) => {
+  const page = await open(t, {});
+  await page.evaluate(async () => {
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
+      if (command === "wireless_connect") return { ok: true, host: "192.168.1.91", message: "Connected." };
+      if (command === "wireless_status") return { connected: true, serial: "192.168.1.91:5555", host: "192.168.1.91" };
+      if (command === "list_devices") {
+        return [
+          {
+            id: 1,
+            serial: "192.168.1.91:5555",
+            status: "device",
+            connection: "network",
+            model: "SHIELD Android TV",
+            product: "mdarcy",
+            device_type: "shield",
+            android_version: "11",
+            sdk_version: 30,
+            is_nvidia_shield: true,
+            properties: { serial_number: "HW-91", friendly_name: "Living Room Shield" },
+          },
+        ];
+      }
+      if (command === "remote2_verify_adb_link") {
+        const tv = window.remote2Saved[0];
+        if (tv) {
+          tv.adbLink = { hardwareId: "HW-91", verifiedAt: "2026-12-19T00:00:00Z", method: "adb-loopback-cert" };
+        }
+        return { linked: true, reason: "match", tv };
+      }
+      return origInvoke(command, args);
+    };
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.91", 5555);
+    router.reset("dashboard");
+    router.push("remotesetup");
+  });
+
+  await page.getByText("Connected via ADB").waitFor();
+  await page.getByRole("button", { name: "Pair this TV" }).click();
+  await page.getByRole("heading", { name: "Enter TV pairing code" }).waitFor();
+  await page.getByLabel("6-character hex pairing code").fill("1A2B3C");
+  await page.getByRole("button", { name: "Pair", exact: true }).click();
+  await page.getByRole("heading", { name: "Remote paired" }).waitFor();
+  await page.getByRole("button", { name: "Open Remote" }).click();
+
+  await page.locator('[data-testid="connection-mode-pill"]').waitFor();
+  assert.equal(await page.locator('nav[aria-label="Main"]').count(), 1, "BottomTabs stay visible when ADB is connected");
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.launch.v1") || "null"));
+  assert.equal(stored?.mode, "full");
+  assert.equal(stored?.remoteAuto, false);
 });
