@@ -97,6 +97,7 @@ for 14 consecutive days**. Both ran on Google's clock.
 | One-time products (2025 model) | **Monetize with Play > Products > One-time products > Create one-time product**, then a purchase option (Buy or Rent), prices, **Activate**. | <https://support.google.com/googleplay/android-developer/answer/16430488> |
 | 16 KB pages | Apps targeting API 35+ must support 16 KB pages on 64-bit devices. From **2027-02-01**, updates that don't can't be released. | <https://developer.android.com/guide/practices/page-sizes> |
 | Android developer verification (2026) | Verification protections started 2026-09-30 in Brazil, Indonesia, Singapore and Thailand, and expand globally in 2027. "Google Play automatically registers 99% of apps." Apps distributed outside Play are registered in Play Console. Nothing to do for the Play listing. It matters later for any sideloaded APK. | <https://developer.android.com/developer-verification> |
+| Store listing device checks | **Leave off** (**Protected with Play > Play Store protection**, "No integrity checks"). When on, Play shows the app only to phones that pass Google's device integrity check, on every track. GrapheneOS fails that check, and its users see "Your device is not compatible". It was on until 2026-12-10 and is the likely reason a GrapheneOS tester couldn't install the app. The app itself never calls Play Integrity. | <https://support.google.com/googleplay/android-developer/answer/13857328> |
 
 ### Where this differs from the 2026-10-31 readiness audit and from RELEASE.md
 
