@@ -2,6 +2,8 @@
   import { onMount, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
+  import { remote2 } from "../lib/remote2.svelte";
+  import { linkedAdb } from "../lib/remoteRoute";
   import { preferences } from "../lib/preferences.svelte";
   import { formatTemperature } from "../lib/healthPresentation";
   import { router } from "../lib/router.svelte";
@@ -129,6 +131,21 @@
       const result = await session.connectSaved(device, undefined, { allowWake: true });
       if (result.ok) {
         savedTvs = listSavedDevices();
+        const keepLiveLinkedRemote =
+          remote2.target.kind === "remote2" &&
+          remote2.live &&
+          linkedAdb(
+            remote2.target,
+            {
+              isConnected: session.isConnected,
+              liveness: session.liveness,
+              serial: session.serial,
+              generation: session.generation,
+              hardwareId: session.connectedDevice?.properties?.serial_number,
+            },
+            remote2.saved,
+          );
+        if (!keepLiveLinkedRemote) remote2.setTarget({ kind: "adb" });
         // The global identity-note toast in App.svelte owns showing a
         // mismatch; suppress only the now-misleading success toast here.
         if (!session.identityNote) {

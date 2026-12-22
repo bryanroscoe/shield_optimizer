@@ -630,7 +630,7 @@ test("unlinked offline Remote TV B never leaks Keyboard, Settings, Wake, or pinn
   assert.equal(await page.getByRole("dialog", { name: "Send text to TV" }).count(), 0);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Wake the TV" }).click();
-  await page.getByRole("button", { name: "Open com.google.android.youtube.tv" }).click();
+  await page.getByRole("button", { name: "Open YouTube" }).click();
   await page.waitForTimeout(50);
 
   assert.deepEqual(await page.evaluate(() => window.adbCalls), []);

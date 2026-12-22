@@ -198,6 +198,14 @@ export interface LaunchableApp {
   tv: boolean;
 }
 
+/// Raster launcher icon extracted from an installed APK on the TV (core `commands::input`).
+export interface AppIcon {
+  package: string;
+  mime: string;
+  base64: string;
+  background?: string | null;
+}
+
 export interface SendTextResult {
   ok: boolean;
   message: string;

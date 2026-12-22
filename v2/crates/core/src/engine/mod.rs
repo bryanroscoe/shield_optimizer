@@ -6,6 +6,7 @@
 //! through the ADB driver.
 
 pub mod apk_abis;
+pub mod apk_icon;
 pub mod apk_verify;
 pub mod app_lists;
 pub mod app_review;

@@ -31,7 +31,7 @@ impl Default for Timeouts {
             connect: Duration::from_secs(3),
             handshake: Duration::from_secs(5),
             code_wait: Duration::from_secs(120),
-            idle: Duration::from_secs(15),
+            idle: Duration::from_secs(60),
             write: Duration::from_secs(2),
         }
     }
@@ -187,7 +187,13 @@ pub(crate) async fn connect_tls(
 
 #[cfg(test)]
 mod tests {
-    use super::format_socket_addr;
+    use super::{format_socket_addr, Timeouts};
+    use std::time::Duration;
+
+    #[test]
+    fn default_idle_timeout_tolerates_slow_tv_pings() {
+        assert!(Timeouts::default().idle >= Duration::from_secs(60));
+    }
 
     #[test]
     fn formats_ipv4_ipv6_and_scoped_addrs() {

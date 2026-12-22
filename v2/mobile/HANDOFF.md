@@ -566,11 +566,11 @@ Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_
    fast-remote Phase 4, SAF export/import, Play billing checks, connect-lock narrowing), plus the 6
    Remote v2 `P0-verify` physical-TV checks:
    - `FEATURES` mask (`615` vs `622`) accepted by real TVs (`atv-remote2/src/machine/control.rs`).
-   - Ping cadence & 15 s idle timeout vs real TV ping interval (~5 s).
+   - Ping cadence & 60 s idle timeout vs real TV ping interval (~5 s).
    - `RemoteImeBatchEdit` replace vs append behavior on real TV text fields.
    - `market://launch?id=<pkg>` app launching on Google TV, SHIELD, and Sony TVs (`core/src/engine/remote_links.rs`).
    - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
    - Standby / deep-sleep reachability on TCP 6466 and `_androidtvremote2._tcp.`.
 2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
-   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help).
+   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help), plus planned drag-to-reorder and edit mode for pinned apps on `Remote` (`PinnedAppsDock.svelte` keeps an ordered `string[]` array keyed by verified hardware ID so reordering can be added later without changing storage).
 3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).

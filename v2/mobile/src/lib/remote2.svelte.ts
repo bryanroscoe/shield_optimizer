@@ -36,9 +36,21 @@ class Remote2 {
   epoch = $state(0);
   loaded = $state(false);
   removedNote = $state("");
+  droppedAfterLive = $state(false);
+  pendingPairTarget = $state<{ host: string; port?: number; name?: string | null } | null>(null);
 
   private currentGen = Math.max(1, Date.now() * 1000);
   private checkedLinks = new Set<string>();
+
+  setPendingPairTarget(target: { host: string; port?: number; name?: string | null } | null): void {
+    this.pendingPairTarget = target;
+  }
+
+  consumePendingPairTarget(): { host: string; port?: number; name?: string | null } | null {
+    const next = this.pendingPairTarget;
+    this.pendingPairTarget = null;
+    return next;
+  }
 
   get active(): Remote2SavedTv | null {
     if (!this.activeId) return null;
@@ -79,6 +91,7 @@ class Remote2 {
   private mergeSaved(tv: Remote2SavedTv): void {
     const idx = this.saved.findIndex((item) => item.id === tv.id);
     if (idx >= 0) {
+      if (JSON.stringify(this.saved[idx]) === JSON.stringify(tv)) return;
       const next = [...this.saved];
       next[idx] = tv;
       this.saved = next;
@@ -111,6 +124,7 @@ class Remote2 {
     }
 
     const gen = this.nextGeneration();
+    this.droppedAfterLive = false;
     this.status = {
       ...IDLE_STATUS,
       tvId: id,
@@ -172,6 +186,9 @@ class Remote2 {
     const fresh = await api.remote2Status().catch(() => null);
     if (this.activeId !== id || this.currentGen !== gen) return null;
     if (fresh && typeof fresh === "object" && fresh.tvId === id && fresh.generation === gen) {
+      if (fresh.liveness === "live" || fresh.liveness === "connecting") {
+        this.droppedAfterLive = false;
+      }
       this.status = fresh;
       return fresh;
     }
@@ -211,6 +228,7 @@ class Remote2 {
       this.target = { kind: "none" };
     }
     if (hadActive) this.epoch += 1;
+    this.droppedAfterLive = false;
     this.status = { ...IDLE_STATUS };
     await api.remote2Disconnect(gen).catch(() => {});
   }
@@ -227,6 +245,7 @@ class Remote2 {
     clearRemoteLaunchModeIfMatches(id);
     if (this.activeId === id) {
       this.activeId = null;
+      this.droppedAfterLive = false;
       this.status = { ...IDLE_STATUS };
       if (this.target.kind === "remote2") {
         this.target = { kind: "none" };
@@ -248,10 +267,13 @@ class Remote2 {
     id: Remote2Id,
     serial: string,
     hardwareId: string | null | undefined,
+    sessionGeneration = 0,
   ): Promise<void> {
     const hw = normalizeHardwareId(hardwareId);
     if (!hw || !serial) return;
-    const key = `${id}:${hw}`;
+    const existing = this.saved.find((t) => t.id === id);
+    if (normalizeHardwareId(existing?.adbLink?.hardwareId) === hw) return;
+    const key = `${id}:${hw}:${sessionGeneration}`;
     if (this.checkedLinks.has(key)) return;
     this.checkedLinks.add(key);
     try {
@@ -282,6 +304,12 @@ class Remote2 {
       listen<Remote2Status>("remote2-state", (event) => {
         const next = event.payload;
         if (!next || next.generation !== this.currentGen) return;
+        const wasLive = this.status.liveness === "live";
+        if (wasLive && next.liveness === "lost") {
+          this.droppedAfterLive = true;
+        } else if (next.liveness === "live" || next.liveness === "connecting") {
+          this.droppedAfterLive = false;
+        }
         this.status = next;
       })
         .then((stop) => (unmounted ? stop() : (stopState = stop)))

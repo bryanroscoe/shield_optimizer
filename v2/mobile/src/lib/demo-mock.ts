@@ -575,6 +575,8 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "send_text":
     case "open_settings":
       return { ok: true, message: "", transport: "channel" };
+    case "get_app_icon":
+      return sharedHandle(cmd, args);
     case "collect_diagnostics":
       if (args.publicReport) {
         return "## ATV Optimizer diagnostics\n\n- App version: Demo\n- OS: android (aarch64)\n- TV connection: connected\n";

@@ -1,10 +1,23 @@
 <script lang="ts">
   import { modal } from "../lib/modal";
   import type { LaunchableApp } from "../lib/types";
-  import { appLabel, filterApps, MAX_PINS } from "../../../shared/remote-shortcuts";
+  import {
+    appIcons,
+    cssIconBackground,
+    iconFallbackColor,
+    iconInitial,
+  } from "../lib/appIcons.svelte";
+  import {
+    appLabel,
+    COMMON_TV_APPS,
+    filterApps,
+    isValidPackageId,
+    MAX_PINS,
+  } from "../../../shared/remote-shortcuts";
 
   /// The Remote's Apps sheet: every app the TV can open, by name, with Open and
-  /// Pin. Reading the list and launching belong to the Remote screen.
+  /// Pin. In Remote-only mode where installed packages cannot be queried, offers
+  /// common TV apps plus custom package ID entry for launching and pinning.
   let {
     apps,
     loading,
@@ -12,10 +25,12 @@
     pins,
     message,
     remoteOnly = false,
+    scopeId = null,
     onOpen,
     onPin,
     onRefresh,
     onClose,
+    onSwitchToAdb,
   }: {
     apps: LaunchableApp[] | null;
     loading: boolean;
@@ -23,15 +38,24 @@
     pins: string[];
     message: string;
     remoteOnly?: boolean;
+    scopeId?: string | null;
     onOpen: (pkg: string) => void;
     onPin: (pkg: string) => void;
     onRefresh: () => void;
     onClose: () => void;
+    onSwitchToAdb?: () => void;
   } = $props();
 
   const id = $props.id();
   let query = $state("");
+  let customPkg = $state("");
   let shown = $derived(apps ? filterApps(apps, query) : []);
+  let commonShown = $derived(filterApps(COMMON_TV_APPS, query));
+  const commonPackageSet = new Set(COMMON_TV_APPS.map((a) => a.package));
+  let customPinned = $derived(pins.filter((pkg) => !commonPackageSet.has(pkg)));
+  let cleanCustomPkg = $derived(customPkg.trim());
+  let customValid = $derived(isValidPackageId(cleanCustomPkg));
+  let customPinnedState = $derived(pins.includes(cleanCustomPkg));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -49,18 +73,53 @@
       <h3 id="{id}-title">Apps on this TV</h3>
       <span class="pin-count">{pins.length} of {MAX_PINS} pinned</span>
     </div>
-    {#if !remoteOnly}
-      <input class="apps-search" type="search" placeholder="Search apps" aria-label="Search apps" bind:value={query} />
-    {/if}
+    <input
+      class="apps-search"
+      type="search"
+      placeholder={remoteOnly ? "Search common TV apps or package ID" : "Search apps"}
+      aria-label="Search apps"
+      bind:value={query}
+    />
     <div class="apps-scroll">
       {#if remoteOnly}
-        <p class="apps-note">Connect with ADB to browse the TV's apps.</p>
-        {#if pins.length > 0}
+        <div class="remote-apps-note">
+          <p class="apps-note">
+            Remote mode can't read installed apps from this TV. Pick a common TV app or enter a package ID to open or pin it.
+          </p>
+          {#if onSwitchToAdb}
+            <button
+              type="button"
+              class="ghost small switch-adb-btn"
+              onclick={() => {
+                onClose();
+                onSwitchToAdb();
+              }}
+            >
+              Switch to ADB
+            </button>
+          {/if}
+        </div>
+        {#if customPinned.length > 0}
+          <p class="apps-section-label">Pinned</p>
           <ul class="apps-list">
-            {#each pins as pkg (pkg)}
+            {#each customPinned as pkg (pkg)}
+              {@const icon = appIcons.get(scopeId, pkg)}
               <li class="app-item" data-app={pkg}>
                 <button class="app-open" onclick={() => onOpen(pkg)} aria-label={`Open ${pkg}`}>
-                  <span class="app-name">{pkg}</span>
+                  <span
+                    class="app-badge"
+                    style:background={icon ? cssIconBackground(icon.background) : iconFallbackColor(pkg)}
+                    aria-hidden="true"
+                  >
+                    {#if icon}
+                      <img class="app-badge-img" src={icon.dataUrl} alt="" />
+                    {:else}
+                      <span class="app-badge-initial">{iconInitial(pkg, pkg)}</span>
+                    {/if}
+                  </span>
+                  <span class="app-text">
+                    <span class="app-name mono">{pkg}</span>
+                  </span>
                 </button>
                 <button
                   class="app-pin pinned"
@@ -72,6 +131,81 @@
             {/each}
           </ul>
         {/if}
+        <p class="apps-section-label">Common TV apps</p>
+        {#if commonShown.length === 0}
+          <p class="apps-note">No common app matches "{query.trim()}".</p>
+        {:else}
+          <ul class="apps-list">
+            {#each commonShown as app (app.package)}
+              {@const pinned = pins.includes(app.package)}
+              {@const label = appLabel(app)}
+              {@const icon = appIcons.get(scopeId, app.package)}
+              <li class="app-item" data-app={app.package}>
+                <button class="app-open" onclick={() => onOpen(app.package)} aria-label={`Open ${label}`}>
+                  <span
+                    class="app-badge"
+                    style:background={icon ? cssIconBackground(icon.background) : iconFallbackColor(app.package)}
+                    aria-hidden="true"
+                  >
+                    {#if icon}
+                      <img class="app-badge-img" src={icon.dataUrl} alt="" />
+                    {:else}
+                      <span class="app-badge-initial">{iconInitial(app.package, label)}</span>
+                    {/if}
+                  </span>
+                  <span class="app-text">
+                    <span class="app-name">{label}</span>
+                    {#if app.name}<span class="mono app-pkg">{app.package}</span>{/if}
+                  </span>
+                </button>
+                <button
+                  class="app-pin"
+                  class:pinned
+                  onclick={() => onPin(app.package)}
+                  aria-pressed={pinned}
+                  aria-label={`${pinned ? "Unpin" : "Pin"} ${label}`}
+                  disabled={!pinned && pins.length >= MAX_PINS}
+                >{pinned ? "Unpin" : "Pin"}</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <div class="custom-pkg-box">
+          <p class="apps-section-label">Custom package ID</p>
+          <div class="custom-pkg-row">
+            <input
+              type="text"
+              class="custom-pkg-input mono"
+              placeholder="com.example.app"
+              aria-label="Package ID"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              bind:value={customPkg}
+            />
+            <button
+              type="button"
+              class="app-pin"
+              disabled={!customValid}
+              onclick={() => {
+                if (customValid) onOpen(cleanCustomPkg);
+              }}
+            >Open</button>
+            <button
+              type="button"
+              class="app-pin"
+              class:pinned={customPinnedState}
+              disabled={!customValid || (!customPinnedState && pins.length >= MAX_PINS)}
+              aria-pressed={customPinnedState}
+              onclick={() => {
+                if (customValid) {
+                  onPin(cleanCustomPkg);
+                  if (!customPinnedState) customPkg = "";
+                }
+              }}
+            >{customPinnedState ? "Unpin" : "Pin"}</button>
+          </div>
+        </div>
       {:else if loading && !apps}
         <p class="apps-note" role="status">Reading the TV's apps…</p>
       {:else if error}
@@ -86,17 +220,32 @@
         <ul class="apps-list">
           {#each shown as app (app.package)}
             {@const pinned = pins.includes(app.package)}
+            {@const label = appLabel(app)}
+            {@const icon = appIcons.get(scopeId, app.package)}
             <li class="app-item" data-app={app.package}>
-              <button class="app-open" onclick={() => onOpen(app.package)} aria-label={`Open ${appLabel(app)}`}>
-                <span class="app-name">{appLabel(app)}</span>
-                {#if app.name}<span class="mono app-pkg">{app.package}</span>{/if}
+              <button class="app-open" onclick={() => onOpen(app.package)} aria-label={`Open ${label}`}>
+                <span
+                  class="app-badge"
+                  style:background={icon ? cssIconBackground(icon.background) : iconFallbackColor(app.package)}
+                  aria-hidden="true"
+                >
+                  {#if icon}
+                    <img class="app-badge-img" src={icon.dataUrl} alt="" />
+                  {:else}
+                    <span class="app-badge-initial">{iconInitial(app.package, label)}</span>
+                  {/if}
+                </span>
+                <span class="app-text">
+                  <span class="app-name">{label}</span>
+                  {#if app.name}<span class="mono app-pkg">{app.package}</span>{/if}
+                </span>
               </button>
               <button
                 class="app-pin"
                 class:pinned
                 onclick={() => onPin(app.package)}
                 aria-pressed={pinned}
-                aria-label={`${pinned ? "Unpin" : "Pin"} ${appLabel(app)}`}
+                aria-label={`${pinned ? "Unpin" : "Pin"} ${label}`}
                 disabled={!pinned && pins.length >= MAX_PINS}
               >{pinned ? "Unpin" : "Pin"}</button>
             </li>
@@ -194,10 +343,9 @@
     min-width: 0;
     min-height: 52px;
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 2px;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
     padding: 6px 4px;
     border: 0;
     background: transparent;
@@ -205,6 +353,37 @@
     text-align: left;
     font-family: var(--sans);
     cursor: pointer;
+  }
+  .app-badge {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--surface);
+  }
+  .app-badge-img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  .app-badge-initial {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+  }
+  .app-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
   .app-name {
     font-size: 0.9375rem;
@@ -249,5 +428,50 @@
     flex: none;
     width: 100%;
     min-height: 48px;
+  }
+  .remote-apps-note {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .switch-adb-btn {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 14px;
+  }
+  .apps-section-label {
+    margin: 10px 0 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .custom-pkg-box {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .custom-pkg-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .custom-pkg-input {
+    flex: 1 1 150px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
   }
 </style>
