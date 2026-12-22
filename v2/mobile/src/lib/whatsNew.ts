@@ -139,8 +139,9 @@ export function parseWhatsNewText(raw: string): WhatsNewSection[] {
 }
 
 /// Pure arrival rule mirroring desktop's `decideArrival`:
-/// - First run (`seenVersion === null`): don't greet a brand-new install with
-///   "What's new"; record the running version instead.
+/// - Nothing recorded (`seenVersion === null`): a brand-new install isn't greeted
+///   with "What's new", but a phone already used with a TV has updated from a
+///   version that didn't record one, so it is.
 /// - Same version or downgrade: say nothing.
 /// - Upgrade without bundled notes for `running`: advance the mark silently.
 /// - Upgrade with notes: show the pop-up and record `running` only once dismissed.
@@ -148,10 +149,11 @@ export function decideWhatsNewArrival(input: {
   running: string;
   seenVersion: string | null;
   hasNotes: boolean;
+  usedBefore: boolean;
 }): WhatsNewArrivalDecision {
-  const { running, seenVersion, hasNotes } = input;
-  if (seenVersion === null) return { show: false, record: running };
-  if (!isNewerVersion(running, seenVersion)) return { show: false, record: null };
+  const { running, seenVersion, hasNotes, usedBefore } = input;
+  if (seenVersion === null && !usedBefore) return { show: false, record: running };
+  if (seenVersion !== null && !isNewerVersion(running, seenVersion)) return { show: false, record: null };
   if (!hasNotes) return { show: false, record: running };
   return { show: true, record: null };
 }

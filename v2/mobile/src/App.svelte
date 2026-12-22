@@ -12,6 +12,7 @@
   import { phoneNetwork } from "./lib/phoneNetwork.svelte";
   import { tvMode } from "./lib/tvMode.svelte";
   import { normalizeHardwareId } from "./lib/identity";
+  import { listSavedDevices } from "./lib/savedDevices";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
   import { linkedAdb } from "./lib/remoteRoute";
@@ -124,6 +125,7 @@
       running: appVersion,
       seenVersion: readWhatsNewSeen(),
       hasNotes: bundledReleases.some((r) => r.version === appVersion),
+      usedBefore: listSavedDevices().length > 0 || readLaunchMode() !== null,
     });
     if (arrival.record) writeWhatsNewSeen(arrival.record);
     if (arrival.show) whatsNewOpen = true;

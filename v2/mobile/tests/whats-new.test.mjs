@@ -21,23 +21,27 @@ test("whatsNew helpers order semver, parse sections, and decide arrival honestly
   assert.equal(mod.compareSemver("0.1.8", "0.1.8"), 0);
   assert.equal(mod.compareSemver("0.1.8-beta.1", "0.1.8") < 0, true);
   assert.deepEqual(
-    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: null, hasNotes: true }),
+    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: null, hasNotes: true, usedBefore: false }),
     { show: false, record: "0.1.8" },
   );
   assert.deepEqual(
-    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.8", hasNotes: true }),
+    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: null, hasNotes: true, usedBefore: true }),
+    { show: true, record: null },
+  );
+  assert.deepEqual(
+    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.8", hasNotes: true, usedBefore: true }),
     { show: false, record: null },
   );
   assert.deepEqual(
-    mod.decideWhatsNewArrival({ running: "0.1.7", seenVersion: "0.1.8", hasNotes: true }),
+    mod.decideWhatsNewArrival({ running: "0.1.7", seenVersion: "0.1.8", hasNotes: true, usedBefore: true }),
     { show: false, record: null },
   );
   assert.deepEqual(
-    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.7", hasNotes: false }),
+    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.7", hasNotes: false, usedBefore: true }),
     { show: false, record: "0.1.8" },
   );
   assert.deepEqual(
-    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.7", hasNotes: true }),
+    mod.decideWhatsNewArrival({ running: "0.1.8", seenVersion: "0.1.7", hasNotes: true, usedBefore: true }),
     { show: true, record: null },
   );
   const parsed = mod.parseWhatsNewText(
@@ -50,7 +54,7 @@ test("whatsNew helpers order semver, parse sections, and decide arrival honestly
   assert.deepEqual(parsed[1].items, ["Blank screen on old WebView", "Tidier setup."]);
 });
 
-async function openApp(t, { seen = null, connect = false, pro = false } = {}) {
+async function openApp(t, { seen = null, savedTv = false, connect = false, pro = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -59,16 +63,16 @@ async function openApp(t, { seen = null, connect = false, pro = false } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   t.after(() => context.close());
-  await page.addInitScript(({ seen, pro }) => {
+  await page.addInitScript(({ seen, savedTv }) => {
     localStorage.clear();
     localStorage.setItem("atv.autoConnect.v1", "0");
     if (seen !== null) localStorage.setItem("atv.whatsNewSeen.v1", seen);
-    if (pro) {
-      const orig = window.__TAURI_INTERNALS__?.invoke;
-      window.__FORCE_PRO__ = true;
-      void orig;
+    if (savedTv) {
+      localStorage.setItem("atv.savedDevices.v1", JSON.stringify([
+        { host: "192.168.1.42", connectPort: 5555, name: "Living Room TV", hardwareId: "HW-1", lastUsed: "2026-12-01T00:00:00Z" },
+      ]));
     }
-  }, { seen, pro });
+  }, { seen, savedTv });
   await page.goto(origin, { waitUntil: "networkidle" });
   if (connect) {
     await page.evaluate(async ({ pro }) => {
@@ -86,6 +90,11 @@ test("What's New stays closed on first launch and records running version", asyn
   const page = await openApp(t, { seen: null });
   assert.equal(await page.getByRole("dialog", { name: /What's new/ }).count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.1.8");
+});
+
+test("What's New opens for a phone that used the app before versions were recorded", async (t) => {
+  const page = await openApp(t, { savedTv: true });
+  await page.getByRole("dialog", { name: "What's new in v0.1.8" }).waitFor();
 });
 
 test("What's New opens once on upgrade, dismisses cleanly, and opens from More > About", async (t) => {

@@ -45,11 +45,6 @@
           <h3 id="{id}-title">
             {mode === "arrival" ? `What's new in v${runningVersion}` : "What's new"}
           </h3>
-          <p class="wn-sub">
-            {mode === "arrival"
-              ? "Highlights from this update"
-              : `Running v${runningVersion}`}
-          </p>
         </div>
         <button type="button" class="wn-close" aria-label="Close" onclick={onClose}>
           <span class="msr" aria-hidden="true">close</span>
@@ -193,11 +188,6 @@
     font-weight: 700;
     color: var(--text);
     overflow-wrap: anywhere;
-  }
-  .wn-sub {
-    margin: 2px 0 0;
-    font-size: 12px;
-    color: var(--muted);
   }
   .wn-close {
     width: 44px;
