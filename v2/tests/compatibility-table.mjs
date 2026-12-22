@@ -77,14 +77,21 @@ assert.ok(syntheticMd.includes("| Acme | ``TV`One`` | `dev\\|1` | Works \\| test
 assert.ok(syntheticMd.includes("| brand: `OnlyBrand` | _Any model_ | — | Brand-only rule. |"));
 
 // 5. The hand-written pages never call a rated TV "Not verified".
-const ruledDevices = new Set(realDoc.rules.map((rule) => rule.match.device).filter(Boolean));
+// Codenames match in any case and model rules match by prefix, as in engine/support.rs.
+const isRated = (code) =>
+  realDoc.rules.some(({ match }) => {
+    const reported = code.toLowerCase();
+    if (match.device) return reported === match.device.toLowerCase();
+    return !!match.model_prefix && reported.startsWith(match.model_prefix.toLowerCase());
+  });
+assert.ok(isRated("BOREAL") && isRated("TPM191E") && !isRated("river"));
 for (const page of ["README.md", "docs/SUPPORTED-DEVICES.md"]) {
   let section = "";
   for (const line of readFileSync(new URL(`../../${page}`, import.meta.url), "utf8").split("\n")) {
     if (line.startsWith("#")) section = line;
     if (!line.startsWith("|") || !/Not verified/.test(section + line)) continue;
     for (const [, code] of line.matchAll(/`([^`]+)`/g)) {
-      assert.ok(!ruledDevices.has(code), `${page} calls ${code} Not verified, but device-support.json rates it`);
+      assert.ok(!isRated(code), `${page} calls ${code} Not verified, but device-support.json rates it`);
     }
   }
 }

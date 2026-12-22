@@ -1160,7 +1160,7 @@
     "method": "disable",
     "risk": "safe",
     "category": "utilities",
-    "optimize_description": "Fast, modern VPN client. Disabling stops its tunnels, so this app loses the TV if it connects through one. If it is set as an always-on VPN that blocks connections without VPN, turn that off in Settings first, or the TV — and this app's connection to it — can lose network access.",
+    "optimize_description": "Fast, modern VPN client. Disabling can stop its tunnels, so this app loses the TV if it connects through one. If it is set as an always-on VPN that blocks connections without VPN, turn that off in Settings first, or the TV — and this app's connection to it — can lose network access.",
     "restore_description": "Re-enables WireGuard.",
     "default_optimize": false,
     "default_restore": false,
