@@ -15,6 +15,7 @@
     pins,
     scopeId = null,
     adbSerial = null,
+    adbGeneration = 0,
     labelFor,
     appsOpen = false,
     onLaunch,
@@ -23,6 +24,7 @@
     pins: string[];
     scopeId?: string | null;
     adbSerial?: string | null;
+    adbGeneration?: number;
     labelFor: (pkg: string) => string;
     appsOpen?: boolean;
     onLaunch: (pkg: string) => void;
@@ -32,9 +34,10 @@
   $effect(() => {
     const scope = scopeId;
     const serial = adbSerial;
+    const generation = adbGeneration;
     const list = [...pins];
     if (serial && list.length > 0) {
-      untrack(() => appIcons.ensureIcons(scope, serial, list));
+      untrack(() => appIcons.ensureIcons(scope, serial, generation, list));
     }
   });
 </script>

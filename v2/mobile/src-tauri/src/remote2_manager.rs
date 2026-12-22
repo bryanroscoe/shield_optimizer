@@ -396,6 +396,21 @@ impl SavedStore {
         id: &str,
         link: Option<Remote2AdbLink>,
     ) -> Result<Option<Remote2SavedTv>, String> {
+        if !self.tvs.iter().any(|t| t.id == id) {
+            return Ok(None);
+        }
+        // A TV has one Remote key at a time, so an older pairing of the same TV loses its link.
+        if let Some(link) = &link {
+            for other in self.tvs.iter_mut().filter(|t| t.id != id) {
+                if other
+                    .adb_link
+                    .as_ref()
+                    .is_some_and(|l| l.hardware_id == link.hardware_id)
+                {
+                    other.adb_link = None;
+                }
+            }
+        }
         let Some(existing) = self.tvs.iter_mut().find(|t| t.id == id) else {
             return Ok(None);
         };

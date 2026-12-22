@@ -211,14 +211,9 @@
         remoteMessage = msg;
         throw new Error(msg);
       }
+      preferences.setRemoteTransportPref("adb");
       setFullLaunchMode();
-      const matchedHw = normalizeHardwareId(linkedRemote?.adbLink?.hardwareId);
-      const newHw = normalizeHardwareId(
-        session.connectedDevice?.properties?.serial_number,
-      );
-      if (!matchedHw || !newHw || matchedHw !== newHw || !remote2.live) {
-        remote2.setTarget({ kind: "adb" });
-      }
+      remote2.setTarget({ kind: "adb" });
       modeSheetOpen = false;
     } finally {
       adbSwitching = false;
@@ -1055,19 +1050,14 @@
 
   $effect(() => {
     const id = pinScopeId;
-    const target = effectiveTarget;
-    const linkedHw =
-      target.kind === "remote2"
-        ? normalizeHardwareId(
-            remote2.saved.find((t) => t.id === target.id)?.adbLink?.hardwareId,
-          )
-        : undefined;
+    const remoteId = linkedRemote?.id;
+    const linkedHw = normalizeHardwareId(linkedRemote?.adbLink?.hardwareId);
     void session.serial;
     void remote2.epoch;
     untrack(() => {
       const store = storage();
-      if (store && target.kind === "remote2" && linkedHw) {
-        migratePins(store, target.id, linkedHw);
+      if (store && remoteId && linkedHw) {
+        migratePins(store, remoteId, linkedHw);
       }
       pins = store ? pinnedApps(store, id) : [];
       appsRequest++;
@@ -1273,15 +1263,8 @@
       </div>
       <div class="r2-lost-actions">
         <button class="ghost small" onclick={retryRemote2}>Retry</button>
-        {#if session.isConnected}
-          <button
-            class="ghost small"
-            onclick={() => {
-              releaseHold();
-              preferences.setRemoteTransportPref("adb");
-              remote2.setTarget({ kind: "adb" });
-            }}
-          >Use ADB</button>
+        {#if hasAdbFeatures}
+          <button class="ghost small" onclick={useAdbMode}>Use ADB</button>
         {/if}
         <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
       </div>
@@ -1435,6 +1418,7 @@
       {pins}
       scopeId={pinScopeId}
       adbSerial={hasAdbFeatures && session.isConnected ? session.serial : null}
+      adbGeneration={session.generation}
       {labelFor}
       {appsOpen}
       onLaunch={launch}

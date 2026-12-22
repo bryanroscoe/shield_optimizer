@@ -9,7 +9,9 @@ import type { AppIcon } from "./types";
 
 const STORAGE_KEY = "atvopt.appIcons.v1";
 const MAX_ICONS_PER_TV = 12;
-const MAX_BASE64_CHARS = 128 * 1024;
+// The backend returns icons up to 512 KiB. Only small ones are worth saved storage.
+const MAX_BASE64_CHARS = 700 * 1024;
+const MAX_PERSISTED_ICON_CHARS = 128 * 1024;
 // Saved TVs share this storage, so icons may only use a part of its ~5M characters.
 const MAX_PERSISTED_CHARS = 1024 * 1024;
 const ALLOWED_MIMES = new Set(["image/png", "image/webp", "image/jpeg"]);
@@ -118,6 +120,7 @@ function newestIconsWithinBudget(
   const kept: Record<string, Record<string, CachedIconEntry>> = {};
   let used = 0;
   for (const { scope, pkg, entry } of icons) {
+    if (entry.base64.length > MAX_PERSISTED_ICON_CHARS) continue;
     used += entry.base64.length;
     if (used > MAX_PERSISTED_CHARS) break;
     (kept[scope] ??= {})[pkg] = entry;
@@ -168,7 +171,7 @@ export function iconInitial(pkg: string, label: string): string {
 
 class AppIconsStore {
   private cache = $state<Record<string, Record<string, CachedIconEntry>>>(loadStore());
-  private queue: Array<{ scopeKey: string; serial: string; pkg: string }> = [];
+  private queue: Array<{ scopeKey: string; serial: string; pkg: string; missKey: string }> = [];
   private inFlight = new Set<string>();
   private sessionMisses = new Set<string>();
   private draining = false;
@@ -191,6 +194,7 @@ class AppIconsStore {
   ensureIcons(
     scopeId: string | null | undefined,
     serial: string | null | undefined,
+    generation: number,
     packages: readonly string[],
   ): void {
     const scopeKey = verifiedScopeKey(scopeId);
@@ -202,10 +206,10 @@ class AppIconsStore {
       if (!PACKAGE_RE.test(pkg)) continue;
       if (this.get(scopeKey, pkg)) continue;
       const inflightKey = `${scopeKey}|${pkg}`;
-      const missKey = `${scopeKey}|${cleanSerial}|${pkg}`;
+      const missKey = `${scopeKey}|${generation}|${pkg}`;
       if (this.inFlight.has(inflightKey) || this.sessionMisses.has(missKey)) continue;
       this.inFlight.add(inflightKey);
-      this.queue.push({ scopeKey, serial: cleanSerial, pkg });
+      this.queue.push({ scopeKey, serial: cleanSerial, pkg, missKey });
       enqueued = true;
     }
 
@@ -247,14 +251,13 @@ class AppIconsStore {
         const job = this.queue.shift();
         if (!job) continue;
         const inflightKey = `${job.scopeKey}|${job.pkg}`;
-        const missKey = `${job.scopeKey}|${job.serial}|${job.pkg}`;
         try {
-          const icon = await api.getAppIcon(job.serial, job.pkg);
+          const icon = await api.getAppIcon(job.serial, job.pkg, job.scopeKey);
           if (!icon || !this.storeIcon(job.scopeKey, job.pkg, icon)) {
-            this.sessionMisses.add(missKey);
+            this.sessionMisses.add(job.missKey);
           }
         } catch {
-          this.sessionMisses.add(missKey);
+          this.sessionMisses.add(job.missKey);
         } finally {
           this.inFlight.delete(inflightKey);
         }

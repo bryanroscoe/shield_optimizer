@@ -14,7 +14,7 @@
   import { normalizeHardwareId } from "./lib/identity";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
-  import { linkedAdb } from "./lib/remoteRoute";
+  import { targetConnectedAdbTv } from "./lib/adbConnected";
   import type { Remote2SavedTv } from "./lib/remote2Types";
   import { api } from "./lib/api";
   import Onboarding from "./screens/Onboarding.svelte";
@@ -50,21 +50,7 @@
   function handleConnected() {
     // Onboarding has already populated the session via session.connect().
     setFullLaunchMode();
-    const keepLiveLinkedRemote =
-      remote2.target.kind === "remote2" &&
-      remote2.live &&
-      linkedAdb(
-        remote2.target,
-        {
-          isConnected: session.isConnected,
-          liveness: session.liveness,
-          serial: session.serial,
-          generation: session.generation,
-          hardwareId: session.connectedDevice?.properties?.serial_number,
-        },
-        remote2.saved,
-      );
-    if (!keepLiveLinkedRemote) remote2.setTarget({ kind: "adb" });
+    targetConnectedAdbTv();
     router.reset("dashboard");
   }
   async function handleDisconnect() {
@@ -237,7 +223,6 @@
     const hw = normalizeHardwareId(session.connectedDevice?.properties?.serial_number);
     if (!hw) return;
     for (const tv of remote2.saved) {
-      if (normalizeHardwareId(tv.adbLink?.hardwareId) === hw) continue;
       if (tv.lastHost === session.host || tv.id === remote2.activeId) {
         void remote2.maybeVerifyAdbLink(tv.id, session.serial, hw, session.generation);
       }

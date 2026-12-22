@@ -830,7 +830,7 @@ mod tests {
 
     struct MockAdbDriver {
         mode: MockLinkMode,
-        control_addr: SocketAddr,
+        remote_addr: SocketAddr,
     }
 
     enum MockLinkMode {
@@ -872,7 +872,7 @@ mod tests {
                 MockLinkMode::ClosedPort => Err(AdbError::Transport("connection refused".into())),
                 MockLinkMode::ForwardToMock => {
                     assert_eq!(service, "tcp:6466");
-                    let tcp = std::net::TcpStream::connect(self.control_addr).unwrap();
+                    let tcp = std::net::TcpStream::connect(self.remote_addr).unwrap();
                     Ok(AdbOwnedService {
                         stream: Box::new(tcp),
                         cancellation: Arc::new(DummyCancel),
@@ -882,7 +882,7 @@ mod tests {
                     if service != expected {
                         return Err(AdbError::Transport("connection refused".into()));
                     }
-                    let tcp = std::net::TcpStream::connect(self.control_addr).unwrap();
+                    let tcp = std::net::TcpStream::connect(self.remote_addr).unwrap();
                     Ok(AdbOwnedService {
                         stream: Box::new(tcp),
                         cancellation: Arc::new(DummyCancel),
@@ -938,7 +938,7 @@ mod tests {
 
         let driver_match = MockAdbDriver {
             mode: MockLinkMode::ForwardToMock,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_match = verify_adb_link_inner(&driver_match, &manager, &tv_id, "192.168.1.50:5555")
             .await
@@ -960,7 +960,7 @@ mod tests {
         // Different TV behind ADB loopback must reject AND clear the stale link.
         let driver_diff = MockAdbDriver {
             mode: MockLinkMode::ForwardToMock,
-            control_addr: mock_b.control_addr(),
+            remote_addr: mock_b.control_addr(),
         };
         let res_diff = verify_adb_link_inner(&driver_diff, &manager, &tv_id, "192.168.1.50:5555")
             .await
@@ -969,9 +969,27 @@ mod tests {
         assert_eq!(res_diff.reason, "different-tv");
         assert!(res_diff.tv.as_ref().unwrap().adb_link.is_none());
 
+        // The same TV paired again under a new key takes the link over from the old pairing.
+        verify_adb_link_inner(&driver_match, &manager, &tv_id, "192.168.1.50:5555")
+            .await
+            .unwrap();
+        let repaired_id = seed_saved_tv(
+            &manager,
+            mock_b.server_key(),
+            "127.0.0.1",
+            mock_b.control_port(),
+        )
+        .await;
+        let res_repaired =
+            verify_adb_link_inner(&driver_diff, &manager, &repaired_id, "192.168.1.50:5555")
+                .await
+                .unwrap();
+        assert!(res_repaired.linked);
+        assert!(manager.get_saved(&tv_id).await.unwrap().adb_link.is_none());
+
         let driver_closed = MockAdbDriver {
             mode: MockLinkMode::ClosedPort,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_closed =
             verify_adb_link_inner(&driver_closed, &manager, &tv_id, "192.168.1.50:5555")
@@ -982,7 +1000,7 @@ mod tests {
 
         let driver_unsupported = MockAdbDriver {
             mode: MockLinkMode::Unsupported,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_unsupported =
             verify_adb_link_inner(&driver_unsupported, &manager, &tv_id, "192.168.1.50:5555")
@@ -1014,7 +1032,7 @@ mod tests {
 
         let driver_pair_port = MockAdbDriver {
             mode: MockLinkMode::FallbackOnly("tcp:6467"),
-            control_addr: mock.control_addr(),
+            remote_addr: mock.pairing_addr(),
         };
         let res_pair =
             verify_adb_link_inner(&driver_pair_port, &manager, &tv_id, "192.168.42.196:5555")

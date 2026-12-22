@@ -24,6 +24,11 @@ pub const MAX_EOCD_TAIL_BYTES: usize = 65_558;
 const MAX_POOL_STRING_BYTES: usize = 64 * 1024;
 /// Maximum entries accepted from a single central directory.
 const MAX_ZIP_ENTRIES: usize = 50_000;
+/// Longest resource path worth reading. Real ones are far shorter.
+const MAX_RESOURCE_PATH_BYTES: usize = 512;
+/// Most candidates one [`resolve_resource_candidates`] call returns. A crafted table can point
+/// thousands of configurations at one string, and each candidate owns a copy of its path.
+pub const MAX_RESOURCE_CANDIDATES: usize = 256;
 
 const CENTRAL_ENTRY_SIG: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
 const CENTRAL_ENTRY_HEADER_LEN: usize = 46;
@@ -812,7 +817,7 @@ pub fn resolve_resource_candidates(arsc: &[u8], target_ids: &[u32]) -> Vec<IconR
     let mut global_pool: Option<StringPool<'_>> = None;
     let mut out = Vec::new();
 
-    while let Some(end_hdr) = pos.checked_add(8) {
+    'chunks: while let Some(end_hdr) = pos.checked_add(8) {
         if end_hdr > root_size {
             break;
         }
@@ -930,7 +935,9 @@ pub fn resolve_resource_candidates(arsc: &[u8], target_ids: &[u32]) -> Vec<IconR
                         let kind = match data_type {
                             TYPE_STRING => strings.get(data).and_then(|s| {
                                 let trimmed = s.trim();
-                                if !is_safe_zip_path(trimmed) {
+                                if trimmed.len() > MAX_RESOURCE_PATH_BYTES
+                                    || !is_safe_zip_path(trimmed)
+                                {
                                     return None;
                                 }
                                 if is_raster_extension(trimmed) {
@@ -954,6 +961,9 @@ pub fn resolve_resource_candidates(arsc: &[u8], target_ids: &[u32]) -> Vec<IconR
                                 density,
                                 kind,
                             });
+                            if out.len() >= MAX_RESOURCE_CANDIDATES {
+                                break 'chunks;
+                            }
                         }
                     }
                     spos = sub_end;
@@ -1793,6 +1803,29 @@ pub(crate) mod tests {
         assert_eq!(validate_raster_icon(TINY_WEBP), Some("image/webp"));
         assert_eq!(validate_raster_icon(TINY_PNG), Some("image/png"));
         assert_eq!(validate_raster_icon(TINY_JPEG), Some("image/jpeg"));
+    }
+
+    #[test]
+    fn caps_candidates_when_many_configs_share_one_string() {
+        let types: Vec<TestTypeChunk> = (0..2_000)
+            .map(|_| TestTypeChunk {
+                type_id: 0x0e,
+                flags: 0,
+                density: 480,
+                entry_count: 1,
+                entries: vec![(0, TYPE_STRING, 0)],
+                compact_entries: false,
+            })
+            .collect();
+        let shared = build_arsc(&["res/ab.png"], 0x7f, &types);
+        assert_eq!(
+            resolve_resource_candidates(&shared, &[0x7f0e_0000]).len(),
+            MAX_RESOURCE_CANDIDATES
+        );
+
+        let long_path = format!("res/{}.png", "a".repeat(MAX_RESOURCE_PATH_BYTES));
+        let long = build_arsc(&[&long_path], 0x7f, &types[..1]);
+        assert!(resolve_resource_candidates(&long, &[0x7f0e_0000]).is_empty());
     }
 
     #[test]
