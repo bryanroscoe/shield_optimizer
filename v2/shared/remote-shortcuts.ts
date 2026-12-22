@@ -4,6 +4,45 @@
 
 export const MAX_PINS = 3;
 
+/// Curated list of common Android TV / Google TV / Shield apps for Remote-only
+/// mode where the phone cannot list installed packages via ADB. Static
+/// suggestions only — never claims an app is installed on the connected TV.
+export const COMMON_TV_APPS: readonly LaunchableRow[] = [
+  { package: "com.google.android.youtube.tv", name: "YouTube" },
+  { package: "com.netflix.ninja", name: "Netflix" },
+  { package: "com.amazon.amazonvideo.livingroom", name: "Amazon Prime Video" },
+  { package: "com.disney.disneyplus", name: "Disney+" },
+  { package: "com.plexapp.android", name: "Plex" },
+  { package: "com.teamsmart.videomanager.tv", name: "SmartTube" },
+  { package: "org.jellyfin.androidtv", name: "Jellyfin" },
+  { package: "org.xbmc.kodi", name: "Kodi" },
+  { package: "com.spotify.tv.android", name: "Spotify" },
+  { package: "com.hulu.livingroomplus", name: "Hulu" },
+  { package: "com.wbd.stream", name: "HBO Max" },
+  { package: "com.apple.atve.androidtv.appletv", name: "Apple TV" },
+  { package: "com.peacocktv.peacockandroid", name: "Peacock" },
+  { package: "com.cbs.ott", name: "Paramount+" },
+  { package: "tv.twitch.android.app", name: "Twitch" },
+  { package: "com.crunchyroll.crunchyroid", name: "Crunchyroll" },
+  { package: "com.stremio.one", name: "Stremio" },
+  { package: "org.videolan.vlc", name: "VLC" },
+  { package: "com.tubitv", name: "Tubi" },
+  { package: "tv.pluto.android", name: "Pluto TV" },
+  { package: "com.spocky.projengmenu", name: "Projectivy Launcher" },
+];
+
+/// Friendly name from `COMMON_TV_APPS`, or `null` when unknown.
+export function commonAppName(pkg: string): string | null {
+  const clean = pkg.trim();
+  const match = COMMON_TV_APPS.find((app) => app.package === clean);
+  return match?.name ?? null;
+}
+
+/// Validates an Android package identifier suitable for launching or pinning.
+export function isValidPackageId(pkg: string): boolean {
+  return PACKAGE.test(pkg.trim());
+}
+
 /// The parts of a `list_launchable_apps` row this needs.
 export interface LaunchableRow {
   package: string;
@@ -89,4 +128,31 @@ export function togglePin(
   } catch {
     return { pins, saved: false };
   }
+}
+
+/// Merge pins saved under a Remote v2 fingerprint (`r2:<fp>`) into a newly
+/// verified ADB hardware ID (`toId`), keeping `toId`'s existing order first,
+/// deduplicating, and capping at `MAX_PINS`. Removes `fromId` after migrating.
+export function migratePins(
+  storage: Storage,
+  fromId: string | null | undefined,
+  toId: string | null | undefined,
+): string[] {
+  const fromKey = idKey(fromId);
+  const toKey = idKey(toId);
+  if (!toKey) return [];
+  const all = readAll(storage);
+  const existing = all[toKey] ?? [];
+  if (!fromKey || fromKey === toKey) return existing;
+  const source = all[fromKey];
+  if (!source?.length) return existing;
+  const merged = [...new Set([...existing, ...source])].slice(0, MAX_PINS);
+  all[toKey] = merged;
+  delete all[fromKey];
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage unavailable; return merged view without throwing.
+  }
+  return merged;
 }

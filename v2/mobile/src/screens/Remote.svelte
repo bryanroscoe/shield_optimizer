@@ -3,9 +3,10 @@
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { normalizeHardwareId } from "../lib/identity";
-  import { readLaunchMode, setFullLaunchMode } from "../lib/launchMode";
+  import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "../lib/launchMode";
   import { phoneNetwork } from "../lib/phoneNetwork.svelte";
   import { remote2 } from "../lib/remote2.svelte";
+  import { listSavedDevices } from "../lib/savedDevices";
   import {
     adbFeaturesAvailable,
     canFallbackAfterRemote2Error,
@@ -22,13 +23,21 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import AppsSheet from "../components/AppsSheet.svelte";
+  import ConnectionModeSheet from "../components/ConnectionModeSheet.svelte";
+  import PinnedAppsDock from "../components/PinnedAppsDock.svelte";
   import TvSwitcherSheet from "../components/TvSwitcherSheet.svelte";
   import { startRemoteVolume } from "../lib/remote-volume";
   import { modal } from "../lib/modal";
   import { preferences } from "../lib/preferences.svelte";
-  import type { LaunchableApp } from "../lib/types";
-  import type { Remote2Id, Remote2KeyAction } from "../lib/remote2Types";
-  import { appLabel, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
+  import type { LaunchableApp, SavedDevice } from "../lib/types";
+  import type { Remote2Id, Remote2KeyAction, Remote2SavedTv } from "../lib/remote2Types";
+  import {
+    appLabel,
+    commonAppName,
+    migratePins,
+    pinnedApps,
+    togglePin,
+  } from "../../../shared/remote-shortcuts";
 
   let { navigate }: { navigate: (screen: Screen) => void } = $props();
 
@@ -55,6 +64,11 @@
   let modalError = $state("");
   let powerConfirm = $state(false);
   let switcherOpen = $state(false);
+  let modeSheetOpen = $state(false);
+  let adbSwitching = $state(false);
+
+  const MODE_PROMPT_DISMISSED_KEY = "atv.remoteModePromptDismissed.v1";
+  let promptDismissRevision = $state(0);
 
   const sessionView = $derived<SessionRouteView>({
     isConnected: session.isConnected,
@@ -86,6 +100,160 @@
   const hasAdbFeatures = $derived(
     adbFeaturesAvailable(effectiveTarget, sessionView, remote2.saved),
   );
+  const savedAdbDevices = $derived.by(() => {
+    void session.deviceEpoch;
+    void session.connectedDevice;
+    void modeSheetOpen;
+    void switcherOpen;
+    return listSavedDevices();
+  });
+  const linkedRemote = $derived.by(() => {
+    if (effectiveTarget.kind === "remote2") {
+      return remote2.saved.find((t) => t.id === effectiveTarget.id) ?? null;
+    }
+    return linkedRemoteTv(effectiveTarget, sessionView, remote2.saved);
+  });
+  const matchedSavedAdb = $derived.by(() => {
+    const hw = normalizeHardwareId(linkedRemote?.adbLink?.hardwareId);
+    if (!hw) return null;
+    return savedAdbDevices.find((d) => normalizeHardwareId(d.hardwareId) === hw) ?? null;
+  });
+  const unlinkedSameHostRemote = $derived.by(() => {
+    if (!session.isConnected || !session.host) return null;
+    return (
+      remote2.saved.find(
+        (t) =>
+          !normalizeHardwareId(t.adbLink?.hardwareId) &&
+          t.lastHost === session.host,
+      ) ?? null
+    );
+  });
+  const promptDismissScope = $derived(
+    normalizeHardwareId(session.connectedDevice?.properties?.serial_number) ?? "session",
+  );
+  function readDismissedPrompts(): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem(MODE_PROMPT_DISMISSED_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, boolean>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  const modePromptDismissed = $derived.by(() => {
+    void promptDismissRevision;
+    return Boolean(readDismissedPrompts()[promptDismissScope]);
+  });
+  function dismissModePrompt() {
+    try {
+      const next = readDismissedPrompts();
+      next[promptDismissScope] = true;
+      localStorage.setItem(MODE_PROMPT_DISMISSED_KEY, JSON.stringify(next));
+    } catch {
+      // Non-fatal.
+    }
+    promptDismissRevision += 1;
+  }
+
+  const modePillText = $derived.by(() => {
+    if (route.via === "remote2") return "Remote";
+    if (route.via === "adb") {
+      if (transport === "shell") return "ADB · compat";
+      if (transport === "channel") {
+        return latency === null ? "ADB · ready" : `ADB · ${latency} ms`;
+      }
+      return "ADB";
+    }
+    if (route.reason === "connecting") return "Connecting…";
+    return "Offline";
+  });
+  const modePillLabel = $derived(
+    `Connection mode: ${modePillText}. Tap to switch.`,
+  );
+
+  function useRemoteMode(pref: "remote2" | "auto") {
+    if (!linkedRemote) return;
+    preferences.setRemoteTransportPref(pref);
+    setRemoteLaunchMode(
+      linkedRemote.id,
+      linkedRemote.name,
+      !session.connectedDevice,
+    );
+    if (
+      remote2.target.kind !== "remote2" ||
+      remote2.target.id !== linkedRemote.id ||
+      !remote2.live
+    ) {
+      void remote2.activate(linkedRemote.id);
+    }
+  }
+
+  function useAdbMode() {
+    if (!hasAdbFeatures) return;
+    releaseHold();
+    preferences.setRemoteTransportPref("adb");
+    setFullLaunchMode();
+    remote2.setTarget({ kind: "adb" });
+  }
+
+  async function connectSavedAdbDevice(device: SavedDevice) {
+    if (adbSwitching || session.applyInProgress) return;
+    adbSwitching = true;
+    remoteMessage = "";
+    try {
+      const res = await session.connectSaved(device, undefined, {
+        allowWake: true,
+      });
+      if (!res.ok) {
+        const msg = res.message || `Couldn't connect to ${device.name}.`;
+        remoteMessage = msg;
+        throw new Error(msg);
+      }
+      preferences.setRemoteTransportPref("adb");
+      setFullLaunchMode();
+      remote2.setTarget({ kind: "adb" });
+      modeSheetOpen = false;
+    } finally {
+      adbSwitching = false;
+    }
+  }
+
+  async function verifyLinkForRemote(tv: Remote2SavedTv) {
+    if (!session.isConnected || !session.serial) return;
+    const res = await remote2.verifyAdbLink(tv.id, session.serial);
+    if (res.linked) {
+      remoteMessage = "";
+    } else if (res.reason === "different-tv") {
+      throw new Error("That ADB TV answered with a different remote identity.");
+    } else if (res.reason === "no-remote-service") {
+      throw new Error("No Remote v2 service answered from that TV.");
+    } else {
+      throw new Error("Could not verify link right now.");
+    }
+  }
+
+  function openPairRemoteForCurrentTv() {
+    if (session.isConnected && session.host) {
+      remote2.setPendingPairTarget({
+        host: session.host,
+        port: 6467,
+        name: session.deviceLabel,
+      });
+    }
+    router.push("remotesetup");
+  }
+
+  function handleSwitchToAdbAction() {
+    if (matchedSavedAdb) {
+      void connectSavedAdbDevice(matchedSavedAdb).catch(() => {});
+    } else if (savedAdbDevices.length > 0) {
+      modeSheetOpen = true;
+    } else {
+      router.push("addtv");
+    }
+  }
 
   const targetLabel = $derived.by(() => {
     if (effectiveTarget.kind === "remote2") {
@@ -309,6 +477,12 @@
     return /^REMOTE2_(?:LOST|NOT_READY)\b/.test(message);
   }
 
+  // An ADB target whose verified link is this TV also sends over Remote v2.
+  function isShowingRemoteTv(tvId: Remote2Id): boolean {
+    if (effectiveTarget.kind === "remote2") return effectiveTarget.id === tvId;
+    return linkedRemoteTv(effectiveTarget, sessionView, remote2.saved)?.id === tvId;
+  }
+
   function dispatchRemote2Key(
     tvId: Remote2Id,
     gen: number,
@@ -349,10 +523,7 @@
       if (holdToken && action === "down") holdToken.sent = true;
       const r = await api.remote2SendKey(tvId, gen, key, action);
       const sameOriginTarget = () =>
-        !destroyed &&
-        effectiveTarget.kind === "remote2" &&
-        effectiveTarget.id === tvId &&
-        remote2.epoch === origR2Epoch;
+        !destroyed && isShowingRemoteTv(tvId) && remote2.epoch === origR2Epoch;
       if (!sameOriginTarget()) return;
       if (r.ok) {
         remoteMessage = "";
@@ -579,9 +750,7 @@
     if (!target || destroyed) return false;
     if (target.via === "remote2") {
       return (
-        effectiveTarget.kind === "remote2" &&
-        effectiveTarget.id === target.tvId &&
-        remote2.epoch === target.r2Epoch
+        isShowingRemoteTv(target.tvId) && remote2.epoch === target.r2Epoch
       );
     }
     return (
@@ -785,7 +954,8 @@
 
   function labelFor(pkg: string): string {
     const app = apps?.find((a) => a.package === pkg);
-    return app ? appLabel(app) : pkg;
+    if (app) return appLabel(app);
+    return commonAppName(pkg) ?? pkg;
   }
 
   function storage(): Storage | null {
@@ -835,8 +1005,7 @@
         const r = await api.remote2LaunchApp(tvId, gen, pkg);
         if (
           destroyed ||
-          effectiveTarget.kind !== "remote2" ||
-          effectiveTarget.id !== tvId ||
+          !isShowingRemoteTv(tvId) ||
           remote2.epoch !== origR2Epoch
         ) {
           return;
@@ -881,10 +1050,15 @@
 
   $effect(() => {
     const id = pinScopeId;
+    const remoteId = linkedRemote?.id;
+    const linkedHw = normalizeHardwareId(linkedRemote?.adbLink?.hardwareId);
     void session.serial;
     void remote2.epoch;
     untrack(() => {
       const store = storage();
+      if (store && remoteId && linkedHw) {
+        migratePins(store, remoteId, linkedHw);
+      }
       pins = store ? pinnedApps(store, id) : [];
       appsRequest++;
       apps = null;
@@ -1001,58 +1175,63 @@
 
 <svelte:document onvisibilitychange={() => (pageHidden = document.hidden)} />
 
-<div class="screen">
+<div class="screen" class:remote-only={!session.connectedDevice}>
   <div class="topline">
-    <div class="header-info">
-      <h3 class="header-title">Remote</h3>
-      <button
-        type="button"
-        class="tv-switcher-pill"
-        data-testid="remote-switcher-pill"
-        disabled={session.applyInProgress}
-        aria-haspopup="dialog"
-        aria-expanded={switcherOpen}
-        aria-label={`Switch TV (${targetLabel})`}
-        onclick={() => (switcherOpen = true)}
-      >
-        <span
-          class="s-dot"
-          class:live={isRouteLive}
-          class:connecting={isRouteConnecting}
-          class:lost={!isRouteConnecting && route.via === "none" && route.reason === "lost"}
-          aria-hidden="true"
-        ></span>
-        <span class="s-name">{targetLabel}</span>
-        <span class="msr s-chev" aria-hidden="true">expand_more</span>
-      </button>
-    </div>
+    <h3 class="header-title">Remote</h3>
     <div class="header-actions">
       {#if queuedWork > 0}
         <span class="queued-badge" aria-live="polite">
           <span class="pdot blink"></span>queued: {queuedWork}
         </span>
       {/if}
-      {#if isRouteConnecting}
-        <span class="mono latency-badge connecting" data-testid="remote-connecting-badge" role="status">
-          <span class="l-dot"></span>Connecting…
-        </span>
-      {:else if route.via === "remote2"}
-        <span class="mono latency-badge">
-          <span class="l-dot"></span>Remote
-        </span>
-      {:else if transport && isRouteLive}
-        <span class="mono latency-badge" class:compat={transport === "shell"}>
-          <span class="l-dot"></span>{transport !== "channel"
-            ? "compat"
-            : latency === null
-              ? "ready"
-              : `${latency} ms`}
-        </span>
-      {/if}
       {#if hasAdbFeatures}
         <FindRemoteButton />
       {/if}
     </div>
+  </div>
+
+  <div class="remote-context-bar">
+    <button
+      type="button"
+      class="tv-switcher-pill"
+      data-testid="remote-switcher-pill"
+      disabled={session.applyInProgress}
+      aria-haspopup="dialog"
+      aria-expanded={switcherOpen}
+      aria-label={`Switch TV (${targetLabel})`}
+      onclick={() => (switcherOpen = true)}
+    >
+      <span
+        class="s-dot"
+        class:live={isRouteLive}
+        class:connecting={isRouteConnecting}
+        class:lost={route.via === "none" && route.reason === "lost"}
+        aria-hidden="true"
+      ></span>
+      <span class="s-name">{targetLabel}</span>
+      <span class="msr s-chev" aria-hidden="true">expand_more</span>
+    </button>
+
+    <button
+      type="button"
+      class="mode-pill"
+      class:remote-live={route.via === "remote2"}
+      class:adb-live={route.via === "adb"}
+      class:compat={route.via === "adb" && transport === "shell"}
+      class:connecting={isRouteConnecting}
+      class:lost={route.via === "none" && route.reason === "lost"}
+      data-testid="connection-mode-pill"
+      disabled={session.applyInProgress}
+      aria-haspopup="dialog"
+      aria-expanded={modeSheetOpen}
+      aria-label={modePillLabel}
+      onclick={() => (modeSheetOpen = true)}
+    >
+      <span class="mode-prefix">Mode:</span>
+      <span class="l-dot" aria-hidden="true"></span>
+      <span class="mode-text">{modePillText}</span>
+      <span class="msr mode-swap" aria-hidden="true">sync_alt</span>
+    </button>
   </div>
 
   {#if remote2ConnectingBanner}
@@ -1084,7 +1263,43 @@
       </div>
       <div class="r2-lost-actions">
         <button class="ghost small" onclick={retryRemote2}>Retry</button>
+        {#if hasAdbFeatures}
+          <button class="ghost small" onclick={useAdbMode}>Use ADB</button>
+        {/if}
         <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if route.via === "adb" && !modePromptDismissed}
+    <div class="mode-prompt" data-testid="mode-switch-prompt" role="status">
+      <span class="mode-prompt-text">
+        {linkedRemote
+          ? "Remote mode is paired for this TV."
+          : "Remote mode works without ADB."}
+      </span>
+      <div class="mode-prompt-actions">
+        <button
+          type="button"
+          class="mode-prompt-btn"
+          onclick={() => {
+            if (linkedRemote) {
+              useRemoteMode("auto");
+            } else {
+              openPairRemoteForCurrentTv();
+            }
+          }}
+        >
+          {linkedRemote ? "Switch to Remote" : "Set up Remote"}
+        </button>
+        <button
+          type="button"
+          class="mode-prompt-dismiss"
+          aria-label="Dismiss mode prompt"
+          onclick={dismissModePrompt}
+        >
+          <span class="msr" aria-hidden="true">close</span>
+        </button>
       </div>
     </div>
   {/if}
@@ -1127,7 +1342,7 @@
         <span class="msr">home</span>Home
       </button>
       <button class="remote-btn" onclick={() => sendKey("recents")} aria-label="Recents">
-        <span class="msr">menu</span>
+        <span class="msr" aria-hidden="true">apps</span>Recents
       </button>
     </div>
 
@@ -1149,7 +1364,7 @@
       </div>
     </div>
     <HelpSheet title="Remote controls">
-      <span class="helper-text">Tap direction to move · hold to repeat · center to select. The phone’s volume buttons control this TV while Remote is open.</span>
+      <span class="helper-text">Tap direction to move · hold to repeat · center to select. Recents switches between recent TV apps, Settings opens Android TV Settings, and Wake turns on a sleeping screen without toggling an awake TV off like Power. The phone’s volume buttons control this TV while Remote is open.</span>
     </HelpSheet>
 
     <div class="media-row">
@@ -1177,29 +1392,38 @@
     </div>
 
     <div class="secondary-controls keyboard-controls">
-      <button class="control-btn" onclick={openKeyboard} aria-label="Keyboard input">
-        <span class="msr">keyboard</span>
+      <button class="control-btn util-btn" onclick={openKeyboard} aria-label="Keyboard input">
+        <span class="msr" aria-hidden="true">keyboard</span>
+        <span class="util-label" aria-hidden="true">Type</span>
       </button>
-      <button class="control-btn" onclick={() => sendKey("tab")} aria-label="Tab key">Tab</button>
-      <button class="control-btn" onclick={openSettings} aria-label="Settings">
-        <span class="msr">settings</span>
+      <button class="control-btn util-btn" onclick={() => sendKey("tab")} aria-label="Tab key">
+        <span class="util-glyph" aria-hidden="true">⇥</span>
+        <span class="util-label" aria-hidden="true">Tab</span>
       </button>
-      <button class="control-btn" onclick={wakeTv} aria-label="Wake the TV">
-        <span class="msr">light_mode</span>
+      <button class="control-btn util-btn" onclick={openSettings} aria-label="Settings">
+        <span class="msr" aria-hidden="true">settings</span>
+        <span class="util-label" aria-hidden="true">Settings</span>
       </button>
-      <button class="control-btn danger" onclick={onPowerPress} aria-label="Power">
-        <span class="msr">power_settings_new</span>
+      <button class="control-btn util-btn" onclick={wakeTv} aria-label="Wake the TV">
+        <span class="msr" aria-hidden="true">bolt</span>
+        <span class="util-label" aria-hidden="true">Wake</span>
+      </button>
+      <button class="control-btn util-btn danger" onclick={onPowerPress} aria-label="Power">
+        <span class="msr" aria-hidden="true">power_settings_new</span>
+        <span class="util-label" aria-hidden="true">Power</span>
       </button>
     </div>
 
-    <div class="shortcut-row" data-shortcuts>
-      {#each pins as pkg (pkg)}
-        <button class="shortcut-btn" onclick={() => launch(pkg)} aria-label={`Open ${labelFor(pkg)}`}>{labelFor(pkg)}</button>
-      {/each}
-      <button class="shortcut-btn apps-key" onclick={openApps} aria-haspopup="dialog" aria-expanded={appsOpen}>
-        <span class="msr" aria-hidden="true">smart_display</span>Open app
-      </button>
-    </div>
+    <PinnedAppsDock
+      {pins}
+      scopeId={pinScopeId}
+      adbSerial={hasAdbFeatures && session.isConnected ? session.serial : null}
+      adbGeneration={session.generation}
+      {labelFor}
+      {appsOpen}
+      onLaunch={launch}
+      onOpenApps={openApps}
+    />
 
     {#if hasAdbFeatures}
       <label class="compat-toggle">
@@ -1221,12 +1445,33 @@
       {pins}
       message={appsMessage}
       remoteOnly={!hasAdbFeatures}
+      scopeId={pinScopeId}
       onOpen={launch}
       onPin={pin}
       onRefresh={loadApps}
       onClose={() => (appsOpen = false)}
+      onSwitchToAdb={handleSwitchToAdbAction}
     />
   {/if}
+
+  <ConnectionModeSheet
+    open={modeSheetOpen}
+    {targetLabel}
+    {effectiveTarget}
+    {route}
+    {hasAdbFeatures}
+    {linkedRemote}
+    {matchedSavedAdb}
+    {savedAdbDevices}
+    unlinkedSameHostRemote={linkedRemote ? null : unlinkedSameHostRemote}
+    onClose={() => (modeSheetOpen = false)}
+    onUseRemoteMode={useRemoteMode}
+    onUseAdbMode={useAdbMode}
+    onConnectSavedAdb={connectSavedAdbDevice}
+    onPairRemote={openPairRemoteForCurrentTv}
+    onAddAdb={() => router.push("addtv")}
+    onVerifyLink={verifyLinkForRemote}
+  />
 
   <TvSwitcherSheet
     open={switcherOpen}
@@ -1239,6 +1484,7 @@
       setFullLaunchMode();
       router.reset("onboarding");
     }}
+    onConnectError={(msg) => (remoteMessage = msg)}
   />
 
   {#if showKeyboardModal}
@@ -1309,22 +1555,36 @@
   {#if session.connectedDevice}
     <BottomTabs active="remote" {navigate} />
   {:else}
-    <div class="remote-only-footer">
-      <button class="ghost small adb-tools-chip" onclick={() => router.push("addtv")}>
-        <span class="msr" aria-hidden="true">cast</span>More tools need ADB
+    <div class="remote-only-footer" data-testid="remote-adb-switch">
+      <button
+        type="button"
+        class="ghost small adb-tools-chip"
+        disabled={adbSwitching}
+        onclick={handleSwitchToAdbAction}
+      >
+        <span class="msr" aria-hidden="true">cast</span>
+        {#if adbSwitching}
+          Switching to ADB…
+        {:else if matchedSavedAdb || savedAdbDevices.length > 0}
+          Switch to ADB mode
+        {:else}
+          Connect with ADB for full tools
+        {/if}
       </button>
     </div>
   {/if}
 </div>
 
 <style>
-  .header-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    min-width: 0;
-    flex: 1 1 auto;
+  .screen.remote-only {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 20px);
+  }
+  .screen:not(.remote-only) {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 92px);
+  }
+  .topline {
+    margin-bottom: 10px;
+    align-items: center;
   }
   .header-title {
     margin: 0;
@@ -1332,19 +1592,29 @@
     font-weight: 700;
     letter-spacing: -0.01em;
   }
+  .remote-context-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
   .tv-switcher-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     max-width: 100%;
-    min-height: 36px;
-    padding: 4px 10px;
+    min-width: 0;
+    flex: 0 1 auto;
+    min-height: 44px;
+    padding: 0 12px;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     box-sizing: border-box;
@@ -1380,6 +1650,115 @@
     font-size: 16px;
     color: var(--muted);
     flex: none;
+  }
+  .mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-soft);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+  }
+  .mode-pill:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .mode-pill.remote-live,
+  .mode-pill.adb-live {
+    color: var(--teal);
+    background: color-mix(in srgb, var(--teal) 10%, transparent);
+    border-color: color-mix(in srgb, var(--teal) 28%, transparent);
+  }
+  .mode-pill.compat {
+    color: var(--muted);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    border-color: var(--line);
+  }
+  .mode-pill.connecting {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 10%, transparent);
+    border-color: color-mix(in srgb, var(--amber) 30%, transparent);
+  }
+  .mode-pill.connecting .l-dot {
+    animation: r2-pulse 1.1s ease-in-out infinite;
+  }
+  .mode-pill.lost {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  }
+  .mode-prefix {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .mode-text {
+    white-space: nowrap;
+  }
+  .mode-swap {
+    font-size: 15px;
+    opacity: 0.85;
+  }
+  .mode-prompt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    margin-bottom: 10px;
+  }
+  .mode-prompt-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--text-soft);
+  }
+  .mode-prompt-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .mode-prompt-btn {
+    min-height: 36px;
+    padding: 0 11px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    background: var(--surface);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mode-prompt-dismiss {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .mode-prompt-dismiss .msr {
+    font-size: 18px;
   }
   .header-actions {
     display: flex;
@@ -1447,30 +1826,21 @@
   .remote-only-footer {
     display: flex;
     justify-content: center;
-    padding: 12px 0 8px;
+    width: 100%;
+    padding: 4px 0 0;
   }
   .adb-tools-chip {
+    width: 100%;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
   }
   .adb-tools-chip .msr {
-    font-size: 16px;
+    font-size: 18px;
   }
 
-  .latency-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--mono);
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--teal);
-    background: color-mix(in srgb, var(--teal) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--teal) 22%, transparent);
-    padding: 6px 11px;
-    border-radius: 999px;
-  }
   .queued-badge {
     display: inline-flex;
     align-items: center;
@@ -1483,19 +1853,6 @@
     border: 1px solid var(--line);
     padding: 5px 10px;
     border-radius: 999px;
-  }
-  .latency-badge.compat {
-    color: var(--muted);
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    border-color: var(--line);
-  }
-  .latency-badge.connecting {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 10%, transparent);
-    border-color: color-mix(in srgb, var(--amber) 28%, transparent);
-  }
-  .latency-badge.connecting .l-dot {
-    animation: r2-pulse 1.1s ease-in-out infinite;
   }
   .l-dot {
     width: 6px;
@@ -1512,7 +1869,7 @@
   @media (prefers-reduced-motion: reduce) {
     .s-dot.connecting,
     .r2-connecting-icon,
-    .latency-badge.connecting .l-dot {
+    .mode-pill.connecting .l-dot {
       animation: none;
     }
   }
@@ -1620,9 +1977,9 @@
   }
   .remote-btn {
     flex: 1;
-    height: 48px;
+    height: 44px;
     border: 1px solid var(--line);
-    border-radius: 15px;
+    border-radius: 14px;
     background: var(--surface);
     color: var(--text-soft);
     font-family: var(--sans);
@@ -1642,12 +1999,12 @@
   }
 
   .dpad-container {
-    margin-top: 22px;
+    margin-top: 2px;
   }
   .dpad-ring {
     position: relative;
-    width: 244px;
-    height: 244px;
+    width: clamp(192px, min(54vw, 24vh), 224px);
+    height: clamp(192px, min(54vw, 24vh), 224px);
     border-radius: 50%;
     background: radial-gradient(circle at 50% 45%, #1d2128, #121418);
     border: 1px solid var(--line);
@@ -1660,7 +2017,7 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    padding: 10px;
+    padding: 8px;
     color: var(--muted);
     display: grid;
     place-items: center;
@@ -1670,22 +2027,22 @@
     color: var(--accent);
   }
   .dpad-dir .msr {
-    font-size: 30px;
+    font-size: 28px;
   }
-  .dpad-dir.up { top: 12px; left: 50%; transform: translateX(-50%); }
-  .dpad-dir.down { bottom: 12px; left: 50%; transform: translateX(-50%); }
-  .dpad-dir.left { left: 12px; top: 50%; transform: translateY(-50%); }
-  .dpad-dir.right { right: 12px; top: 50%; transform: translateY(-50%); }
+  .dpad-dir.up { top: 8px; left: 50%; transform: translateX(-50%); }
+  .dpad-dir.down { bottom: 8px; left: 50%; transform: translateX(-50%); }
+  .dpad-dir.left { left: 8px; top: 50%; transform: translateY(-50%); }
+  .dpad-dir.right { right: 8px; top: 50%; transform: translateY(-50%); }
 
   .dpad-center {
-    width: 104px;
-    height: 104px;
+    width: clamp(76px, 21vw, 90px);
+    height: clamp(76px, 21vw, 90px);
     border-radius: 50%;
     background: linear-gradient(160deg, #20252d, #171a1f);
     border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
     color: var(--accent);
     font-family: var(--sans);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
     letter-spacing: 0.06em;
     cursor: pointer;
@@ -1699,20 +2056,19 @@
     text-align: center;
     font-size: 11px;
     color: var(--dim);
-    margin-top: 6px;
+    margin-top: 2px;
   }
 
   .media-row {
     display: flex;
-    gap: 10px;
-    margin-top: 18px;
+    gap: 8px;
     width: 100%;
   }
   .media-btn {
     flex: 1;
-    height: 54px;
+    height: 46px;
     border: 1px solid var(--line);
-    border-radius: 15px;
+    border-radius: 14px;
     background: var(--surface);
     color: var(--text-soft);
     display: grid;
@@ -1727,52 +2083,16 @@
     color: var(--text);
   }
   .media-btn .msr {
-    font-size: 26px;
+    font-size: 24px;
   }
   .media-btn.play-btn .msr {
-    font-size: 28px;
+    font-size: 26px;
   }
 
   .secondary-controls {
     display: flex;
-    gap: 10px;
-    margin-top: 10px;
+    gap: 8px;
     width: 100%;
-  }
-  /* Pinned names wrap rather than clip: an app's name is the only label. */
-  .shortcut-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 10px;
-    width: 100%;
-  }
-  .shortcut-btn {
-    flex: 1 1 auto;
-    min-width: min(100%, 88px);
-    max-width: 100%;
-    min-height: 48px;
-    padding: 6px 10px;
-    border: 1px solid var(--line);
-    border-radius: 15px;
-    background: var(--surface);
-    color: var(--text);
-    font-family: var(--sans);
-    font-size: 0.875rem;
-    font-weight: 600;
-    overflow-wrap: break-word;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    cursor: pointer;
-  }
-  .shortcut-btn .msr {
-    font-size: 20px;
-  }
-  .shortcut-btn:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
   @media (max-width: 310px) {
     .keyboard-controls {
@@ -1788,9 +2108,9 @@
   }
   .control-btn {
     flex: 1;
-    height: 50px;
+    height: 46px;
     border: 1px solid var(--line);
-    border-radius: 15px;
+    border-radius: 14px;
     background: var(--surface);
     color: var(--text-soft);
     display: grid;
@@ -1807,6 +2127,32 @@
   }
   .control-btn .msr {
     font-size: 22px;
+  }
+  .keyboard-controls .control-btn.util-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 48px;
+    height: auto;
+    padding: 5px 2px;
+    min-width: 0;
+  }
+  .keyboard-controls .control-btn.util-btn .msr {
+    font-size: 19px;
+  }
+  .util-glyph {
+    font-size: 16px;
+    line-height: 19px;
+    font-weight: 600;
+  }
+  .util-label {
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
   }
 
   .compat-toggle {

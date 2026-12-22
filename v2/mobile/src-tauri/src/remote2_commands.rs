@@ -1,7 +1,6 @@
 //! Tauri IPC commands for Android TV Remote Protocol v2 and ADB loopback linking.
 
 use std::collections::HashSet;
-use std::net::SocketAddr;
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -664,12 +663,6 @@ pub async fn remote2_forget(
     manager.store().lock().await.forget(&tv_id)
 }
 
-fn lan_tcp_6466_service(serial: &str) -> Option<String> {
-    let addr = SocketAddr::from_str(serial.trim()).ok()?;
-    let target = SocketAddr::new(addr.ip(), 6466);
-    Some(format!("tcp:{target}"))
-}
-
 pub(crate) async fn verify_adb_link_inner(
     adb: &dyn AdbDriver,
     manager: &Remote2Manager,
@@ -709,62 +702,54 @@ pub(crate) async fn verify_adb_link_inner(
         });
     };
 
-    let service = match adb
-        .open_bound_device_service(&binding, "tcp:6466", Duration::from_secs(3))
-        .await
-    {
-        Ok(svc) => svc,
-        Err(AdbError::Unsupported { .. }) => {
-            return Ok(Remote2LinkResult {
-                linked: false,
-                reason: "unsupported",
-                tv: Some(saved_tv),
-            });
-        }
-        Err(_) => {
-            if let Some(fallback_svc) = lan_tcp_6466_service(&binding.serial) {
-                match adb
-                    .open_bound_device_service(&binding, &fallback_svc, Duration::from_secs(3))
-                    .await
-                {
-                    Ok(svc) => svc,
-                    Err(AdbError::Unsupported { .. }) => {
-                        return Ok(Remote2LinkResult {
-                            linked: false,
-                            reason: "unsupported",
-                            tv: Some(saved_tv),
-                        });
-                    }
-                    Err(_) => {
-                        return Ok(Remote2LinkResult {
-                            linked: false,
-                            reason: "no-remote-service",
-                            tv: Some(saved_tv),
-                        });
-                    }
-                }
-            } else {
-                return Ok(Remote2LinkResult {
-                    linked: false,
-                    reason: "no-remote-service",
-                    tv: Some(saved_tv),
-                });
-            }
-        }
+    let live_same_tv = {
+        let s = manager.status().await;
+        s.tv_id.as_deref() == Some(tv_id) && s.liveness == "live"
+    };
+    // A TV may accept a single control session, so a live Remote is checked on its pairing port
+    // first: both ports present the same key.
+    let candidates = if live_same_tv {
+        ["tcp:6467", "tcp:6466"]
+    } else {
+        ["tcp:6466", "tcp:6467"]
     };
 
     let identity = manager.identity().await?;
-    let probe_res = tokio::task::spawn_blocking(move || {
-        let cancel = service.cancellation;
-        let res = probe_blocking(service.stream, &identity, Duration::from_secs(3));
-        cancel.cancel();
-        res
-    })
-    .await
-    .map_err(|e| remote2_err(codes::LOST, &format!("ADB loopback probe task failed: {e}")))?;
+    let mut probe_key = None;
+    for candidate in candidates {
+        let service = match adb
+            .open_bound_device_service(&binding, candidate, Duration::from_secs(3))
+            .await
+        {
+            Ok(svc) => svc,
+            Err(AdbError::Unsupported { .. }) => {
+                return Ok(Remote2LinkResult {
+                    linked: false,
+                    reason: "unsupported",
+                    tv: Some(saved_tv),
+                });
+            }
+            Err(_) => continue,
+        };
 
-    match probe_res {
-        Ok(server_key) => {
+        let id = identity.clone();
+        let probe_res = tokio::task::spawn_blocking(move || {
+            let cancel = service.cancellation;
+            let res = probe_blocking(service.stream, &id, Duration::from_secs(5));
+            cancel.cancel();
+            res
+        })
+        .await
+        .map_err(|e| remote2_err(codes::LOST, &format!("ADB loopback probe task failed: {e}")))?;
+
+        if let Ok(server_key) = probe_res {
+            probe_key = Some(server_key);
+            break;
+        }
+    }
+
+    match probe_key {
+        Some(server_key) => {
             let mut store = manager.store().lock().await;
             if server_key.fingerprint.id() == tv_id {
                 let updated = store
@@ -800,7 +785,7 @@ pub(crate) async fn verify_adb_link_inner(
                 })
             }
         }
-        Err(_) => Ok(Remote2LinkResult {
+        None => Ok(Remote2LinkResult {
             linked: false,
             reason: "no-remote-service",
             tv: Some(saved_tv),
@@ -835,6 +820,7 @@ mod tests {
     };
     use atv_remote2::mock_tv::{MockOptions, MockTv};
     use atv_remote2::ServerKey;
+    use std::net::SocketAddr;
 
     #[derive(Default)]
     struct DummyCancel;
@@ -844,13 +830,14 @@ mod tests {
 
     struct MockAdbDriver {
         mode: MockLinkMode,
-        control_addr: SocketAddr,
+        remote_addr: SocketAddr,
     }
 
     enum MockLinkMode {
         Unsupported,
         ClosedPort,
         ForwardToMock,
+        FallbackOnly(&'static str),
     }
 
     #[async_trait::async_trait]
@@ -885,7 +872,17 @@ mod tests {
                 MockLinkMode::ClosedPort => Err(AdbError::Transport("connection refused".into())),
                 MockLinkMode::ForwardToMock => {
                     assert_eq!(service, "tcp:6466");
-                    let tcp = std::net::TcpStream::connect(self.control_addr).unwrap();
+                    let tcp = std::net::TcpStream::connect(self.remote_addr).unwrap();
+                    Ok(AdbOwnedService {
+                        stream: Box::new(tcp),
+                        cancellation: Arc::new(DummyCancel),
+                    })
+                }
+                MockLinkMode::FallbackOnly(expected) => {
+                    if service != expected {
+                        return Err(AdbError::Transport("connection refused".into()));
+                    }
+                    let tcp = std::net::TcpStream::connect(self.remote_addr).unwrap();
                     Ok(AdbOwnedService {
                         stream: Box::new(tcp),
                         cancellation: Arc::new(DummyCancel),
@@ -941,7 +938,7 @@ mod tests {
 
         let driver_match = MockAdbDriver {
             mode: MockLinkMode::ForwardToMock,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_match = verify_adb_link_inner(&driver_match, &manager, &tv_id, "192.168.1.50:5555")
             .await
@@ -963,7 +960,7 @@ mod tests {
         // Different TV behind ADB loopback must reject AND clear the stale link.
         let driver_diff = MockAdbDriver {
             mode: MockLinkMode::ForwardToMock,
-            control_addr: mock_b.control_addr(),
+            remote_addr: mock_b.control_addr(),
         };
         let res_diff = verify_adb_link_inner(&driver_diff, &manager, &tv_id, "192.168.1.50:5555")
             .await
@@ -972,9 +969,27 @@ mod tests {
         assert_eq!(res_diff.reason, "different-tv");
         assert!(res_diff.tv.as_ref().unwrap().adb_link.is_none());
 
+        // The same TV paired again under a new key takes the link over from the old pairing.
+        verify_adb_link_inner(&driver_match, &manager, &tv_id, "192.168.1.50:5555")
+            .await
+            .unwrap();
+        let repaired_id = seed_saved_tv(
+            &manager,
+            mock_b.server_key(),
+            "127.0.0.1",
+            mock_b.control_port(),
+        )
+        .await;
+        let res_repaired =
+            verify_adb_link_inner(&driver_diff, &manager, &repaired_id, "192.168.1.50:5555")
+                .await
+                .unwrap();
+        assert!(res_repaired.linked);
+        assert!(manager.get_saved(&tv_id).await.unwrap().adb_link.is_none());
+
         let driver_closed = MockAdbDriver {
             mode: MockLinkMode::ClosedPort,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_closed =
             verify_adb_link_inner(&driver_closed, &manager, &tv_id, "192.168.1.50:5555")
@@ -985,7 +1000,7 @@ mod tests {
 
         let driver_unsupported = MockAdbDriver {
             mode: MockLinkMode::Unsupported,
-            control_addr: mock_a.control_addr(),
+            remote_addr: mock_a.control_addr(),
         };
         let res_unsupported =
             verify_adb_link_inner(&driver_unsupported, &manager, &tv_id, "192.168.1.50:5555")
@@ -996,5 +1011,36 @@ mod tests {
 
         mock_a.shutdown().await;
         mock_b.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn adb_loopback_link_falls_back_to_pairing_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Remote2Manager::new(dir.path().to_path_buf());
+        let mock = MockTv::start(MockOptions {
+            require_paired_client: false,
+            ..MockOptions::default()
+        })
+        .await;
+        let tv_id = seed_saved_tv(
+            &manager,
+            mock.server_key(),
+            "127.0.0.1",
+            mock.control_port(),
+        )
+        .await;
+
+        let driver_pair_port = MockAdbDriver {
+            mode: MockLinkMode::FallbackOnly("tcp:6467"),
+            remote_addr: mock.pairing_addr(),
+        };
+        let res_pair =
+            verify_adb_link_inner(&driver_pair_port, &manager, &tv_id, "192.168.42.196:5555")
+                .await
+                .unwrap();
+        assert!(res_pair.linked);
+        assert_eq!(res_pair.reason, "match");
+
+        mock.shutdown().await;
     }
 }
