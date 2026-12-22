@@ -613,6 +613,10 @@ jobs:
         working-directory: v2
         run: npm run test:layout-clipping
 
+      - name: UI audit finds each fault kind
+        working-directory: v2
+        run: npm run test:ui-audit
+
       - name: Files drag and drop
         working-directory: v2
         run: npm run test:files-drop
@@ -821,17 +825,19 @@ jobs:
         working-directory: v2
         run: cargo clippy -p atv-optimizer -p e2e-server --features atv-optimizer/e2e --all-targets -- -D warnings
 
+      # Records every scenario on video and writes e2e/artifacts/report.html.
       - name: Offline fixture end-to-end suite
         working-directory: v2
-        run: npm run e2e:offline
+        run: npm run e2e:offline -- --video
 
-      - name: Upload screenshots
-        if: failure()
+      - name: Upload report, videos and screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-screenshots
+          name: e2e-report
           path: v2/e2e/artifacts/
-          retention-days: 14
+          retention-days: 5
+          if-no-files-found: ignore
 
   frontend-mobile:
     if: >-
@@ -878,6 +884,20 @@ jobs:
       - name: Mobile behavior regressions
         working-directory: v2/mobile
         run: npm test
+
+      # Every screen and flow at two phone sizes, audited, on video.
+      - name: Phone walkthrough
+        working-directory: v2/mobile
+        run: npm run walkthrough -- --video
+
+      - name: Upload walkthrough report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-walkthrough
+          path: v2/mobile/walkthrough/artifacts/
+          retention-days: 5
+          if-no-files-found: ignore
 
   # One verdict for the whole run. GitHub has silently failed to create a job
   # before and nothing made that visible; this fails unless every job ran and

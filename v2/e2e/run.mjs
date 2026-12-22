@@ -1,9 +1,12 @@
-// `npm run e2e [-- <scenario-name-filter>…]`
+// `npm run e2e [-- [--video] <scenario-name-filter>…]`
 //
 // Builds and starts the E2E server (real Rust command layer + SimulatedAdb),
 // starts Vite in VITE_E2E mode on a free port, and runs every scenario in
 // `e2e/scenarios/` through headless Chromium. Each step's full-page
-// screenshot lands in `e2e/artifacts/<scenario>/NN-step.png`.
+// screenshot lands in `e2e/artifacts/<scenario>/NN-step.png`, is audited for
+// mechanical UI faults (lib/audit.mjs), and the run ends with
+// `e2e/artifacts/report.html` and a contact sheet per scenario. `--video`
+// also records each scenario to `<scenario>/video.webm`.
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,9 +14,11 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 import { ARTIFACTS, E2E, buildServer, control, scenarioContext, startServer, startVite } from "./lib/harness.mjs";
+import { writeContactSheet, writeReport } from "./lib/report.mjs";
 
 const filters = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const offline = process.argv.includes("--offline");
+const video = process.argv.includes("--video");
 const selection = JSON.parse(readFileSync(join(E2E, "offline-selection.json"), "utf8"));
 const availableFiles = readdirSync(join(E2E, "scenarios"))
   .filter((f) => f.endsWith(".mjs"))
@@ -59,7 +64,9 @@ try {
       serverUrl: server.url,
       name: scenario.name,
       colorScheme: scenario.colorScheme,
+      video,
     });
+    const report = { name: scenario.name, dir: ctx.dir, consoleErrors: ctx.consoleErrors };
     try {
       await scenario.run(ctx);
       const state = await ctx.state();
@@ -70,16 +77,21 @@ try {
         // A flow that reached an unsimulated command was never really tested.
         throw new Error(`unsimulated commands: ${[...new Set(state.gaps)].join(" | ")}`);
       }
-      results.push({ name: scenario.name, ok: true, ms: Date.now() - started, gaps: state.gaps });
+      const flagged = ctx.findings().filter((f) => !f.allowed);
+      if (flagged.length) {
+        throw new Error(`UI audit: ${flagged.map((f) => `step ${f.step} ${f.kind} ${f.where} "${f.text}" ${f.detail ?? ""}`).join("; ")}`);
+      }
+      results.push({ ...report, ok: true, ms: Date.now() - started, gaps: state.gaps });
       console.log(`  ✓ ${scenario.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
     } catch (error) {
       await ctx.step("FAILED").catch(() => {});
       const state = await ctx.state().catch(() => null);
       writeFileSync(join(ctx.dir, "failure.json"), JSON.stringify({ error: String(error?.stack ?? error), consoleErrors: ctx.consoleErrors, state, invokes: await ctx.invokes().catch(() => null) }, null, 2));
-      results.push({ name: scenario.name, ok: false, ms: Date.now() - started, error: String(error?.message ?? error) });
+      results.push({ ...report, ok: false, ms: Date.now() - started, error: String(error?.message ?? error) });
       console.log(`  ✗ ${scenario.name}: ${error?.stack ?? error}`);
     } finally {
       await ctx.close();
+      await writeContactSheet(browser, ctx.dir, ctx.steps, { title: scenario.name });
     }
   }
 } finally {
@@ -88,9 +100,11 @@ try {
   server.child.kill();
 }
 
-writeFileSync(join(ARTIFACTS, "summary.json"), JSON.stringify(results, null, 2));
-if (offline) writeFileSync(join(ARTIFACTS, "offline-summary.json"), JSON.stringify({ policy, results, excluded_files: selection.excluded_files, hardware_acceptance_not_run: selection.hardware_acceptance_not_run }, null, 2));
+const summary = results.map(({ dir, consoleErrors, ...r }) => r);
+writeFileSync(join(ARTIFACTS, "summary.json"), JSON.stringify(summary, null, 2));
+const reportFile = writeReport(ARTIFACTS, results, { title: "ATV Optimizer e2e" });
+if (offline) writeFileSync(join(ARTIFACTS, "offline-summary.json"), JSON.stringify({ policy, results: summary, excluded_files: selection.excluded_files, hardware_acceptance_not_run: selection.hardware_acceptance_not_run }, null, 2));
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} scenarios passed. Screenshots: ${ARTIFACTS}`);
+console.log(`\n${results.length - failed.length}/${results.length} scenarios passed. Report: ${reportFile}`);
 for (const f of failed) console.log(`  ✗ ${f.name}: ${f.error}`);
 process.exit(failed.length ? 1 : 0);

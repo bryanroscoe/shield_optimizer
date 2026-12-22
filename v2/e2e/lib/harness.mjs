@@ -10,6 +10,8 @@ import { createServer as createNetServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createRecorder, videoContextOptions } from "./recorder.mjs";
+
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const E2E = join(HERE, "..");
 export const V2 = join(E2E, "..");
@@ -139,16 +141,19 @@ export async function waitFor(fn, { timeout = 15_000, interval = 150, message = 
   throw new Error(`timed out waiting for ${message} (last: ${last instanceof Error ? last.message : JSON.stringify(last)})`);
 }
 
-function slug(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-}
+const VIEWPORT = { width: 1360, height: 900 };
 
-/// Build the per-scenario context.
-export async function scenarioContext({ browser, base, serverUrl, name, colorScheme = "dark" }) {
+/// Build the per-scenario context. `video` records the scenario to
+/// <dir>/video.webm with a visible pointer.
+export async function scenarioContext({ browser, base, serverUrl, name, colorScheme = "dark", video = false }) {
   const dir = join(ARTIFACTS, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme });
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    colorScheme,
+    ...(video ? videoContextOptions(dir, VIEWPORT) : {}),
+  });
   const networkDenied = [];
   const allowedOrigins = new Set([new URL(base).origin, new URL(serverUrl).origin]);
   await context.route("**/*", route => {
@@ -158,6 +163,8 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
     return route.abort("blockedbyclient");
   });
   const page = await context.newPage();
+  const recorder = createRecorder({ dir, app: "desktop", video });
+  await recorder.attach(page);
   page.setDefaultTimeout(20_000);
   const consoleErrors = [];
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
@@ -173,7 +180,6 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
     else await d.dismiss();
   });
   const ctl = control(serverUrl);
-  let n = 0;
   const ctx = {
     name,
     page,
@@ -202,14 +208,11 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
       await dialog.getByRole("button", { name: "Save snapshot", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     },
-    async step(label) {
-      n += 1;
-      await page.waitForTimeout(150);
-      const file = join(dir, `${String(n).padStart(2, "0")}-${slug(label)}.png`);
-      await page.screenshot({ path: file, fullPage: true });
-      console.log(`    · ${String(n).padStart(2, "0")} ${label}`);
-      return file;
-    },
+    /// Full-page screenshot plus the UI audit (lib/audit.mjs).
+    step: (label) => recorder.step(label),
+    /// Distinct audit findings so far; `allowed` holds an allowlist reason.
+    findings: () => recorder.findings(),
+    steps: recorder.steps,
     async open(path = "/") {
       await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
     },
@@ -233,6 +236,7 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
     text: (t, opts) => page.getByText(t, opts),
     async close() {
       await context.close();
+      await recorder.finish();
     },
   };
   return ctx;

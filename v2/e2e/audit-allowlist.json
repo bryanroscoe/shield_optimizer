@@ -1,0 +1,23 @@
+[
+  {
+    "app": "mobile",
+    "kind": "page-overflow",
+    "step": "snapshots",
+    "where": "in div#app",
+    "reason": "Snapshots at 360px with 130% text: the Save button beside the label field pushes the page 56px wide. Snapshots is being rewritten in another PR; fix it there."
+  },
+  {
+    "app": "mobile",
+    "kind": "page-overflow",
+    "step": "snapshots",
+    "where": "button.primary.small-inline in div.create-row",
+    "reason": "Same Snapshots Save row as above."
+  },
+  {
+    "app": "mobile",
+    "kind": "control-cut",
+    "step": "snapshots",
+    "where": "button.primary.small-inline in div.create-row",
+    "reason": "Same Snapshots Save row: the button runs past the right edge."
+  }
+]

@@ -12,6 +12,7 @@
     "subset-icons": "python3 scripts/subset-material-symbols.py",
     "tauri": "tauri",
     "screenshots": "node screenshots/capture.mjs && bash screenshots/build-gif.sh",
+    "walkthrough": "node walkthrough/run.mjs",
     "store-assets": "node scripts/store-assets.mjs"
   },
   "license": "UNLICENSED",

@@ -32,7 +32,45 @@ error, console errors, the full simulated state and every invoke. The
 themes, so a reviewer can look over the whole UI from one folder.
 
 Run it before every release. CI runs it on Ubuntu (the `e2e` job in
-`.github/workflows/v2-tests.yml`) and uploads the screenshots when it fails.
+`.github/workflows/v2-tests.yml`) with `--video` and uploads `e2e/artifacts/`
+as the `e2e-report` artifact on every run, kept for 5 days.
+
+## Video, UI audit and the review report
+
+```sh
+npm run e2e -- --video            # also record every scenario
+npm run e2e -- --video launcher   # one scenario family
+```
+
+| Output | What it is |
+|---|---|
+| `artifacts/report.html` | One static page: pass/fail per scenario, its video, step thumbnails (a click seeks the video to that step), audit findings, console errors |
+| `artifacts/<scenario>/contact-sheet.png` | Every step as a labelled thumbnail, audit findings boxed in red. Quicker for an agent to read than a video |
+| `artifacts/<scenario>/video.webm` | With `--video`: the scenario at the 1360×900 viewport, with a red dot on the pointer and a ring on each click |
+| `artifacts/<scenario>/steps.json` | Each step's label, screenshot, time offset into the video (`t`, ms) and findings |
+
+Video is off by default so the everyday loop stays fast.
+
+**The UI audit** (`lib/audit.mjs`) runs at every `ctx.step()` and reports what is
+mechanically wrong on the screen: the page scrolling sideways, text cut by a
+box with no ellipsis or scroller, controls overlapping each other, a control
+cut by the window or by a non-scrolling box, a control with no accessible name
+(read from Chromium's accessibility tree), a broken image, and `undefined`,
+`null`, `NaN` or `[object Object]` in visible text. It skips what is deliberate:
+scrolling regions, ellipsized text, visually hidden labels, code and log
+output, and anything behind an open modal. `npm run test:ui-audit` checks every
+kind against a page built to have it.
+
+A finding fails the scenario. When one is accepted for now, add it to
+`e2e/audit-allowlist.json` with a `reason` (match on `app`, `kind`, a `where`
+substring, and optionally `text` and `step`); the report still lists it, greyed.
+
+**The phone app** has the same pieces: `cd v2/mobile && npm run walkthrough
+[-- --video]` walks every screen and flow in `screenshots/screens.mjs` against
+the demo fixtures at 412×915, and at 360×740 with text at 130% (WebView
+follows Android's font size), and writes `mobile/walkthrough/artifacts/report.html`.
+CI runs it with `--video` in the `frontend-mobile` job and uploads the
+`mobile-walkthrough` artifact.
 
 ## Pieces
 
@@ -61,7 +99,7 @@ The subnet sweep in Scan LAN is answered from the simulated network
 
 A scenario file exports `scenarios = [{ name, run(ctx) }]`. `ctx` gives you:
 
-- `page` (Playwright), `step(label)` (full-page screenshot), `open(path)`, `openDevice(key, tab)`, `tab(id)`
+- `page` (Playwright), `step(label)` (full-page screenshot plus the UI audit), `findings()`, `open(path)`, `openDevice(key, tab)`, `tab(id)`
 - `reset(world)` starts a fresh simulated world (see below), `state()` returns it, `device(hwSerial)` returns one device's
   packages (`enabled` / `disabled` / `uninstalled`), settings, Home (`resolved`, `handlers`, …), input log
 - `fault(rule)` / `clearFaults()`, `shell(hwSerial, cmd)` (setup, unlogged, fault-free), `deviceControl(hwSerial, patch)`,
