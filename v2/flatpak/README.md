@@ -46,10 +46,10 @@ Run `generate-sources.sh` again whenever `Cargo.lock` or `package-lock.json` cha
 Flathub hosts each app's manifest in its own repo, `flathub/io.github.bryanroscoe.ATVOptimizer`,
 created by a submission PR. Full steps: <https://docs.flathub.org/docs/for-app-authors/submission>.
 
-1. **Licence.** The app is freeware with all rights reserved. `LICENSE` grants Flathub alone
-   permission to build and distribute unmodified packages, which is what Flathub needs to host
-   a proprietary app. The metainfo says `LicenseRef-proprietary`, so the listing shows
-   "Proprietary".
+1. **Licence.** The app is freeware with all rights reserved, and `LICENSE` gives nobody
+   permission to build or distribute its Flatpak packages. Flathub needs that permission to host
+   a proprietary app, so the owner has to grant it before submitting. The metainfo says
+   `LicenseRef-proprietary`, so the listing shows "Proprietary".
 2. Fork `flathub/flathub`, branch from `new-pr`, and add:
    - the manifest, with the `type: dir` source replaced by
      ```yaml
