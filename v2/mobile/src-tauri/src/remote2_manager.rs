@@ -462,12 +462,20 @@ pub struct ActiveRemote {
     pub status: Remote2Status,
 }
 
+#[derive(Default)]
+pub(crate) struct ActiveSlot {
+    /// Minimum generation allowed for future connects; preserved across `disconnect`
+    /// so an older in-flight connect cannot reopen a disconnected session.
+    min_generation: u64,
+    active: Option<ActiveRemote>,
+}
+
 pub struct Remote2Manager {
     dir: PathBuf,
     identity: OnceCell<Arc<ClientIdentity>>,
     store: Arc<Mutex<SavedStore>>,
     pairings: Mutex<PairingSlots>,
-    pub(crate) active: Arc<Mutex<Option<ActiveRemote>>>,
+    pub(crate) active: Arc<Mutex<ActiveSlot>>,
 }
 
 impl Remote2Manager {
@@ -489,7 +497,7 @@ impl Remote2Manager {
             identity: OnceCell::new(),
             store: Arc::new(Mutex::new(store)),
             pairings: Mutex::new(PairingSlots::default()),
-            active: Arc::new(Mutex::new(None)),
+            active: Arc::new(Mutex::new(ActiveSlot::default())),
         }
     }
 
@@ -576,6 +584,7 @@ impl Remote2Manager {
         self.active
             .lock()
             .await
+            .active
             .as_ref()
             .map(|a| a.status.clone())
             .unwrap_or_else(Remote2Status::idle)
@@ -583,8 +592,14 @@ impl Remote2Manager {
 
     pub async fn set_connecting(&self, tv_id: &str, generation: u64) -> Result<(), String> {
         let previous_session = {
-            let mut guard = self.active.lock().await;
-            if let Some(cur) = guard.as_ref() {
+            let mut slot = self.active.lock().await;
+            if generation < slot.min_generation {
+                return Err(remote2_err(
+                    codes::STALE,
+                    "A newer remote connection already started.",
+                ));
+            }
+            if let Some(cur) = slot.active.as_ref() {
                 if cur.generation > generation {
                     return Err(remote2_err(
                         codes::STALE,
@@ -592,7 +607,8 @@ impl Remote2Manager {
                     ));
                 }
             }
-            let prev = guard.take().and_then(|mut old| {
+            slot.min_generation = slot.min_generation.max(generation);
+            let prev = slot.active.take().and_then(|mut old| {
                 if let Some(fwd) = old.forwarder.take() {
                     fwd.abort();
                 }
@@ -602,7 +618,7 @@ impl Remote2Manager {
             status.tv_id = Some(tv_id.to_string());
             status.generation = generation;
             status.liveness = "connecting".to_string();
-            *guard = Some(ActiveRemote {
+            slot.active = Some(ActiveRemote {
                 tv_id: tv_id.to_string(),
                 generation,
                 session: None,
@@ -629,16 +645,27 @@ impl Remote2Manager {
     ) -> Result<Remote2Status, String> {
         let session = Arc::new(session);
         let rx = session.state();
-        let initial = {
+        let (initial, already_closed) = {
             let s = rx.borrow().clone();
-            Remote2Status::from_tv_state(tv_id.clone(), generation, &s, None)
+            let closed = s.closed;
+            let err_msg = match closed {
+                Some(CloseReason::ClosedByClient) | None => None,
+                Some(_) => Some(remote2_err(
+                    codes::LOST,
+                    "The TV stopped answering the remote.",
+                )),
+            };
+            (
+                Remote2Status::from_tv_state(tv_id.clone(), generation, &s, err_msg),
+                closed.is_some(),
+            )
         };
 
-        {
-            let mut guard = self.active.lock().await;
-            let current_gen = guard.as_ref().map(|a| a.generation).unwrap_or(0);
+        let close_now = {
+            let mut slot = self.active.lock().await;
+            let current_gen = slot.active.as_ref().map(|a| a.generation).unwrap_or(0);
             if current_gen != generation {
-                drop(guard);
+                drop(slot);
                 if let Ok(owned) = Arc::try_unwrap(session) {
                     owned.close().await;
                 }
@@ -647,22 +674,48 @@ impl Remote2Manager {
                     "A newer remote connection superseded this one.",
                 ));
             }
-            let active_arc = self.active.clone();
-            let fwd_tv_id = tv_id.clone();
-            let fwd_app = app.clone();
-            let handle = tokio::spawn(run_state_forwarder(
-                fwd_app, active_arc, fwd_tv_id, generation, rx,
-            ));
-            *guard = Some(ActiveRemote {
-                tv_id,
-                generation,
-                session: Some(session),
-                forwarder: Some(handle),
-                status: initial.clone(),
-            });
-        }
-        if let Some(app) = app {
-            let _ = app.emit("remote2-state", &initial);
+            if already_closed {
+                slot.active = Some(ActiveRemote {
+                    tv_id,
+                    generation,
+                    session: None,
+                    forwarder: None,
+                    status: initial.clone(),
+                });
+                Some(session)
+            } else {
+                let active_arc = self.active.clone();
+                let fwd_tv_id = tv_id.clone();
+                let fwd_app = app.clone();
+                let fwd_initial = initial.clone();
+                // Emit `initial` inside the forwarder before observing `rx.changed()`
+                // so a fast drop can never emit `lost` ahead of the initial `live`.
+                let handle = tokio::spawn(run_state_forwarder(
+                    fwd_app,
+                    active_arc,
+                    fwd_tv_id,
+                    generation,
+                    fwd_initial,
+                    rx,
+                ));
+                slot.active = Some(ActiveRemote {
+                    tv_id,
+                    generation,
+                    session: Some(session),
+                    forwarder: Some(handle),
+                    status: initial.clone(),
+                });
+                None
+            }
+        };
+
+        if let Some(session) = close_now {
+            if let Some(app) = app {
+                let _ = app.emit("remote2-state", &initial);
+            }
+            if let Ok(owned) = Arc::try_unwrap(session) {
+                owned.close().await;
+            }
         }
         Ok(initial)
     }
@@ -675,8 +728,8 @@ impl Remote2Manager {
         err_msg: String,
     ) {
         let next = {
-            let mut guard = self.active.lock().await;
-            let Some(cur) = guard.as_mut() else {
+            let mut slot = self.active.lock().await;
+            let Some(cur) = slot.active.as_mut() else {
                 return;
             };
             if cur.generation != generation || cur.tv_id != tv_id {
@@ -694,13 +747,14 @@ impl Remote2Manager {
 
     pub async fn disconnect(&self, generation: u64) {
         let previous = {
-            let mut guard = self.active.lock().await;
-            if let Some(cur) = guard.as_ref() {
+            let mut slot = self.active.lock().await;
+            if let Some(cur) = slot.active.as_ref() {
                 if cur.generation > generation {
                     return;
                 }
             }
-            guard.take().and_then(|mut old| {
+            slot.min_generation = slot.min_generation.max(generation.saturating_add(1));
+            slot.active.take().and_then(|mut old| {
                 if let Some(fwd) = old.forwarder.take() {
                     fwd.abort();
                 }
@@ -719,8 +773,8 @@ impl Remote2Manager {
         tv_id: &str,
         generation: u64,
     ) -> Result<Arc<RemoteSession>, String> {
-        let guard = self.active.lock().await;
-        let Some(cur) = guard.as_ref() else {
+        let slot = self.active.lock().await;
+        let Some(cur) = slot.active.as_ref() else {
             return Err(remote2_err(
                 codes::NOT_READY,
                 "The remote is not connected to a TV.",
@@ -748,8 +802,8 @@ impl Remote2Manager {
             slots.sessions.clear();
         }
         let (previous, suspended) = {
-            let mut guard = self.active.lock().await;
-            let Some(cur) = guard.as_mut() else {
+            let mut slot = self.active.lock().await;
+            let Some(cur) = slot.active.as_mut() else {
                 return;
             };
             if let Some(fwd) = cur.forwarder.take() {
@@ -774,12 +828,16 @@ impl Remote2Manager {
 
 async fn run_state_forwarder(
     app: Option<AppHandle>,
-    active: Arc<Mutex<Option<ActiveRemote>>>,
+    active: Arc<Mutex<ActiveSlot>>,
     tv_id: String,
     generation: u64,
+    initial: Remote2Status,
     mut rx: tokio::sync::watch::Receiver<TvState>,
 ) {
-    let mut last_emit = Instant::now() - EMIT_MIN_INTERVAL;
+    if let Some(ref handle) = app {
+        let _ = handle.emit("remote2-state", &initial);
+    }
+    let mut last_emit = Instant::now();
 
     while rx.changed().await.is_ok() {
         let tv_state = rx.borrow().clone();
@@ -796,8 +854,8 @@ async fn run_state_forwarder(
             Remote2Status::from_tv_state(tv_id.clone(), generation, &tv_state, err_msg);
 
         {
-            let mut guard = active.lock().await;
-            let Some(cur) = guard.as_mut() else {
+            let mut slot = active.lock().await;
+            let Some(cur) = slot.active.as_mut() else {
                 return;
             };
             if cur.generation != generation {
@@ -927,6 +985,24 @@ mod tests {
         assert_eq!(status.tv_id.as_deref(), Some("r2:11"));
         assert_eq!(status.liveness, "lost");
         assert_eq!(status.last_error, None);
+    }
+
+    #[tokio::test]
+    async fn disconnect_preserves_generation_floor_against_stale_connect() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Remote2Manager::new(dir.path().to_path_buf());
+        manager.set_connecting("r2:11", 10).await.unwrap();
+        manager.disconnect(10).await;
+
+        let stale = manager.set_connecting("r2:11", 9).await;
+        assert!(stale.is_err());
+        assert!(stale.unwrap_err().starts_with("REMOTE2_STALE:"));
+
+        let same = manager.set_connecting("r2:11", 10).await;
+        assert!(same.is_err());
+
+        manager.set_connecting("r2:11", 11).await.unwrap();
+        assert_eq!(manager.status().await.generation, 11);
     }
 
     #[tokio::test]

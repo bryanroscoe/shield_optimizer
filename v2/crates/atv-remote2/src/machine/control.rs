@@ -33,6 +33,7 @@ pub struct ControlMachine {
     last_inbound: Instant,
     ime_counter: i32,
     field_counter: i32,
+    negotiated_features: i32,
     me: DeviceInfo,
 }
 
@@ -43,12 +44,17 @@ impl ControlMachine {
             last_inbound: now,
             ime_counter: 0,
             field_counter: 0,
+            negotiated_features: FEATURES,
             me,
         }
     }
 
     pub fn state(&self) -> &TvState {
         &self.state
+    }
+
+    pub fn negotiated_features(&self) -> i32 {
+        self.negotiated_features
     }
 
     /// Process one inbound message from the TV, returning any immediate replies
@@ -58,6 +64,12 @@ impl ControlMachine {
         let mut outcome = StepOutcome::default();
 
         if let Some(cfg) = msg.remote_configure {
+            if let Some(tv_features) = cfg.code1 {
+                let intersected = tv_features & FEATURES;
+                if intersected != 0 {
+                    self.negotiated_features = intersected;
+                }
+            }
             if let Some(info) = cfg.device_info {
                 let tv_info = TvDeviceInfo {
                     model: info.model.filter(|s| !s.is_empty()),
@@ -70,7 +82,7 @@ impl ControlMachine {
             }
             outcome.outgoing.push(RemoteMessage {
                 remote_configure: Some(RemoteConfigure {
-                    code1: Some(FEATURES),
+                    code1: Some(self.negotiated_features),
                     device_info: Some(RemoteDeviceInfo {
                         model: Some(self.me.model.clone()),
                         vendor: Some(self.me.vendor.clone()),
@@ -91,7 +103,7 @@ impl ControlMachine {
             }
             outcome.outgoing.push(RemoteMessage {
                 remote_set_active: Some(RemoteSetActive {
-                    active: Some(FEATURES),
+                    active: Some(self.negotiated_features),
                 }),
                 ..RemoteMessage::default()
             });

@@ -265,3 +265,75 @@ async fn loopback_reconnect_p95_under_500ms() {
     );
     mock.shutdown().await;
 }
+
+#[test]
+fn capability_negotiation_intersects_tv_features() {
+    let t0 = Instant::now();
+    let mut m = ControlMachine::new(t0, DeviceInfo::default());
+    // Older TV without APP_LINK (512) and with VOICE (8): 1 | 2 | 4 | 8 | 32 | 64 = 111.
+    let cfg = m.on_message(
+        RemoteMessage {
+            remote_configure: Some(RemoteConfigure {
+                code1: Some(1 | 2 | 4 | 8 | 32 | 64),
+                device_info: None,
+            }),
+            ..RemoteMessage::default()
+        },
+        t0,
+    );
+    let expected = 1 | 2 | 4 | 32 | 64;
+    assert_eq!(m.negotiated_features(), expected);
+    assert_eq!(
+        cfg.outgoing[0]
+            .remote_configure
+            .as_ref()
+            .and_then(|c| c.code1),
+        Some(expected)
+    );
+    let act = m.on_message(
+        RemoteMessage {
+            remote_set_active: Some(RemoteSetActive { active: Some(0) }),
+            ..RemoteMessage::default()
+        },
+        t0 + Duration::from_millis(5),
+    );
+    assert_eq!(
+        act.outgoing[0]
+            .remote_set_active
+            .as_ref()
+            .and_then(|a| a.active),
+        Some(expected)
+    );
+}
+
+#[tokio::test]
+async fn steady_pings_near_idle_boundary_keep_session_alive() {
+    let mock = MockTv::start(MockOptions {
+        ping_interval: Some(Duration::from_millis(40)),
+        ..MockOptions::default()
+    })
+    .await;
+    let id = Arc::new(atv_remote2::ClientIdentity::generate_in_memory().unwrap());
+    mock.pair_client(&id);
+
+    let timeouts = Timeouts {
+        idle: Duration::from_millis(90),
+        ..Timeouts::default()
+    };
+    let session = RemoteSession::connect(
+        "127.0.0.1",
+        mock.control_port(),
+        id,
+        mock.fingerprint(),
+        DeviceInfo::default(),
+        timeouts,
+    )
+    .await
+    .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(320)).await;
+    assert_eq!(session.state().borrow().closed, None);
+    session.key(24, KeyDirection::Short).await.unwrap();
+    session.close().await;
+    mock.shutdown().await;
+}
