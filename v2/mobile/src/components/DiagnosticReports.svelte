@@ -304,7 +304,6 @@
       <span class="msr heading-icon" aria-hidden="true">speed</span>
       <div class="report-title">
         <h3>CPU &amp; network</h3>
-        <p class="report-sub">CPU use and network activity.</p>
       </div>
       <HelpSheet compact title="About this sample">
         <p class="report-note">

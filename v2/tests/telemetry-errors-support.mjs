@@ -38,7 +38,7 @@ try {
       assert.deepEqual(parseSupport(raw), { tier: "unknown", note: null }, JSON.stringify(raw));
     }
     const unknownLine = supportLine(parseSupport(null));
-    assert.equal(unknownLine, "We haven't verified this TV model yet.");
+    assert.equal(unknownLine, "This TV model isn't verified yet.");
     assert.doesNotMatch(unknownLine, /\bsupported\b|works?\b/i, "unknown never claims support");
     assert.doesNotMatch(TIER_LABEL.unknown, /supported/i);
 
@@ -301,7 +301,7 @@ try {
     for (const text of [NOTICE_TEXT, MOBILE_NOTICE_TEXT]) {
       assert.match(text, /^ATV Optimizer sends anonymous reports/);
       assert.match(text, /connection counts and timings/);
-      assert.match(text, /You can turn this off at any time\.$/);
+      assert.match(text, /You can turn this off anytime\.$/);
     }
     assert.match(NOTICE_TEXT, /No serial numbers, IP addresses, TV names or app lists\./);
     assert.match(NOTICE_TEXT, /excerpt of the app's connection log/);

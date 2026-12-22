@@ -76,7 +76,7 @@
       if (serial !== target) return;
       onToast(
         r.ok
-          ? `Opened ${pkg} on the TV — choose Uninstall there to free its space.`
+          ? `Opened ${pkg} on the TV. Choose Uninstall there to free its space.`
           : r.message,
         r.ok ? "success" : "error",
       );

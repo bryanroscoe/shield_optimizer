@@ -179,7 +179,7 @@ test("mobile Apps filters Boot/Background, shows badges, and toggles Keep asleep
   await sysRow.click();
   const sysSheet = page.getByRole("dialog", { name: "App details for Android Protected" });
   const sysBg = sysSheet.getByRole("region", { name: "Background restriction" });
-  await sysBg.getByText(/Protected app — Keep asleep and Strict block are disabled/).waitFor();
+  await sysBg.getByText(/Protected app\. Keep asleep and Strict block are disabled/).waitFor();
   assert.equal(await sysBg.getByRole("button", { name: "Keep asleep", exact: true }).isDisabled(), true);
   assert.equal(await sysBg.getByRole("button", { name: "Strict block", exact: true }).isDisabled(), true);
 });

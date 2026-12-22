@@ -253,6 +253,10 @@ privacy and sharing disclosures and destructive consequences in the relevant dec
 confirmation; moving routine explanations into help must not remove informed consent. Review the
 whole changed screen for repeated microcopy before calling UI work finished.
 
+Follow `.claude/skills/ui-copy/SKILL.md` (glossary, what never to cut, the AI tells seen here)
+for any user-visible text. `cd v2 && npm run copy:lint` checks the machine-judgeable rules in CI;
+its baseline only shrinks (`npm run copy:baseline` rewrites it after a rebase).
+
 ## Layout polish before handoff
 
 Review the whole changed desktop screen and similar rows before calling UI work finished. In

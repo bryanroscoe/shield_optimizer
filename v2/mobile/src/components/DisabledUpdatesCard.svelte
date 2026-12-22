@@ -193,8 +193,8 @@
         {#if unverifiedDisabled.length > 0}
           <p class="reclaim-danger" role="alert">
             {unverifiedDisabled.length === 1
-              ? "1 app's update was removed, but we couldn't confirm it stayed disabled. Check it in Apps."
-              : `${unverifiedDisabled.length} apps had updates removed, but we couldn't confirm they stayed disabled. Check them in Apps.`}
+              ? "1 app's update was removed, but ATV Optimizer couldn't confirm it stayed disabled. Check it in Apps."
+              : `${unverifiedDisabled.length} apps had updates removed, but ATV Optimizer couldn't confirm they stayed disabled. Check them in Apps.`}
           </p>
         {/if}
         {#if reclaimResult.packages.length > 0}

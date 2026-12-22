@@ -80,7 +80,7 @@
       appMessage = {
         ok: r.ok,
         text: r.ok
-          ? `Opened ${pkg} on the TV — choose Uninstall there to free its space.`
+          ? `Opened ${pkg} on the TV. Choose Uninstall there to free its space.`
           : r.message,
       };
     } catch (e) {
@@ -99,7 +99,7 @@
       <HelpDetails label="Why Fire TV needs dedicated shortcuts">
         <p>
           Fire OS redirects standard Android Settings actions to dummy screens. These buttons open
-          Amazon's native Fire TV Settings screens directly — helpful after switching launchers.
+          Amazon's native Fire TV Settings screens directly.
           For Fire TV privacy and featured-content autoplay, use <strong>Privacy Settings</strong>
           on the TV: those switches sync with your Amazon account rather than sticking via ADB.
         </p>

@@ -107,8 +107,7 @@
         {caps.match_content_frame_rate
           ? (matchContentLabel[caps.match_content_frame_rate] ?? caps.match_content_frame_rate)
           : "Default/unset"}
-      </strong>
-      — change it on the Tweaks tab.
+      </strong>. Change it on the Tweaks tab.
     </p>
     {#if caps.modes.length}
       <table class="media-table">

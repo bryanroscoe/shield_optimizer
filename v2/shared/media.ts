@@ -38,7 +38,7 @@ export interface MediaCapabilities {
 }
 
 export function formatSupport(v: VideoFormat): { label: string; cls: string } {
-  if (!v.advertised) return { label: "Not in the list we could read", cls: "" };
+  if (!v.advertised) return { label: "Not in the list that could be read", cls: "" };
   if (v.acceleration_unknown) return { label: v.software ? "Software listed · Hardware support unknown" : "Listed · Hardware support unknown", cls: "" };
   return { label: "Software decoder listed", cls: "" };
 }

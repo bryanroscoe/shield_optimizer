@@ -187,7 +187,7 @@
         }
         if (apks.length > 1) {
           // Installing several in one gesture would hide which one failed.
-          dropError = `Dropped ${apks.length} APKs — drop one at a time.`;
+          dropError = `Dropped ${apks.length} APKs. Drop one at a time.`;
           return;
         }
         dropError = "";
@@ -402,7 +402,7 @@
         <dt>Native code</dt>
         <dd class="mono">
           {#if staged.abis.length === 0}
-            none — runs on any architecture
+            none (runs on any architecture)
           {:else}
             {staged.abis.join(", ")}
           {/if}
@@ -410,7 +410,7 @@
         <dt>This TV</dt>
         <dd class="mono">{staged.device_abis.length ? staged.device_abis.join(", ") : "not reported"}</dd>
         <dt>Already installed</dt>
-        <dd class="mono">{staged.already_installed === true ? "yes — this would replace it" : staged.already_installed === false ? "no" : "unknown — couldn't ask the TV"}</dd>
+        <dd class="mono">{staged.already_installed === true ? "yes, this would replace it" : staged.already_installed === false ? "no" : "unknown: couldn't ask the TV"}</dd>
       </dl>
       <!-- `abi_compatible` is null when we could not read one side. That is not
            a mismatch and must not be drawn as one. -->
@@ -427,13 +427,13 @@
         <div class="callout">
           <Icon name="info" size={16} />
           <span>
-            The TV didn't report its processor type, so we couldn't check whether
-            this APK matches it.
+            The TV didn't report its processor type, so this APK couldn't be checked
+            against it.
           </span>
         </div>
       {/if}
       <p class="muted small">
-        Nothing is installed yet. This APK comes from outside the Play Store — install
+        Nothing is installed yet. This APK comes from outside the Play Store. Install
         it only if you trust the source.
       </p>
       <div class="staged-actions">
@@ -643,7 +643,7 @@
             <button
               class="catalog-get"
               onclick={() => openDownloadPage(entry.url)}
-              title={`Open the official download page in your browser — ${entry.url}`}
+              title={`Open the official download page in your browser: ${entry.url}`}
               aria-label={`Open the official download page for ${entry.name}`}
             ><Icon name="open_in_new" size={16} /> <span>Get</span></button>
           </li>
