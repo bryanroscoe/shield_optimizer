@@ -203,9 +203,9 @@ async function openFree(t, { screen = "optimize", freeRemaining = 1, states = nu
 
 test("Free user previews Optimize plan from Dashboard and multi-select Apply opens Paywall", async (t) => {
   const page = await openFree(t, { screen: "dashboard" });
-  const cta = page.getByRole("button", { name: /Review app choices/ });
+  const cta = page.getByRole("button", { name: /Optimize/ });
   await cta.waitFor();
-  assert.equal(await cta.locator(".pro-marker").count(), 0, "Review app choices should not wear a PRO wall badge");
+  assert.equal(await cta.locator(".pro-marker").count(), 0, "Optimize button should not wear a PRO wall badge");
   await cta.click();
 
   await page.getByRole("region", { name: "Free preview" }).waitFor();

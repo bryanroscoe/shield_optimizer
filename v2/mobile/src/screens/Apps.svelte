@@ -598,8 +598,10 @@
     );
     // "No change needed" and "unavailable" on every row would drown out the
     // rows that do have a suggestion; the verdict chip already says the rest.
-    // "Protected" is already the verdict chip.
+    // "Protected" is already the verdict chip, and "Already disabled" repeats
+    // the Disabled state badge shown on every disabled row.
     if (rec.kind === "keep" || rec.kind === "unavailable") return null;
+    if (rec.kind === "done" && app.state === "disabled") return null;
     return rec.kind === "done" && isBlocked(verdictOf(catalogSafety[app.package])) ? null : rec;
   }
 
@@ -1113,9 +1115,9 @@
   }
 
   function stateBadge(app: AppItem): { text: string; off: boolean } | null {
-    if (app.state === "enabled") return { text: "ON", off: false };
-    if (app.state === "disabled") return { text: "OFF", off: true };
-    if (app.state === null) return { text: "?", off: true };
+    if (app.state === "enabled") return { text: "Enabled", off: false };
+    if (app.state === "disabled") return { text: "Disabled", off: true };
+    if (app.state === null) return { text: "Unknown", off: true };
     return null;
   }
 
@@ -1243,6 +1245,7 @@
         {@const isBoot = bootPackages?.has(app.package) ?? false}
         {@const isRecentBg = Boolean(recentBgPackages?.has(app.package))}
         {@const bgLevel = bgLevelMap[app.package]}
+        {@const ramMb = memoryMap[app.package]}
         <div class="app-card" class:selected={selectedPkg === app.package} class:missing={app.state === "missing"}>
           <button
             class="app-row"
@@ -1261,10 +1264,19 @@
               {#if app.name}
                 <span class="mono app-pkg-text">{app.package}</span>
               {/if}
-              {#if badge || app.entry || isBoot || isRecentBg || bgLevel === "keep_asleep" || bgLevel === "strict"}
+              {#if badge || app.entry || (ramMb != null && ramMb > 0) || isBoot || isRecentBg || bgLevel === "keep_asleep" || bgLevel === "strict"}
                 <span class="row-meta">
                   {#if badge}
                     <span class="status-badge" class:off={badge.off}>{badge.text}</span>
+                  {/if}
+                  {#if ramMb != null && ramMb > 0}
+                    {@const ramLabel = ramMb >= 100 ? Math.round(ramMb) : ramMb.toFixed(1)}
+                    <span
+                      class="chip ram-chip mono"
+                      class:ram-caution={ramMb >= 100 && ramMb < 200}
+                      class:ram-warn={ramMb >= 200}
+                      aria-label={`${ramLabel} MB RAM in use`}
+                    >{ramLabel} MB RAM</span>
                   {/if}
                   {#if app.entry}
                     {#if app.state === "missing"}
@@ -1798,6 +1810,19 @@
   .bg-strict-chip {
     color: var(--amber);
     background: var(--surface-2);
+  }
+  .ram-chip {
+    color: var(--text-soft);
+    background: var(--surface-2);
+    font-weight: 600;
+  }
+  .ram-chip.ram-caution {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  .ram-chip.ram-warn {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
   }
   .rec-text {
     font-size: 11px;

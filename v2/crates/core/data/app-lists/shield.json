@@ -12,7 +12,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -31,7 +31,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -50,7 +50,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -88,7 +88,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -107,7 +107,7 @@
     "play_store": false,
     "reviewed_at": "2026-06-14",
     "sources": [
-      "git history (1a82eec)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -126,7 +126,7 @@
     "play_store": true,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -145,7 +145,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -165,7 +165,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -184,7 +184,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"
@@ -204,7 +204,7 @@
     "review": true,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)",
+      "Shield Optimizer catalog",
       "Owner review-tier audit, 2026-11-08: installed or used by choice, so remove only if unused (review); docs/OPTIMIZE-CATALOG-REVIEW-2026-11-08.md"
     ],
     "device_scope": [
@@ -224,7 +224,7 @@
     "play_store": false,
     "reviewed_at": "2026-09-19",
     "sources": [
-      "git history (115ded0)"
+      "Shield Optimizer catalog"
     ],
     "device_scope": [
       "shield"

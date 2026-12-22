@@ -1,24 +1,4 @@
 {
-  "ca.devmesh.overseerrtv": {
-    "name": "Overseerr (TV)",
-    "description": "Browse and request movies and shows from an Overseerr server."
-  },
-  "com.spocky.projengmenu": {
-    "name": "Projectivy Launcher",
-    "description": "A customizable third-party Home screen for Android TV."
-  },
-  "com.teamsmart.videomanager.tv": {
-    "name": "SmartTube",
-    "description": "An open-source YouTube client for Android TV."
-  },
-  "com.liskovsoft.smarttubetv.beta": {
-    "name": "SmartTube (Beta)",
-    "description": "The beta channel of SmartTube, an open-source YouTube client for Android TV."
-  },
-  "org.smarttube.beta": {
-    "name": "SmartTube (Beta)",
-    "description": "The beta channel of SmartTube, an open-source YouTube client for Android TV."
-  },
   "air.com.shirogames.evoland12": {
     "name": "Evoland 2",
     "description": "A game from Shiro Games."
@@ -40,10 +20,6 @@
   "com.overdevs.at4k": {
     "name": "AT4K (Apple TV 4K launcher)",
     "description": "A third-party Home screen styled after Apple TV."
-  },
-  "tv.projectivy.plugin.wallpaperprovider.overflight": {
-    "name": "Projectivy Wallpaper: Overflight",
-    "description": "A wallpaper plugin for Projectivy Launcher that plays aerial footage."
   },
   "android": {
     "name": "Android System",

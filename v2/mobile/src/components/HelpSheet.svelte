@@ -4,7 +4,7 @@
   // Routine help behind a "?" link: tapping it opens a short bottom sheet instead of
   // expanding text into the screen. Closes on Done, a tap above the sheet, Escape or Back;
   // focus returns to the link (lib/modal.ts). Risks and consequences stay on the screen.
-  let { title, children }: { title: string; children: Snippet } = $props();
+  let { title, compact = false, children }: { title: string; compact?: boolean; children: Snippet } = $props();
   const id = $props.id();
   let open = $state(false);
   const close = () => (open = false);
@@ -13,12 +13,14 @@
 <button
   type="button"
   class="help-link"
+  class:compact
+  aria-label={compact ? title : undefined}
   aria-haspopup="dialog"
   aria-expanded={open}
   onclick={() => (open = true)}
 >
   <span class="help-mark" aria-hidden="true">?</span>
-  <span class="help-label">{title}</span>
+  {#if !compact}<span class="help-label">{title}</span>{/if}
 </button>
 
 {#if open}
@@ -90,6 +92,19 @@
   .help-label {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .help-link.compact {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+    align-self: center;
+    flex: none;
+  }
+  .help-link.compact .help-mark {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
   }
 
   .help-overlay {

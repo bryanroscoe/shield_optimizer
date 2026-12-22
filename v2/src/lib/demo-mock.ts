@@ -986,6 +986,9 @@ const USER_INSTALLED = new Set([
   "org.smarttube.beta",
   "com.aurora.store",
   "org.fdroid.fdroid",
+  "air.com.shirogames.evoland12",
+  "com.overdevs.at4k",
+  "net.eightbitape.dungeoncrawl",
 ]);
 
 function demoInstallSource(pkg: string): "user" | "preinstalled" | "unknown" {
@@ -1398,6 +1401,9 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         { package: "com.teamsmart.videomanager.tv", system: false, enabled: true, name: "SmartTube" },
         { package: "ca.devmesh.overseerrtv", system: false, enabled: true, name: "Overseerr (TV)" },
         { package: "org.smarttube.beta", system: false, enabled: true, name: "SmartTube (Beta)" },
+        { package: "air.com.shirogames.evoland12", system: false, enabled: true, name: "Evoland 2" },
+        { package: "com.overdevs.at4k", system: false, enabled: true, name: "AT4K (Apple TV 4K launcher)" },
+        { package: "net.eightbitape.dungeoncrawl", system: false, enabled: true, name: "Dungeon Crawl" },
         { package: "com.android.vending", system: true, enabled: true, name: null },
         { package: "com.android.providers.media", system: true, enabled: true, name: null },
         { package: "com.nvidia.ota", system: true, enabled: false, name: null },
@@ -1407,10 +1413,9 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       ];
     case "list_other_packages":
       return [
-        { package: "com.teamsmart.videomanager.tv", system: false, enabled: true, name: "SmartTube", description: "An open-source YouTube client for Android TV." },
-        { package: "ca.devmesh.overseerrtv", system: false, enabled: true, name: "Overseerr (TV)", description: "Browse and request movies and shows from an Overseerr server." },
-        { package: "org.smarttube.beta", system: false, enabled: true, name: "SmartTube (Beta)", description: "The beta channel of SmartTube, an open-source YouTube client for Android TV." },
-        { package: "com.spocky.projengmenu", system: false, enabled: true, name: "Projectivy Launcher", description: "A customizable third-party Home screen for Android TV." },
+        { package: "air.com.shirogames.evoland12", system: false, enabled: true, name: "Evoland 2", description: "A game from Shiro Games." },
+        { package: "com.overdevs.at4k", system: false, enabled: true, name: "AT4K (Apple TV 4K launcher)", description: "A third-party Home screen styled after Apple TV." },
+        { package: "net.eightbitape.dungeoncrawl", system: false, enabled: true, name: "Dungeon Crawl", description: null },
         { package: "com.android.vending", system: true, enabled: true, name: "Google Play Store", description: "Google's app store." },
         { package: "com.android.providers.media", system: true, enabled: true, name: "Media Storage", description: "Indexes photos, music and video for apps." },
         { package: "com.nvidia.ota", system: true, enabled: false, name: null },
@@ -1464,7 +1469,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return { ok: true, message: `Restored default background behavior for ${pkg}.`, state, unsupported_ops: [] };
     }
     // Installed storage (disk, not RAM). Shaped like a real `dumpsys
-    // diskstats` read: data includes cache. SmartTube (Beta) is left out on
+    // diskstats` read: data includes cache. Evoland 2 is left out on
     // purpose so its panel shows the APK-size fallback instead.
     case "app_storage_map":
       return {

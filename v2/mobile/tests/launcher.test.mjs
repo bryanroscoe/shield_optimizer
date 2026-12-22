@@ -1034,3 +1034,54 @@ test("Fire OS keeps free Turn off for registered-but-inactive, Finish undo for r
     assert.equal(await page.getByRole("button", { name: /Advanced: set another app as Home/ }).count(), 0);
   }
 });
+
+test("opening the Play Store shows a modal popover with Check now and Done", async (t) => {
+  const page = await open(t, {
+    launchers: [stock(true), row(FLAUNCHER, { installed: false, enabled: false, entry: { name: "FLauncher" } })],
+    current: STOCK,
+  });
+  await page.evaluate(() => {
+    window.handlers.open_play_store = () => ({ ok: true, message: "Opened." });
+  });
+  await page.locator(".launcher-row", { hasText: "FLauncher" }).getByRole("button", { name: /Install/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Install launcher from Play Store" });
+  await dialog.waitFor();
+  await dialog.getByText(/Opened the Play Store on the TV\. Confirm the install there/).waitFor();
+  await dialog.getByRole("button", { name: "Check now", exact: true }).click();
+  await dialog.waitFor();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+});
+
+test("setting a custom launcher always prompts to disable stock with launcher-settings tip", async (t) => {
+  const page = await open(t, {
+    launchers: [stock(true), row(PROJECTIVY, { installed: true, enabled: true, entry: { name: "Projectivy Launcher" } })],
+    current: STOCK,
+  });
+  await page.evaluate(() => {
+    window.handlers.set_default_launcher = () => {
+      window.current = "com.spocky.projengmenu";
+      return {
+        ok: true,
+        strategy: "role_holder",
+        current_launcher: "com.spocky.projengmenu",
+        last_error: null,
+        stock_takeover_available: false,
+      };
+    };
+    window.handlers.disable_launcher = ({ package: pkg }) => {
+      window.launchers = window.launchers.map((l) => (l.entry.package === pkg ? { ...l, enabled: false } : l));
+      return { ok: true, message: "Disabled stock." };
+    };
+  });
+  await page.locator(".launcher-row", { hasText: "Projectivy Launcher" }).getByRole("button", { name: /Set default/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Disable the stock launcher?" });
+  await dialog.waitFor();
+  await dialog.getByText(/Projectivy Launcher › Settings › General › Override current launcher/).waitFor();
+  await dialog.getByRole("button", { name: "Disable stock launcher", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "disable_launcher"));
+  assert.equal(
+    (await page.evaluate(() => window.calls.find((c) => c.command === "disable_launcher")?.args?.package)),
+    STOCK,
+  );
+});

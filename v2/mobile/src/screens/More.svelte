@@ -168,6 +168,8 @@
   import SupportReports from "../components/SupportReports.svelte";
   import TipJar from "../components/TipJar.svelte";
   import Toast from "../components/Toast.svelte";
+  import WhatsNewSheet from "../components/WhatsNewSheet.svelte";
+  import { BUNDLED_WHATS_NEW } from "../lib/whatsNewNotes";
 
   let { onDisconnect, navigate }: {
     onDisconnect: () => void;
@@ -178,6 +180,9 @@
   let activating = $state(false);
   let licenseError = $state("");
   let license = $state<LicenseInfo | null>(null);
+  let tvModeConfirmOpen = $state(false);
+  let whatsNewOpen = $state(false);
+  const bundledReleases = BUNDLED_WHATS_NEW;
 
   let toast = $state("");
   let toastType = $state<"success" | "error" | "info">("info");
@@ -195,16 +200,6 @@
     await billing.load();
     await loadLicense();
     void billing.refresh();
-  });
-
-  // Where Pro comes from. The two sources are independent: a Play refund never
-  // removes a license key, and vice versa.
-  const proSource = $derived.by(() => {
-    const sources = billing.status?.sources ?? [];
-    if (sources.includes("play") && sources.includes("license")) return "Google Play purchase and license key";
-    if (sources.includes("play")) return "Google Play purchase";
-    if (sources.includes("license")) return "License key";
-    return "";
   });
 
   const playConfirmed = $derived.by(() => {
@@ -561,97 +556,112 @@
 
   <div class="more-content">
     <!-- Licensing -->
-    <div class="more-card">
-      <span class="card-label">Licensing</span>
-      <div class="license-status-row">
-        <span class="license-title">Current plan:</span>
-        <span class="license-badge" class:pro={session.isPro}>{session.isPro ? "Pro" : "Free"}</span>
-      </div>
-
-      {#if session.isPro && proSource}
-        <p class="license-source">Source: {proSource}</p>
-      {/if}
-
-      {#if !session.isPro && billing.available}
-        <p class="license-desc">Pro unlocks Optimize, Snapshots, custom launchers, and Tweaks. One-time purchase through Google Play.</p>
-        {#if billing.pending}
-          <p class="license-desc" role="status">Purchase pending. Pro unlocks as soon as Google Play confirms the payment.</p>
-        {/if}
-        <SaleNote offer={billing.status?.offer} />
-        <div class="billing-actions">
-          <button
-            class="primary small-btn"
-            disabled={!billing.status?.offer || billing.purchasing || billing.restoring || billing.pending}
-            onclick={() => billing.purchase()}
-          >
-            {#if billing.purchasing && billing.purchasingId === billing.status?.offer?.product_id}
-              Waiting for Google Play…
-            {:else if billing.status?.offer}
-              Buy Pro · {billing.status.offer.formatted_price}
-            {:else}
-              Price unavailable
-            {/if}
-          </button>
-          <button class="ghost small-btn" disabled={billing.purchasing || billing.restoring} onclick={() => billing.restore()}>
-            {billing.restoring ? "Checking…" : "Restore purchases"}
-          </button>
+    <div class="more-card" class:pro-compact={session.isPro}>
+      {#if session.isPro}
+        <div class="pro-header-row">
+          <span class="card-label">Licensing</span>
+          <span class="license-badge pro">Pro</span>
+          <span class="license-thanks">Thank you</span>
         </div>
-        <p class="license-desc restore-hint">{RESTORE_HINT}</p>
-      {:else if !session.isPro && !billing.licenseKeyEntry}
-        <p class="license-desc">{billing.unavailableReason}</p>
-      {/if}
-      {#if billing.message && billing.tone === "error"}
-        <ErrorNotice
-          error={billing.message}
-          guidance={billing.message}
-          title="Google Play"
-          action="Google Play purchase"
-          support={null}
-          onDismiss={() => (billing.message = "")}
-        />
-      {:else if billing.message}
-        <p class="license-desc" role="status">{billing.message}</p>
-      {/if}
-      {#if playConfirmed}
-        <p class="license-desc">{playConfirmed}</p>
-      {/if}
-      {#if !session.isPro}
-        <p class="license-desc">{FREE_RECOVERY_PROMISE}</p>
-      {/if}
-      {#if billing.status?.ack_pending}
-        <p class="license-desc">Finishing the purchase with Google Play. This retries automatically.</p>
-      {/if}
-
-      {#if !session.isPro && billing.licenseKeyEntry}
-        <div class="license-input-row">
-          <input
-            type="text"
-            bind:value={licenseKey}
-            placeholder="ATVOPT-…"
-            aria-label="License key"
-            class="license-input mono"
-            autocapitalize="characters"
-            autocorrect="off"
-            spellcheck="false"
-            onkeydown={(e) => e.key === "Enter" && activate()}
+        {#if playConfirmed}
+          <p class="license-desc">{playConfirmed}</p>
+        {/if}
+        {#if billing.message && billing.tone === "error"}
+          <ErrorNotice
+            error={billing.message}
+            guidance={billing.message}
+            title="Google Play"
+            action="Google Play purchase"
+            support={null}
+            onDismiss={() => (billing.message = "")}
           />
-          <button class="primary small-btn" disabled={!licenseKey || activating} onclick={activate}>
-            {activating ? "…" : "Activate"}
-          </button>
-        </div>
-        {#if licenseError}
-          <p class="license-error">{licenseError}</p>
+        {:else if billing.message}
+          <p class="license-desc" role="status">{billing.message}</p>
         {/if}
-      {:else if session.isPro}
-        <p class="license-desc success-color">Thank you for supporting ATV Optimizer.</p>
-        <TipJar />
+        {#if billing.status?.ack_pending}
+          <p class="license-desc">Finishing the purchase with Google Play. This retries automatically.</p>
+        {/if}
         {#if license && billing.status?.sources?.includes("license") !== false}
-          <dl class="license-details">
-            <dt>Licensed to</dt>
-            <dd class="mono">{license.licensee}</dd>
-            <dt>Term</dt>
-            <dd>{license.expires ? `Expires ${formatDate(license.expires)}` : "Perpetual"}</dd>
-          </dl>
+          <p class="license-compact-meta">
+            Licensed to <span class="mono">{license.licensee}</span> · {license.expires ? `Expires ${formatDate(license.expires)}` : "Perpetual"}
+          </p>
+        {/if}
+        <TipJar compact />
+      {:else}
+        <span class="card-label">Licensing</span>
+        <div class="license-status-row">
+          <span class="license-title">Current plan:</span>
+          <span class="license-badge">Free</span>
+        </div>
+
+        {#if billing.available}
+          <p class="license-desc">Pro unlocks Optimize, Snapshots, custom launchers, and Tweaks. One-time purchase through Google Play.</p>
+          {#if billing.pending}
+            <p class="license-desc" role="status">Purchase pending. Pro unlocks as soon as Google Play confirms the payment.</p>
+          {/if}
+          <SaleNote offer={billing.status?.offer} />
+          <div class="billing-actions">
+            <button
+              class="primary small-btn"
+              disabled={!billing.status?.offer || billing.purchasing || billing.restoring || billing.pending}
+              onclick={() => billing.purchase()}
+            >
+              {#if billing.purchasing && billing.purchasingId === billing.status?.offer?.product_id}
+                Waiting for Google Play…
+              {:else if billing.status?.offer}
+                Buy Pro · {billing.status.offer.formatted_price}
+              {:else}
+                Price unavailable
+              {/if}
+            </button>
+            <button class="ghost small-btn" disabled={billing.purchasing || billing.restoring} onclick={() => billing.restore()}>
+              {billing.restoring ? "Checking…" : "Restore purchases"}
+            </button>
+          </div>
+          <p class="license-desc restore-hint">{RESTORE_HINT}</p>
+        {:else if !billing.licenseKeyEntry}
+          <p class="license-desc">{billing.unavailableReason}</p>
+        {/if}
+        {#if billing.message && billing.tone === "error"}
+          <ErrorNotice
+            error={billing.message}
+            guidance={billing.message}
+            title="Google Play"
+            action="Google Play purchase"
+            support={null}
+            onDismiss={() => (billing.message = "")}
+          />
+        {:else if billing.message}
+          <p class="license-desc" role="status">{billing.message}</p>
+        {/if}
+        {#if playConfirmed}
+          <p class="license-desc">{playConfirmed}</p>
+        {/if}
+        <p class="license-desc">{FREE_RECOVERY_PROMISE}</p>
+        {#if billing.status?.ack_pending}
+          <p class="license-desc">Finishing the purchase with Google Play. This retries automatically.</p>
+        {/if}
+
+        {#if billing.licenseKeyEntry}
+          <div class="license-input-row">
+            <input
+              type="text"
+              bind:value={licenseKey}
+              placeholder="ATVOPT-…"
+              aria-label="License key"
+              class="license-input mono"
+              autocapitalize="characters"
+              autocorrect="off"
+              spellcheck="false"
+              onkeydown={(e) => e.key === "Enter" && activate()}
+            />
+            <button class="primary small-btn" disabled={!licenseKey || activating} onclick={activate}>
+              {activating ? "…" : "Activate"}
+            </button>
+          </div>
+          {#if licenseError}
+            <p class="license-error">{licenseError}</p>
+          {/if}
         {/if}
       {/if}
     </div>
@@ -718,95 +728,128 @@
           {/each}
         </div>
       </div>
-      <button
-        class="pref-switch"
-        role="switch"
-        aria-checked={preferences.remoteScreenView}
-        onclick={() => preferences.setRemoteScreenView(!preferences.remoteScreenView)}
-      >
-        <span class="msr tool-icon" aria-hidden="true">cast</span>
-        <span class="pref-switch-copy">
-          <span class="setting-title">Screen view on Remote</span>
-          <span class="pref-switch-detail">Experimental</span>
-        </span>
-        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-      </button>
-      <HelpSheet title="About screen view">
-        <p class="card-desc">
-          Shows a picture of the TV screen at the top of Remote, refreshed about once a second, so
-          you can see what your presses do. It is a series of pictures, not video, and has no sound.
-          The pictures aren't saved.
-        </p>
-        <p class="card-desc">Streaming apps that protect their video show it as black.</p>
-        <p class="card-desc">
-          While it runs, the TV keeps taking pictures of its screen, which can slow an older TV. It
-          stops when you leave Remote, pause it or switch away from this app.
-        </p>
-        <p class="card-desc">This is experimental: it may be slow, or not work, on some TVs.</p>
-      </HelpSheet>
-      <button
-        class="pref-switch"
-        role="switch"
-        aria-checked={preferences.performanceTuning}
-        onclick={() => preferences.setPerformanceTuning(!preferences.performanceTuning)}
-      >
-        <span class="msr tool-icon" aria-hidden="true">memory</span>
-        <span class="pref-switch-copy">
-          <span class="setting-title">Performance &amp; memory tuning</span>
-          <span class="pref-switch-detail">Experimental</span>
-        </span>
-        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-      </button>
-      <HelpSheet title="About performance & memory tuning">
-        <p class="card-desc">
-          Turns on Beta performance and memory tuning controls in Tweaks, including
-          <code>device_config</code> background process caps and app compaction plus
-          Activity Manager service-restart / CPU limits and wake-up limits.
-        </p>
-        <p class="card-desc">
-          Every change verifies live readback from the TV and has a Reset button.
-        </p>
-        <p class="card-desc">
-          <code>device_config</code> requires Android 10 or newer. On some Google TV builds,
-          Google Play Services Phenotype sync may periodically reset
-          <code>device_config</code> overrides back to defaults.
-        </p>
-        <p class="card-desc">This is experimental (Beta): defaults stay unchanged until you turn a control on.</p>
-      </HelpSheet>
-      <button
-        class="pref-switch"
-        role="switch"
-        aria-checked={tvMode.active}
-        onclick={() => tvMode.setOverride(tvMode.active ? "off" : "on")}
-      >
-        <span class="msr tool-icon" aria-hidden="true">tv</span>
-        <span class="pref-switch-copy">
-          <span class="setting-title">TV mode (10-foot layout)</span>
-          <span class="pref-switch-detail">
-            {tvMode.detectedTelevision ? "Auto-detected on Android TV" : "Landscape D-pad layout"}
+      <div class="pref-switch-row">
+        <button
+          class="pref-switch"
+          role="switch"
+          aria-checked={preferences.remoteScreenView}
+          onclick={() => preferences.setRemoteScreenView(!preferences.remoteScreenView)}
+        >
+          <span class="msr tool-icon" aria-hidden="true">cast</span>
+          <span class="pref-switch-copy">
+            <span class="setting-title">Screen view on Remote</span>
+            <span class="pref-switch-detail">Experimental</span>
           </span>
-        </span>
-        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-      </button>
-      <HelpSheet title="About TV mode">
-        <p class="card-desc">
-          Turns on the 10-foot landscape navigation rail, larger text, and D-pad arrow-key focus
-          navigation. On Android TV devices it activates automatically from
-          <code>UI_MODE_TYPE_TELEVISION</code>.
-        </p>
-      </HelpSheet>
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        </button>
+        <HelpSheet compact title="About screen view">
+          <p class="card-desc">
+            Shows a picture of the TV screen at the top of Remote, refreshed about once a second, so
+            you can see what your presses do. It is a series of pictures, not video, and has no sound.
+            The pictures aren't saved.
+          </p>
+          <p class="card-desc">Streaming apps that protect their video show it as black.</p>
+          <p class="card-desc">
+            While it runs, the TV keeps taking pictures of its screen, which can slow an older TV. It
+            stops when you leave Remote, pause it or switch away from this app.
+          </p>
+          <p class="card-desc">This is experimental: it may be slow, or not work, on some TVs.</p>
+        </HelpSheet>
+      </div>
+      <div class="pref-switch-row">
+        <button
+          class="pref-switch"
+          role="switch"
+          aria-checked={preferences.performanceTuning}
+          onclick={() => {
+            const next = !preferences.performanceTuning;
+            preferences.setPerformanceTuning(next);
+            if (next) showToast("Enabled — open Tweaks to adjust performance & memory settings.", "info");
+          }}
+        >
+          <span class="msr tool-icon" aria-hidden="true">memory</span>
+          <span class="pref-switch-copy">
+            <span class="setting-title">Performance &amp; memory tuning</span>
+            <span class="pref-switch-detail">Experimental · Adds Beta controls to Tweaks</span>
+          </span>
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        </button>
+        <HelpSheet compact title="About performance & memory tuning">
+          <p class="card-desc">
+            Turns on Beta performance and memory tuning controls in Tweaks, including
+            <code>device_config</code> background process caps and app compaction plus
+            Activity Manager service-restart / CPU limits and wake-up limits.
+          </p>
+          <p class="card-desc">
+            Every change verifies live readback from the TV and has a Reset button.
+          </p>
+          <p class="card-desc">
+            <code>device_config</code> requires Android 10 or newer. On some Google TV builds,
+            Google Play Services Phenotype sync may periodically reset
+            <code>device_config</code> overrides back to defaults.
+          </p>
+          <p class="card-desc">This is experimental (Beta): defaults stay unchanged until you turn a control on.</p>
+        </HelpSheet>
+      </div>
+      {#if preferences.performanceTuning}
+        <div class="pref-followup">
+          {#if session.isConnected}
+            <button type="button" class="inline-goto" onclick={() => navigate("tweaks")}>
+              Open in Tweaks<span class="msr" aria-hidden="true">arrow_forward</span>
+            </button>
+          {:else}
+            <span class="pref-switch-hint">Connect a TV to adjust these controls in Tweaks.</span>
+          {/if}
+        </div>
+      {/if}
+      <div class="pref-switch-row">
+        <button
+          class="pref-switch"
+          role="switch"
+          aria-checked={tvMode.active}
+          onclick={() => {
+            if (tvMode.active) {
+              tvMode.setOverride("off");
+            } else if (!tvMode.detectedTelevision) {
+              tvModeConfirmOpen = true;
+            } else {
+              tvMode.setOverride("on");
+            }
+          }}
+        >
+          <span class="msr tool-icon" aria-hidden="true">tv</span>
+          <span class="pref-switch-copy">
+            <span class="setting-title">TV mode (10-foot layout)</span>
+            <span class="pref-switch-detail">
+              {tvMode.detectedTelevision
+                ? "Auto-detected on Android TV"
+                : "For Android TVs (D-pad) — not recommended on phones"}
+            </span>
+          </span>
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        </button>
+        <HelpSheet compact title="About TV mode">
+          <p class="card-desc">
+            Turns on the 10-foot landscape navigation rail, larger text, and D-pad arrow-key focus
+            navigation. On Android TV devices it activates automatically from
+            <code>UI_MODE_TYPE_TELEVISION</code>.
+          </p>
+        </HelpSheet>
+      </div>
     </div>
 
     <!-- Recovery -->
     <div class="more-card">
-      <span class="card-label">Recovery</span>
-      <HelpSheet title="About emergency recovery">
-        <p class="card-desc">
-          Re-enables every app that is currently disabled on the TV, including ones this app
-          didn't touch. Use it if something stopped working after a debloat. It never uninstalls
-          or installs anything.
-        </p>
-      </HelpSheet>
+      <div class="card-head-row">
+        <span class="card-label">Recovery</span>
+        <HelpSheet compact title="About emergency recovery">
+          <p class="card-desc">
+            Re-enables every app that is currently disabled on the TV, including ones this app
+            didn't touch. Use it if something stopped working after a debloat. It never uninstalls
+            or installs anything.
+          </p>
+        </HelpSheet>
+      </div>
       <button class="ghost-btn" disabled={recovering || !session.isConnected} onclick={confirmRecovery}>
         {#if recovering}
           <span class="pdot blink"></span>Re-enabling apps…
@@ -847,7 +890,7 @@
     <div class="more-card" data-testid="unreviewed-apps">
       <div class="card-head-row">
         <span class="card-label">Unreviewed system apps</span>
-        <HelpSheet title="About unreviewed system apps">
+        <HelpSheet compact title="About unreviewed system apps">
           <p class="card-desc">
             When you open Apps, this phone notes apps that came preinstalled on the TV and aren't in
             the app catalog yet. Apps you installed yourself aren't recorded.
@@ -968,10 +1011,15 @@
     <div class="more-card">
       <span class="card-label">About</span>
       <p class="card-desc">App version <span class="mono">{appVersion}</span></p>
-      <button class="ghost-btn" onclick={toggleNotices}>
-        <span class="msr">{showNotices ? "expand_less" : "expand_more"}</span>
-        {showNotices ? "Hide third-party notices" : "Third-party notices"}
-      </button>
+      <div class="about-actions">
+        <button class="ghost-btn" onclick={() => (whatsNewOpen = true)}>
+          <span class="msr" aria-hidden="true">star</span>What's new
+        </button>
+        <button class="ghost-btn" onclick={toggleNotices}>
+          <span class="msr">{showNotices ? "expand_less" : "expand_more"}</span>
+          {showNotices ? "Hide third-party notices" : "Third-party notices"}
+        </button>
+      </div>
       {#if showNotices}
         {#if noticesLoading}
           <p class="card-desc">Loading…</p>
@@ -1069,6 +1117,27 @@
     confirmLabel="Disconnect"
     onConfirm={() => { disconnectConfirm = false; onDisconnect(); }}
     onCancel={() => (disconnectConfirm = false)}
+  />
+
+  <ConfirmDialog
+    open={tvModeConfirmOpen}
+    icon="tv"
+    title="Turn on TV mode on this device?"
+    message="TV mode uses a 10-foot landscape D-pad layout made for Android TVs, not touchscreens. It isn't recommended on phones or tablets. You can turn it back off here anytime."
+    confirmLabel="Turn on anyway"
+    onConfirm={() => {
+      tvModeConfirmOpen = false;
+      tvMode.setOverride("on");
+    }}
+    onCancel={() => (tvModeConfirmOpen = false)}
+  />
+
+  <WhatsNewSheet
+    open={whatsNewOpen}
+    runningVersion={appVersion}
+    mode="history"
+    releases={bundledReleases}
+    onClose={() => (whatsNewOpen = false)}
   />
 
   {#if bugReportOpen}
@@ -1219,6 +1288,27 @@
     }
   }
 
+  .more-card.pro-compact {
+    padding: 12px 16px;
+    gap: 6px;
+  }
+  .pro-header-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .license-thanks {
+    font-size: 12px;
+    color: var(--teal);
+    margin-left: auto;
+  }
+  .license-compact-meta {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
   .license-status-row {
     display: flex;
     align-items: center;
@@ -1247,34 +1337,11 @@
     line-height: 1.4;
     margin: 0;
   }
-  .success-color {
-    color: var(--teal);
-  }
   .license-error {
     font-size: 12px;
     color: var(--danger);
     line-height: 1.4;
     margin: 0;
-  }
-  .license-details {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 4px 12px;
-    margin: 0;
-    font-size: 12px;
-  }
-  .license-details dt {
-    color: var(--dim);
-  }
-  .license-details dd {
-    margin: 0;
-    color: var(--text-soft);
-    word-break: break-all;
-  }
-  .license-source {
-    margin: 4px 0 0;
-    font-size: 12px;
-    color: var(--muted);
   }
   .billing-actions {
     display: flex;
@@ -1380,6 +1447,44 @@
   .seg:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .pref-switch-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .pref-switch-row .pref-switch {
+    flex: 1;
+    min-width: 0;
+  }
+  .pref-followup {
+    margin: -6px 0 2px 34px;
+  }
+  .inline-goto {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .inline-goto .msr {
+    font-size: 15px;
+  }
+  .pref-switch-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .about-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .pref-switch {
     display: flex;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
+  import { modal } from "../lib/modal";
   import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
@@ -69,6 +70,20 @@
   let takeover = $state<{ pkg: string; name: string } | null>(null);
   // Disable confirm for a row (stock launcher or Setup Wraith).
   let disableConfirm = $state<LauncherStatus | null>(null);
+  // Follow-up prompt after switching to a custom launcher while stock stays enabled.
+  let postSwitchStockPrompt = $state<{
+    stock: LauncherStatus;
+    launcherPkg: string;
+    launcherName: string;
+  } | null>(null);
+  let storeCheckBusy = $state(false);
+
+  function launcherSettingsHint(pkg: string, name?: string): string {
+    if (pkg === "com.spocky.projengmenu") {
+      return "Tip: Open Projectivy Launcher › Settings › General › Override current launcher to keep Home mapped cleanly.";
+    }
+    return `Tip: Check ${name || "your new launcher"}'s own Settings for any Home-button or default-launcher options.`;
+  }
 
   // The last not-ok row action, kept on screen (a toast is gone before a long
   // backend sentence can be read) with its diagnostics to copy.
@@ -209,6 +224,7 @@
       clearNote();
       takeover = null;
       disableConfirm = null;
+      postSwitchStockPrompt = null;
       stockConfirmOpen = false;
       pickerGeneration += 1;
       pickerOpen = false;
@@ -284,6 +300,7 @@
     clearNote();
     let locked = false;
     let offer: { pkg: string; name: string } | null = null;
+    let promptStockDisable = false;
     try {
       const res = await api.setDefaultLauncher(
         serial,
@@ -297,6 +314,9 @@
           res.strategy === "disable_stock_takeover"
             ? `${name} is now your Home app. The stock launcher was disabled to hand Home over; you can re-enable it here anytime.`
             : `${name} is now your Home app.`;
+        if (res.strategy !== "disable_stock_takeover" && !l.stock && isNotFireOs) {
+          promptStockDisable = true;
+        }
         // A successful switch only carries `last_error` as a follow-up note.
         if (res.last_error) text += ` ${res.last_error}`;
         showToast(text, res.last_error ? "info" : "success");
@@ -326,6 +346,18 @@
       // Offered only once the row is idle: a confirm during the re-read would
       // otherwise hit the busy guard and be dropped without a word.
       if (offer) takeover = offer;
+      else if (promptStockDisable && !stockDisableBlocked) {
+        const enabledStock = launchers.find(
+          (row) => row.stock && row.enabled && row.entry.package !== currentPkg,
+        );
+        if (enabledStock) {
+          postSwitchStockPrompt = {
+            stock: enabledStock,
+            launcherPkg: l.entry.package,
+            launcherName: name,
+          };
+        }
+      }
     }
   }
 
@@ -492,6 +524,30 @@
   function stopStorePoll() {
     if (storeTimer) clearInterval(storeTimer);
     storeTimer = undefined;
+  }
+
+  function dismissStoreModal() {
+    stopStorePoll();
+    storeOpened = null;
+    storeCheckBusy = false;
+  }
+
+  async function checkStoreInstallNow() {
+    const active = storeOpened;
+    if (!active || storeCheckBusy || loading || anyBusy) return;
+    const serial = active.serial;
+    const connection = session.generation;
+    storeCheckBusy = true;
+    try {
+      await load();
+    } finally {
+      storeCheckBusy = false;
+    }
+    if (!valid(serial, connection)) return;
+    if (isInstalled(launchers, active.pkg)) {
+      dismissStoreModal();
+      showToast(`${active.name} is installed.`, "success");
+    }
   }
 
   /// The install happens on the TV, out of our sight, so look again every 5 s
@@ -913,7 +969,40 @@
         </div>
       {/if}
 
-      <span class="section-label nomargin">Available launchers</span>
+      <div class="section-head-row">
+        <span class="section-label nomargin">Available launchers</span>
+        <HelpSheet compact title="About changing launchers">
+          {#if isFireOs}
+            <p>
+              Fire OS has no Play Store and blocks disabling Amazon's launcher, so ATV Optimizer
+              leaves Amazon's launcher untouched.
+            </p>
+            <p>
+              Download the official APK from the developer's release page, then tap Install APK. The
+              app verifies the APK's package name and signing certificate before installing and never
+              downloads APKs itself.
+            </p>
+            <p>
+              Turning on the launcher's accessibility service lets it open whenever Amazon's home
+              screen appears. This flow hasn't been tested on Fire TV hardware yet, and Snapshots
+              don't capture accessibility settings.
+            </p>
+          {:else}
+            <p>
+              Changing the launcher is reversible: set the stock launcher back as default anytime. A
+              snapshot records which Home app was active; it never re-enables or reinstalls anything.
+            </p>
+            <p>
+              Setup Wraith is Google TV's setup wizard, not a launcher. Disable it only if the Home
+              button keeps opening a setup screen; it stays disabled until you re-enable it here.
+            </p>
+            <p>
+              Under Advanced, you can try any installed app as Home. Android only accepts apps built to
+              act as a home screen, and this screen tells you when Android refuses one.
+            </p>
+          {/if}
+        </HelpSheet>
+      </div>
 
       {#if launchers.length === 0}
         <p class="lede empty">No launchers detected on this TV.</p>
@@ -1086,30 +1175,6 @@
         />
       {/if}
 
-      {#if storeOpened}
-        <div class="callout teal store-callout" role="status">
-          <span class="msr">check_circle</span>
-          <span class="callout-text">
-            Opened the Play Store on the TV. Confirm the install there.
-            <span class="muted-line">
-              {storeOpened.checking
-                ? `Checking for ${storeOpened.name} every few seconds.`
-                : `Stopped checking for ${storeOpened.name}. Tap Refresh once the install finishes.`}
-            </span>
-          </span>
-          <button
-            class="callout-dismiss"
-            aria-label="Dismiss"
-            onclick={() => {
-              stopStorePoll();
-              storeOpened = null;
-            }}
-          >
-            <span class="msr">close</span>
-          </button>
-        </div>
-      {/if}
-
       {#if linkShown}
         <div class="callout accent" role="status">
           <span class="msr">info</span>
@@ -1140,37 +1205,6 @@
           </span>
         </div>
       {/if}
-      <HelpSheet title="About changing launchers">
-        {#if isFireOs}
-          <p>
-            Fire OS has no Play Store and blocks disabling Amazon's launcher, so ATV Optimizer
-            leaves Amazon's launcher untouched.
-          </p>
-          <p>
-            Download the official APK from the developer's release page, then tap Install APK. The
-            app verifies the APK's package name and signing certificate before installing and never
-            downloads APKs itself.
-          </p>
-          <p>
-            Turning on the launcher's accessibility service lets it open whenever Amazon's home
-            screen appears. This flow hasn't been tested on Fire TV hardware yet, and Snapshots
-            don't capture accessibility settings.
-          </p>
-        {:else}
-          <p>
-            Changing the launcher is reversible: set the stock launcher back as default anytime. A
-            snapshot records which Home app was active; it never re-enables or reinstalls anything.
-          </p>
-          <p>
-            Setup Wraith is Google TV's setup wizard, not a launcher. Disable it only if the Home
-            button keeps opening a setup screen; it stays disabled until you re-enable it here.
-          </p>
-          <p>
-            Under Advanced, you can try any installed app as Home. Android only accepts apps built to
-            act as a home screen, and this screen tells you when Android refuses one.
-          </p>
-        {/if}
-      </HelpSheet>
 
       {#if isFireOs && session.serial}
         <FireOsToolsSection serial={session.serial} onToast={showToast} />
@@ -1290,7 +1324,7 @@
     open={takeover !== null}
     icon="home"
     title="Disable the stock launcher?"
-    message={`On this TV the only way to hand Home to ${takeover?.name ?? "this launcher"} is to disable the stock launcher. Your other launchers are left alone, and the stock launcher can be re-enabled here anytime.`}
+    message={`On this TV the only way to hand Home to ${takeover?.name ?? "this launcher"} is to disable the stock launcher. Your other launchers are left alone, and the stock launcher can be re-enabled here anytime. ${takeover ? launcherSettingsHint(takeover.pkg, takeover.name) : ""}`}
     warning={takeoverTurnsOffWraith
       ? "Also disables Google TV's setup helper (Setup Wraith), or it takes the Home button back. You may need to re-enable it briefly to sign in to Google again or pair a remote."
       : ""}
@@ -1299,6 +1333,65 @@
     onConfirm={confirmTakeover}
     onCancel={() => (takeover = null)}
   />
+
+  <ConfirmDialog
+    open={postSwitchStockPrompt !== null}
+    icon="home"
+    title="Disable the stock launcher?"
+    message={postSwitchStockPrompt
+      ? `${postSwitchStockPrompt.launcherName} is now your Home app, but ${postSwitchStockPrompt.stock.entry.name} is still enabled and can take the Home button back after a reboot. Disabling it is recommended and reversible here anytime. ${launcherSettingsHint(postSwitchStockPrompt.launcherPkg, postSwitchStockPrompt.launcherName)}`
+      : ""}
+    warning={takeoverTurnsOffWraith
+      ? "Also check Setup Wraith if Google TV's setup screen reappears on Home."
+      : ""}
+    supportWarning={destructiveWarning(session.support)}
+    confirmLabel="Disable stock launcher"
+    cancelLabel="Keep enabled"
+    onConfirm={() => {
+      const stock = postSwitchStockPrompt?.stock;
+      postSwitchStockPrompt = null;
+      if (stock) void doDisable(stock);
+    }}
+    onCancel={() => (postSwitchStockPrompt = null)}
+  />
+
+  {#if storeOpened}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="store-overlay" use:modal={{ onClose: dismissStoreModal }} onclick={dismissStoreModal}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div
+        class="store-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Install launcher from Play Store"
+        tabindex="-1"
+        onclick={(e) => e.stopPropagation()}
+      >
+        <span class="msr store-modal-icon" aria-hidden="true">shop</span>
+        <h3>Install {storeOpened.name} on your TV</h3>
+        <p class="store-message">Opened the Play Store on the TV. Confirm the install there with your TV remote.</p>
+        <p class="store-status" role="status">
+          {#if storeOpened.checking}
+            <span class="pdot blink" aria-hidden="true"></span>
+            Checking for {storeOpened.name} every few seconds…
+          {:else}
+            Stopped auto-checking for {storeOpened.name}. Tap Check now once the install finishes.
+          {/if}
+        </p>
+        <div class="store-actions">
+          <button
+            type="button"
+            class="primary small"
+            disabled={storeCheckBusy || loading || anyBusy}
+            onclick={checkStoreInstallNow}
+          >
+            {storeCheckBusy ? "Checking…" : "Check now"}
+          </button>
+          <button type="button" class="ghost small" onclick={dismissStoreModal}>Done</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   <ConfirmDialog
     open={disableConfirm !== null}
@@ -1414,8 +1507,74 @@
     flex: none;
   }
 
+  .section-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
   .section-label.nomargin {
     margin: 4px 0 0;
+  }
+  .store-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    box-sizing: border-box;
+    z-index: 400;
+  }
+  .store-dialog {
+    width: 100%;
+    max-width: 360px;
+    box-sizing: border-box;
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 22px 20px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .store-dialog:focus {
+    outline: none;
+  }
+  .store-modal-icon {
+    font-size: 28px;
+    color: var(--teal);
+  }
+  .store-dialog h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .store-message,
+  .store-status {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-soft);
+  }
+  .store-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .store-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .store-actions .primary.small,
+  .store-actions .ghost.small {
+    width: 100%;
   }
 
   .launcher-list {
@@ -1586,11 +1745,6 @@
     font-size: 11px;
     line-height: 1.4;
     color: var(--amber);
-  }
-  .muted-line {
-    display: block;
-    margin-top: 3px;
-    color: var(--muted);
   }
   .link-text {
     display: block;

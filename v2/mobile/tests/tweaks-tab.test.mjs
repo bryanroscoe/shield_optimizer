@@ -255,7 +255,7 @@ test("a refused screensaver flag stops before the component is written", async (
 
 test("Dashboard has one Optimize call to action and Tune tiles for Tweaks and Launcher", async (t) => {
   const page = await open(t, "dashboard");
-  const cta = page.getByRole("button", { name: /Review app choices/ });
+  const cta = page.getByRole("button", { name: /Optimize/ });
   await cta.waitFor();
   assert.equal(await cta.count(), 1);
   assert.doesNotMatch(await cta.innerText(), /PRO/);
@@ -274,7 +274,7 @@ test("Dashboard has one Optimize call to action and Tune tiles for Tweaks and La
 
 test("Pro dashboard drops the PRO tags", async (t) => {
   const page = await open(t, "dashboard", { pro: true });
-  await page.getByRole("button", { name: /Review app choices/ }).waitFor();
+  await page.getByRole("button", { name: /Optimize/ }).waitFor();
   assert.equal(await page.locator(".pro-marker").count(), 0);
 });
 

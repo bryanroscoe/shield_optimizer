@@ -611,10 +611,60 @@ mod tests {
         let names = load_known_names();
         assert!(!names.is_empty(), "known-names map should not be empty");
         assert_eq!(
-            names.get("ca.devmesh.overseerrtv").map(|k| k.name.as_str()),
-            Some("Overseerr (TV)"),
+            names.get("com.overdevs.at4k").map(|k| k.name.as_str()),
+            Some("AT4K (Apple TV 4K launcher)"),
             "a known non-catalog sideload must map to its friendly name"
         );
+    }
+
+    #[test]
+    fn app_lists_have_no_git_history_sources_and_include_promoted_apps() {
+        let bundle = load_embedded_app_lists().expect("parse");
+        let names = load_known_names();
+        for (list, entries) in named_lists(&bundle) {
+            for entry in entries {
+                for source in &entry.sources {
+                    assert!(
+                        !source.to_ascii_lowercase().contains("git history"),
+                        "{} in {list}.json still cites git history: {source}",
+                        entry.package
+                    );
+                }
+            }
+        }
+        let promoted = [
+            ("com.wolf.google.lm", crate::engine::types::RiskTier::Medium),
+            ("com.spocky.projengmenu", crate::engine::types::RiskTier::Safe),
+            ("org.smarttube.beta", crate::engine::types::RiskTier::Safe),
+            (
+                "com.liskovsoft.smarttubetv.beta",
+                crate::engine::types::RiskTier::Safe,
+            ),
+            ("org.smarttube.stable", crate::engine::types::RiskTier::Safe),
+            (
+                "com.teamsmart.videomanager.tv",
+                crate::engine::types::RiskTier::Safe,
+            ),
+            ("ca.devmesh.overseerrtv", crate::engine::types::RiskTier::Safe),
+            (
+                "tv.projectivy.plugin.wallpaperprovider.overflight",
+                crate::engine::types::RiskTier::Safe,
+            ),
+        ];
+        for (pkg, expected_risk) in promoted {
+            let entry = bundle
+                .find(pkg)
+                .unwrap_or_else(|| panic!("{pkg} missing from app catalog"));
+            assert_eq!(entry.risk, expected_risk, "{pkg} risk");
+            assert!(
+                entry.review && !entry.default_optimize && !entry.default_restore,
+                "{pkg} should stay optional review-only"
+            );
+            assert!(
+                !names.contains_key(pkg),
+                "{pkg} should be removed from known-names.json once promoted"
+            );
+        }
     }
 
     #[test]

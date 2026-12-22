@@ -347,22 +347,24 @@
 
   <!-- Back up an app -->
   <div class="create-card">
-    <span class="card-label">Back up one app's APKs</span>
+    <div class="card-head-row">
+      <span class="card-label">Back up one app's APKs</span>
+      <HelpSheet compact title="About APK backups">
+        <p class="card-desc">
+          Choose exactly one installed app. Its base APK and every installed split APK are copied to
+          this phone. System apps are hidden by default; you can reveal and copy them too.
+        </p>
+        <p class="drive-note">
+          Backups stay in this app's private phone storage. Exporting, file sharing, and cloud sync are
+          not available. Base only marks an older backup that may be missing split APKs.
+        </p>
+      </HelpSheet>
+    </div>
     <p class="card-desc">App data, settings, and sign-in details are not included.</p>
     <p class="system-note">
       A system APK restore may fail because of Android signatures, versions,
       or system dependencies. This is not a full-TV recovery backup.
     </p>
-    <HelpSheet title="About APK backups">
-      <p class="card-desc">
-        Choose exactly one installed app. Its base APK and every installed split APK are copied to
-        this phone. System apps are hidden by default; you can reveal and copy them too.
-      </p>
-      <p class="drive-note">
-        Backups stay in this app's private phone storage. Exporting, file sharing, and cloud sync are
-        not available. Base only marks an older backup that may be missing split APKs.
-      </p>
-    </HelpSheet>
     {#if backupOperation}
       <p class="operation-note" role="status">
         Backing up {backupOperation.label} ({backupOperation.package}) from
@@ -582,6 +584,12 @@
     color: var(--muted);
   }
 
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
   .create-card {
     padding: 16px;
     border-radius: 18px;
