@@ -54,9 +54,9 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
       const rect = await control.boundingBox(); assert.ok(rect.width >= 44 && rect.height >= 44);
     }
     assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => getComputedStyle(el).fontSize), `${22 * scale}px`);
-    assert.equal(await live.evaluate(el => getComputedStyle(el).fontSize), `${11 * scale}px`);
+    assert.equal(await live.evaluate(el => getComputedStyle(el).fontSize), `${12 * scale}px`);
     const names = await header.locator("button").allTextContents();
-    assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "refreshlive"]);
+    assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "Live off"]);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");
     await back.focus(); await page.keyboard.press("Tab");
     assert.equal(await live.evaluate(el => document.activeElement === el), true);

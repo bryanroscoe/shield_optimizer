@@ -1236,7 +1236,7 @@ async fn diagnostics_and_maintenance_commands_run_cleanly_on_simulator() {
         .unwrap();
     assert!(!pie_refused.ok, "{}", pie_refused.message);
     assert!(
-        pie_refused.message.contains("SDK 28"),
+        pie_refused.message.contains("API 28"),
         "{}",
         pie_refused.message
     );

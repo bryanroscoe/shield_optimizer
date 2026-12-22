@@ -81,6 +81,21 @@ export function memorySuggestion(
 /// Label plus a style hint. `act` reads as the accent, `review` /
 /// `unavailable` as amber ("look at this first"), and anything that needs
 /// nothing recedes — the same scheme as desktop's Suggestion column.
+function compactRecLabel(label: string): string {
+  switch (label) {
+    case "Review: disable if unused":
+      return "Review before disabling";
+    case "Review: uninstall if unused":
+      return "Review before uninstalling";
+    case "No change needed":
+      return "Keep";
+    case "Already disabled":
+      return "Disabled";
+    default:
+      return label;
+  }
+}
+
 export function suggestionDisplay(s: MemorySuggestion): {
   label: string;
   tone: "act" | "warn" | "muted" | "safe" | "caution" | "high-risk" | "blocked" | "unknown";
@@ -89,15 +104,17 @@ export function suggestionDisplay(s: MemorySuggestion): {
     case "checking":
       return { label: CHECKING_LABEL, tone: "muted" };
     case "unconfirmed":
-      return { label: "Not checked", tone: "warn" };
+      return { label: "Unconfirmed", tone: "warn" };
     case "process":
-      return { label: "Not an app", tone: "muted" };
-    case "recommendation":
-      if (s.rec.kind === "act") return { label: s.rec.label, tone: "act" };
+      return { label: "Process only", tone: "muted" };
+    case "recommendation": {
+      const label = compactRecLabel(s.rec.label);
+      if (s.rec.kind === "act") return { label, tone: "act" };
       if (s.rec.kind === "review" || s.rec.kind === "unavailable") {
-        return { label: s.rec.label, tone: "warn" };
+        return { label, tone: "warn" };
       }
-      return { label: s.rec.label, tone: "muted" };
+      return { label, tone: "muted" };
+    }
     case "verdict": {
       const label = safetyLabel(s.status);
       if (s.status?.status !== "ready") {
