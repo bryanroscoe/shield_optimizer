@@ -346,7 +346,7 @@
       // Offered only once the row is idle: a confirm during the re-read would
       // otherwise hit the busy guard and be dropped without a word.
       if (offer) takeover = offer;
-      else if (promptStockDisable && !stockDisableBlocked) {
+      else if (promptStockDisable && currentPkg === l.entry.package && !stockDisableBlocked) {
         const enabledStock = launchers.find(
           (row) => row.stock && row.enabled && row.entry.package !== currentPkg,
         );
@@ -359,6 +359,26 @@
         }
       }
     }
+  }
+
+  /// The TV can change its Home app while the prompt is open, so read it again before disabling.
+  async function confirmPostSwitchDisable() {
+    const prompt = postSwitchStockPrompt;
+    postSwitchStockPrompt = null;
+    const serial = session.serial;
+    const connection = session.generation;
+    if (!prompt || !intentValid() || anyBusy || !serial) return;
+    busyPkg = prompt.stock.entry.package;
+    progress = "Checking the Home app";
+    const read = await reread(serial, connection);
+    if (!valid(serial, connection)) return;
+    busyPkg = "";
+    progress = "";
+    if (!read || currentPkg !== prompt.launcherPkg) {
+      noteFailure(`Couldn't confirm that ${prompt.launcherName} is still the Home app. Nothing was disabled.`);
+      return;
+    }
+    await doDisable(prompt.stock);
   }
 
   async function confirmTakeover() {
@@ -543,7 +563,7 @@
     } finally {
       storeCheckBusy = false;
     }
-    if (!valid(serial, connection)) return;
+    if (!valid(serial, connection) || storeOpened?.pkg !== active.pkg) return;
     if (isInstalled(launchers, active.pkg)) {
       dismissStoreModal();
       showToast(`${active.name} is installed.`, "success");
@@ -575,7 +595,7 @@
       if (!valid(serial, connection)) return;
         storePollBusy = false;
       }
-      if (valid(serial, connection) && isInstalled(launchers, pkg)) {
+      if (valid(serial, connection) && storeOpened?.pkg === pkg && isInstalled(launchers, pkg)) {
         stopStorePoll();
         storeOpened = null;
         showToast(`${name} is installed.`, "success");
@@ -1342,16 +1362,12 @@
       ? `${postSwitchStockPrompt.launcherName} is now your Home app, but ${postSwitchStockPrompt.stock.entry.name} is still enabled and can take the Home button back after a reboot. Disabling it is recommended and reversible here anytime. ${launcherSettingsHint(postSwitchStockPrompt.launcherPkg, postSwitchStockPrompt.launcherName)}`
       : ""}
     warning={takeoverTurnsOffWraith
-      ? "Also check Setup Wraith if Google TV's setup screen reappears on Home."
+      ? "Also disables Google TV's setup helper (Setup Wraith), or it takes the Home button back. You may need to re-enable it briefly to sign in to Google again or pair a remote."
       : ""}
     supportWarning={destructiveWarning(session.support)}
     confirmLabel="Disable stock launcher"
     cancelLabel="Keep enabled"
-    onConfirm={() => {
-      const stock = postSwitchStockPrompt?.stock;
-      postSwitchStockPrompt = null;
-      if (stock) void doDisable(stock);
-    }}
+    onConfirm={() => void confirmPostSwitchDisable()}
     onCancel={() => (postSwitchStockPrompt = null)}
   />
 

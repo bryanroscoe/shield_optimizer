@@ -114,7 +114,15 @@
       usedBefore: listSavedDevices().length > 0 || readLaunchMode() !== null,
     });
     if (arrival.record) writeWhatsNewSeen(arrival.record);
-    if (arrival.show) whatsNewOpen = true;
+    if (arrival.show) {
+      // The notice about anonymous reports has the opt-out, so it isn't covered. The sheet waits
+      // for the next launch.
+      void api
+        .telemetrySettings()
+        .then((s) => s.available && !s.notice_seen)
+        .catch(() => false)
+        .then((noticePending) => (whatsNewOpen = !noticePending));
+    }
     session.loadEntitlement();
     // Owned-purchase check on launch and every return to the app: restores Pro
     // on a new install and drops it after a refund or revocation.

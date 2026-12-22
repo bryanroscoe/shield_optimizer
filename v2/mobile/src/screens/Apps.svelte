@@ -1245,7 +1245,7 @@
         {@const isBoot = bootPackages?.has(app.package) ?? false}
         {@const isRecentBg = Boolean(recentBgPackages?.has(app.package))}
         {@const bgLevel = bgLevelMap[app.package]}
-        {@const ramMb = memoryMap[app.package]}
+        {@const ramMb = app.state === "missing" ? null : memoryMap[app.package]}
         <div class="app-card" class:selected={selectedPkg === app.package} class:missing={app.state === "missing"}>
           <button
             class="app-row"

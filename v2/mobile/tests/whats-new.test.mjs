@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 import { startViteServer } from "./helpers/vite-harness.mjs";
 
 process.env.VITE_DEMO = "1";
+const { version } = JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
 let server, browser, origin;
 before(async () => {
   ({ server, origin } = await startViteServer());
@@ -54,7 +56,7 @@ test("whatsNew helpers order semver, parse sections, and decide arrival honestly
   assert.deepEqual(parsed[1].items, ["Blank screen on old WebView", "Tidier setup."]);
 });
 
-async function openApp(t, { seen = null, savedTv = false, connect = false, pro = false } = {}) {
+async function openApp(t, { seen = null, savedTv = false, connect = false, pro = false, noticeUnread = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -73,6 +75,12 @@ async function openApp(t, { seen = null, savedTv = false, connect = false, pro =
       ]));
     }
   }, { seen, savedTv });
+  if (noticeUnread) {
+    await page.route("**/src/lib/demo-mock.ts*", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replaceAll("notice_seen: true", "notice_seen: false") });
+    });
+  }
   await page.goto(origin, { waitUntil: "networkidle" });
   if (connect) {
     await page.evaluate(async ({ pro }) => {
@@ -89,24 +97,31 @@ async function openApp(t, { seen = null, savedTv = false, connect = false, pro =
 test("What's New stays closed on first launch and records running version", async (t) => {
   const page = await openApp(t, { seen: null });
   assert.equal(await page.getByRole("dialog", { name: /What's new/ }).count(), 0);
-  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.1.8");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), version);
 });
 
 test("What's New opens for a phone that used the app before versions were recorded", async (t) => {
   const page = await openApp(t, { savedTv: true });
-  await page.getByRole("dialog", { name: "What's new in v0.1.8" }).waitFor();
+  await page.getByRole("dialog", { name: `What's new in v${version}` }).waitFor();
+});
+
+test("What's New waits while the notice about anonymous reports is unread", async (t) => {
+  const page = await openApp(t, { seen: "0.0.1", noticeUnread: true });
+  await page.getByRole("button", { name: "Turn off reports" }).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.getByRole("dialog", { name: /What's new/ }).count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.0.1");
 });
 
 test("What's New opens once on upgrade, dismisses cleanly, and opens from More > About", async (t) => {
-  const page = await openApp(t, { seen: "0.1.7" });
-  const dialog = page.getByRole("dialog", { name: "What's new in v0.1.8" });
+  const page = await openApp(t, { seen: "0.0.1" });
+  const dialog = page.getByRole("dialog", { name: `What's new in v${version}` });
   await dialog.waitFor();
-  await dialog.getByText(/experimental screen view on Remote/i).waitFor();
-  await dialog.getByRole("heading", { name: "Fixes", exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.1.7");
+  assert.ok((await dialog.locator("li").count()) > 0, "the bundled notes are listed");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.0.1");
   await dialog.getByRole("button", { name: "Got it", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), "0.1.8");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.whatsNewSeen.v1")), version);
 
   await page.evaluate(async () => {
     const { session } = await import("/src/lib/session.svelte.ts");
@@ -123,7 +138,7 @@ test("What's New opens once on upgrade, dismisses cleanly, and opens from More >
 });
 
 test("Dashboard Optimize CTA, compact Pro card, inline ? help, Performance link, and TV mode warning", async (t) => {
-  const page = await openApp(t, { seen: "0.1.8", connect: true, pro: true });
+  const page = await openApp(t, { seen: version, connect: true, pro: true });
   await page.getByRole("button", { name: /Optimize/ }).waitFor();
   assert.equal(await page.getByText("Review apps", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Review app choices", { exact: true }).count(), 0);
