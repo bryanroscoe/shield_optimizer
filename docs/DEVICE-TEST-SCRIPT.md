@@ -5,6 +5,9 @@ Run this on real hardware before tagging a v2 release. `npm run e2e` (see
 script covers what simulation and CI cannot: vendor firmware behavior, macOS permission (TCC)
 prompts, installer upgrades, and the Android runtime lifecycle of the mobile app.
 
+`npm run testadb -- run <tv>` checks the read-only screens on an enrolled TV first (same README,
+"Live runs and cassettes"); it does not replace any step below.
+
 Step IDs are stable so other docs can cite them: **D1–D12** desktop basics, **A1–A10** upgrade,
 launcher and device-type checks, **R1–R9** upgrades across the 2.5.0 rename, **N1–N18** the
 built-in (native Rust) ADB engine, **S1–S10** desktop features new in 2.6.0, **M1–M8** the
