@@ -124,6 +124,21 @@ class PhoneNetworkClassifierTest {
       otherLocalInterface = true,
     )
     assertEquals(emptyList<String>(), withTether.localSubnets)
+
+    fun subnetsWith(networks: List<NetworkSnapshot>, defaultTransports: Set<Int>?) =
+      PhoneNetworkClassifier.classifySnapshot(
+        networks,
+        defaultTransports,
+        hasDefault = true,
+        otherLocalInterface = false,
+      ).localSubnets
+    val vpnDefaultNotListedYet = subnetsWith(listOf(wifiHome), setOf(TRANSPORT_WIFI, 4))
+    assertEquals(emptyList<String>(), vpnDefaultNotListedYet)
+    val unreadableDefault = subnetsWith(listOf(wifiHome), null)
+    assertEquals(emptyList<String>(), unreadableDefault)
+    val ethernetLinkNotReadYet =
+      subnetsWith(listOf(wifiHome, NetworkSnapshot(setOf(TRANSPORT_ETHERNET))), setOf(TRANSPORT_WIFI))
+    assertEquals(emptyList<String>(), ethernetLinkNotReadYet)
   }
 
   @Test fun formatSubnetCidrMasksBitsAndRejectsDegenerateAndLinkLocal() {

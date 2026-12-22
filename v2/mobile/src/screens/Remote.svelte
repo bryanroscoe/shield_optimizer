@@ -269,25 +269,34 @@
       return "Remote TV";
     }
     if (effectiveTarget.kind === "adb") {
-      return session.deviceLabel;
+      return (isRouteConnecting && session.switchingTo) || session.deviceLabel;
     }
     return "Choose TV";
   });
 
   const isRouteLive = $derived(route.via !== "none");
   const isRouteConnecting = $derived(route.via === "none" && route.reason === "connecting");
-  const remote2Lost = $derived(
-    effectiveTarget.kind === "remote2" && route.via === "none" && route.reason === "lost",
+  const isRemote2Dialing = $derived(
+    effectiveTarget.kind === "remote2" &&
+      remote2.status.tvId === effectiveTarget.id &&
+      (remote2.status.liveness === "connecting" || remote2.status.liveness === "reconnecting"),
   );
   // The connecting banner only replaces a disconnected banner that was already on screen.
   // Silent recovery from a live connection shows the header badge and leaves the layout alone.
   let lostBannerEpoch = $state<number | null>(null);
+  // A linked ADB redial also makes the route "connecting"; it must not hide this banner's Retry.
+  const remote2Lost = $derived(
+    effectiveTarget.kind === "remote2" &&
+      route.via === "none" &&
+      !isRemote2Dialing &&
+      (route.reason === "lost" || lostBannerEpoch === remote2.epoch),
+  );
   $effect(() => {
     if (remote2Lost) lostBannerEpoch = remote2.epoch;
     else if (isRouteLive) lostBannerEpoch = null;
   });
   const remote2ConnectingBanner = $derived(
-    effectiveTarget.kind === "remote2" &&
+    isRemote2Dialing &&
       isRouteConnecting &&
       lostBannerEpoch === remote2.epoch,
   );
@@ -333,11 +342,7 @@
   }
 
   $effect(() => {
-    if (remote2Lost) {
-      untrack(() => {
-        void phoneNetwork.refresh();
-      });
-    }
+    if (remote2Lost) return untrack(() => phoneNetwork.watchDuringLoss());
   });
 
   // Presses are serialized through one promise chain so ordering is preserved.

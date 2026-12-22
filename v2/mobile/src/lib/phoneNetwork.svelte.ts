@@ -92,6 +92,11 @@ function parseIpv6Bytes(raw: string): number[] | null {
   return bytes;
 }
 
+function isUnusableIpv4(v4: number[]): boolean {
+  const isLinkLocal = v4[0] === 169 && v4[1] === 254;
+  return v4[0] === 127 || isLinkLocal || v4.every((b) => b === 0);
+}
+
 function parseIpLiteral(raw: string, rejectLoopbackAndLinkLocal: boolean): ParsedIp | null {
   let host = raw.trim();
   if (!host) return null;
@@ -104,7 +109,7 @@ function parseIpLiteral(raw: string, rejectLoopbackAndLinkLocal: boolean): Parse
   if (host.includes(".")) {
     const v4 = parseIpv4Bytes(host);
     if (v4) {
-      if (rejectLoopbackAndLinkLocal && (v4[0] === 127 || v4.every((b) => b === 0))) return null;
+      if (rejectLoopbackAndLinkLocal && isUnusableIpv4(v4)) return null;
       return { family: 4, bytes: v4 };
     }
   }
@@ -117,7 +122,7 @@ function parseIpLiteral(raw: string, rejectLoopbackAndLinkLocal: boolean): Parse
     v6.slice(0, 10).every((b) => b === 0) && v6[10] === 0xff && v6[11] === 0xff;
   if (isV4Mapped) {
     const v4 = v6.slice(12);
-    if (rejectLoopbackAndLinkLocal && (v4[0] === 127 || v4.every((b) => b === 0))) return null;
+    if (rejectLoopbackAndLinkLocal && isUnusableIpv4(v4)) return null;
     return { family: 4, bytes: v4 };
   }
 
@@ -196,7 +201,7 @@ export function networkHintForHost(
   if (isDifferentNetworkHost(host, state, localSubnets)) {
     return {
       kind: "different_network",
-      message: "This Wi-Fi looks different from where the TV was last seen. Check that you're on the same network.",
+      message: "The TV's last address isn't on your phone's current network. Check that both are on the same one.",
     };
   }
   return null;
@@ -204,7 +209,7 @@ export function networkHintForHost(
 
 /// A Wi-Fi handover passes through mobile data alone for a moment, so a
 /// cellular-only report waits this long before the warning shows. Leaving it is
-/// shown at once.
+/// shown at once, and what was known before it is dropped at once.
 export const CELLULAR_SETTLE_MS = 2_000;
 
 /// While the warning is up, or the state is unknown, read again this often: a
@@ -247,10 +252,11 @@ class PhoneNetworkStore {
     clearTimeout(this.settle);
     this.settle = undefined;
     if (next === "cellular_only" && this.state !== "cellular_only") {
+      this.state = "unknown";
+      this.localSubnets = [];
       this.settle = setTimeout(() => {
         this.settle = undefined;
         this.state = next;
-        this.localSubnets = [];
       }, CELLULAR_SETTLE_MS);
     } else {
       this.state = next;
@@ -276,6 +282,16 @@ class PhoneNetworkStore {
     // that is already running finish instead of starting it over.
     if (next === "cellular_only" && this.settle !== undefined) return;
     this.apply(next, subnets);
+  }
+
+  /// While a lost-connection banner is up: a hotspot or tether started then can
+  /// make its subnet hint wrong without any callback, so keep reading.
+  watchDuringLoss(): () => void {
+    void this.refresh();
+    const recheck = setInterval(() => {
+      if (document.visibilityState === "visible") void this.refresh();
+    }, CELLULAR_RECHECK_MS);
+    return () => clearInterval(recheck);
   }
 
   /// Called once from App: read now, on every return to the app, and on each push.
