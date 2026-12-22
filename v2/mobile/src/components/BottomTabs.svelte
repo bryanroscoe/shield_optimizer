@@ -8,11 +8,11 @@
   let { active, navigate }: { active: Screen; navigate: (tab: Screen) => void } =
     $props();
 
-  const tabs: { id: Screen; icon: string; label: string }[] = [
+  const tabs: { id: Screen; icon: string; label: string; center?: boolean }[] = [
     { id: "dashboard", icon: "grid_view", label: "Home" },
     { id: "apps", icon: "apps", label: "Apps" },
+    { id: "remote", icon: "settings_remote", label: "Remote", center: true },
     { id: "tweaks", icon: "tune", label: "Tweaks" },
-    { id: "remote", icon: "stadia_controller", label: "Remote" },
     { id: "more", icon: "more_horiz", label: "More" },
   ];
 </script>
@@ -21,6 +21,7 @@
   {#each tabs as tab (tab.id)}
     <button
       class="tab-btn"
+      class:center-tab={tab.center}
       class:active={active === tab.id}
       class:locked={session.applyInProgress}
       disabled={session.applyInProgress}
@@ -28,7 +29,13 @@
       aria-current={active === tab.id ? "page" : undefined}
       onclick={() => navigate(tab.id)}
     >
-      <span class="msr" class:fill={active === tab.id} aria-hidden="true">{tab.icon}</span>
+      {#if tab.center}
+        <span class="center-icon-badge" aria-hidden="true">
+          <span class="msr" class:fill={active === tab.id}>{tab.icon}</span>
+        </span>
+      {:else}
+        <span class="msr" class:fill={active === tab.id} aria-hidden="true">{tab.icon}</span>
+      {/if}
       <span class="tab-label">{tab.label}</span>
     </button>
   {/each}
@@ -48,7 +55,8 @@
     -webkit-backdrop-filter: blur(20px);
     border-top: 1px solid rgba(255, 255, 255, 0.07);
     display: flex;
-    padding: 11px max(8px, env(safe-area-inset-right), calc((100% - var(--content-max)) / 2))
+    align-items: flex-end;
+    padding: 6px max(8px, env(safe-area-inset-right), calc((100% - var(--content-max)) / 2))
       calc(env(safe-area-inset-bottom) + 8px)
       max(8px, env(safe-area-inset-left), calc((100% - var(--content-max)) / 2));
     box-sizing: border-box;
@@ -58,11 +66,13 @@
   .tab-btn {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 44px;
     background: transparent;
     border: none;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
     color: var(--dim);
     cursor: pointer;
@@ -79,7 +89,37 @@
   }
 
   .tab-btn .msr {
-    font-size: 24px;
+    font-size: 22px;
+  }
+
+  .tab-btn.center-tab {
+    padding-top: 0;
+    gap: 3px;
+  }
+
+  .center-icon-badge {
+    width: 44px;
+    height: 34px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-2);
+    border: 1px solid rgba(201, 242, 78, 0.3);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--text-soft);
+    box-sizing: border-box;
+  }
+
+  .center-icon-badge .msr {
+    font-size: 28px;
+  }
+
+  .tab-btn.center-tab.active .center-icon-badge {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: 0 4px 14px rgba(201, 242, 78, 0.28);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
   }
 
   .tab-label {

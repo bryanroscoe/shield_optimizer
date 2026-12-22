@@ -108,14 +108,19 @@ for (const [width, scale] of [[412, 1], [320, 1], [320, 2]]) {
 
     const shortcuts = page.locator("[data-shortcuts]");
     assert.deepEqual(await labels(shortcuts.getByRole("button")), ["Netflix", "YouTube", "Plex", "Open app"]);
+    await shortcuts.locator('button[aria-label="Open Netflix"] img.dock-icon-img').waitFor();
+    await shortcuts.locator('button[aria-label="Open YouTube"] img.dock-icon-img').waitFor();
+    await shortcuts.locator('button[aria-label="Open Plex"] img.dock-icon-img').waitFor();
+    const cachedIcons = await page.evaluate(() => JSON.parse(localStorage.getItem("atvopt.appIcons.v1") || "{}"));
+    assert.ok(cachedIcons[id]?.["com.netflix.ninja"]?.base64, "real/demo icon cached under verified hardware id");
     for (const b of await shortcuts.getByRole("button").all()) {
       const r = await b.boundingBox();
       assert.ok(r.x >= 0 && r.x + r.width <= width + 1 && r.height >= 44, "shortcuts fit and are tappable");
     }
-    const split = await shortcuts.evaluate((row) => [...row.querySelectorAll("button")].filter((b) => {
+    const split = await shortcuts.evaluate((row) => [...row.querySelectorAll(".dock-label")].filter((el) => {
       // A name is split mid-word when one word's text spans more than one line box.
       const range = document.createRange();
-      return [...b.childNodes].filter((n) => n.nodeType === 3).some((n) => {
+      return [...el.childNodes].filter((n) => n.nodeType === 3).some((n) => {
         let at = 0;
         for (const word of n.textContent.split(/(\s+)/)) {
           if (word.trim()) {
@@ -127,7 +132,7 @@ for (const [width, scale] of [[412, 1], [320, 1], [320, 2]]) {
         }
         return false;
       });
-    }).map((b) => b.textContent.trim()));
+    }).map((el) => el.textContent.trim()));
     assert.deepEqual(split, [], "no app name breaks mid-word");
     if (evidence) {
       await shortcuts.scrollIntoViewIfNeeded();
@@ -150,6 +155,8 @@ test("pins are per TV, survive a reload and are named from one read", async (t) 
   const again = await open(t, { pins: store });
   const shortcuts = again.page.locator("[data-shortcuts]");
   await shortcuts.getByRole("button", { name: "Open Plex", exact: true }).waitFor();
+  await shortcuts.locator('button[aria-label="Open Plex"] img.dock-icon-img').waitFor();
+  await shortcuts.locator('button[aria-label="Open com.example.homecam"] .dock-icon-fallback').waitFor();
   assert.deepEqual(await labels(shortcuts.getByRole("button")), ["Plex", "com.example.homecam", "Open app"]);
   assert.equal((await calls(again.page, "list_launchable_apps")).length, 1);
   void page;
@@ -168,6 +175,7 @@ test("a TV with no hardware id keeps pins for the open screen only", async (t) =
   await sheet.getByRole("button", { name: "Done", exact: true }).tap();
   await page.getByRole("button", { name: "Open Plex", exact: true }).waitFor();
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), KEY), null, "nothing stored without an id");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atvopt.appIcons.v1")), null, "no icons cached without an id");
 });
 
 test("a launch the TV refuses says so in words", async (t) => {

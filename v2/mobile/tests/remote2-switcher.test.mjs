@@ -41,7 +41,7 @@ function installBackend() {
     "atvopt.remotePins",
     JSON.stringify({
       "0323220012345": ["com.netflix.ninja"],
-      "r2:bedroom": ["com.google.android.youtube.tv"],
+      "r2:bedroom": ["com.google.android.youtube.tv", "com.example.customtv"],
     }),
   );
   localStorage.setItem("atv.remoteScreenView.v1", "1");
@@ -300,9 +300,10 @@ test("switching TV stays on Remote, hides unlinked ADB-only UI, and scopes pins 
   await page.getByRole("dialog", { name: "Switch TV" }).waitFor();
   await page.getByRole("button", { name: /Bedroom Google TV/ }).click();
 
-  // Still on Remote; Bedroom Google TV pin (YouTube package id since ADB is unlinked) is shown,
+  // Still on Remote; Bedroom Google TV pins (YouTube friendly label + custom package id) are shown,
   // ADB-only widgets for Bedroom Google TV are hidden even while another ADB TV is connected.
-  await page.getByRole("button", { name: "Open com.google.android.youtube.tv" }).waitFor();
+  await page.getByRole("button", { name: "Open YouTube" }).waitFor();
+  await page.getByRole("button", { name: "Open com.example.customtv" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Open Netflix" }).count(), 0);
   assert.equal(await page.locator('[data-testid="screen-view"]').count(), 0);
   assert.equal(await page.getByRole("button", { name: "Find remote" }).count(), 0);
