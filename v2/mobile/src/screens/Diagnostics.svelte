@@ -88,6 +88,7 @@
   let ramTrimBusy = $state(false);
   let ramTrimError = $state("");
   let cacheTrimBusy = $state(false);
+  let reclaimBusy = $state(false);
   let cacheTrimError = $state("");
 
   $effect(() => {
@@ -173,7 +174,7 @@
   }
 
   async function trimStorageCaches() {
-    if (cacheTrimBusy || !session.isConnected) return;
+    if (cacheTrimBusy || reclaimBusy || !session.isConnected) return;
     const serial = session.serial;
     const generation = session.generation;
     const current = () => !destroyed && serial === session.serial && generation === session.generation && session.isConnected;
@@ -551,9 +552,9 @@
           <span class="mono metric-pct">{storagePercent == null ? "Unavailable" : `${storagePercent}% used`}</span>
           <HelpSheet compact title="About clearing caches">
             <p>
-              Clear caches removes temporary files from apps across the TV. Your logins, settings
-              and downloads stay in place. Apps may take longer to open while they rebuild their
-              caches.
+              Clear caches removes temporary files from apps across the TV. Logins and settings stay
+              in place. Anything an app keeps in its cache, which can include downloads, may have to
+              be downloaded again.
             </p>
             <p>
               On supported TVs, Android also tells the storage drive which space it can reuse.
@@ -587,7 +588,7 @@
           <button
             type="button"
             class="chip-action"
-            disabled={cacheTrimBusy || !session.isConnected}
+            disabled={cacheTrimBusy || reclaimBusy || !session.isConnected}
             onclick={trimStorageCaches}
           >
             <span class="chip-face">
@@ -807,6 +808,7 @@
         void session.loadHealth(true);
       }}
       onToast={showToast}
+      bind:reclaimBusy
     />
   {/if}
 

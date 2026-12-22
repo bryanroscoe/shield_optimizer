@@ -12,12 +12,15 @@
     connected = false,
     onDeviceChanged = () => {},
     onToast = () => {},
+    reclaimBusy = $bindable(false),
   }: {
     serial?: string;
     generation?: number;
     connected: boolean;
     onDeviceChanged?: () => void;
     onToast?: (message: string, type?: "success" | "error" | "info") => void;
+    /// Bound so Clear caches waits: both measure free space before and after.
+    reclaimBusy?: boolean;
   } = $props();
 
   let destroyed = false;
@@ -26,7 +29,6 @@
   let updatesBusy = $state(false);
   let updatesError = $state("");
   let updatesRequest = 0;
-  let reclaimBusy = $state(false);
   let reclaimConfirmOpen = $state(false);
   let reclaimTarget = $state<{ serial: string; generation: number; packages: string[] } | null>(null);
   let reclaimResult = $state<ReclaimUpdatesResult | null>(null);

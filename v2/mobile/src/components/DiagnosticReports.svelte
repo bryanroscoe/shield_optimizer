@@ -36,6 +36,7 @@
     generation = 0,
     onDeviceChanged = () => {},
     onToast = () => {},
+    reclaimBusy = $bindable(false),
   }: {
     playback: MediaCapabilities | null;
     resources: ResourceSample | null;
@@ -50,6 +51,7 @@
     generation?: number;
     onDeviceChanged?: () => void;
     onToast?: (message: string, type?: "success" | "error" | "info") => void;
+    reclaimBusy?: boolean;
   } = $props();
 
   let destroyed = false;
@@ -401,7 +403,7 @@
             {/if}
             <div class="fact"><dt>Router{netCheck.gateway_ip ? ` (${netCheck.gateway_ip})` : ""}</dt><dd class="mono">{formatPingSummary(netCheck.gateway_ping)}</dd></div>
             <div class="fact"><dt>Internet</dt><dd class="mono">{formatPingSummary(netCheck.internet_ping)}</dd></div>
-            <div class="fact"><dt>Website lookup ({netCheck.dns.host})</dt><dd>{netCheck.dns.resolved ? `Found${netCheck.dns.resolved_ip ? ` (${netCheck.dns.resolved_ip})` : ""}` : "Couldn't find the address"}</dd></div>
+            <div class="fact"><dt>Website lookup ({netCheck.dns.host})</dt><dd>{netCheck.dns.resolved ? `Found${netCheck.dns.resolved_ip ? ` (${netCheck.dns.resolved_ip})` : ""}` : (netCheck.dns.error ?? "Couldn't find the address")}</dd></div>
             <div class="fact"><dt>Private DNS</dt><dd>{netCheck.private_dns_mode ?? "Default"}{netCheck.private_dns_specifier ? ` (${netCheck.private_dns_specifier})` : ""}</dd></div>
           </dl>
         {/if}
@@ -507,6 +509,7 @@
     {connected}
     {onDeviceChanged}
     {onToast}
+    bind:reclaimBusy
   />
 </div>
 

@@ -145,7 +145,7 @@ async function exercise(browser, base) {
 
     page.once("dialog", (d) => d.accept());
     await reclaimCard.getByRole("button", { name: "Reclaim (2)" }).click();
-    await reclaimCard.getByText("Removed updates from 2 apps. All stayed disabled.", { exact: false }).waitFor();
+    await reclaimCard.getByText("Removed updates from 2 apps. All are disabled.", { exact: false }).waitFor();
     await reclaimCard.getByText("Update removed. App is disabled.").first().waitFor();
     const reclaimArgs = await page.evaluate(
       () =>

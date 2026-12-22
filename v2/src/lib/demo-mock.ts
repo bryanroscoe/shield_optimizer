@@ -1846,8 +1846,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
           message: "Update removed. App is disabled.",
         })),
         message: targets.length === 1
-          ? `Removed updates from 1 app. It stayed disabled. ${freedMb.toFixed(1)} MB freed.`
-          : `Removed updates from ${targets.length} apps. All stayed disabled. ${freedMb.toFixed(1)} MB freed.`,
+          ? `Removed updates from 1 app. It is disabled. ${freedMb.toFixed(1)} MB freed.`
+          : `Removed updates from ${targets.length} apps. All are disabled. ${freedMb.toFixed(1)} MB freed.`,
       };
       return res;
     }

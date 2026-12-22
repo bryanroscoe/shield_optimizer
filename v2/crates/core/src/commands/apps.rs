@@ -1276,6 +1276,16 @@ pub async fn reclaim_disabled_system_updates_impl(
     })?
 }
 
+/// What `pm` printed, as a parenthetical for a message that couldn't confirm
+/// its effect. Empty when it printed nothing or only claimed success.
+fn tv_reason(output: &str) -> String {
+    let output = output.trim();
+    if output.is_empty() || output == "Success" {
+        return String::new();
+    }
+    format!(" ({output})")
+}
+
 async fn reclaim_disabled_system_updates_inner(
     state: &AppState,
     serial: &str,
@@ -1426,47 +1436,50 @@ async fn reclaim_disabled_system_updates_inner(
         ];
         let refs: Vec<&str> = cmds.iter().map(String::as_str).collect();
         match shell_checked_batch(&*adb, serial, &refs).await {
-            Ok(res) => match parse_checked_batch_raw(&res.stdout, 4) {
-                Ok(sec) => {
-                    let data_app_removed = has_data_app_path(&sec[2].1) == Some(false);
-                    let remained_disabled = parse_disabled_packages_output(&sec[3].1)
-                        .iter()
-                        .any(|p| p == &pkg);
-                    let ok = data_app_removed && remained_disabled;
-                    let message = match (data_app_removed, remained_disabled) {
-                        (true, true) => "Update removed. App is disabled.".to_string(),
-                        (true, false) => {
-                            "Update removed. Couldn't confirm the app is disabled. Check it in Apps."
-                                .to_string()
-                        }
-                        (false, true) => {
-                            "Couldn't confirm the update was removed. App is disabled.".to_string()
-                        }
-                        (false, false) => {
-                            "Couldn't verify the update or app status. Check it in Apps."
-                                .to_string()
-                        }
-                    };
-                    outcomes.push(ReclaimPackageOutcome {
-                        package: pkg,
-                        ok,
-                        data_app_removed,
-                        remained_disabled,
-                        message,
-                    });
+            Ok(res) => {
+                match parse_checked_batch_raw(&res.stdout, 4) {
+                    Ok(sec) => {
+                        let data_app_removed = has_data_app_path(&sec[2].1) == Some(false);
+                        let remained_disabled = parse_disabled_packages_output(&sec[3].1)
+                            .iter()
+                            .any(|p| p == &pkg);
+                        let ok = data_app_removed && remained_disabled;
+                        let message = match (data_app_removed, remained_disabled) {
+                            (true, true) => "Update removed. App is disabled.".to_string(),
+                            (true, false) => {
+                                let reason = tv_reason(&sec[1].1);
+                                format!("Update removed. Couldn't confirm the app is disabled{reason}. Check it in Apps.")
+                            }
+                            (false, true) => {
+                                let reason = tv_reason(&sec[0].1);
+                                format!("Couldn't confirm the update was removed{reason}. App is disabled.")
+                            }
+                            (false, false) => {
+                                let reason = tv_reason(&sec[0].1);
+                                format!("Couldn't verify the update or app status{reason}. Check it in Apps.")
+                            }
+                        };
+                        outcomes.push(ReclaimPackageOutcome {
+                            package: pkg,
+                            ok,
+                            data_app_removed,
+                            remained_disabled,
+                            message,
+                        });
+                    }
+                    Err(e) => {
+                        outcomes.push(ReclaimPackageOutcome {
+                            package: pkg,
+                            ok: false,
+                            data_app_removed: false,
+                            remained_disabled: false,
+                            message: format!(
+                                "Couldn't confirm the result ({e}). Check this app in Apps."
+                            ),
+                        });
+                    }
                 }
-                Err(e) => {
-                    outcomes.push(ReclaimPackageOutcome {
-                        package: pkg,
-                        ok: false,
-                        data_app_removed: false,
-                        remained_disabled: false,
-                        message: format!(
-                            "Couldn't confirm the result ({e}). Check this app in Apps."
-                        ),
-                    });
-                }
-            },
+            }
             Err(e) => {
                 outcomes.push(ReclaimPackageOutcome {
                     package: pkg,
@@ -1495,9 +1508,9 @@ async fn reclaim_disabled_system_updates_inner(
     };
     let message = if failed_count == 0 {
         if reclaimed_count == 1 {
-            format!("Removed updates from 1 app. It stayed disabled.{space_note}")
+            format!("Removed updates from 1 app. It is disabled.{space_note}")
         } else {
-            format!("Removed updates from {reclaimed_count} apps. All stayed disabled.{space_note}")
+            format!("Removed updates from {reclaimed_count} apps. All are disabled.{space_note}")
         }
     } else if reclaimed_count > 0 {
         format!("Finished {reclaimed_count} of {total} apps.{space_note} Check the results below.")
@@ -4422,6 +4435,61 @@ package:/system/app/Other/Other.apk=com.example.other\n";
         assert_eq!(res.reclaimed_mb, Some(160.0));
         assert!(res.packages[0].data_app_removed);
         assert!(res.packages[0].remained_disabled);
+    }
+
+    #[tokio::test]
+    async fn a_failed_update_removal_keeps_the_tvs_own_reason() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let sys_paths = "package:/data/app/YouTubeTV-1/base.apk=com.google.android.youtube.tv\n";
+        let disabled = "package:com.google.android.youtube.tv\n";
+        let mock = MockAdb::default()
+            .on_checked_reads(
+                &[
+                    "df -k /data",
+                    LIST_SYSTEM_PACKAGES_PATHS,
+                    crate::commands::LIST_DISABLED_PACKAGES,
+                    "getprop ro.build.version.sdk",
+                    "pm help 2>&1 | grep uninstall-system-updates",
+                ],
+                &[
+                    ("", 0),
+                    (sys_paths, 0),
+                    (disabled, 0),
+                    ("30\n", 0),
+                    ("  uninstall-system-updates [<PACKAGE_NAME>]\n", 0),
+                ],
+            )
+            .on_checked_reads(
+                &[
+                    "settings --user 0 get secure default_input_method",
+                    "dumpsys webviewupdate",
+                ],
+                &[("", 0), ("", 0)],
+            )
+            .on_checked_reads(
+                &[
+                    "pm uninstall-system-updates com.google.android.youtube.tv 2>&1",
+                    "pm disable-user --user 0 com.google.android.youtube.tv 2>&1",
+                    "pm path com.google.android.youtube.tv 2>&1",
+                    "pm list packages -d --user 0 com.google.android.youtube.tv 2>&1",
+                ],
+                &[
+                    ("Failure [DELETE_FAILED_INTERNAL_ERROR]\n", 1),
+                    ("", 0),
+                    ("package:/data/app/YouTubeTV-1/base.apk\n", 0),
+                    (disabled, 0),
+                ],
+            )
+            .on_shell("df -k /data", "");
+        let res = reclaim_disabled_system_updates_impl(&state_with(mock), "serial", None)
+            .await
+            .unwrap();
+        assert!(!res.ok);
+        assert_eq!(
+            res.packages[0].message,
+            "Couldn't confirm the update was removed (Failure [DELETE_FAILED_INTERNAL_ERROR]). App is disabled."
+        );
     }
 
     #[tokio::test]

@@ -174,7 +174,7 @@ async function openScreen(t, screen = "diagnostics") {
                   message: "Update removed. App is disabled.",
                 },
               ],
-              message: "Removed updates from 1 app. It stayed disabled. 100.0 MB freed.",
+              message: "Removed updates from 1 app. It is disabled. 100.0 MB freed.",
             };
           default:
             return { ok: true, message: "fixture" };
@@ -246,7 +246,7 @@ test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and updat
   const reclaimDialog = page.getByRole("dialog", { name: "Remove updates and erase app data?" });
   await reclaimDialog.getByText(/permanently deletes saved logins, settings and downloads/i).waitFor();
   await reclaimDialog.getByRole("button", { name: "Remove updates and data", exact: true }).click();
-  await page.getByText("Removed updates from 1 app. It stayed disabled. 100.0 MB freed.").first().waitFor();
+  await page.getByText("Removed updates from 1 app. It is disabled. 100.0 MB freed.").first().waitFor();
   await updatesCard.getByText("Update removed. App is disabled.").waitFor();
   const reclaimArgs = await page.evaluate(
     () => window.__DIAG_CALLS__.find((c) => c.command === "reclaim_disabled_system_updates")?.args,
@@ -318,6 +318,7 @@ test("Diagnostics handles negative/failed RAM trim and unverified disabled-updat
         };
       }
       if (command === "reclaim_disabled_system_updates") {
+        await new Promise((resolve) => { window.__FINISH_RECLAIM__ = resolve; });
         return {
           ok: false,
           reclaimed_count: 0,
@@ -352,6 +353,11 @@ test("Diagnostics handles negative/failed RAM trim and unverified disabled-updat
   const card = page.getByRole("region", { name: "Disabled app updates" });
   await card.getByRole("button", { name: "Scan disabled app updates" }).click();
   await card.getByRole("button", { name: "Reclaim updates for 1 disabled app" }).click();
+  const clearCaches = page.getByRole("button", { name: "Clear caches" });
+  assert.equal(await clearCaches.isEnabled(), true);
   await page.getByRole("button", { name: "Remove updates and data", exact: true }).click();
+  await page.waitForFunction(() => !!window.__FINISH_RECLAIM__);
+  assert.equal(await clearCaches.isDisabled(), true, "Clear caches waits for update removal");
+  await page.evaluate(() => window.__FINISH_RECLAIM__());
   await card.getByRole("alert").filter({ hasText: /couldn't confirm it stayed disabled/i }).waitFor();
 });

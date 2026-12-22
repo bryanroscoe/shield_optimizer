@@ -82,14 +82,14 @@ export const scenarios = [
       const feedback = page.locator(".diag-feedback");
       await feedback.waitFor();
       await ctx.waitFor(
-        async () => /Asked \d+ background process(?:es)? to free up RAM\./i.test(await feedback.innerText()),
+        async () => /Asked \d+ background process(?:es)? to free up RAM\. [\d.]+ MB more RAM is available\./i.test(await feedback.innerText()),
         { message: "RAM trim feedback landed" },
       );
 
       // 2. Cache trim
       await page.getByRole("button", { name: "Clear caches" }).click();
       await ctx.waitFor(
-        async () => /Caches cleared\./i.test(await feedback.innerText()),
+        async () => /Caches cleared\. [\d.]+ MB freed\./i.test(await feedback.innerText()),
         { message: "Clear caches feedback landed" },
       );
 
