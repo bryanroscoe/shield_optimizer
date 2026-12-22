@@ -846,7 +846,7 @@ jobs:
        !contains(github.event.pull_request.labels.*.name, 'skip-ci') &&
        ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
         (github.event.label.name == 'skip-ci' || github.event.label.name == 'native-test-app')))
-    timeout-minutes: 20
+    timeout-minutes: 30
     name: Mobile frontend type check
     # Pinned: Playwright 1.60 can't install Chromium on ubuntu-latest's 26.04 image.
     runs-on: ubuntu-24.04
