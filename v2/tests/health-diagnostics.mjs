@@ -75,14 +75,14 @@ async function exercise(browser, base) {
 
     // RAM trim and Cache clear feedback.
     await page.getByRole("button", { name: "Trim RAM" }).click();
-    await page.getByText("Trimmed 3 background process(es) (42.5 MB more MemAvailable).").waitFor();
+    await page.getByText("Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.").waitFor();
 
     await page.getByRole("button", { name: "Clear caches" }).click();
-    await page.getByText("App caches cleared (118.4 MB freed on /data); fstrim completed.").waitFor();
+    await page.getByText("Caches cleared. 118.4 MB freed.").waitFor();
 
     // Why is it buffering? (Healthy Wi-Fi verdict)
     await page.getByRole("button", { name: "Run check" }).click();
-    await page.getByText("TV network path looks healthy").waitFor();
+    await page.getByText("No connection problems found").waitFor();
     await page.getByText("5 GHz", { exact: false }).first().waitFor();
 
     // Crashes & freezes + uptime >= 14d note + Force Stop + Clear Data guard.
@@ -145,8 +145,8 @@ async function exercise(browser, base) {
 
     page.once("dialog", (d) => d.accept());
     await reclaimCard.getByRole("button", { name: "Reclaim (2)" }).click();
-    await reclaimCard.getByText("Reclaimed updates for 2 disabled app(s)", { exact: false }).waitFor();
-    await reclaimCard.getByText("Update removed; app remains disabled.").first().waitFor();
+    await reclaimCard.getByText("Removed updates from 2 apps. All are disabled.", { exact: false }).waitFor();
+    await reclaimCard.getByText("Update removed. App is disabled.").first().waitFor();
     const reclaimArgs = await page.evaluate(
       () =>
         window.__DIAG_CALLS__.find((c) => c.command === "reclaim_disabled_system_updates")?.args,
@@ -174,7 +174,7 @@ async function exercise(browser, base) {
     await dnsPage.getByText("NVIDIA SHIELD", { exact: false }).first().click();
     await dnsPage.getByRole("tab", { name: "Health" }).click();
     await dnsPage.getByRole("button", { name: "Run check" }).click();
-    await dnsPage.getByText("Custom Private DNS (broken.dns.example) is blocking lookups").waitFor();
+    await dnsPage.getByText("Check Private DNS (broken.dns.example)").waitFor();
   } finally {
     await dnsPage.close();
   }

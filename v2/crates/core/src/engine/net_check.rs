@@ -349,8 +349,8 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
         return NetworkVerdict {
             culprit: NetworkCulprit::NoRoute,
             severity: VerdictSeverity::Problem,
-            headline: "No active network route on this TV".to_string(),
-            detail: "The TV could not find an Ethernet, Wi-Fi, or VPN route to reach the internet. Check the TV's network settings or cable.".to_string(),
+            headline: "Couldn't find an internet connection".to_string(),
+            detail: "Check the TV's network settings and Ethernet cable, if connected.".to_string(),
         };
     }
 
@@ -360,9 +360,9 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
                 return NetworkVerdict {
                     culprit: NetworkCulprit::PrivateDns,
                     severity: VerdictSeverity::Problem,
-                    headline: format!("Custom Private DNS ({host}) is blocking lookups"),
+                    headline: format!("Check Private DNS ({host})"),
                     detail: format!(
-                        "Direct internet traffic to 1.1.1.1 succeeded, but resolving {DNS_PROBE_HOST} failed while Private DNS is set to {host}. Switch Private DNS back to Automatic in Tweaks or TV Settings."
+                        "The TV reached the internet but couldn't find {DNS_PROBE_HOST} by name. Private DNS is set to {host}. Try Automatic in Tweaks or TV Settings."
                     ),
                 };
             }
@@ -370,9 +370,9 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
         return NetworkVerdict {
             culprit: NetworkCulprit::DnsFailure,
             severity: VerdictSeverity::Problem,
-            headline: "DNS lookups are failing".to_string(),
+            headline: "The TV couldn't find a website by name".to_string(),
             detail: format!(
-                "Direct internet traffic to 1.1.1.1 succeeded, but resolving {DNS_PROBE_HOST} failed. Check your router DNS or Private DNS settings."
+                "The TV reached the internet but couldn't find {DNS_PROBE_HOST}. Check the DNS settings on your TV or router."
             ),
         };
     }
@@ -385,40 +385,28 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
             if connection == ConnectionKind::Wifi {
                 if let Some(w) = wifi.filter(|w| wifi_is_weak_under_loss(w)) {
                     let metric = if local_loss {
-                        format!("{:.0}% packet loss to the router", gw.loss_percent)
+                        format!("{:.0}% of router checks got no reply", gw.loss_percent)
                     } else {
-                        format!("{:.0} ms latency to the router", gw.avg_ms.unwrap_or(0.0))
+                        format!("Router replies averaged {:.0} ms", gw.avg_ms.unwrap_or(0.0))
                     };
                     return NetworkVerdict {
                         culprit: NetworkCulprit::WeakWifi,
                         severity: VerdictSeverity::Problem,
-                        headline: format!("Weak Wi-Fi signal ({}) is dropping traffic", wifi_summary(w)),
+                        headline: "Weak Wi-Fi may be causing delays".to_string(),
                         detail: format!(
-                            "The TV saw {metric} over Wi-Fi ({}). Move the router closer, switch to 5 GHz, or connect Ethernet.",
+                            "{metric} ({}). Try moving the router closer or connecting the TV with Ethernet.",
                             wifi_summary(w)
                         ),
                     };
                 }
             }
             let gw_label = gateway_ip.unwrap_or("the router");
-            let issue = if local_loss {
-                format!("{:.0}% packet loss", gw.loss_percent)
-            } else {
-                format!("high latency ({:.0} ms avg)", gw.avg_ms.unwrap_or(0.0))
-            };
-            let iface_note = match connection {
-                ConnectionKind::Ethernet => "over Ethernet".to_string(),
-                ConnectionKind::Wifi => "on the local Wi-Fi link".to_string(),
-                _ => interface
-                    .map(|i| format!("on {i}"))
-                    .unwrap_or_else(|| "on the local network".to_string()),
-            };
             return NetworkVerdict {
                 culprit: NetworkCulprit::LocalNetwork,
                 severity: VerdictSeverity::Problem,
-                headline: format!("Local network trouble between the TV and {gw_label}"),
+                headline: "Trouble reaching the router".to_string(),
                 detail: format!(
-                    "Pinging {gw_label} {iface_note} showed {issue}. Restart your router or check the cable/switch."
+                    "The TV had trouble getting a steady response from {gw_label}. Restart the router or check the Ethernet connection."
                 ),
             };
         }
@@ -429,20 +417,17 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
             return NetworkVerdict {
                 culprit: NetworkCulprit::InternetPath,
                 severity: VerdictSeverity::Problem,
-                headline: format!(
-                    "ISP or internet path is dropping {:.0}% of packets",
-                    inet.loss_percent
-                ),
-                detail: "Your local link to the router is clean, so packet loss beyond the router points to your modem, ISP, or an active VPN.".to_string(),
+                headline: format!("{:.0}% of internet checks got no reply", inet.loss_percent),
+                detail: "The connection may be dropping beyond your router. Check your modem, internet service or VPN.".to_string(),
             };
         }
         if inet.avg_ms.is_some_and(|a| a >= 100.0) || inet.mdev_ms.is_some_and(|m| m >= 40.0) {
             return NetworkVerdict {
                 culprit: NetworkCulprit::InternetPath,
                 severity: VerdictSeverity::Warn,
-                headline: "High internet latency or jitter".to_string(),
+                headline: "Internet responses are slow or uneven".to_string(),
                 detail: format!(
-                    "The local router link is clean, but reaching 1.1.1.1 averaged {:.0} ms. High latency or jitter outside your home can stall high-bitrate streams.",
+                    "Internet replies averaged {:.0} ms. Slow or uneven responses can interrupt streaming.",
                     inet.avg_ms.unwrap_or(0.0)
                 ),
             };
@@ -451,20 +436,18 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
         return NetworkVerdict {
             culprit: NetworkCulprit::InternetPath,
             severity: VerdictSeverity::Problem,
-            headline: "Router is reachable, but internet is down".to_string(),
-            detail: "The TV reached your router cleanly, but could not reach 1.1.1.1 or resolve hostnames. Check your modem or ISP connection.".to_string(),
+            headline: "The router responded. The internet check failed.".to_string(),
+            detail: "Check your modem and internet service, then try again.".to_string(),
         };
     }
 
-    if connection == ConnectionKind::Wifi {
-        if let Some(w) = wifi.filter(|w| wifi_is_weak_idle(w)) {
-            return NetworkVerdict {
-                culprit: NetworkCulprit::WeakWifi,
-                severity: VerdictSeverity::Warn,
-                headline: format!("Wi-Fi link is weak ({})", wifi_summary(w)),
-                detail: "Test pings passed right now, but low signal or link speed leaves little headroom for 4K streaming and can drop during playback.".to_string(),
-            };
-        }
+    if connection == ConnectionKind::Wifi && wifi.is_some_and(wifi_is_weak_idle) {
+        return NetworkVerdict {
+            culprit: NetworkCulprit::WeakWifi,
+            severity: VerdictSeverity::Warn,
+            headline: "Weak Wi-Fi connection".to_string(),
+            detail: "The signal or connection speed may be too low for steady 4K playback. Try moving closer to the router or using Ethernet.".to_string(),
+        };
     }
 
     if internet_ping.is_some_and(|p| p.received > 0 && p.loss_percent == 0.0)
@@ -478,16 +461,12 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
             (ConnectionKind::Vpn, _) => "VPN tunnel".to_string(),
             _ => interface.unwrap_or("network").to_string(),
         };
-        let latency = internet_ping
-            .and_then(|p| p.avg_ms)
-            .map(|ms| format!(" ({ms:.0} ms avg to 1.1.1.1)"))
-            .unwrap_or_default();
         return NetworkVerdict {
             culprit: NetworkCulprit::Healthy,
             severity: VerdictSeverity::Ok,
-            headline: "TV network path looks healthy".to_string(),
+            headline: "No connection problems found".to_string(),
             detail: format!(
-                "0% packet loss and working DNS over {transport}{latency}. If one app still buffers, check that streaming service or restart the app."
+                "The TV reached the internet over {transport} and found the test website. If one app still buffers, restart it or check the streaming service."
             ),
         };
     }
@@ -495,8 +474,9 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
     NetworkVerdict {
         culprit: NetworkCulprit::Inconclusive,
         severity: VerdictSeverity::Unknown,
-        headline: "Network check was inconclusive".to_string(),
-        detail: "The TV did not return enough probe output to pinpoint a single cause. Retry the check or test another network.".to_string(),
+        headline: "Couldn't finish the connection check".to_string(),
+        detail: "The TV didn't return enough information. Try again or test another network."
+            .to_string(),
     }
 }
 
@@ -634,7 +614,7 @@ rtt min/avg/max/mdev = 12.0/45.0/90.0/28.0 ms\n";
         });
         assert_eq!(report.verdict.culprit, NetworkCulprit::WeakWifi);
         assert_eq!(report.verdict.severity, VerdictSeverity::Problem);
-        assert!(report.verdict.headline.contains("-79 dBm"));
+        assert!(report.verdict.detail.contains("-79 dBm"));
     }
 
     #[test]

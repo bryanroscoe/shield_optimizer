@@ -90,23 +90,31 @@ async function openDiagnostics(page) {
 
 /// Reads the value cell that follows a given label in the About this TV list.
 function valueFor(page, label) {
-  return page.locator(`dt:text-is("${label}") + dd`);
+  return page.locator(`.about-list dt:text-is("${label}") + dd`);
+}
+
+async function expandAbout(page) {
+  const summary = page.locator("summary", { hasText: "About this TV" });
+  await summary.waitFor();
+  await summary.click();
+  await page.locator(".about-body").waitFor({ state: "visible" });
 }
 
 test("Diagnostics reports the TV's Android version and hardware details", async (t) => {
   const page = await createPage(t, { properties: SHIELD_PROPERTIES });
   await openDiagnostics(page);
 
-  await page.getByText("About this TV").waitFor();
-  assert.equal(await valueFor(page, "Android version").innerText(), "11 (API 30)");
+  await page.locator("summary", { hasText: "SHIELD Android TV · Android 11" }).waitFor();
+  await expandAbout(page);
+  assert.equal(await valueFor(page, "Android").innerText(), "11 (API 30)");
   assert.equal(await valueFor(page, "Manufacturer").innerText(), "NVIDIA");
   assert.equal(await valueFor(page, "Model").innerText(), "SHIELD Android TV");
   assert.equal(await valueFor(page, "Codename").innerText(), "mdarcy");
   assert.equal(await valueFor(page, "Chipset").innerText(), "tegra");
   assert.equal(await valueFor(page, "Build ID").innerText(), "PPR1.180610.011");
   assert.equal(await valueFor(page, "Hardware ID").innerText(), "0323220012345");
-  assert.equal(await valueFor(page, "Total RAM").innerText(), "4096 MB");
-  assert.equal(await valueFor(page, "Total storage").innerText(), "16G");
+  assert.equal(await valueFor(page, "RAM").innerText(), "4096 MB");
+  assert.equal(await valueFor(page, "Storage").innerText(), "16 GB");
 });
 
 test("Dashboard shows the Android version beside the address", async (t) => {
@@ -122,8 +130,9 @@ test("A property the TV did not report reads as unknown, never as a neighbour's 
     properties: { ...SHIELD_PROPERTIES, android_release: "", sdk_level: "", build_id: "unknown" },
   });
   await openDiagnostics(page);
+  await expandAbout(page);
 
-  assert.equal(await valueFor(page, "Android version").innerText(), "—");
+  assert.equal(await valueFor(page, "Android").innerText(), "—");
   assert.equal(await valueFor(page, "Build ID").innerText(), "—");
   // Its neighbours are untouched.
   assert.equal(await valueFor(page, "Model").innerText(), "SHIELD Android TV");
@@ -133,10 +142,10 @@ test("A property the TV did not report reads as unknown, never as a neighbour's 
 test("A device with no profile says so instead of showing blank rows", async (t) => {
   const page = await createPage(t, { properties: null });
   await openDiagnostics(page);
+  await expandAbout(page);
 
-  await page.getByText("About this TV").waitFor();
-  await page.getByText("The TV hasn't reported its details.").waitFor();
-  assert.equal(await page.locator('dt:text-is("Android version")').count(), 0);
+  await page.getByText("Couldn't read the TV details.").waitFor();
+  assert.equal(await page.locator('.about-list dt:text-is("Android")').count(), 0);
 });
 
 test("Missing health data leaves the totals blank rather than inventing them", async (t) => {
@@ -145,9 +154,10 @@ test("Missing health data leaves the totals blank rather than inventing them", a
     health: { ram: {}, storage: {}, display: {}, top_memory: [] },
   });
   await openDiagnostics(page);
+  await expandAbout(page);
 
-  assert.equal(await valueFor(page, "Total RAM").innerText(), "—");
-  assert.equal(await valueFor(page, "Total storage").innerText(), "—");
+  assert.equal(await valueFor(page, "RAM").innerText(), "—");
+  assert.equal(await valueFor(page, "Storage").innerText(), "—");
   // The profile read is independent of the health read.
-  assert.equal(await valueFor(page, "Android version").innerText(), "11 (API 30)");
+  assert.equal(await valueFor(page, "Android").innerText(), "11 (API 30)");
 });

@@ -352,11 +352,11 @@ test("Health suggests per row: app recommendation, process, and package verdicts
   await rows.first().waitFor();
   await page.waitForFunction(() => document.querySelectorAll(".risk-badge.act").length === 1);
   const text = async (i) => (await rows.nth(i).innerText()).replace(/\s+/g, " ");
-  assert.match(await text(0), /com\.amazon\.tv:remote.*pid 41.*Safety: Safe to remove.*Disable/);
-  assert.match(await text(1), /surfaceflinger.*Not an app/);
+  assert.match(await text(0), /com\.amazon\.tv:remote.*Disable.*PID 41.*Safe to remove/);
+  assert.match(await text(1), /surfaceflinger.*Process only/);
   assert.match(await text(2), /com\.other\.app.*Unknown/);
   // Package-shaped but not installed: a process, and the catalog is not applied.
-  assert.match(await text(3), /media\.codec.*Not an app/);
+  assert.match(await text(3), /media\.codec.*Process only/);
   const calls = await page.evaluate(() => window.calls);
   assert.ok(calls.some((c) => c.command === "process_safety_info" && c.args.process === "media.codec"));
   assert.ok(calls.some((c) => c.command === "safety_info" && c.args.package === "com.amazon.tv"));
@@ -376,10 +376,10 @@ test("Health never calls a package-shaped name Not an app when installed apps ca
     },
   });
   await openScreen(page, "diagnostics");
-  await page.getByText("Couldn't read the TV's installed apps", { exact: false }).waitFor();
+  await page.getByText("Couldn't check which apps are installed", { exact: false }).waitFor();
   const row = (await page.locator(".consumer-row").first().innerText()).replace(/\s+/g, " ");
-  assert.match(row, /Not checked/);
-  assert.doesNotMatch(row, /Not an app/);
+  assert.match(row, /Unconfirmed/);
+  assert.doesNotMatch(row, /Process only/);
 });
 
 test("Snapshots: Beta, Preview restore, and a real Now column", async (t) => {
