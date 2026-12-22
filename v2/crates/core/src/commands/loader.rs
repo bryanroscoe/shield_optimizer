@@ -1604,4 +1604,25 @@ mod tests {
         assert!(lists.find("deezer.android.tv").is_some());
         assert!(lists.find("com.weathergroup.localnow").is_some());
     }
+
+    /// The description is the text of the Disable confirmation, and disabling a
+    /// locked-down VPN can cut the TV off from the app that would undo it.
+    #[test]
+    fn every_vpn_client_warns_about_always_on_before_disable() {
+        let lists = load_embedded_app_lists().unwrap();
+        for package in [
+            "com.wireguard.android",
+            "com.tailscale.ipn",
+            "com.surfshark.vpnclient.android",
+            "com.nordvpn.android",
+            "de.blinkt.openvpn",
+        ] {
+            let entry = lists.find(package).unwrap();
+            assert!(
+                entry.optimize_description.contains("always-on VPN"),
+                "{package} must warn about always-on VPN"
+            );
+            assert!(!entry.default_optimize, "{package}");
+        }
+    }
 }

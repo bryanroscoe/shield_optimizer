@@ -10,7 +10,7 @@ ATV Optimizer shows each connected TV's support status next to its name. Support
 |---|---|---|
 | ● | **Fully supported** | Hardware-tested directly by the developer using [`DEVICE-TEST-SCRIPT.md`](DEVICE-TEST-SCRIPT.md). |
 | ◐ | **Beta** | Assigned from real community reports; actions mostly succeed, though firmware behavior varies. |
-| ○ | **Not verified** | No matching rule yet, or the TV did not report its model. May still connect and work over compatible Wi-Fi ADB. |
+| ○ | **Not verified** | No rule matches what the TV reported yet. May still connect and work over compatible Wi-Fi ADB. |
 | ✕ | **Not supported** | Confirmed platform restriction (such as Amazon Fire OS blocking some system-app and stock-launcher changes). |
 
 *(There are currently no models assigned to the intermediate `Supported` tier — models move from `Beta` to `Supported` through the criteria in [`DEVICE-SUPPORT.md`](DEVICE-SUPPORT.md).)*
@@ -53,9 +53,9 @@ These models currently match a Beta rule in `device-support.json`, but #273 flag
 - **Sony BRAVIA** (`BRAVIA_ATV3_4K`, `BRAVIA_VH1`)
 - **TCL** (`BeyondTV4`, `G05`, `G07`, `UnionTV`)
 
-### ○ Reported by users — not yet rated (`Not verified`)
+### ◐ Beta — rated since this snapshot
 
-The app currently displays **Not verified** for these models because they do not yet have rules in `device-support.json`, though community telemetry shows them working:
+These models had no rule on 2026-12-01 and are **Beta** in `device-support.json` now. The figures are the snapshot's; [`COMPATIBILITY.md`](COMPATIBILITY.md) lists every current rule.
 
 | Device | Codename | Installs | Action success |
 |---|---|---:|---:|
