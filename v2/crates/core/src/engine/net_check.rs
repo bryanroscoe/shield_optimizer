@@ -475,7 +475,8 @@ fn build_verdict(ctx: VerdictContext<'_>) -> NetworkVerdict {
         culprit: NetworkCulprit::Inconclusive,
         severity: VerdictSeverity::Unknown,
         headline: "Couldn't finish the connection check".to_string(),
-        detail: "The TV didn't return enough information. Try again or test another network.".to_string(),
+        detail: "The TV didn't return enough information. Try again or test another network."
+            .to_string(),
     }
 }
 

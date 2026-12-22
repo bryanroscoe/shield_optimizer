@@ -20,7 +20,7 @@ sha2 = "0.10"
 quick-protobuf = "0.8"
 x509-parser = "0.18"
 hex = "0.4"
-socket2 = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
 thiserror = "2"
 tracing = "0.1"
 

@@ -992,7 +992,7 @@
         <span class="r2-lost-detail">{remote2.status.lastError || "The TV stopped answering the remote."}</span>
       </div>
       <div class="r2-lost-actions">
-        <button class="ghost small" onclick={() => remote2.resume()}>Retry</button>
+        <button class="ghost small" onclick={() => remote2.retry()}>Retry</button>
         <button class="ghost small" onclick={() => (switcherOpen = true)}>Switch TV</button>
       </div>
     </div>

@@ -572,15 +572,17 @@ async fn run_control_accept(
     push_tx: broadcast::Sender<ServerPush>,
     mut stop: watch::Receiver<bool>,
 ) {
+    let acceptor = build_server_acceptor(shared.clone(), true);
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             res = listener.accept() => {
                 let Ok((tcp, _)) = res else { break };
                 let shared = shared.clone();
+                let acceptor = acceptor.clone();
                 let push_rx = push_tx.subscribe();
                 tokio::spawn(async move {
-                    let _ = handle_control_conn(tcp, shared, push_rx).await;
+                    let _ = handle_control_conn(tcp, acceptor, shared, push_rx).await;
                 });
             }
         }
@@ -589,6 +591,7 @@ async fn run_control_accept(
 
 async fn handle_control_conn(
     tcp: TcpStream,
+    acceptor: TlsAcceptor,
     shared: Arc<SharedState>,
     mut push_rx: broadcast::Receiver<ServerPush>,
 ) -> Result<(), ()> {
@@ -597,7 +600,6 @@ async fn handle_control_conn(
         tokio::time::sleep(delay).await;
     }
 
-    let acceptor = build_server_acceptor(shared.clone(), true);
     let mut tls = acceptor.accept(tcp).await.map_err(|_| ())?;
 
     match opts.control_fault {

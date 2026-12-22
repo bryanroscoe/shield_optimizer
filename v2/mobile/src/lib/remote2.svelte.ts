@@ -2,7 +2,11 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { normalizeHardwareId } from "./identity";
 import { clearRemoteLaunchModeIfMatches, setRemoteAuto } from "./launchMode";
-import { NETWORK_CHANGED_EVENT } from "./networkWatch";
+import {
+  NETWORK_CHANGED_EVENT,
+  createNetworkProbe,
+  type NetworkChangePayload,
+} from "./networkWatch";
 import type { RemoteTarget } from "./remoteRoute";
 import type {
   Remote2ConnectResult,
@@ -22,10 +26,21 @@ const IDLE_STATUS: Remote2Status = {
   lastError: null,
 };
 
+const STABLE_LIVE_MS = 10_000;
+
 function targetsEqual(a: RemoteTarget, b: RemoteTarget): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "remote2" && b.kind === "remote2") return a.id === b.id;
   return true;
+}
+
+function isDocumentVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState === "visible";
+}
+
+function isPermanentRemote2Error(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return /^REMOTE2_(?:NOT_PAIRED|IDENTITY_CHANGED|UNSUPPORTED_TV)\b/.test(message.trim());
 }
 
 class Remote2 {
@@ -39,6 +54,9 @@ class Remote2 {
 
   private currentGen = Math.max(1, Date.now() * 1000);
   private checkedLinks = new Set<string>();
+  private recoveryAttempted = false;
+  private pendingNetworkRetry = false;
+  private liveSince = 0;
 
   get active(): Remote2SavedTv | null {
     if (!this.activeId) return null;
@@ -101,7 +119,7 @@ class Remote2 {
 
   async activate(
     id: Remote2Id,
-    opts?: { hostHint?: string; asTarget?: boolean },
+    opts?: { hostHint?: string; asTarget?: boolean; reconnecting?: boolean },
   ): Promise<Remote2ConnectResult> {
     if (opts?.asTarget !== false) {
       this.setTarget({ kind: "remote2", id });
@@ -110,12 +128,18 @@ class Remote2 {
       this.epoch += 1;
     }
 
+    if (!opts?.reconnecting) {
+      this.recoveryAttempted = false;
+      this.pendingNetworkRetry = false;
+    }
+    this.liveSince = 0;
+
     const gen = this.nextGeneration();
     this.status = {
       ...IDLE_STATUS,
       tvId: id,
       generation: gen,
-      liveness: "connecting",
+      liveness: opts?.reconnecting ? "reconnecting" : "connecting",
       lastError: null,
     };
 
@@ -128,19 +152,42 @@ class Remote2 {
         this.mergeSaved(result.tv);
       }
       if (result.ok) {
+        this.pendingNetworkRetry = false;
         try {
           const fresh = await api.remote2Status();
-          if (gen === this.currentGen && fresh && typeof fresh.liveness === "string" && fresh.tvId === id) {
-            this.status = fresh;
+          if (
+            gen === this.currentGen &&
+            this.activeId === id &&
+            fresh &&
+            typeof fresh.liveness === "string" &&
+            fresh.tvId === id
+          ) {
+            this.applyStatus(fresh);
           }
         } catch {
-          this.status = {
-            ...this.status,
-            liveness: "live",
-            lastError: null,
-          };
+          if (gen === this.currentGen && this.activeId === id) {
+            this.liveSince = Date.now();
+            this.status = {
+              ...this.status,
+              liveness: "live",
+              lastError: null,
+            };
+          }
         }
       } else {
+        if (
+          this.pendingNetworkRetry &&
+          isDocumentVisible() &&
+          !isPermanentRemote2Error(result.message)
+        ) {
+          this.pendingNetworkRetry = false;
+          this.recoveryAttempted = true;
+          return this.activate(id, {
+            hostHint: opts?.hostHint,
+            asTarget: false,
+            reconnecting: true,
+          });
+        }
         this.status = {
           ...IDLE_STATUS,
           tvId: id,
@@ -152,6 +199,21 @@ class Remote2 {
       return result;
     } catch (e) {
       const message = String(e);
+      if (
+        gen === this.currentGen &&
+        this.activeId === id &&
+        this.pendingNetworkRetry &&
+        isDocumentVisible() &&
+        !isPermanentRemote2Error(message)
+      ) {
+        this.pendingNetworkRetry = false;
+        this.recoveryAttempted = true;
+        return this.activate(id, {
+          hostHint: opts?.hostHint,
+          asTarget: false,
+          reconnecting: true,
+        });
+      }
       if (gen === this.currentGen && this.activeId === id) {
         this.status = {
           ...IDLE_STATUS,
@@ -172,10 +234,11 @@ class Remote2 {
     const fresh = await api.remote2Status().catch(() => null);
     if (this.activeId !== id || this.currentGen !== gen) return null;
     if (fresh && typeof fresh === "object" && fresh.tvId === id && fresh.generation === gen) {
-      this.status = fresh;
-      return fresh;
+      this.applyStatus(fresh);
+      return this.status;
     }
     if (this.status.liveness === "live" && fresh !== null) {
+      this.liveSince = 0;
       this.status = {
         ...IDLE_STATUS,
         tvId: id,
@@ -190,13 +253,100 @@ class Remote2 {
   async resume(): Promise<void> {
     const id = this.activeId;
     const gen = this.currentGen;
-    if (!id || this.status.liveness === "connecting") return;
+    if (
+      !id ||
+      this.status.liveness === "connecting" ||
+      this.status.liveness === "reconnecting" ||
+      isPermanentRemote2Error(this.status.lastError)
+    ) {
+      return;
+    }
     const fresh = await this.refreshStatus();
     if (this.activeId !== id || this.currentGen !== gen) return;
+    if (isPermanentRemote2Error(this.status.lastError)) return;
     if (fresh?.tvId === id && fresh.generation === gen && fresh.liveness === "live") {
       return;
     }
-    await this.activate(id, { asTarget: false });
+    await this.activate(id, {
+      asTarget: false,
+      reconnecting: this.status.liveness !== "idle",
+    });
+  }
+
+  /** Unlike `resume()`, dials even after a permanent error: the person may have fixed the cause. */
+  async retry(): Promise<void> {
+    const id = this.activeId;
+    if (
+      !id ||
+      this.status.liveness === "connecting" ||
+      this.status.liveness === "reconnecting"
+    ) {
+      return;
+    }
+    this.recoveryAttempted = false;
+    await this.activate(id, { asTarget: false, reconnecting: true });
+  }
+
+  private onNetworkChange(reason: unknown): void {
+    if (!isDocumentVisible() || !this.activeId) return;
+    if (isPermanentRemote2Error(this.status.lastError)) return;
+    if (
+      this.status.liveness === "connecting" ||
+      this.status.liveness === "reconnecting"
+    ) {
+      if (reason !== "lost") {
+        this.pendingNetworkRetry = true;
+      }
+      return;
+    }
+    if (this.status.liveness === "lost") {
+      if (reason === "lost") return;
+      this.recoveryAttempted = false;
+    }
+    void this.resume();
+  }
+
+  private applyStatus(next: Remote2Status): void {
+    if (!next || next.generation !== this.currentGen) return;
+    if (
+      this.pendingNetworkRetry &&
+      next.liveness === "lost" &&
+      (this.status.liveness === "connecting" || this.status.liveness === "reconnecting")
+    ) {
+      // Wait for the in-flight `activate()` to finish and start the queued network retry
+      // so the disconnected banner doesn't flash in between.
+      return;
+    }
+    if (next.liveness === "live") {
+      if (this.status.liveness !== "live") {
+        this.liveSince = Date.now();
+      }
+      this.pendingNetworkRetry = false;
+      this.status = next;
+      return;
+    }
+    const wasLive = this.status.liveness === "live";
+    const wasStableLive =
+      wasLive && this.liveSince > 0 && Date.now() - this.liveSince >= STABLE_LIVE_MS;
+    this.liveSince = 0;
+    if (wasStableLive) {
+      this.recoveryAttempted = false;
+    }
+    if (
+      wasLive &&
+      isDocumentVisible() &&
+      next.liveness === "lost" &&
+      next.lastError &&
+      !this.recoveryAttempted &&
+      next.tvId !== null &&
+      this.activeId === next.tvId &&
+      !isPermanentRemote2Error(next.lastError)
+    ) {
+      this.recoveryAttempted = true;
+      void this.activate(next.tvId, { asTarget: false, reconnecting: true });
+      return;
+    }
+    this.status = next;
   }
 
   async deactivate(explicit: boolean): Promise<void> {
@@ -205,6 +355,9 @@ class Remote2 {
     }
     const gen = this.currentGen;
     this.nextGeneration();
+    this.recoveryAttempted = false;
+    this.pendingNetworkRetry = false;
+    this.liveSince = 0;
     const hadActive = this.activeId !== null || this.target.kind === "remote2";
     this.activeId = null;
     if (this.target.kind === "remote2") {
@@ -226,6 +379,9 @@ class Remote2 {
     this.saved = this.saved.filter((item) => item.id !== id);
     clearRemoteLaunchModeIfMatches(id);
     if (this.activeId === id) {
+      this.recoveryAttempted = false;
+      this.pendingNetworkRetry = false;
+      this.liveSince = 0;
       this.activeId = null;
       this.status = { ...IDLE_STATUS };
       if (this.target.kind === "remote2") {
@@ -266,9 +422,13 @@ class Remote2 {
     let stopState: (() => void) | null = null;
     let stopNetwork: (() => void) | null = null;
     let unmounted = false;
+    const networkProbe = createNetworkProbe((reason) => {
+      this.onNetworkChange(reason);
+    });
 
     const onVisibility = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        this.recoveryAttempted = false;
         void this.resume();
       }
     };
@@ -280,17 +440,13 @@ class Remote2 {
       typeof window !== "undefined" && "__TAURI_EVENT_PLUGIN_INTERNALS__" in window;
     if (hasEvents) {
       listen<Remote2Status>("remote2-state", (event) => {
-        const next = event.payload;
-        if (!next || next.generation !== this.currentGen) return;
-        this.status = next;
+        this.applyStatus(event.payload);
       })
         .then((stop) => (unmounted ? stop() : (stopState = stop)))
         .catch(() => {});
 
-      listen(NETWORK_CHANGED_EVENT, () => {
-        if (typeof document !== "undefined" && document.visibilityState === "visible") {
-          void this.resume();
-        }
+      listen<NetworkChangePayload>(NETWORK_CHANGED_EVENT, (event) => {
+        networkProbe.notify(event.payload?.reason);
       })
         .then((stop) => (unmounted ? stop() : (stopNetwork = stop)))
         .catch(() => {});
@@ -298,6 +454,7 @@ class Remote2 {
 
     return () => {
       unmounted = true;
+      networkProbe.cancel();
       stopState?.();
       stopNetwork?.();
       if (typeof document !== "undefined") {

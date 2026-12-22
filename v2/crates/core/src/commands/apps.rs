@@ -1461,7 +1461,9 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!("Couldn't confirm the result ({e}). Check this app in Apps."),
+                        message: format!(
+                            "Couldn't confirm the result ({e}). Check this app in Apps."
+                        ),
                     });
                 }
             },
