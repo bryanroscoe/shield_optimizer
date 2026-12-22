@@ -16,6 +16,8 @@
   } from "../lib/savedDevices";
   import { normalizeHardwareId } from "../lib/identity";
   import { remote2 } from "../lib/remote2.svelte";
+  import { linkedAdb } from "../lib/remoteRoute";
+  import { setRemoteLaunchMode } from "../lib/launchMode";
   import type { Remote2SavedTv } from "../lib/remote2Types";
   import { deviceTypeLabel } from "../lib/types";
   import type { Screen } from "../lib/router.svelte";
@@ -171,6 +173,21 @@
     try {
       const r = await session.connectSaved(d, undefined, { allowWake: true });
       if (r.ok) {
+        const keepLiveLinkedRemote =
+          remote2.target.kind === "remote2" &&
+          remote2.live &&
+          linkedAdb(
+            remote2.target,
+            {
+              isConnected: session.isConnected,
+              liveness: session.liveness,
+              serial: session.serial,
+              generation: session.generation,
+              hardwareId: session.connectedDevice?.properties?.serial_number,
+            },
+            remote2.saved,
+          );
+        if (!keepLiveLinkedRemote) remote2.setTarget({ kind: "adb" });
         // The global identity-note toast in App.svelte owns showing a
         // mismatch (it survives this navigate; a toast shown here would not,
         // #154). Suppress only the now-misleading success toast.
@@ -370,8 +387,13 @@
     {/if}
 
     <!-- Saved Remote v2 TVs -->
-    {#if remote2.saved.length > 0}
+    <div class="section-row">
       <span class="section-label">Remotes</span>
+      <button class="mini-btn" onclick={() => navigate("remotesetup")}>
+        <span class="msr">add</span>Pair a remote
+      </button>
+    </div>
+    {#if remote2.saved.length > 0}
       <div class="other-list" data-testid="devices-remotes-list">
         {#each remote2.saved as tv (tv.id)}
           {@const linkedName = linkedAdbName(tv)}
@@ -397,6 +419,16 @@
               {#if remoteRenameId === tv.id}
                 <button class="o-connect" onclick={() => saveRemoteRename(tv)}>Save</button>
               {:else}
+                <button
+                  class="o-connect"
+                  onclick={() => {
+                    setRemoteLaunchMode(tv.id, tv.name, !session.connectedDevice);
+                    void remote2.activate(tv.id);
+                    navigate("remote");
+                  }}
+                >
+                  Open
+                </button>
                 <button
                   class="o-forget"
                   aria-label={`Rename ${tv.name}`}
@@ -427,6 +459,11 @@
             </div>
           </div>
         {/each}
+      </div>
+    {:else}
+      <div class="callout accent">
+        <span class="msr">settings_remote</span>
+        <span class="callout-text">No remotes paired yet. Pair over Wi-Fi without Developer options.</span>
       </div>
     {/if}
 
@@ -487,6 +524,16 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+  .section-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .section-row .section-label {
+    margin: 0;
   }
 
   .active-card {

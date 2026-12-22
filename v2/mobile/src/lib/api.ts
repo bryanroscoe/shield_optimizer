@@ -20,6 +20,7 @@ import type { AppReviewPreview, AppReviewRecord, AppReviewResult } from "./unkno
 import type {
   ActionResult,
   AppEntry,
+  AppIcon,
   AppStorage,
   AppUsage,
   ApplyResult,
@@ -166,7 +167,7 @@ export const api = {
   wirelessCancelConnect: (requestId: number, canceledRequestId: number) =>
     call<void>("wireless_cancel_connect", { requestId, canceledRequestId }),
   wirelessStatus: () => call<WirelessStatus>("wireless_status"),
-  phoneNetwork: () => call<{ state?: unknown }>("phone_network"),
+  phoneNetwork: () => call<{ state?: unknown; localSubnets?: unknown }>("phone_network"),
 
   // ---- Devices ----
   listDevices: () => call<Device[]>("list_devices"),
@@ -286,6 +287,8 @@ export const api = {
     call<SendTextResult>("open_settings", { serial }),
   listLaunchableApps: (serial: string) =>
     call<LaunchableApp[]>("list_launchable_apps", { serial }),
+  getAppIcon: (serial: string, pkg: string) =>
+    call<AppIcon | null>("get_app_icon", { serial, package: pkg }),
   launchApp: (serial: string, pkg: string) =>
     call<SendTextResult>("launch_app", { serial, package: pkg }),
   /// Nvidia-Shield-only remote locator (gated on device_type in the UI).

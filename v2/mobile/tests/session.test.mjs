@@ -258,7 +258,7 @@ test("hardware Back and direct navigation keep Optimize cancellable", async (t) 
 test("Tweaks is a bottom tab and Optimize is a pushed screen; Back unwinds both to Home", async (t) => {
   const page = await open(t, "dashboard");
   const labels = await page.locator(".bottom-tabs .tab-label").allInnerTexts();
-  assert.deepEqual(labels, ["Home", "Apps", "Tweaks", "Remote", "More"]);
+  assert.deepEqual(labels, ["Home", "Apps", "Remote", "Tweaks", "More"]);
 
   await page.locator(".bottom-tabs .tab-btn", { hasText: "Tweaks" }).click();
   assert.deepEqual(await page.evaluate(() => [...window.router.stack]), ["dashboard", "tweaks"]);

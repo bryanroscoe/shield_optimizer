@@ -822,6 +822,15 @@
       ]
     },
     {
+      "command": "get_app_icon",
+      "api": "getAppIcon",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/input.rs",
+      "callers": [
+        "src/lib/appIcons.svelte.ts"
+      ]
+    },
+    {
       "command": "launch_app",
       "api": "launchApp",
       "gate": "Free",

@@ -84,4 +84,73 @@ class PhoneNetworkClassifierTest {
     assertFalse(PhoneNetworkClassifier.hasOtherLocalInterface(mapOf("v4-rmnet_data1" to clat), owned))
     assertTrue(PhoneNetworkClassifier.hasOtherLocalInterface(mapOf("rmnet_data0" to carrierNat, "wlan1" to hotspot), owned))
   }
+
+  @Test fun localSubnetsMasksWifiAndDropsWhenVpnOrTetherPresent() {
+    fun v4(vararg b: Int) = b.map { it.toByte() }.toByteArray()
+    val wifiHome = NetworkSnapshot(
+      setOf(TRANSPORT_WIFI),
+      listOf(
+        SubnetAddress(v4(192, 168, 1, 42), 24),
+        SubnetAddress(v4(127, 0, 0, 1), 8),
+        SubnetAddress(v4(10, 42, 7, 99), 16),
+      ),
+    )
+    val cellWithSubnet = NetworkSnapshot(
+      setOf(TRANSPORT_CELLULAR),
+      listOf(SubnetAddress(v4(100, 64, 1, 5), 24)),
+    )
+    val snapshot = PhoneNetworkClassifier.classifySnapshot(
+      listOf(cellWithSubnet, wifiHome),
+      defaultTransports = setOf(TRANSPORT_WIFI),
+      hasDefault = true,
+      otherLocalInterface = false,
+    )
+    assertEquals(PhoneNetwork.LOCAL, snapshot.state)
+    assertEquals(listOf("10.42.0.0/16", "192.168.1.0/24"), snapshot.localSubnets)
+
+    val withVpn = PhoneNetworkClassifier.classifySnapshot(
+      listOf(wifiHome, vpnOverCell),
+      defaultTransports = setOf(TRANSPORT_WIFI, 4),
+      hasDefault = true,
+      otherLocalInterface = false,
+    )
+    assertEquals(PhoneNetwork.LOCAL, withVpn.state)
+    assertEquals(emptyList<String>(), withVpn.localSubnets)
+
+    val withTether = PhoneNetworkClassifier.classifySnapshot(
+      listOf(wifiHome),
+      defaultTransports = setOf(TRANSPORT_WIFI),
+      hasDefault = true,
+      otherLocalInterface = true,
+    )
+    assertEquals(emptyList<String>(), withTether.localSubnets)
+
+    fun subnetsWith(networks: List<NetworkSnapshot>, defaultTransports: Set<Int>?) =
+      PhoneNetworkClassifier.classifySnapshot(
+        networks,
+        defaultTransports,
+        hasDefault = true,
+        otherLocalInterface = false,
+      ).localSubnets
+    val vpnDefaultNotListedYet = subnetsWith(listOf(wifiHome), setOf(TRANSPORT_WIFI, 4))
+    assertEquals(emptyList<String>(), vpnDefaultNotListedYet)
+    val unreadableDefault = subnetsWith(listOf(wifiHome), null)
+    assertEquals(emptyList<String>(), unreadableDefault)
+    val ethernetLinkNotReadYet =
+      subnetsWith(listOf(wifiHome, NetworkSnapshot(setOf(TRANSPORT_ETHERNET))), setOf(TRANSPORT_WIFI))
+    assertEquals(emptyList<String>(), ethernetLinkNotReadYet)
+  }
+
+  @Test fun formatSubnetCidrMasksBitsAndRejectsDegenerateAndLinkLocal() {
+    fun v4(vararg b: Int) = b.map { it.toByte() }.toByteArray()
+    assertEquals("192.168.1.0/24", PhoneNetworkClassifier.formatSubnetCidr(v4(192, 168, 1, 77), 24))
+    assertEquals("10.0.0.0/20", PhoneNetworkClassifier.formatSubnetCidr(v4(10, 0, 15, 200), 20))
+    assertEquals(null, PhoneNetworkClassifier.formatSubnetCidr(v4(192, 168, 1, 77), 32))
+    assertEquals(null, PhoneNetworkClassifier.formatSubnetCidr(v4(192, 168, 1, 77), 0))
+    assertEquals(null, PhoneNetworkClassifier.formatSubnetCidr(v4(127, 0, 0, 1), 8))
+    val linkLocal6 = ByteArray(16).also { it[0] = 0xfe.toByte(); it[1] = 0x80.toByte(); it[15] = 1 }
+    assertEquals(null, PhoneNetworkClassifier.formatSubnetCidr(linkLocal6, 64))
+    val ula6 = ByteArray(16).also { it[0] = 0xfd.toByte(); it[1] = 0x12; it[7] = 0x34; it[15] = 0x99.toByte() }
+    assertEquals("fd12:0:0:34:0:0:0:0/64", PhoneNetworkClassifier.formatSubnetCidr(ula6, 64))
+  }
 }

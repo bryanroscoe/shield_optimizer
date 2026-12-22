@@ -21,7 +21,7 @@ During pairing on TCP 6467, the TV displays a 6-character hexadecimal code whose
 All wire behavior in this crate has been verified against `mock_tv` and captured unit fixtures; the six protocol details below still require confirmation against real hardware traces (Google TV / Shield TV / Sony Google TV) and the Google TV emulator:
 
 1. **`FEATURES` capability mask:** confirm whether real TVs require `615` (`PING | KEY | IME | POWER | VOLUME | APP_LINK`) or `622` as observed in some community captures.
-2. **Ping cadence & idle timeout:** confirm the TV's actual ping interval (~5 s) and whether a 15 s idle threshold produces zero false disconnects during playback or screensaver states.
+2. **Ping cadence & idle timeout:** confirm the TV's actual ping interval (~5 s) and whether the 45 s idle threshold produces zero false disconnects during playback or screensaver states.
 3. **IME text entry (`RemoteImeBatchEdit`):** confirm whether sending text replaces the active field value or appends to it on real TV keyboards/apps.
 4. **App deep links (`market://launch?id=<pkg>`):** confirm `RemoteAppLinkLaunchRequest` with `market://launch?id=<pkg>` reliably launches installed apps on Chromecast with Google TV, NVIDIA Shield TV, and Sony/TCL Google TV.
 5. **IME blur signaling:** confirm how real TVs signal that a text field lost focus (`RemoteImeShowRequest` / `RemoteImeBatchEdit` empty status vs absence of subsequent focus messages).

@@ -23,8 +23,7 @@ pub async fn probe(
         handshake: timeout,
         ..Timeouts::default()
     };
-    let (_stream, server_key) =
-        net::connect_tls(host, port, &id, Pin::Capture, timeouts, false).await?;
+    let (_stream, server_key) = net::connect_tls(host, port, &id, Pin::Capture, timeouts).await?;
     Ok(server_key)
 }
 
@@ -36,7 +35,7 @@ pub fn probe_blocking<S: Read + Write>(
     timeout: Duration,
 ) -> Result<ServerKey, Error> {
     let verifier = Arc::new(PinVerifier::new(Pin::Capture));
-    let cfg = build_client_config(id, verifier.clone(), false)?;
+    let cfg = build_client_config(id, verifier.clone())?;
     let server_name = server_name_for("127.0.0.1", Pin::Capture);
     let conn = ClientConnection::new(cfg, server_name)
         .map_err(|_| Error::Protocol("Failed to start TLS connection on probe stream."))?;
