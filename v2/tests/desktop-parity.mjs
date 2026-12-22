@@ -65,8 +65,8 @@ try {
       await shot('health-tile');
       await tile.getByRole('button', { name: 'About Temperature' }).click();
       const help = page.getByRole('region', { name: 'Temperature' });
-      await help.getByText('11°C below reported sensor threshold', { exact: false }).waitFor();
-      await help.getByText('CPU reading 1 · CPU/GPU hardware report', { exact: true }).waitFor();
+      await help.getByText('11°C below sensor threshold', { exact: false }).waitFor();
+      await help.getByText('Sensor: CPU 1 · Source: CPU/GPU', { exact: true }).waitFor();
       await pause(2000);
       await shot('health-temperature');
       await page.keyboard.press('Escape');
@@ -80,7 +80,7 @@ try {
         assert.equal(await tile.locator('.stat-big.warn').count(), 1);
         await page.evaluate(() => { window.parityHealth = { thermal_status: 5 }; });
         await health.getByRole('button', { name: 'Refresh', exact: true }).click();
-        await tile.locator('.stat-foot').getByText('Emergency thermal status', { exact: true }).waitFor();
+        await tile.locator('.stat-foot').getByText('Thermal emergency', { exact: true }).waitFor();
         assert.equal(await tile.locator('.stat-big.danger').count(), 1);
         // A sensor reporting throttling is not hidden behind a calm device status.
         await page.evaluate(() => {
