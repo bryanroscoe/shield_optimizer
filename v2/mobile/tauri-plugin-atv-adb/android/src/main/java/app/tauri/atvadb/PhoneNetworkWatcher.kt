@@ -19,13 +19,14 @@ import java.net.NetworkInterface
 internal object PhoneNetworkWatcher {
   private var manager: ConnectivityManager? = null
   private var callback: ConnectivityManager.NetworkCallback? = null
-  private var onChange: ((PhoneNetwork) -> Unit)? = null
+  private var onChange: ((PhoneNetworkSnapshot) -> Unit)? = null
   private val transports = HashMap<Network, Set<Int>>()
   private val interfaces = HashMap<Network, String>()
-  private var last: PhoneNetwork? = null
+  private val subnets = HashMap<Network, List<SubnetAddress>>()
+  private var last: PhoneNetworkSnapshot? = null
 
-  /** Replaces any earlier watch. [onChange] gets each new state, never a repeat. */
-  @Synchronized fun start(context: Context, onChange: (PhoneNetwork) -> Unit) {
+  /** Replaces any earlier watch. [onChange] gets each new snapshot, never a repeat. */
+  @Synchronized fun start(context: Context, onChange: (PhoneNetworkSnapshot) -> Unit) {
     stopLocked()
     val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
       ?: throw IllegalStateException("ConnectivityManager is unavailable")
@@ -33,17 +34,24 @@ internal object PhoneNetworkWatcher {
       // Android 7 doesn't always follow onAvailable with the capabilities; read them once.
       override fun onAvailable(network: Network) = update(this) {
         if (network !in transports) cm.getNetworkCapabilities(network)?.let { transports[network] = transportsOf(it) }
-        if (network !in interfaces) cm.getLinkProperties(network)?.interfaceName?.let { interfaces[network] = it }
+        if (network !in interfaces || network !in subnets) {
+          cm.getLinkProperties(network)?.let { lp ->
+            lp.interfaceName?.let { interfaces[network] = it }
+            subnets[network] = subnetsOf(lp)
+          }
+        }
       }
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
         update(this) { transports[network] = transportsOf(caps) }
       override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = update(this) {
         val name = lp.interfaceName
         if (name != null) interfaces[network] = name else interfaces.remove(network)
+        subnets[network] = subnetsOf(lp)
       }
       override fun onLost(network: Network) = update(this) {
         transports.remove(network)
         interfaces.remove(network)
+        subnets.remove(network)
       }
     }
     // The default request leaves VPNs out; a VPN may be how the phone reaches the TV.
@@ -62,14 +70,14 @@ internal object PhoneNetworkWatcher {
    * The state now, read fresh: a hotspot or USB tether can start without a network callback.
    * Unknown until the watch is running, since there is no list of networks to trust.
    */
-  @Synchronized fun current(): PhoneNetwork {
-    val cm = manager ?: return PhoneNetwork.UNKNOWN
+  @Synchronized fun current(): PhoneNetworkSnapshot {
+    val cm = manager ?: return PhoneNetworkSnapshot(PhoneNetwork.UNKNOWN)
     return classifyLocked(cm)
   }
 
   /** Applies a callback's change; one from a replaced registration is dropped. */
   private fun update(owner: ConnectivityManager.NetworkCallback, change: () -> Unit) {
-    val (state, receiver) = synchronized(this) {
+    val (snapshot, receiver) = synchronized(this) {
       if (callback !== owner) return
       change()
       val cm = manager ?: return
@@ -79,24 +87,33 @@ internal object PhoneNetworkWatcher {
       next to onChange
     }
     // These run on ConnectivityManager's thread, where an exception would crash the app.
-    runCatching { receiver?.invoke(state) }.onFailure { Log.w(TAG, "phone network delivery failed", it) }
+    runCatching { receiver?.invoke(snapshot) }.onFailure { Log.w(TAG, "phone network delivery failed", it) }
   }
 
-  private fun classifyLocked(cm: ConnectivityManager): PhoneNetwork = runCatching {
+  private fun classifyLocked(cm: ConnectivityManager): PhoneNetworkSnapshot = runCatching {
     val active = cm.activeNetwork
-    PhoneNetworkClassifier.classify(
-      transports.values.map(::NetworkSnapshot),
+    val snapshots = transports.map { (network, tr) ->
+      NetworkSnapshot(tr, subnets[network].orEmpty())
+    }
+    PhoneNetworkClassifier.classifySnapshot(
+      snapshots,
       active?.let { cm.getNetworkCapabilities(it) }?.let(::transportsOf),
       active != null,
       otherLocalInterface(interfaces.values.toSet()),
     )
   }.getOrElse {
     Log.w(TAG, "phone network unreadable", it)
-    PhoneNetwork.UNKNOWN
+    PhoneNetworkSnapshot(PhoneNetwork.UNKNOWN)
   }
 
   private fun transportsOf(caps: NetworkCapabilities): Set<Int> =
     (0..15).filter(caps::hasTransport).toSet()
+
+  private fun subnetsOf(lp: LinkProperties): List<SubnetAddress> =
+    lp.linkAddresses.mapNotNull { link ->
+      val bytes = link.address?.address ?: return@mapNotNull null
+      SubnetAddress(bytes, link.prefixLength)
+    }
 
   /** Null when interfaces can't be read, which keeps the warning off. */
   private fun otherLocalInterface(owned: Set<String>): Boolean? = runCatching {
@@ -118,5 +135,6 @@ internal object PhoneNetworkWatcher {
     onChange = null
     transports.clear()
     interfaces.clear()
+    subnets.clear()
   }
 }
