@@ -834,6 +834,7 @@
   }
   .label-input {
     flex: 1;
+    min-width: 0;
     min-height: 44px;
     background: var(--canvas);
     border: 1px solid var(--line);

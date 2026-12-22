@@ -22,3 +22,4 @@ __pycache__/
 
 # Test evidence captures (*_EVIDENCE=1 and friends). Attach them to the PR; never commit them.
 /evidence/
+/walkthrough/artifacts/

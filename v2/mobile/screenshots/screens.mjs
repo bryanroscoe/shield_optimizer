@@ -158,10 +158,54 @@ export async function startDemoServer() {
   const server = await createServer({
     root: join(HERE, ".."),
     logLevel: "error",
-    server: { host: "127.0.0.1", port: 5300, strictPort: false },
+    server: { host: "127.0.0.1", port: 5300, strictPort: false, hmr: false },
   });
   await server.listen();
   return { origin: `http://127.0.0.1:${server.httpServer.address().port}`, close: () => server.close() };
+}
+
+// One saved TV so the launch screen shows the picker, with auto-dial off so
+// it stays on that screen instead of connecting. Runs on every page load.
+export async function seedSavedTv(page) {
+  await page.addInitScript((appVersion) => {
+    localStorage.clear();
+    // Otherwise the What's new sheet covers every screen.
+    localStorage.setItem("atv.whatsNewSeen.v1", appVersion);
+    localStorage.setItem("atv.autoConnect.v1", "0");
+    localStorage.setItem("atv.savedDevices.v1", JSON.stringify([{
+      host: "192.168.1.42",
+      connectPort: 5555,
+      name: "NVIDIA SHIELD Android TV",
+      deviceType: "shield",
+      hardwareId: "0323220012345",
+      lastUsed: "2026-10-21T20:14:00.000Z",
+    }]));
+  }, APP_VERSION);
+}
+
+// Loads the app fresh, connects to the demo TV (unless the screen opts out),
+// navigates to `screen` and runs its `then` flow, settling after each.
+export async function openScreen(page, origin, screen) {
+  await page.goto(origin + (screen.query ?? ""), { waitUntil: "networkidle" });
+  await page.evaluate(async ({ connect, open }) => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    if (!connect) {
+      if (open.length > 0) {
+        for (const s of open) router.navigate(s);
+      }
+      return;
+    }
+    await session.connect("192.168.1.42", 5555);
+    router.reset("dashboard");
+    for (const s of open) router.navigate(s);
+  }, { connect: screen.connect !== false, open: screen.open ?? [] });
+  if (screen.ready) await screen.ready(page);
+  await settle(page);
+  if (screen.then) {
+    await screen.then(page);
+    await settle(page);
+  }
 }
 
 // Opens `screen` in a fresh phone-sized context and writes a PNG to `path`.
@@ -181,42 +225,8 @@ export async function captureScreen(browser, origin, screen, { viewport, scale, 
     const page = await context.newPage();
     if (fixedTime) await page.clock.setFixedTime(fixedTime);
     page.on("pageerror", (e) => console.error(`  [${screen.name}] page error: ${e.message}`));
-    await page.addInitScript((appVersion) => {
-      localStorage.clear();
-      // Otherwise the What's new sheet covers every screen.
-      localStorage.setItem("atv.whatsNewSeen.v1", appVersion);
-      // One saved TV so the launch screen shows the picker, with auto-dial off
-      // so it stays on that screen instead of connecting.
-      localStorage.setItem("atv.autoConnect.v1", "0");
-      localStorage.setItem("atv.savedDevices.v1", JSON.stringify([{
-        host: "192.168.1.42",
-        connectPort: 5555,
-        name: "NVIDIA SHIELD Android TV",
-        deviceType: "shield",
-        hardwareId: "0323220012345",
-        lastUsed: "2026-10-21T20:14:00.000Z",
-      }]));
-    }, APP_VERSION);
-    await page.goto(origin + (screen.query ?? ""), { waitUntil: "networkidle" });
-    await page.evaluate(async ({ connect, open }) => {
-      const { session } = await import("/src/lib/session.svelte.ts");
-      const { router } = await import("/src/lib/router.svelte.ts");
-      if (!connect) {
-        if (open.length > 0) {
-          for (const s of open) router.navigate(s);
-        }
-        return;
-      }
-      await session.connect("192.168.1.42", 5555);
-      router.reset("dashboard");
-      for (const s of open) router.navigate(s);
-    }, { connect: screen.connect !== false, open: screen.open ?? [] });
-    if (screen.ready) await screen.ready(page);
-    await settle(page);
-    if (screen.then) {
-      await screen.then(page);
-      await settle(page);
-    }
+    await seedSavedTv(page);
+    await openScreen(page, origin, screen);
     if (prepare) {
       await prepare(page);
       await settle(page);

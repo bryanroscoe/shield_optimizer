@@ -40,12 +40,23 @@ export async function startViteServer({ whatsNewSeen = true } = {}) {
     optimizeDeps: { include: OPTIMIZE_DEPS_INCLUDE },
     server: { host: "127.0.0.1", port: 5200, strictPort: false },
   });
+  ignoreReloads(server);
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   // Compile the app once here so a cold server's transform time is not
   // charged to the first test's timeout.
   await warm(server, origin);
   return { server, origin };
+}
+
+/// Vite can ask for a reload mid-test, which destroys the page the test is
+/// driving. `hmr: false` would stop it too, but the Svelte plugin then bundles
+/// Svelte a second time and tests that mount a component directly break.
+function ignoreReloads(server) {
+  for (const channel of new Set([server.ws, server.environments.client.hot])) {
+    const send = channel.send.bind(channel);
+    channel.send = (...args) => (args[0]?.type === "full-reload" ? undefined : send(...args));
+  }
 }
 
 async function warm(server, origin) {

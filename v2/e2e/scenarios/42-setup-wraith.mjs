@@ -105,6 +105,7 @@ export const scenarios = [
         },
         { message: "stock and Setup Wraith both re-enabled" },
       );
+      await ctx.step("stock re-enabled");
       await assertKeepsHome(ctx);
     },
   },
@@ -211,6 +212,7 @@ export const scenarios = [
       await ctx.openDevice(SHIELD.key, "launcher");
       await ctx.page.locator("ul.launcher-list").getByText("Projectivy Launcher").waitFor();
       ctx.assert.equal(await callout(ctx).count(), 0, "no setup-helper callout on a Shield");
+      await ctx.step("no callout");
       const res = await ctx.invoke("set_home_any", { serial: SHIELD.key, package: PROJECTIVY, activity: null });
       ctx.assert.equal(res.value.ok, false, "stock still holds Home");
       const out = await ctx.invoke("disable_stock_launcher", { serial: SHIELD.key, target: PROJECTIVY });

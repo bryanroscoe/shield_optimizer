@@ -169,6 +169,9 @@ npm run build    # vite build must succeed
 Before a release, also run `npm run e2e` from `v2/`. It drives the real UI through the real Rust
 command layer against simulated devices built from scrubbed captures of real hardware, and leaves
 a screenshot of every step in `v2/e2e/artifacts/`. See `v2/e2e/README.md`.
+To review UI by eye, run `npm run e2e -- --video` (and `npm run walkthrough -- --video` in
+`v2/mobile`): each writes `artifacts/report.html` with video, step thumbnails and UI audit findings,
+plus a `contact-sheet.png` per scenario to read instead of the video.
 
 For anything that talks to a TV, also run it on one: `npm run testadb -- emulator start`, then
 `npm run testadb -- run emulator` (a disposable Google TV on this machine), or a TV enrolled
