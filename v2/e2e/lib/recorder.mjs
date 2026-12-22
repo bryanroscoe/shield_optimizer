@@ -73,10 +73,22 @@ async function settleAnimations(page) {
   ])).catch(() => {});
 }
 
+// On a loaded machine Chromium now and then answers "Unable to capture screenshot".
+export async function capture(page, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.screenshot(options);
+    } catch (error) {
+      if (attempt === 3 || !String(error?.message).includes("Unable to capture")) throw error;
+      await page.waitForTimeout(500);
+    }
+  }
+}
+
 /// `app` picks the allowlist ("desktop" or "mobile"). Call `await
 /// recorder.attach(page)` right after `newPage()`, `step(label)` at each step
 /// and `finish()` after the context is closed.
-export function createRecorder({ dir, app, video = false, fullPage = true }) {
+export function createRecorder({ dir, app, video = false, fullPage = true, audit = auditPage }) {
   const steps = [];
   const findings = new Map();
   let page;
@@ -97,17 +109,21 @@ export function createRecorder({ dir, app, video = false, fullPage = true }) {
       await settleAnimations(page);
       const t = Date.now() - started;
       const file = `${String(n).padStart(2, "0")}-${slug(label)}.png`;
-      await page.screenshot({ path: join(dir, file), fullPage, animations: "disabled", style: HIDE_POINTER });
-      const found = await auditPage(page, app, label).catch((e) => [{ kind: "audit-error", where: "", text: "", detail: String(e?.message ?? e) }]);
+      await capture(page, { path: join(dir, file), fullPage, animations: "disabled", style: HIDE_POINTER });
+      const found = await audit(page, app, label).catch((e) => [{ kind: "audit-error", where: "", text: "", detail: String(e?.message ?? e) }]);
       const fresh = [];
       for (const f of found) {
         const key = findingKey(f);
-        if (findings.has(key)) continue;
+        const known = findings.get(key);
+        // Allowed on one step says nothing about the same fault elsewhere.
+        if (known && !(known.allowed && !f.allowed)) continue;
         findings.set(key, { ...f, step: n, label });
         fresh.push(f);
       }
-      const dpr = await page.evaluate(() => devicePixelRatio);
-      steps.push({ n, label, file, t, dpr, findings: found });
+      const { dpr, x, y } = await page.evaluate(() => ({ dpr: devicePixelRatio, x: scrollX, y: scrollY }));
+      // Where the screenshot starts on the page; findings are in page coordinates.
+      const origin = fullPage ? { x: 0, y: 0 } : { x, y };
+      steps.push({ n, label, file, t, dpr, origin, findings: found });
       const flagged = fresh.filter((f) => !f.allowed);
       console.log(`    · ${String(n).padStart(2, "0")} ${label}${flagged.length ? `  ⚠ ${flagged.length} audit finding(s)` : ""}`);
       for (const f of flagged) console.log(`        ${f.kind}: ${f.where} "${f.text}" ${f.detail ?? ""}`);
@@ -120,9 +136,13 @@ export function createRecorder({ dir, app, video = false, fullPage = true }) {
       let videoFile = null;
       const v = video && page?.video();
       if (v) {
-        await v.saveAs(join(dir, "video.webm"));
-        await v.delete();
-        videoFile = "video.webm";
+        try {
+          await v.saveAs(join(dir, "video.webm"));
+          await v.delete();
+          videoFile = "video.webm";
+        } catch (error) {
+          console.warn(`  video not saved: ${error?.message ?? error}`);
+        }
       }
       writeFileSync(join(dir, "steps.json"), JSON.stringify({ video: videoFile, steps, findings: [...findings.values()] }, null, 2));
       return videoFile;

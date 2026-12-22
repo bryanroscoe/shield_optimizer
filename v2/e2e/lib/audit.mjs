@@ -25,6 +25,8 @@ const ALLOWLIST = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 const INTERACTIVE_ROLES = new Set([
   "button", "link", "textbox", "searchbox", "checkbox", "radio", "switch", "combobox",
   "listbox", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "slider", "spinbutton",
+  // Chromium's own names for <summary>.
+  "DisclosureTriangle", "DisclosureTriangleGrouped",
 ]);
 
 // Runs in the page. Everything but unnamed-control.
@@ -79,22 +81,21 @@ const COLLECT = () => {
     for (const el of where) add("page-overflow", el, `${pane === document.documentElement ? "page" : describe(pane)} scrolls sideways by ${over}px`);
   }
 
-  // Per axis, the box of the first ancestor (or self) that clips on that axis,
-  // or null when the first one scrolls (the content is reachable) or none clips.
+  const scrollsX = (a, s) => /(auto|scroll)/.test(s.overflowX) && a.scrollWidth > a.clientWidth + 1;
+  const scrollsY = (a, s) => /(auto|scroll)/.test(s.overflowY) && a.scrollHeight > a.clientHeight + 1;
+  // Per axis, every box up to the nearest scroller (which makes the content
+  // reachable) that would cut `el` off. An inner box can be wider than the
+  // one that really cuts, and `auto` with nothing to scroll cuts nothing.
   const clipBoxes = (el) => {
-    const res = { x: null, y: null };
+    const res = { x: [], y: [] };
     let doneX = false, doneY = false;
     for (let a = el; a && a !== document.documentElement && !(doneX && doneY); a = a.parentElement) {
       const s = getComputedStyle(a);
       const r = a.getBoundingClientRect();
-      if (!doneX && s.overflowX !== "visible") {
-        doneX = true;
-        if (/hidden|clip/.test(s.overflowX)) res.x = { a, lo: r.left + a.clientLeft, hi: r.left + a.clientLeft + a.clientWidth };
-      }
-      if (!doneY && s.overflowY !== "visible") {
-        doneY = true;
-        if (/hidden|clip/.test(s.overflowY)) res.y = { a, lo: r.top + a.clientTop, hi: r.top + a.clientTop + a.clientHeight };
-      }
+      doneX ||= scrollsX(a, s);
+      doneY ||= scrollsY(a, s);
+      if (!doneX && /hidden|clip/.test(s.overflowX)) res.x.push({ a, lo: r.left + a.clientLeft, hi: r.left + a.clientLeft + a.clientWidth });
+      if (!doneY && /hidden|clip/.test(s.overflowY)) res.y.push({ a, lo: r.top + a.clientTop, hi: r.top + a.clientTop + a.clientHeight });
       if (s.position === "fixed") break;
     }
     return res;
@@ -118,9 +119,9 @@ const COLLECT = () => {
   };
   const tiny = (r) => r.width <= 2 || r.height <= 2;
   // A scroller inside a fixed sheet brings its controls into view.
-  const scrollsBetween = (el, top) => {
+  const scrollsBetween = (el, top, scrolls) => {
     for (let a = el.parentElement; a && a !== top.parentElement; a = a.parentElement) {
-      if (/(auto|scroll)/.test(getComputedStyle(a).overflowY) && a.scrollHeight > a.clientHeight) return true;
+      if (scrolls(a, getComputedStyle(a))) return true;
     }
     return false;
   };
@@ -148,11 +149,9 @@ const COLLECT = () => {
     if (tiny(r)) continue;
     const clip = clipBoxes(el);
     for (const axis of ["x", "y"]) {
-      const c = clip[axis];
-      if (!c || c.hi - c.lo <= 2) continue;
       const [lo, hi] = axis === "x" ? [r.left, r.right] : [r.top, r.bottom];
-      if (!cut(lo, hi, c.lo, c.hi)) continue;
-      if (ellipsized(el, c.a)) continue;
+      const c = clip[axis].find((b) => b.hi - b.lo > 2 && cut(lo, hi, b.lo, b.hi) && !ellipsized(el, b.a));
+      if (!c) continue;
       add("clipped-text", el, `${axis === "x" ? "width" : "height"} cut by ${describe(c.a)} (${Math.round(Math.max(c.lo - lo, hi - c.hi))}px)`, r);
       break;
     }
@@ -181,12 +180,12 @@ const COLLECT = () => {
     // Outside the window sideways: the page cannot scroll there (that would
     // already be page-overflow). A fixed control cannot scroll into view at all.
     let detail = null;
-    if (cut(r.left, r.right, 0, vw)) detail = "partly outside the window";
-    else if (layer && getComputedStyle(layer).position === "fixed" && !scrollsBetween(el, layer) && cut(r.top, r.bottom, 0, vh)) detail = "partly below or above the window";
+    if (cut(r.left, r.right, 0, vw) && !scrollsBetween(el, document.body, scrollsX)) detail = "partly outside the window";
+    else if (layer && getComputedStyle(layer).position === "fixed" && !scrollsBetween(el, layer, scrollsY) && cut(r.top, r.bottom, 0, vh)) detail = "partly below or above the window";
     else {
       const clip = clipBoxes(el);
-      if (clip.x && cut(r.left, r.right, clip.x.lo, clip.x.hi)) detail = `cut by ${describe(clip.x.a)}`;
-      else if (clip.y && cut(r.top, r.bottom, clip.y.lo, clip.y.hi)) detail = `cut by ${describe(clip.y.a)}`;
+      const by = clip.x.find((b) => cut(r.left, r.right, b.lo, b.hi)) ?? clip.y.find((b) => cut(r.top, r.bottom, b.lo, b.hi));
+      if (by) detail = `cut by ${describe(by.a)}`;
     }
     if (detail) add("control-cut", el, detail);
   }
@@ -200,8 +199,14 @@ const COLLECT = () => {
       const h = Math.min(a.seen.bottom, b.seen.bottom) - Math.max(a.seen.top, b.seen.top);
       if (w <= 4 || h <= 4) continue;
       const inside = (p, q) => p.left >= q.left - 1 && p.right <= q.right + 1 && p.top >= q.top - 1 && p.bottom <= q.bottom + 1;
-      // A clear button inside a search field sits there on purpose.
-      if (inside(a.r, b.r) || inside(b.r, a.r)) continue;
+      // A small control on top of a bigger one sits there on purpose (a clear
+      // button in a search field, a star on a card). Underneath, it is lost.
+      const under = (p, q) => {
+        const hit = document.elementFromPoint((p.r.left + p.r.right) / 2, (p.r.top + p.r.bottom) / 2);
+        return hit && q.el.contains(hit);
+      };
+      const [aIn, bIn] = [inside(a.r, b.r), inside(b.r, a.r)];
+      if ((aIn || bIn) && !(aIn && under(a, b)) && !(bIn && under(b, a))) continue;
       add("control-overlap", a.el, `overlaps ${describe(b.el)} "${words(b.el)}" by ${Math.round(w)}x${Math.round(h)}px`);
     }
   }

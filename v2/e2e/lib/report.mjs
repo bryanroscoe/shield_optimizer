@@ -8,6 +8,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { capture } from "./recorder.mjs";
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function pngSize(file) {
@@ -19,7 +21,7 @@ function pngSize(file) {
 function boxes(step, size) {
   return step.findings
     .filter((f) => !f.allowed && f.box)
-    .map((f) => `<i style="left:${(f.box.x / size.width) * 100}%;top:${(f.box.y / size.height) * 100}%;width:${(f.box.w / size.width) * 100}%;height:${(f.box.h / size.height) * 100}%"></i>`)
+    .map((f) => `<i style="left:${((f.box.x - (step.origin?.x ?? 0)) / size.width) * 100}%;top:${((f.box.y - (step.origin?.y ?? 0)) / size.height) * 100}%;width:${(f.box.w / size.width) * 100}%;height:${(f.box.h / size.height) * 100}%"></i>`)
     .join("");
 }
 
@@ -37,12 +39,10 @@ export async function writeContactSheet(browser, dir, steps, { title, columns = 
     return `<figure><figcaption><b>${String(s.n).padStart(2, "0")}</b> ${esc(s.label)}${flagged ? ` <em>${flagged}</em>` : ""}</figcaption>
       <div class="crop"><div class="shot"><img src="${esc(s.file)}">${boxes(s, css)}</div></div></figure>`;
   });
-  const page = await browser.newPage({ viewport: { width: columns * (cell + 16) + 32, height: 600 } });
-  try {
-    // A file next to the screenshots, so they load by path instead of as
-    // megabytes of inline base64.
-    const html = join(dir, ".contact-sheet.html");
-    writeFileSync(html, `<!doctype html><style>
+  // A file next to the screenshots, so they load by path instead of as
+  // megabytes of inline base64.
+  const html = join(dir, ".contact-sheet.html");
+  writeFileSync(html, `<!doctype html><style>
       body { margin: 0; padding: 16px; background: #101317; font: 15px system-ui, sans-serif; color: #c9d1d9; }
       h1 { font-size: 18px; margin: 0 0 12px; }
       main { display: grid; grid-template-columns: repeat(${columns}, ${cell}px); gap: 16px; align-items: start; }
@@ -53,25 +53,29 @@ export async function writeContactSheet(browser, dir, steps, { title, columns = 
       .shot { position: relative; } img { width: 100%; display: block; }
       i { position: absolute; outline: 3px solid #ff2d55; background: rgba(255, 45, 85, .12); }
     </style><h1>${esc(title)}</h1><main>${cells.join("")}</main>`);
-    await page.goto(pathToFileURL(html).href, { waitUntil: "load" });
-    rmSync(html);
-    const file = join(dir, "contact-sheet.png");
-    // Chromium now and then refuses a capture right after a recorded context closes.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await page.screenshot({ path: file, fullPage: true });
-        return file;
-      } catch (error) {
-        if (attempt === 3) throw error;
-        await page.waitForTimeout(500);
-      }
+  const file = join(dir, "contact-sheet.png");
+  const shoot = async (from) => {
+    const page = await from.newPage({ viewport: { width: columns * (cell + 16) + 32, height: 600 } });
+    try {
+      await page.goto(pathToFileURL(html).href, { waitUntil: "load" });
+      await capture(page, { path: file, fullPage: true });
+    } finally {
+      await page.close();
     }
+  };
+  try {
+    // A browser that keeps refusing, or has crashed, still leaves a fresh one.
+    await shoot(browser).catch(async () => {
+      const fresh = await browser.browserType().launch();
+      await shoot(fresh).finally(() => fresh.close());
+    });
+    return file;
   } catch (error) {
     // A missing sheet must not sink the run; the step PNGs are all there.
     console.warn(`  contact sheet for ${title} not written: ${error?.message ?? error}`);
     return null;
   } finally {
-    await page.close();
+    rmSync(html);
   }
 }
 
@@ -80,7 +84,7 @@ export async function writeContactSheet(browser, dir, steps, { title, columns = 
 export function writeReport(root, results, { title }) {
   const sections = results.map((r) => {
     const recorded = existsSync(join(r.dir, "steps.json")) ? JSON.parse(readFileSync(join(r.dir, "steps.json"), "utf8")) : { steps: [], findings: [] };
-    const rel = (f) => esc(relative(root, join(r.dir, f)).split("\\").join("/"));
+    const rel = (f) => relative(root, join(r.dir, f)).split(/[\\/]/).map(encodeURIComponent).join("/");
     const findings = recorded.findings ?? [];
     const flagged = findings.filter((f) => !f.allowed);
     const id = esc(r.name);

@@ -235,7 +235,8 @@ export async function scenarioContext({ browser, base, serverUrl, name, colorSch
     waitFor,
     text: (t, opts) => page.getByText(t, opts),
     async close() {
-      await context.close();
+      // Already gone when the browser crashed; the steps so far are still worth writing.
+      await context.close().catch(() => {});
       await recorder.finish();
     },
   };

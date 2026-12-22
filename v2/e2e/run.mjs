@@ -8,7 +8,7 @@
 // `e2e/artifacts/report.html` and a contact sheet per scenario. `--video`
 // also records each scenario to `<scenario>/video.webm`.
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -58,6 +58,8 @@ try {
   for (const scenario of scenarios) {
     const started = Date.now();
     console.log(`\n▶ ${scenario.name}`);
+    // One crash fails one scenario, not the rest of the run.
+    if (!browser.isConnected()) browser = await chromium.launch();
     const ctx = await scenarioContext({
       browser,
       base: vite.url,
@@ -98,13 +100,13 @@ try {
   await browser?.close().catch(() => {});
   await vite?.vite.close().catch(() => {});
   server.child.kill();
+  mkdirSync(ARTIFACTS, { recursive: true });
+  const summary = results.map(({ dir, consoleErrors, ...r }) => r);
+  writeFileSync(join(ARTIFACTS, "summary.json"), JSON.stringify(summary, null, 2));
+  console.log(`\nReport: ${writeReport(ARTIFACTS, results, { title: "ATV Optimizer e2e" })}`);
+  if (offline) writeFileSync(join(ARTIFACTS, "offline-summary.json"), JSON.stringify({ policy, results: summary, excluded_files: selection.excluded_files, hardware_acceptance_not_run: selection.hardware_acceptance_not_run }, null, 2));
 }
-
-const summary = results.map(({ dir, consoleErrors, ...r }) => r);
-writeFileSync(join(ARTIFACTS, "summary.json"), JSON.stringify(summary, null, 2));
-const reportFile = writeReport(ARTIFACTS, results, { title: "ATV Optimizer e2e" });
-if (offline) writeFileSync(join(ARTIFACTS, "offline-summary.json"), JSON.stringify({ policy, results: summary, excluded_files: selection.excluded_files, hardware_acceptance_not_run: selection.hardware_acceptance_not_run }, null, 2));
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} scenarios passed. Report: ${reportFile}`);
+console.log(`${results.length - failed.length}/${results.length} scenarios passed.`);
 for (const f of failed) console.log(`  ✗ ${f.name}: ${f.error}`);
 process.exit(failed.length ? 1 : 0);

@@ -68,17 +68,26 @@ async function walk(browser, origin, profile) {
     }, Math.round(profile.textScale * 100));
   }
   const errors = [];
+  let inARow = 0;
   for (const screen of screens) {
     try {
       await openScreen(page, origin, screen);
       await recorder.step(screen.name);
+      inARow = 0;
     } catch (error) {
+      inARow += 1;
       errors.push(`${screen.name}: ${error?.message ?? error}`);
       console.log(`  ✗ ${screen.name}: ${error?.message ?? error}`);
       await recorder.step(`${screen.name} FAILED`).catch(() => {});
+      // Each failure can cost a 30 s timeout: when nothing loads, stop while
+      // CI still has time to upload the report.
+      if (inARow === 3) {
+        errors.push("three screens in a row failed; the rest were not opened");
+        break;
+      }
     }
   }
-  await context.close();
+  await context.close().catch(() => {});
   await recorder.finish();
   const flagged = recorder.findings().filter((f) => !f.allowed);
   if (flagged.length) errors.push(`UI audit: ${flagged.map((f) => `step ${f.step} ${f.kind} ${f.where} "${f.text}" ${f.detail ?? ""}`).join("; ")}`);
@@ -87,12 +96,13 @@ async function walk(browser, origin, profile) {
 }
 
 const server = await startDemoServer();
-const browser = await chromium.launch();
+let browser = await chromium.launch();
 const results = [];
 try {
   for (const profile of PROFILES) {
     const started = Date.now();
     console.log(`\n▶ ${profile.name}`);
+    if (!browser.isConnected()) browser = await chromium.launch();
     const result = await walk(browser, server.origin, profile);
     results.push({ ...result, ms: Date.now() - started });
     console.log(`  ${result.ok ? "✓" : "✗"} ${profile.name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
