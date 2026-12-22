@@ -1060,7 +1060,7 @@
     gap: 6px;
   }
   .thermal-chip {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-soft);
     padding: 3px 8px;
@@ -1111,7 +1111,7 @@
   }
   .grid-card-value {
     margin: 0;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     display: flex;
     flex-direction: column;

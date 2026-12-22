@@ -532,34 +532,34 @@
   .report-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .heading-icon { font-size: 19px; color: var(--teal); flex: none; }
   .report-title { flex: 1 1 9rem; min-width: 0; }
-  h3 { margin: 0; font-size: .9375rem; line-height: 1.3; color: var(--text); }
+  h3 { margin: 0; font-size: 1.0625rem; line-height: 1.3; color: var(--text); }
   .report-sub { margin: 2px 0 0; font-size: .75rem; line-height: 1.35; color: var(--muted); }
   .report-run { margin-left: auto; }
   .report-body { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .report-note, .error { margin: 0; font-size: .8125rem; line-height: 1.5; }
+  .report-note, .error { margin: 0; font-size: .875rem; line-height: 1.5; }
   .report-note { color: var(--muted); }
   .report-group { border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
   .report-group:first-child { border-top: 0; padding-top: 0; }
-  h4 { margin: 0 0 8px; font-size: .875rem; line-height: 1.35; color: var(--text-soft); }
+  h4 { margin: 0 0 8px; font-size: .9375rem; line-height: 1.35; color: var(--text-soft); }
   .report-facts, .sample-summary, .network-rates { margin: 0; }
   .report-facts { display: grid; gap: 10px; }
   .fact { min-width: 0; }
-  dt { font-size: .75rem; line-height: 1.35; color: var(--muted); }
-  dd { margin: 2px 0 0; font-size: .875rem; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+  dt { font-size: .8125rem; line-height: 1.35; color: var(--muted); }
+  dd { margin: 2px 0 0; font-size: .9375rem; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
   .mode-list, .network-list { padding: 0; margin: 0; list-style: none; }
   .mode-list { display: grid; gap: 6px; }
   .mode-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
   .mode-list .mono { min-width: 0; overflow-wrap: anywhere; }
-  .active-mode { color: var(--accent); font-size: .75rem; }
+  .active-mode { color: var(--accent); font-size: .8125rem; }
   .verdict-list { display: grid; gap: 8px; }
   .verdict { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
   h5 { margin: 0; font-size: .875rem; line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere; }
   .verdict.warn { border-left: 3px solid var(--amber); }
   .verdict.warn h5 { color: var(--amber); }
-  .verdict p { margin: 4px 0 0; font-size: .8125rem; line-height: 1.45; color: var(--text-soft); }
+  .verdict p { margin: 4px 0 0; font-size: .875rem; line-height: 1.45; color: var(--text-soft); }
   .sample-summary, .network-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 10px; }
   .sample-summary > div { background: var(--surface-2); padding: 10px 12px; border-radius: 12px; min-width: 0; }
-  .sample-summary dd { font-size: 1rem; }
+  .sample-summary dd { font-size: 1.125rem; }
   .network-list { display: grid; gap: 8px; }
   .network-interface { background: var(--surface-2); padding: 10px 12px; border-radius: 12px; min-width: 0; }
   .network-rates { margin-top: 8px; }
@@ -573,11 +573,12 @@
   .crash-list { padding: 0; margin: 0; list-style: none; display: grid; gap: 8px; }
   .crash-row { padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; min-width: 0; }
   .crash-meta { flex: 1 1 12rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .crash-pkg { font-size: .8125rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .crash-pkg { font-size: .875rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .crash-counts { font-size: .75rem; color: var(--muted); overflow-wrap: anywhere; }
   .crash-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .crash-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-family: var(--sans); font-size: .75rem; font-weight: 600; cursor: pointer; }
-  .crash-btn .msr { font-size: 16px; }
+  .crash-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-family: var(--sans); font-size: .8125rem; font-weight: 600; cursor: pointer; }
+  .crash-btn .msr { font-size: 17px; }
   .crash-btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
   .crash-btn:disabled { opacity: .55; cursor: default; }
+  .report-run .chip-face { font-size: .875rem; }
 </style>

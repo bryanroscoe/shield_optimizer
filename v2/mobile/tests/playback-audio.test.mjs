@@ -215,7 +215,7 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2]]) {
     assert.deepEqual(await page.evaluate(() => ({ playback: media, resources: resourceData })), { playback: playbackFixture, resources: resourceFixture });
     assert.deepEqual(await page.locator(".reports").evaluate(root => [...root.querySelectorAll("*")].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)), []);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");
-    assert.equal(await playback.locator("h3").evaluate(el => getComputedStyle(el).fontSize), `${15 * scale}px`);
+    assert.equal(await playback.locator("h3").evaluate(el => getComputedStyle(el).fontSize), `${17 * scale}px`);
     if (evidence) {
       await resources.scrollIntoViewIfNeeded();
       await resources.screenshot({ path: `${dir}/resources-${width}-${scale * 100}-simulated.png` });
