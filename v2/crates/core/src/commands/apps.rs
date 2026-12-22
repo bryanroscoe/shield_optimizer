@@ -877,8 +877,8 @@ pub async fn trim_caches_impl(state: &AppState, serial: &str) -> Result<TrimCach
         ),
     )
     .await
-    .map_err(|_| "Clearing app caches timed out after 20 seconds.".to_string())?
-    .map_err(|e| format!("pm trim-caches: {e}"))?;
+    .map_err(|_| "Couldn't confirm cache clearing within 20 seconds.".to_string())?
+    .map_err(|e| format!("Couldn't clear app caches ({e})"))?;
 
     let sections = parse_checked_batch_raw(&first.stdout, 2)?;
     let before_kb = (sections[0].0 == 0)
@@ -897,7 +897,7 @@ pub async fn trim_caches_impl(state: &AppState, serial: &str) -> Result<TrimCach
         };
         return Ok(TrimCachesResult {
             ok: false,
-            message: format!("Command failed: {detail}"),
+            message: format!("Couldn't clear app caches ({detail})"),
             fstrim_ok: false,
             before_available_mb: before_kb.map(kb_to_mb_1dp),
             after_available_mb: None,
@@ -916,16 +916,11 @@ pub async fn trim_caches_impl(state: &AppState, serial: &str) -> Result<TrimCach
     };
 
     let (before_available_mb, after_available_mb, freed_mb) = mb_delta(before_kb, after_kb);
-    let mut message = match freed_mb {
-        Some(delta) if delta > 0.0 => format!("App caches cleared ({delta:.1} MB freed on /data)"),
-        Some(_) => "App caches cleared (no measurable /data change)".to_string(),
-        None => "App caches cleared".to_string(),
+    let message = match freed_mb {
+        Some(delta) if delta > 0.0 => format!("Caches cleared. {delta:.1} MB freed."),
+        Some(_) => "Caches cleared. No extra space was available right away.".to_string(),
+        None => "Caches cleared. Couldn't measure the space freed.".to_string(),
     };
-    if fstrim_ok {
-        message.push_str("; fstrim completed.");
-    } else {
-        message.push('.');
-    }
 
     Ok(TrimCachesResult {
         ok: true,
@@ -1049,27 +1044,21 @@ pub async fn trim_memory_impl(state: &AppState, serial: &str) -> Result<TrimMemo
 
     timeout(Duration::from_secs(35), trim_memory_inner(state, serial))
         .await
-        .map_err(|_| "Trimming background RAM timed out after 35 seconds.".to_string())?
+        .map_err(|_| "The TV didn't finish trimming RAM within 35 seconds.".to_string())?
 }
 
 async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryResult, String> {
     let adb = state.adb_snapshot().await;
     let first = shell_checked_batch(&*adb, serial, &TRIM_MEMORY_READS)
         .await
-        .map_err(|e| format!("trim memory read: {e}"))?;
+        .map_err(|e| format!("Couldn't read RAM usage ({e})"))?;
     let sections = parse_checked_batch_raw(&first.stdout, TRIM_MEMORY_READS.len())?;
 
     if sections[1].0 != 0 {
-        return Err(format!(
-            "dumpsys meminfo failed (exit {}). Retry the trim.",
-            sections[1].0
-        ));
+        return Err("Couldn't read background processes. Try again.".to_string());
     }
     if sections[2].0 != 0 {
-        return Err(format!(
-            "pm list packages -3 failed (exit {}). Retry the trim.",
-            sections[2].0
-        ));
+        return Err("Couldn't verify which apps can be trimmed.".to_string());
     }
 
     let before_kb = (sections[0].0 == 0)
@@ -1090,7 +1079,7 @@ async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryR
             before_available_mb: before_mb,
             after_available_mb: before_mb,
             delta_mb: Some(0.0),
-            message: "No background non-system app processes needed trimming.".to_string(),
+            message: "No background apps to trim.".to_string(),
         });
     }
 
@@ -1104,7 +1093,7 @@ async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryR
 
     let second = shell_checked_batch(&*adb, serial, &refs)
         .await
-        .map_err(|e| format!("am send-trim-memory: {e}"))?;
+        .map_err(|e| format!("Couldn't ask background apps to release RAM ({e})"))?;
     let trim_sections = parse_checked_batch_raw(&second.stdout, refs.len())?;
 
     let mut trimmed_processes = Vec::new();
@@ -1127,15 +1116,19 @@ async fn trim_memory_inner(state: &AppState, serial: &str) -> Result<TrimMemoryR
     let trimmed_count = trimmed_processes.len() as u32;
     let ok = trimmed_count > 0;
     let delta_note = match delta_mb {
-        Some(d) if d > 0.0 => format!(" ({d:.1} MB more MemAvailable)"),
-        Some(d) if d < 0.0 => format!(" ({d:.1} MB MemAvailable change)"),
-        Some(_) => " (MemAvailable unchanged)".to_string(),
-        None => String::new(),
+        Some(d) if d > 0.0 => format!("{d:.1} MB more RAM is available."),
+        Some(_) => "No extra RAM was available right away.".to_string(),
+        None => "Couldn't measure the change.".to_string(),
     };
     let message = if ok {
-        format!("Trimmed {trimmed_count} background process(es){delta_note}.")
+        let noun = if trimmed_count == 1 {
+            "background process"
+        } else {
+            "background processes"
+        };
+        format!("Asked {trimmed_count} {noun} to free up RAM. {delta_note}")
     } else {
-        "Couldn't trim any background processes.".to_string()
+        "Couldn't trim background RAM. Try again.".to_string()
     };
 
     Ok(TrimMemoryResult {
@@ -1222,8 +1215,8 @@ pub async fn list_disabled_system_updates_impl(
         shell_checked_batch(&*adb, serial, &cmd),
     )
     .await
-    .map_err(|_| "Scanning disabled system updates timed out.".to_string())?
-    .map_err(|e| format!("list disabled system updates: {e}"))?;
+    .map_err(|_| "The update scan took too long. Try again.".to_string())?
+    .map_err(|e| format!("Couldn't scan disabled apps for updates ({e})"))?;
 
     let sections = parse_checked_batch(&out.stdout, 3, &[0, 1])?;
     let system_paths = parse_system_packages_with_paths(&sections[0]);
@@ -1277,7 +1270,10 @@ pub async fn reclaim_disabled_system_updates_impl(
         reclaim_disabled_system_updates_inner(state, serial, packages),
     )
     .await
-    .map_err(|_| "Reclaiming disabled system updates timed out after 60 seconds.".to_string())?
+    .map_err(|_| {
+        "Couldn't confirm all changes within 60 seconds. Check the apps before trying again."
+            .to_string()
+    })?
 }
 
 async fn reclaim_disabled_system_updates_inner(
@@ -1298,13 +1294,13 @@ async fn reclaim_disabled_system_updates_inner(
     ];
     let out = shell_checked_batch(&*adb, serial, &reads)
         .await
-        .map_err(|e| format!("reclaim updates scan: {e}"))?;
+        .map_err(|e| format!("Couldn't check which updates can be removed ({e})"))?;
     let sections = parse_checked_batch_raw(&out.stdout, 5)?;
     let before_kb = (sections[0].0 == 0)
         .then(|| parse_df_data_available_kb(&sections[0].1))
         .flatten();
     if sections[1].0 != 0 || sections[2].0 != 0 {
-        return Err("Failed to read system or disabled package list.".to_string());
+        return Err("Couldn't read the TV's system and disabled apps.".to_string());
     }
     let sdk_raw = if sections[3].0 == 0 {
         sections[3].1.as_str()
@@ -1350,7 +1346,7 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!("Refusing invalid package name: {pkg:?}"),
+                        message: "Skipped. Invalid app ID.".to_string(),
                     });
                     continue;
                 }
@@ -1360,7 +1356,7 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!("Refusing {pkg}: {reason}"),
+                        message: format!("Skipped. This app is Protected. {reason}"),
                     });
                     continue;
                 }
@@ -1370,7 +1366,7 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!("Refusing {pkg}: {reason}"),
+                        message: format!("Skipped. {reason}"),
                     });
                     continue;
                 }
@@ -1380,9 +1376,8 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!(
-                            "{pkg} is not a disabled system app with an update under /data/app/."
-                        ),
+                        message: "Skipped. This app no longer qualifies for update removal."
+                            .to_string(),
                     });
                     continue;
                 }
@@ -1397,7 +1392,7 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: format!("Refusing {pkg}: {reason}"),
+                        message: format!("Skipped. {reason}"),
                     });
                     continue;
                 }
@@ -1416,7 +1411,7 @@ async fn reclaim_disabled_system_updates_inner(
             after_available_mb: before_mb,
             reclaimed_mb: Some(0.0),
             packages: outcomes,
-            message: "No disabled system app updates found on /data.".to_string(),
+            message: "No updates found for disabled preinstalled apps.".to_string(),
         });
     }
 
@@ -1439,34 +1434,17 @@ async fn reclaim_disabled_system_updates_inner(
                         .any(|p| p == &pkg);
                     let ok = data_app_removed && remained_disabled;
                     let message = match (data_app_removed, remained_disabled) {
-                        (true, true) => "Update removed; app remains disabled.".to_string(),
+                        (true, true) => "Update removed. App is disabled.".to_string(),
                         (true, false) => {
-                            let detail = sec[1].1.trim();
-                            if detail.is_empty() {
-                                "Update removed, but re-disabling failed — check App List so it stays off."
-                                    .to_string()
-                            } else {
-                                format!(
-                                    "Update removed, but re-disabling failed ({detail}) — check App List so it stays off."
-                                )
-                            }
+                            "Update removed. Couldn't confirm the app is disabled. Check it in Apps."
+                                .to_string()
                         }
                         (false, true) => {
-                            let detail = sec[0].1.trim();
-                            if detail.is_empty() {
-                                "Update still present under /data/app/; app remains disabled."
-                                    .to_string()
-                            } else {
-                                format!("{detail} (app remains disabled)")
-                            }
+                            "Couldn't confirm the update was removed. App is disabled.".to_string()
                         }
                         (false, false) => {
-                            let detail = sec[0].1.trim();
-                            if detail.is_empty() {
-                                "Could not remove update or verify disabled state.".to_string()
-                            } else {
-                                detail.to_string()
-                            }
+                            "Couldn't verify the update or app status. Check it in Apps."
+                                .to_string()
                         }
                     };
                     outcomes.push(ReclaimPackageOutcome {
@@ -1483,7 +1461,7 @@ async fn reclaim_disabled_system_updates_inner(
                         ok: false,
                         data_app_removed: false,
                         remained_disabled: false,
-                        message: e,
+                        message: format!("Couldn't confirm the result ({e}). Check this app in Apps."),
                     });
                 }
             },
@@ -1493,7 +1471,7 @@ async fn reclaim_disabled_system_updates_inner(
                     ok: false,
                     data_app_removed: false,
                     remained_disabled: false,
-                    message: e.to_string(),
+                    message: format!("Couldn't confirm the result ({e}). Check this app in Apps."),
                 });
             }
         }
@@ -1506,22 +1484,23 @@ async fn reclaim_disabled_system_updates_inner(
     let (before_available_mb, after_available_mb, reclaimed_mb) = mb_delta(before_kb, after_kb);
     let reclaimed_count = outcomes.iter().filter(|p| p.ok).count() as u32;
     let failed_count = outcomes.iter().filter(|p| !p.ok).count() as u32;
+    let total = outcomes.len();
     let ok = failed_count == 0;
-    let freed_note = match reclaimed_mb {
-        Some(d) if d > 0.0 => format!(" ({d:.1} MB freed on /data)"),
-        _ => String::new(),
+    let space_note = match reclaimed_mb {
+        Some(d) if d > 0.0 => format!(" {d:.1} MB freed."),
+        Some(_) => " No extra space was available right away.".to_string(),
+        None => " Couldn't measure the space freed.".to_string(),
     };
     let message = if failed_count == 0 {
-        format!("Reclaimed updates for {reclaimed_count} disabled app(s){freed_note}.")
+        if reclaimed_count == 1 {
+            format!("Removed updates from 1 app. It stayed disabled.{space_note}")
+        } else {
+            format!("Removed updates from {reclaimed_count} apps. All stayed disabled.{space_note}")
+        }
     } else if reclaimed_count > 0 {
-        format!(
-            "Reclaimed {reclaimed_count} update(s){freed_note}; {failed_count} failed or refused."
-        )
+        format!("Finished {reclaimed_count} of {total} apps.{space_note} Check the results below.")
     } else {
-        outcomes
-            .first()
-            .map(|o| o.message.clone())
-            .unwrap_or_else(|| "Failed to reclaim disabled system updates.".to_string())
+        "Couldn't finish any of the selected apps. Check the results below.".to_string()
     };
 
     Ok(ReclaimUpdatesResult {
@@ -4188,8 +4167,7 @@ mod tests {
         assert!(res.ok);
         assert!(res.fstrim_ok);
         assert_eq!(res.freed_mb, Some(100.0));
-        assert!(res.message.contains("100.0 MB"), "{}", res.message);
-        assert!(res.message.contains("fstrim"), "{}", res.message);
+        assert_eq!(res.message, "Caches cleared. 100.0 MB freed.");
     }
 
     #[tokio::test]
@@ -4208,6 +4186,23 @@ mod tests {
         let res = trim_caches_impl(&state, "serial").await.unwrap();
         assert!(res.ok);
         assert!(!res.fstrim_ok);
+    }
+
+    #[tokio::test]
+    async fn a_failed_cache_trim_keeps_the_tvs_own_reason() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let mock = MockAdb::default().on_checked_reads(
+            &["df -k /data", "pm trim-caches 999999999999 2>&1"],
+            &[("", 0), ("java.lang.SecurityException: not allowed", 255)],
+        );
+        let state = state_with(mock);
+        let res = trim_caches_impl(&state, "serial").await.unwrap();
+        assert!(!res.ok);
+        assert_eq!(
+            res.message,
+            "Couldn't clear app caches (java.lang.SecurityException: not allowed)"
+        );
     }
 
     #[tokio::test]
@@ -4290,11 +4285,61 @@ Total PSS by OOM adjustment:\n\
         assert_eq!(res.trimmed_count, 1);
         assert_eq!(res.trimmed_processes, vec!["com.example.bg"]);
         assert_eq!(res.delta_mb, Some(100.0));
+        assert_eq!(
+            res.message,
+            "Asked 1 background process to free up RAM. 100.0 MB more RAM is available."
+        );
         let calls = log.lock().unwrap();
         assert!(calls.iter().all(|c| !c.contains("com.example.fg COMPLETE")));
         assert!(calls
             .iter()
             .all(|c| !c.contains("com.android.vending COMPLETE")));
+    }
+
+    #[tokio::test]
+    async fn trim_memory_hides_negative_delta_and_pluralizes_processes() {
+        use crate::commands::test_support::{state_with, MockAdb};
+
+        let meminfo = "\
+Total PSS by OOM adjustment:\n\
+    200,000K: Cached\n\
+        120,000K: com.example.one (pid 102 state 19 oom 950)\n\
+         80,000K: com.example.two (pid 103 state 19 oom 960)\n";
+        let mock = MockAdb::default()
+            .on_checked_reads(
+                &TRIM_MEMORY_READS,
+                &[
+                    ("MemAvailable:    1024000 kB\n", 0),
+                    (meminfo, 0),
+                    ("package:com.example.one\npackage:com.example.two\n", 0),
+                    ("", 0),
+                ],
+            )
+            .on_checked_reads(
+                &[
+                    "am send-trim-memory com.example.one COMPLETE 2>&1",
+                    "am send-trim-memory com.example.two COMPLETE 2>&1",
+                    "sleep 1",
+                    "cat /proc/meminfo",
+                ],
+                &[
+                    ("", 0),
+                    ("", 0),
+                    ("", 0),
+                    ("MemAvailable:    1022259 kB\n", 0),
+                ],
+            );
+        let state = state_with(mock);
+        let res = trim_memory_impl(&state, "serial").await.unwrap();
+        assert!(res.ok);
+        assert_eq!(res.trimmed_count, 2);
+        assert!(res.delta_mb.is_some_and(|d| d < 0.0));
+        assert_eq!(
+            res.message,
+            "Asked 2 background processes to free up RAM. No extra RAM was available right away."
+        );
+        assert!(!res.message.contains("MemAvailable"));
+        assert!(!res.message.contains('-'));
     }
 
     #[tokio::test]
@@ -4408,7 +4453,7 @@ package:/system/app/Other/Other.apk=com.example.other\n";
             .await
             .unwrap();
         assert!(!res_pie.ok, "{}", res_pie.message);
-        assert!(res_pie.message.contains("SDK 28"), "{}", res_pie.message);
+        assert!(res_pie.message.contains("API 28"), "{}", res_pie.message);
         assert!(log_pie
             .lock()
             .unwrap()

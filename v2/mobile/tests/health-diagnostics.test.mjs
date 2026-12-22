@@ -89,7 +89,7 @@ async function openScreen(t, screen = "diagnostics") {
               before_available_mb: 1024.0,
               after_available_mb: 1066.5,
               delta_mb: 42.5,
-              message: "Trimmed 3 background process(es) (42.5 MB more MemAvailable).",
+              message: "Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.",
             };
           case "trim_caches":
             return {
@@ -98,7 +98,7 @@ async function openScreen(t, screen = "diagnostics") {
               before_available_mb: 2457.6,
               after_available_mb: 2576.0,
               freed_mb: 118.4,
-              message: "App caches cleared (118.4 MB freed on /data); fstrim completed.",
+              message: "Caches cleared. 118.4 MB freed.",
             };
           case "network_check":
             return {
@@ -114,8 +114,8 @@ async function openScreen(t, screen = "diagnostics") {
               verdict: {
                 culprit: "weak_wifi",
                 severity: "problem",
-                headline: "Weak Wi-Fi signal (-78 dBm, 39 Mbps, 2.4 GHz) is dropping traffic",
-                detail: "The TV saw 40% packet loss to the router over Wi-Fi.",
+                headline: "Weak Wi-Fi may be causing delays",
+                detail: "40% of router checks got no reply (-78 dBm, 39 Mbps, 2.4 GHz). Try moving the router closer or connecting the TV with Ethernet.",
               },
             };
           case "crash_digest":
@@ -171,10 +171,10 @@ async function openScreen(t, screen = "diagnostics") {
                   ok: true,
                   data_app_removed: true,
                   remained_disabled: true,
-                  message: "Update removed; app remains disabled.",
+                  message: "Update removed. App is disabled.",
                 },
               ],
-              message: "Reclaimed updates for 1 disabled app(s) (100.0 MB freed on /data).",
+              message: "Removed updates from 1 app. It stayed disabled. 100.0 MB freed.",
             };
           default:
             return { ok: true, message: "fixture" };
@@ -198,10 +198,10 @@ test("mobile Dashboard surfaces Trim RAM and measured Clear caches results", asy
   const page = await openScreen(t, "dashboard");
   await page.locator(".actions-grid").waitFor();
   await page.getByRole("button", { name: /Trim RAM/ }).click();
-  await page.getByText("Trimmed 3 background process(es) (42.5 MB more MemAvailable).").waitFor();
+  await page.getByText("Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.").waitFor();
 
   await page.getByRole("button", { name: /Clear caches/ }).click();
-  await page.getByText("App caches cleared (118.4 MB freed on /data); fstrim completed.").waitFor();
+  await page.getByText("Caches cleared. 118.4 MB freed.").waitFor();
 });
 
 test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and update reclaim on demand", async (t) => {
@@ -215,40 +215,53 @@ test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and updat
     "crash_digest",
     "list_disabled_system_updates",
     "trim_memory",
+    "trim_caches",
+    "media_report",
+    "resource_sample",
   ]) {
     assert.equal(initialCmds.includes(cmd), false, `${cmd} must not run on mount`);
   }
 
-  // RAM trim + Storage cache clear + Disabled system updates reclaim
-  await page.getByRole("button", { name: /Trim background RAM/ }).click();
-  await page.getByText("Trimmed 3 background process(es) (42.5 MB more MemAvailable).").first().waitFor();
+  // RAM trim + Storage cache clear (toast only on success, no duplicate inline paragraph)
+  await page.getByRole("button", { name: "Trim RAM on this TV" }).click();
+  await page.getByText("Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.").first().waitFor();
+  assert.equal(
+    await page.getByRole("region", { name: "RAM usage" }).getByText("Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.").count(),
+    0,
+  );
 
   await page.getByRole("button", { name: /Clear caches/ }).click();
-  await page.getByText("App caches cleared (118.4 MB freed on /data); fstrim completed.").first().waitFor();
+  await page.getByText("Caches cleared. 118.4 MB freed.").first().waitFor();
+  assert.equal(
+    await page.getByRole("region", { name: "Storage usage" }).getByText("Caches cleared. 118.4 MB freed.").count(),
+    0,
+  );
 
-  await page.getByRole("button", { name: /Scan disabled app updates/ }).click();
-  await page.getByText("YouTube", { exact: true }).waitFor();
-  await page.getByRole("button", { name: /Reclaim \(1\)/ }).click();
-  const reclaimDialog = page.getByRole("dialog", { name: "Reclaim disabled app updates?" });
-  await reclaimDialog.getByText(/permanently deletes.*saved data/i).waitFor();
-  await reclaimDialog.getByText(/logins/i).waitFor();
-  await reclaimDialog.getByRole("button", { name: "Reclaim updates", exact: true }).click();
-  await page.getByText("Reclaimed updates for 1 disabled app(s) (100.0 MB freed on /data).").first().waitFor();
-  await page.getByText("Update removed; app remains disabled.").waitFor();
+  // Disabled app updates moved to its own card under On-demand checks
+  const updatesCard = page.getByRole("region", { name: "Disabled app updates" });
+  await updatesCard.getByRole("button", { name: "Scan disabled app updates" }).click();
+  await updatesCard.getByText("YouTube", { exact: true }).waitFor();
+  await updatesCard.getByText(/permanently deletes saved logins, settings and downloads/i).waitFor();
+  await updatesCard.getByRole("button", { name: "Reclaim updates for 1 disabled app" }).click();
+  const reclaimDialog = page.getByRole("dialog", { name: "Remove updates and erase app data?" });
+  await reclaimDialog.getByText(/permanently deletes saved logins, settings and downloads/i).waitFor();
+  await reclaimDialog.getByRole("button", { name: "Remove updates and data", exact: true }).click();
+  await page.getByText("Removed updates from 1 app. It stayed disabled. 100.0 MB freed.").first().waitFor();
+  await updatesCard.getByText("Update removed. App is disabled.").waitFor();
   const reclaimArgs = await page.evaluate(
     () => window.__DIAG_CALLS__.find((c) => c.command === "reclaim_disabled_system_updates")?.args,
   );
   assert.deepEqual(reclaimArgs?.packages, ["com.google.android.youtube.tv"]);
 
   // Buffering check verdict
-  await page.getByRole("button", { name: "Run buffering check" }).click();
-  await page.getByText("Weak Wi-Fi signal (-78 dBm, 39 Mbps, 2.4 GHz) is dropping traffic").waitFor();
+  await page.getByRole("button", { name: "Check for buffering problems" }).click();
+  await page.getByText("Weak Wi-Fi may be causing delays").waitFor();
 
   // Crash digest + uptime >= 14d + Force Stop + confirmed non-system Clear Data
-  await page.getByRole("button", { name: "Scan crashes" }).click();
-  await page.getByText("16 days").waitFor();
+  await page.getByRole("button", { name: "Scan crashes and freezes" }).click();
+  await page.getByText("16 days", { exact: true }).waitFor();
   await page.getByText("2026-11-22").waitFor();
-  await page.getByText("Long uptime notice").waitFor();
+  await page.getByText("Try restarting the TV").waitFor();
 
   const plexRow = page.locator(".crash-row", { hasText: "com.plexapp.android" });
   const sysRow = page.locator(".crash-row", { hasText: "com.android.systemui" });
@@ -274,4 +287,71 @@ test("mobile Diagnostics runs buffering check, crash digest, RAM trim, and updat
     true,
     "mobile Diagnostics stays within viewport width",
   );
+});
+
+test("Diagnostics handles negative/failed RAM trim and unverified disabled-update reclaim warning", async (t) => {
+  const page = await openScreen(t, "diagnostics");
+  await page.evaluate(() => {
+    const orig = window.__TAURI_INTERNALS__.invoke;
+    window.__DIAG_RAM_MODE__ = "negative";
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "trim_memory") {
+        if (window.__DIAG_RAM_MODE__ === "negative") {
+          return {
+            ok: true,
+            trimmed_count: 2,
+            trimmed_processes: ["com.a", "com.b"],
+            before_available_mb: 1077.0,
+            after_available_mb: 1075.3,
+            delta_mb: -1.7,
+            message: "Asked 2 background processes to free up RAM. No extra RAM was available right away.",
+          };
+        }
+        return {
+          ok: false,
+          trimmed_count: 0,
+          trimmed_processes: [],
+          before_available_mb: 1077.0,
+          after_available_mb: 1077.0,
+          delta_mb: 0,
+          message: "Couldn't trim background RAM. Try again.",
+        };
+      }
+      if (command === "reclaim_disabled_system_updates") {
+        return {
+          ok: false,
+          reclaimed_count: 0,
+          failed_count: 1,
+          before_available_mb: 2457.6,
+          after_available_mb: 2557.6,
+          reclaimed_mb: 100.0,
+          packages: [
+            {
+              package: "com.google.android.youtube.tv",
+              ok: false,
+              data_app_removed: true,
+              remained_disabled: false,
+              message: "Update removed. Couldn't confirm the app is disabled. Check it in Apps.",
+            },
+          ],
+          message: "Couldn't finish any of the selected apps. Check the results below.",
+        };
+      }
+      return orig(command, args);
+    };
+  });
+
+  await page.getByRole("button", { name: "Trim RAM on this TV" }).click();
+  await page.getByText("Asked 2 background processes to free up RAM. No extra RAM was available right away.").waitFor();
+  assert.equal(await page.getByText(/MemAvailable/).count(), 0);
+
+  await page.evaluate(() => { window.__DIAG_RAM_MODE__ = "fail"; });
+  await page.getByRole("button", { name: "Trim RAM on this TV" }).click();
+  await page.getByRole("region", { name: "RAM usage" }).getByRole("alert").filter({ hasText: "Couldn't trim background RAM. Try again." }).waitFor();
+
+  const card = page.getByRole("region", { name: "Disabled app updates" });
+  await card.getByRole("button", { name: "Scan disabled app updates" }).click();
+  await card.getByRole("button", { name: "Reclaim updates for 1 disabled app" }).click();
+  await page.getByRole("button", { name: "Remove updates and data", exact: true }).click();
+  await card.getByRole("alert").filter({ hasText: /couldn't confirm it stayed disabled/i }).waitFor();
 });

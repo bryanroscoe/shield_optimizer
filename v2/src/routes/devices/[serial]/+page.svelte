@@ -3156,7 +3156,7 @@
               </div>
             {/if}
             <div class="stat-foot mono">
-              <span>{ramFreeMb != null ? `${ramFreeMb} MB free` : "—"}{#if ramPct != null} · {100 - ramPct}% free{/if}</span>
+              <span>{ramFreeMb != null ? `${ramFreeMb} MB available` : "—"}</span>
               <button
                 class="small-action subtle"
                 onclick={trimMemory}
@@ -3639,7 +3639,7 @@
             {/if}
           {/if}
           {#if updatesLoaded && disabledUpdates.length === 0 && !updatesErr}
-            <p class="muted small">No disabled preinstalled apps are carrying updates on /data.</p>
+            <p class="muted small">No updates found for disabled preinstalled apps.</p>
           {:else if disabledUpdates.length > 0}
             <div class="diag-crash-list">
               {#each disabledUpdates as item (item.package)}

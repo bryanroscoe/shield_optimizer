@@ -82,20 +82,20 @@ export const scenarios = [
       const feedback = page.locator(".diag-feedback");
       await feedback.waitFor();
       await ctx.waitFor(
-        async () => /Trimmed \d+ background process\(es\).*MemAvailable/i.test(await feedback.innerText()),
+        async () => /Asked \d+ background process(?:es)? to free up RAM\./i.test(await feedback.innerText()),
         { message: "RAM trim feedback landed" },
       );
 
-      // 2. Cache trim + fstrim
+      // 2. Cache trim
       await page.getByRole("button", { name: "Clear caches" }).click();
       await ctx.waitFor(
-        async () => /App caches cleared.*fstrim completed/i.test(await feedback.innerText()),
-        { message: "Clear caches + fstrim feedback landed" },
+        async () => /Caches cleared\./i.test(await feedback.innerText()),
+        { message: "Clear caches feedback landed" },
       );
 
       // 3. Why is it buffering? network check
       await page.getByRole("button", { name: "Run check" }).click();
-      await page.getByText("TV network path looks healthy", { exact: false }).waitFor();
+      await page.getByText("No connection problems found", { exact: false }).waitFor();
       await page.getByText("192.0.2.254", { exact: false }).first().waitFor();
 
       // 4. Crashes & freezes digest
@@ -105,7 +105,7 @@ export const scenarios = [
 
       // 5. Reclaim disabled app updates scan
       await page.getByRole("button", { name: "Scan updates" }).click();
-      await page.getByText("No disabled preinstalled apps are carrying updates on /data.", { exact: false }).waitFor();
+      await page.getByText("No updates found for disabled preinstalled apps.", { exact: false }).waitFor();
 
       await ctx.step("health diagnostics and maintenance");
     },

@@ -1130,6 +1130,11 @@
   <div class="topline">
     <h3 class="header-title">Apps</h3>
     <div class="header-end">
+      <HelpSheet compact title="Using the app list">
+        <p class="search-hint">Search covers every app on the TV, by name or package name. Tap an app for its description, consequences and safety details, or long-press it for quick actions. Catalog apps have reviewed notes; apps under “Everything else” don't. Every removal runs the same safety checks.</p>
+        <p class="search-hint">Badges mark apps that start at <strong>Boot</strong>, ran in <strong>Background</strong> recently, or are <strong>Asleep</strong> / <strong>Strict</strong>. Open an app's details to keep it asleep or apply a strict background block.</p>
+        <p class="search-hint">System apps includes preinstalled apps under Everything else. Hide not installed hides catalog apps missing from this TV.</p>
+      </HelpSheet>
       <span class="mono apps-count-badge" aria-live="polite">{countText}</span>
       <FindRemoteButton />
     </div>
@@ -1150,62 +1155,46 @@
   </div>
 
   <div class="help-row">
-    <HelpSheet title="Using the app list">
-      <p class="search-hint">Search covers every app on the TV, by name or package name. Tap an app for its description, consequences and safety details, or long-press it for quick actions. Catalog apps have reviewed notes; apps under “Everything else” don't. Every removal runs the same safety checks.</p>
-      <p class="search-hint">Badges mark apps that start at <strong>Boot</strong>, ran in <strong>Background</strong> recently, or are <strong>Asleep</strong> / <strong>Strict</strong>. Open an app's details to keep it asleep or apply a strict background block.</p>
-    </HelpSheet>
     <RemovalHelp />
   </div>
 
   <div class="filters-row">
-    <button class="filter-chip" class:active={activeFilter === "all"} onclick={() => (activeFilter = "all")}>All</button>
-    <button class="filter-chip" class:active={activeFilter === "enabled"} onclick={() => (activeFilter = "enabled")}>Enabled</button>
-    <button class="filter-chip" class:active={activeFilter === "disabled"} onclick={() => (activeFilter = "disabled")}>Disabled</button>
+    <button type="button" class="filter-chip" class:active={activeFilter === "all"} onclick={() => (activeFilter = "all")}>All</button>
+    <button type="button" class="filter-chip" class:active={activeFilter === "enabled"} onclick={() => (activeFilter = "enabled")}>Enabled</button>
+    <button type="button" class="filter-chip" class:active={activeFilter === "disabled"} onclick={() => (activeFilter = "disabled")}>Disabled</button>
     <button
+      type="button"
       class="filter-chip"
       class:active={activityFilter === "boot"}
       aria-pressed={activityFilter === "boot"}
       onclick={() => (activityFilter = activityFilter === "boot" ? "all" : "boot")}
     >Starts at boot</button>
     <button
+      type="button"
       class="filter-chip"
       class:active={activityFilter === "background"}
       aria-pressed={activityFilter === "background"}
       onclick={() => (activityFilter = activityFilter === "background" ? "all" : "background")}
     >Background</button>
-  </div>
-
-  <div class="toggles">
+    <span class="chip-divider" aria-hidden="true"></span>
     <button
-      class="system-toggle"
+      type="button"
+      class="filter-chip switch-chip"
+      class:active={showSystemApps}
       role="switch"
       aria-checked={showSystemApps}
+      aria-label={`Show system apps, ${systemAppCount}`}
       onclick={() => (showSystemApps = !showSystemApps)}
-    >
-      <span class="system-toggle-copy">
-        <span class="system-toggle-title">Show system apps</span>
-        <span class="system-toggle-detail">
-          {showSystemApps ? "Included in Everything else" : `${systemAppCount} hidden from Everything else`}
-        </span>
-      </span>
-      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-    </button>
+    >System apps · {systemAppCount}</button>
     <button
-      class="system-toggle"
+      type="button"
+      class="filter-chip switch-chip"
+      class:active={hideNotInstalled}
       role="switch"
       aria-checked={hideNotInstalled}
+      aria-label={`Hide not installed, ${notInstalledCount}`}
       onclick={() => (hideNotInstalled = !hideNotInstalled)}
-    >
-      <span class="system-toggle-copy">
-        <span class="system-toggle-title">Hide not installed</span>
-        <span class="system-toggle-detail">
-          {hideNotInstalled
-            ? `${notInstalledCount} catalog ${notInstalledCount === 1 ? "app isn't" : "apps aren't"} on this TV`
-            : "Catalog apps missing from this TV are shown"}
-        </span>
-      </span>
-      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-    </button>
+    >Hide not installed · {notInstalledCount}</button>
   </div>
 
   {#if actionFailure}
@@ -1529,13 +1518,26 @@
 
   .filters-row {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
-    padding-bottom: 2px;
+    margin: 0 -24px 10px;
+    padding: 0 24px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-padding-inline: 24px;
+    flex: none;
+  }
+  .filters-row::-webkit-scrollbar {
+    display: none;
   }
   .filter-chip {
-    padding: 7px 14px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
     border-radius: 999px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -1552,79 +1554,34 @@
     border-color: transparent;
     font-weight: 600;
   }
-
-  .toggles {
-    display: flex;
-    flex-direction: column;
-    margin-bottom: 14px;
-    border: 1px solid var(--line);
-    border-radius: 13px;
-    background: var(--surface);
-    overflow: hidden;
+  .filter-chip.switch-chip.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   }
-  .system-toggle + .system-toggle {
-    border-top: 1px solid var(--line);
-  }
-  .system-toggle {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 46px;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--text);
-    font-family: var(--sans);
-    text-align: left;
-    width: 100%;
-    cursor: pointer;
-  }
-  .system-toggle-copy {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .system-toggle-title {
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .system-toggle-detail {
-    color: var(--muted);
-    font-size: 10px;
-  }
-  .switch-track {
-    width: 42px;
-    height: 24px;
-    padding: 2px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    box-sizing: border-box;
-    flex: none;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-  .switch-knob {
-    display: block;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: transform 0.15s ease, background 0.15s ease;
-  }
-  .system-toggle[aria-checked="true"] .switch-track {
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-  .system-toggle[aria-checked="true"] .switch-knob {
-    background: var(--accent-ink);
-    transform: translateX(18px);
-  }
-  .system-toggle:focus-visible {
+  .filter-chip:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .chip-divider {
+    flex: none;
+    width: 1px;
+    height: 22px;
+    background: var(--line);
+  }
+  @media (min-width: 640px) {
+    .filters-row {
+      flex-wrap: wrap;
+      overflow-x: visible;
+      margin-inline: 0;
+      padding-inline: 0;
+    }
+  }
+  :global(html.tv-mode) .filters-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    margin-inline: 0;
+    padding-inline: 0;
   }
 
   .apps-list {

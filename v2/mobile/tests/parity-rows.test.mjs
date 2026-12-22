@@ -117,7 +117,7 @@ test("Health: a name no installed package carries is a process, not an app", () 
   const catalog = { status: "ready", entries: new Map([["media.codec", entry({ package: "media.codec" })]]) };
   const s = mem.memorySuggestion(row("media.codec"), installedReady([]), catalog, ready("safe"));
   assert.equal(s.kind, "process");
-  assert.equal(mem.suggestionDisplay(s).label, "Not an app");
+  assert.equal(mem.suggestionDisplay(s).label, "Process only");
   assert.deepEqual(mem.safetyQuery(row("media.codec"), installedReady([])), { kind: "process", name: "media.codec" });
   assert.deepEqual(
     mem.safetyQuery(row("com.x:svc", "com.x"), installedReady([["com.x", "enabled"]])),
@@ -129,7 +129,7 @@ test("Health: an unreadable installed list confirms nothing and says so", () => 
   const catalog = { status: "ready", entries: new Map() };
   const s = mem.memorySuggestion(row("com.example.app"), { status: "failed" }, catalog, ready("safe"));
   assert.equal(s.kind, "unconfirmed");
-  assert.notEqual(mem.suggestionDisplay(s).label, "Not an app");
+  assert.notEqual(mem.suggestionDisplay(s).label, "Process only");
   const bare = mem.memorySuggestion(row("/system/bin/surfaceflinger", null), { status: "failed" }, catalog, undefined);
   assert.equal(bare.kind, "process");
   assert.equal(mem.memorySuggestion(row("x"), { status: "loading" }, catalog, undefined).kind, "checking");

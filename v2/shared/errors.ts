@@ -74,7 +74,7 @@ const RULES: ReadonlyArray<readonly [RegExp, ErrorCode]> = [
     "pairing_expired",
   ],
   [/connection refused/i, "connection_refused"],
-  [/timed out|timeout/i, "timeout"],
+  [/timed out|timeout|within \d+ seconds|took too long/i, "timeout"],
   [
     /no route to host|network is unreachable|host is (down|unreachable)|protocol fault|couldn't read status|could not connect|cannot connect|failed to connect|unable to connect|no such host|nodename nor servname|name or service not known/i,
     "unreachable",
