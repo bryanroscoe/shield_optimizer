@@ -1187,7 +1187,23 @@
       </button>
     </div>
     <h3 class="header-title">Optimize</h3>
-    <span style="width:44px"></span>
+    {#if !locked && !loading && plan}
+      {#if mode === "optimize"}
+        <HelpSheet compact title="About this plan">
+          <p>Recommended apps start selected. Optional apps start on Keep: keep anything you use. Nothing changes until you confirm. Everything else installed on the TV is in the Apps tab.</p>
+          <p>Tap a row's <b>If you remove it</b> to see what the app does and what removing it costs. Tap its name for the full app details.</p>
+          <p><b>Unknown</b> means no safety rule matched the app, not that removing it is safe.</p>
+          <p><b>RAM in play</b> is the RAM the selected apps use right now, not a guaranteed saving: Android frees memory and restarts apps on its own.</p>
+        </HelpSheet>
+      {:else}
+        <HelpSheet compact title="What Restore covers">
+          <p>Restore re-enables catalog apps that are disabled on this TV, and, with a CleanYourTV list chosen, the disabled apps from that list. Only the ones we recommend bringing back start selected; Re-enable all disabled selects the rest.</p>
+          <p>It never reinstalls an app that was uninstalled. To re-enable a disabled app that isn't in the catalog, use Enable on it in the Apps tab. Emergency recovery in More re-enables every disabled app on the TV at once.</p>
+        </HelpSheet>
+      {/if}
+    {:else}
+      <span style="width:44px"></span>
+    {/if}
   </div>
 
   {#if !locked && !loading}
@@ -1323,26 +1339,15 @@
         >Caution &amp; High risk</button>
       </div>
     {/if}
-    <div class="help-row">
-      {#if mode === "optimize"}
-        <HelpSheet title="About this plan">
-          <p>Recommended apps start selected. Optional apps start on Keep: keep anything you use. Nothing changes until you confirm. Everything else installed on the TV is in the Apps tab.</p>
-          <p>Tap a row's <b>If you remove it</b> to see what the app does and what removing it costs. Tap its name for the full app details.</p>
-          <p><b>Unknown</b> means no safety rule matched the app, not that removing it is safe.</p>
-          <p><b>RAM in play</b> is the RAM the selected apps use right now, not a guaranteed saving: Android frees memory and restarts apps on its own.</p>
-        </HelpSheet>
-        <HelpSheet title="Undoing a run">
+    {#if mode === "optimize"}
+      <div class="help-row">
+        <HelpSheet title="Undoing changes">
           <p><b>Disable:</b> switch to Restore, choose Re-enable all disabled or the apps you want, then Apply restore. Restore covers catalog apps and the apps from a CleanYourTV list you chose; Emergency recovery in More re-enables every disabled app on the TV.</p>
           <p><b>Uninstall:</b> removes the app for the TV's current user, and Restore can't bring it back. Each row set to Uninstall says how to get it back: from the Play Store, or not at all for a discontinued service. If it came with the TV, Reinstall in its app sheet may bring it back while its APK is still on the TV.</p>
         </HelpSheet>
         <RemovalHelp />
-      {:else}
-        <HelpSheet title="What Restore covers">
-          <p>Restore re-enables catalog apps that are disabled on this TV, and, with a CleanYourTV list chosen, the disabled apps from that list. Only the ones we recommend bringing back start selected; Re-enable all disabled selects the rest.</p>
-          <p>It never reinstalls an app that was uninstalled. To re-enable a disabled app that isn't in the catalog, use Enable on it in the Apps tab. Emergency recovery in More re-enables every disabled app on the TV at once.</p>
-        </HelpSheet>
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     <CleanYourTvListCard
       catalog={cytvCatalog}
@@ -1354,7 +1359,7 @@
       onChoose={chooseList}
     >
       {#snippet help()}
-        <HelpSheet title="About plan sources">
+        <HelpSheet compact title="Where this plan comes from">
           {#each PLAN_SOURCES_HELP as paragraph (paragraph)}<p>{paragraph}</p>{/each}
         </HelpSheet>
       {/snippet}
@@ -1519,7 +1524,7 @@
                 aria-label="Toggle {item.entry.name}"
                 aria-describedby={shownReason ? consequenceId(item, tier) : undefined}
               >
-                <span class="toggle-knob"></span>
+                <span class="toggle-track"><span class="toggle-knob"></span></span>
               </button>
             {/if}
           </div>
@@ -1756,11 +1761,12 @@
   .mode-box {
     display: flex;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .mode-btn {
     flex: 1;
-    padding: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
     border-radius: 12px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -1790,8 +1796,9 @@
   }
   .tab-pill {
     flex: 1;
+    min-height: 44px;
     text-align: center;
-    padding: 9px;
+    padding: 8px 9px;
     border-radius: 10px;
     background: transparent;
     border: none;
@@ -1844,8 +1851,8 @@
   .search-clear {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     border: none;
     background: transparent;
     color: var(--muted);
@@ -2095,8 +2102,10 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
+    justify-content: center;
     gap: 4px;
     min-width: 0;
+    min-height: 44px;
     padding: 0;
     border: none;
     background: transparent;
@@ -2205,22 +2214,38 @@
 
   /* Toggle */
   .toggle-switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    flex: none;
+    cursor: pointer;
+  }
+  .toggle-switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 999px;
+  }
+  .toggle-track {
     position: relative;
+    display: block;
+    box-sizing: border-box;
     width: 44px;
     height: 26px;
     border-radius: 999px;
     background: var(--surface-2);
     border: 1px solid var(--line);
-    flex: none;
-    cursor: pointer;
-    padding: 0;
     transition: background-color 0.2s;
   }
   .toggle-switch:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
-  .toggle-switch.checked {
+  .toggle-switch.checked .toggle-track {
     background: var(--accent);
     border-color: transparent;
   }
@@ -2299,7 +2324,9 @@
     gap: 6px;
   }
   .opt-filter-chip {
-    min-height: 36px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
     padding: 0 12px;
     border-radius: 999px;
     border: 1px solid var(--line);

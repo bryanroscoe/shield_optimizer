@@ -918,7 +918,7 @@ test("Pro users can toggle all 5 performance & memory controls, clean legacy set
   await page.setViewportSize({ width: 320, height: 812 });
   await cap.getByRole("button", { name: "About background process cap", exact: true }).click();
   const helpDialog = page.getByRole("dialog", { name: "About background process cap" });
-  await helpDialog.getByText(/Phenotype/).waitFor();
+  await helpDialog.getByText(/Some Google TVs reset this setting/).waitFor();
   await helpDialog.getByRole("button", { name: "Done", exact: true }).click();
   await helpDialog.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -931,7 +931,7 @@ test("Pre-Android 10 devices disable device_config controls while keeping settin
   const restarts = page.locator('[data-tweak="slow-service-restarts"]');
   const wakeups = page.locator('[data-tweak="fewer-wakeups"]');
 
-  await cap.getByText(/Requires Android 10 or newer/).waitFor();
+  await cap.getByText(/Requires Android 10 or later/).waitFor();
   assert.equal(await cap.getByRole("button", { name: "8 apps", exact: true }).isDisabled(), true);
   assert.equal(await comp.getByRole("button", { name: "On", exact: true }).isDisabled(), true);
   assert.equal(await restarts.getByRole("button", { name: "On", exact: true }).isDisabled(), false);

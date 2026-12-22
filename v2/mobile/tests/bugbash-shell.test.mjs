@@ -243,7 +243,7 @@ test("checkboxes and radios skip the text-field sizing and use the accent", asyn
 
 test("a closed help link is one compact row and opens a sheet without moving the screen", async (t) => {
   const page = await app(t, { width: 384, height: 812, screen: "tweaks" });
-  const link = page.getByRole("button", { name: "About System Hooks", exact: true });
+  const link = page.getByRole("button", { name: "About these settings", exact: true });
   await link.waitFor();
   const closed = await link.evaluate((el) => {
     const cs = getComputedStyle(el);
@@ -255,12 +255,23 @@ test("a closed help link is one compact row and opens a sheet without moving the
   assert.equal(closed.mb, "0px");
   const before = await link.boundingBox();
   await link.click();
-  const sheet = page.getByRole("dialog", { name: "About System Hooks" });
+  const sheet = page.getByRole("dialog", { name: "About these settings" });
   await sheet.waitFor();
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const box = await sheet.boundingBox();
   assert.ok(Math.abs(box.y + box.height - 812) <= 1, "sheet sits on the bottom edge");
   assert.deepEqual(await link.boundingBox(), before, "the screen behind does not move");
+  await sheet.getByRole("button", { name: "Done", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+
+  // Compact icon-only row help keeps a 44x44 target and opens without shifting layout.
+  const compact = page.getByRole("button", { name: "About System Hooks", exact: true });
+  const compactBox = await compact.boundingBox();
+  assert.ok(compactBox.width >= 44 && compactBox.height >= 44, `compact target stays 44x44 (${compactBox.width}x${compactBox.height})`);
+  await compact.click();
+  const hooksSheet = page.getByRole("dialog", { name: "About System Hooks" });
+  await hooksSheet.waitFor();
+  assert.deepEqual(await compact.boundingBox(), compactBox, "the screen behind does not move for compact help");
 });
 
 test("on a tablet, screens, the tab row and bottom sheets stop at the content width", async (t) => {

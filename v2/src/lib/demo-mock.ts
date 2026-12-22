@@ -581,8 +581,8 @@ function demoNetworkCheck(): NetworkCheckReport {
       verdict: {
         culprit: "private_dns",
         severity: "problem",
-        headline: "Custom Private DNS (broken.dns.example) is blocking lookups",
-        detail: "Direct internet traffic to 1.1.1.1 succeeded, but resolving www.google.com failed while Private DNS is set to broken.dns.example. Switch Private DNS back to Automatic in Tweaks or TV Settings.",
+        headline: "Check Private DNS (broken.dns.example)",
+        detail: "The TV reached the internet but couldn't find www.google.com by name. Private DNS is set to broken.dns.example. Try Automatic in Tweaks or TV Settings.",
       },
     };
   }
@@ -600,8 +600,8 @@ function demoNetworkCheck(): NetworkCheckReport {
       verdict: {
         culprit: "weak_wifi",
         severity: "problem",
-        headline: "Weak Wi-Fi signal (-79 dBm, 39 Mbps, 2.4 GHz) is dropping traffic",
-        detail: "The TV saw 40% packet loss to the router over Wi-Fi (-79 dBm, 39 Mbps, 2.4 GHz). Move the router closer, switch to 5 GHz, or connect Ethernet.",
+        headline: "Weak Wi-Fi may be causing delays",
+        detail: "40% of router checks got no reply (-79 dBm, 39 Mbps, 2.4 GHz). Try moving the router closer or connecting the TV with Ethernet.",
       },
     };
   }
@@ -618,8 +618,8 @@ function demoNetworkCheck(): NetworkCheckReport {
     verdict: {
       culprit: "healthy",
       severity: "ok",
-      headline: "TV network path looks healthy",
-      detail: "0% packet loss and working DNS over Wi-Fi (-53 dBm, 866 Mbps, 5 GHz) (12 ms avg to 1.1.1.1). If one app still buffers, check that streaming service or restart the app.",
+      headline: "No connection problems found",
+      detail: "The TV reached the internet over Wi-Fi (-53 dBm, 866 Mbps, 5 GHz) and found the test website. If one app still buffers, restart it or check the streaming service.",
     },
   };
 }
@@ -1856,7 +1856,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         before_available_mb: 1062.0,
         after_available_mb: 1104.5,
         delta_mb: 42.5,
-        message: "Trimmed 3 background process(es) (42.5 MB more MemAvailable).",
+        message: "Asked 3 background processes to free up RAM. 42.5 MB more RAM is available.",
       };
       return res;
     }
@@ -1867,7 +1867,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         before_available_mb: 5222.4,
         after_available_mb: 5340.8,
         freed_mb: 118.4,
-        message: "App caches cleared (118.4 MB freed on /data); fstrim completed.",
+        message: "Caches cleared. 118.4 MB freed.",
       };
       return res;
     }
@@ -1887,7 +1887,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
           after_available_mb: 5222.4,
           reclaimed_mb: 0.0,
           packages: [],
-          message: "No disabled system app updates found on /data.",
+          message: "No updates found for disabled preinstalled apps.",
         };
         return empty;
       }
@@ -1910,9 +1910,11 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
           ok: true,
           data_app_removed: true,
           remained_disabled: true,
-          message: "Update removed; app remains disabled.",
+          message: "Update removed. App is disabled.",
         })),
-        message: `Reclaimed updates for ${targets.length} disabled app(s) (${freedMb.toFixed(1)} MB freed on /data).`,
+        message: targets.length === 1
+          ? `Removed updates from 1 app. It is disabled. ${freedMb.toFixed(1)} MB freed.`
+          : `Removed updates from ${targets.length} apps. All are disabled. ${freedMb.toFixed(1)} MB freed.`,
       };
       return res;
     }

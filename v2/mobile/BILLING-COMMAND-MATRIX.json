@@ -633,7 +633,7 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
-        "src/screens/Diagnostics.svelte"
+        "src/components/DisabledUpdatesCard.svelte"
       ]
     },
     {
@@ -642,7 +642,7 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/apps.rs",
       "callers": [
-        "src/screens/Diagnostics.svelte"
+        "src/components/DisabledUpdatesCard.svelte"
       ]
     },
     {

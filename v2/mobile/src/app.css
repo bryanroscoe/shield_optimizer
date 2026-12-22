@@ -113,7 +113,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 32px;
+  margin-bottom: 20px;
 }
 .brand {
   display: flex;
@@ -196,7 +196,7 @@ h1 {
   font-weight: 600;
 }
 .section-label {
-  margin: 22px 0 12px;
+  margin: 18px 0 10px;
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 600;
@@ -693,6 +693,58 @@ input:focus-visible {
   }
 }
 
+.chip-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  margin-block: -4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.chip-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.chip-face .msr {
+  font-size: 16px;
+}
+.chip-action.danger .chip-face {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+.chip-action:disabled {
+  cursor: default;
+}
+.chip-action:disabled .chip-face {
+  opacity: 0.55;
+}
+.chip-action:focus-visible {
+  outline: none;
+}
+.chip-action:focus-visible .chip-face {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Closed, a disclosure is one row: the summary's own 44px touch target is the
    only space it takes beyond the surrounding layout's gap. */
 .help-disclosure {
@@ -827,6 +879,17 @@ html.tv-mode .cta-btn {
 html.tv-mode .health-card {
   padding: 22px 24px;
   gap: 18px;
+}
+
+html.tv-mode .chip-action:focus,
+html.tv-mode .chip-action:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+html.tv-mode .chip-action:focus .chip-face,
+html.tv-mode .chip-action:focus-visible .chip-face {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 html.tv-mode .sheet-overlay > .sheet,
