@@ -103,7 +103,7 @@ try {
       await page.getByRole('tab', { name: 'Remote', exact: true }).click();
       const remote = page.locator('#tabpanel-remote');
       await remote.getByRole('button', { name: 'Find remote' }).click();
-      await remote.getByText('Ringing your Shield remote — listen for the beep.', { exact: true }).waitFor();
+      await remote.getByText('Ringing your Shield remote. Listen for the beep.', { exact: true }).waitFor();
       const rang = await calls(page, 'find_remote');
       assert.equal(rang.length, 1);
       assert.equal(rang[0].args.serial, decodeURIComponent(new URL(page.url()).pathname.split('/').pop()));

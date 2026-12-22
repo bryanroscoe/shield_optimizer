@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "copy:lint": "node scripts/copy-lint.mjs",
+    "copy:baseline": "node scripts/copy-lint.mjs --write-baseline",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "compatibility:write": "node scripts/render-compatibility-table.mjs --write",
     "compatibility:check": "node scripts/render-compatibility-table.mjs --check",
@@ -95,6 +97,7 @@
     "test:performance-tuning": "node tests/performance-tuning.mjs",
     "test:snapshot-refused-settings": "node tests/snapshot-refused-settings.mjs",
     "test:test-wiring": "node tests/test-wiring.mjs",
+    "test:copy-lint": "node tests/copy-lint.mjs",
     "test:release-scripts": "python3 -B -m unittest discover -s scripts -p 'test_*.py'"
   },
   "license": "UNLICENSED",

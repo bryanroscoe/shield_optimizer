@@ -60,7 +60,7 @@ async function tiersOnTheDeviceList({ browser, base }) {
   // No rule matched: it says so, and claims nothing either way.
   const box = page.locator('[data-serial="192.168.1.77:5555"]');
   assert.equal(await box.locator(".support-badge").innerText(), "Not verified");
-  assert.match(await box.innerText(), /We haven't verified this TV model yet\./);
+  assert.match(await box.innerText(), /This TV model isn't verified yet\./);
 
   // Unsupported: a prominent banner, and the row still opens.
   const fire = page.locator('[data-serial="192.168.1.91:5555"]');

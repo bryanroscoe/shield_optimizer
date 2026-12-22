@@ -32,7 +32,7 @@
     try {
       const res = await api.findRemote(session.serial);
       showToast(
-        res.ok ? "Ringing your Shield remote — listen for the beep." : res.message || "Couldn't ring the remote.",
+        res.ok ? "Ringing your Shield remote. Listen for the beep." : res.message || "Couldn't ring the remote.",
         res.ok ? "success" : "error",
       );
     } catch (e) {
@@ -59,7 +59,7 @@
     open={confirming}
     icon="settings_remote"
     title="Ring the remote?"
-    message="Your Shield remote will beep so you can find it. Make sure the TV is on."
+    message="Your Shield remote will beep. The TV needs to be on."
     confirmLabel="Ring it"
     cancelLabel="Cancel"
     onConfirm={ring}

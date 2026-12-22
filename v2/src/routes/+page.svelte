@@ -1800,7 +1800,7 @@
     {/if}
   </div>
 {:else if error}
-  <div class="error" role="alert">{directUnavailable ? "Built-in ADB unavailable" : "Failed to list devices"}: {error}</div>
+  <div class="error" role="alert">{directUnavailable ? "Built-in ADB unavailable" : "Couldn't list devices"}: {error}</div>
 {:else}
   {#if savedRows.length > 0}
     <section class="device-section" aria-labelledby="saved-devices-heading">
@@ -2089,7 +2089,7 @@
           {#if justConnected === d.serial && isNotATv(d) && d.status === "device"}
             <p class="small just-connected-note">
               Connected, but this device reported it isn't an Android TV, so it doesn't open
-              by default. Use Open anyway if you still want to try the tools.
+              by default.
             </p>
           {/if}
           {#if confirmOpenSerial === d.serial}

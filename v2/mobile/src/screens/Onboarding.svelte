@@ -535,7 +535,7 @@
           <span class="soft">{connectingName || "That TV"}</span> isn't reachable right now.
         {:else if connectingKey}
           {savedDevices.length === 1
-            ? "Reconnecting to your only saved TV — no code needed. Cancel to choose a different one."
+            ? "Reconnecting to your only saved TV. No code needed. Cancel to choose a different one."
             : "Connecting only to the saved entry you selected."}
         {:else}
           Nothing connects until you choose.
@@ -618,9 +618,8 @@
       </button>
       <HelpSheet title="What works without ADB">
         <p class="card-desc">
-          Control navigation, media playback, volume, app launch links, wake/power, and text entry
-          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
-          screen view, debloating, and tweaks still need ADB.
+          Navigation, playback, volume, app links, wake, power and typing work over Wi-Fi through
+          Android TV Remote v2. The app list, screen view, debloating and tweaks still need ADB.
         </p>
       </HelpSheet>
     </div>
@@ -825,9 +824,8 @@
       </button>
       <HelpSheet title="What works without ADB">
         <p class="card-desc">
-          Control navigation, media playback, volume, app launch links, wake/power, and text entry
-          over Wi-Fi using Android TV Remote v2 without enabling Developer options. Apps list,
-          screen view, debloating, and tweaks still need ADB.
+          Navigation, playback, volume, app links, wake, power and typing work over Wi-Fi through
+          Android TV Remote v2. The app list, screen view, debloating and tweaks still need ADB.
         </p>
       </HelpSheet>
     </div>
@@ -871,7 +869,7 @@
     <div class="callout accent" role="status">
       <span class="msr">info</span>
       <span>
-        <span class="soft">New: code pairing.</span> If it fails, turn on
+        If code pairing fails, turn on
         <span class="soft">Network debugging</span> (Developer options) on the TV and use
         <span class="soft">Connect (no code)</span> instead. Shield TVs never need a code.
       </span>

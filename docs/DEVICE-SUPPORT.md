@@ -10,8 +10,8 @@ Both apps show one of five tiers for a connected TV. The wording below is what u
 
 | Tier | Label | What it tells the user | What it means for us |
 | --- | --- | --- | --- |
-| `unknown` | Not verified | "We haven't verified this TV model yet." | No rule matches, or the TV didn't say what it is. Claims nothing either way. |
-| `beta` | Beta | "Beta: this TV may not work fully. … Reports from it help us improve support." | A few people use it and actions mostly work. |
+| `unknown` | Not verified | "This TV model isn't verified yet." | No rule matches, or the TV didn't say what it is. Claims nothing either way. |
+| `beta` | Beta | "Beta: this TV may not work fully. … Reports from it help improve support." | A few people use it and actions mostly work. |
 | `supported` | Supported | The rule's note, or "This TV is supported." | Many installs, a clean last 30 days, no unexplained error pattern. |
 | `fully_supported` | Fully supported | The rule's note, or "This TV is fully supported." | The owner has run the physical test script on one. Never set from data alone. |
 | `not_supported` | Not supported | "This TV isn't supported: <note>" | The platform blocks what the app does (Fire OS, say). Owner-confirmed. |
