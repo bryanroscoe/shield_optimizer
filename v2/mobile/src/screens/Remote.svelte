@@ -102,22 +102,21 @@
   });
 
   const isRouteLive = $derived(route.via !== "none");
-  let retryingRemote2 = $state(false);
-  const isRouteConnecting = $derived(
-    (route.via === "none" && route.reason === "connecting") ||
-      (effectiveTarget.kind === "remote2" && route.via === "none" && retryingRemote2),
+  const isRouteConnecting = $derived(route.via === "none" && route.reason === "connecting");
+  const remote2Lost = $derived(
+    effectiveTarget.kind === "remote2" && route.via === "none" && route.reason === "lost",
   );
+  // The connecting banner only replaces a disconnected banner that was already on screen.
+  // Silent recovery from a live connection shows the header badge and leaves the layout alone.
+  let lostBannerEpoch = $state<number | null>(null);
+  $effect(() => {
+    if (remote2Lost) lostBannerEpoch = remote2.epoch;
+    else if (isRouteLive) lostBannerEpoch = null;
+  });
   const remote2ConnectingBanner = $derived(
     effectiveTarget.kind === "remote2" &&
-      route.via === "none" &&
-      (retryingRemote2 ||
-        (route.reason === "connecting" && remote2.status.liveness === "reconnecting")),
-  );
-  const remote2Lost = $derived(
-    effectiveTarget.kind === "remote2" &&
-      route.via === "none" &&
-      route.reason === "lost" &&
-      !retryingRemote2,
+      isRouteConnecting &&
+      lostBannerEpoch === remote2.epoch,
   );
   const remote2Host = $derived(
     effectiveTarget.kind === "remote2"
@@ -155,23 +154,10 @@
     formatRemote2LostDetail(remote2.status.lastError, remote2NetworkHint !== null),
   );
 
-  async function retryRemote2() {
-    if (retryingRemote2) return;
-    retryingRemote2 = true;
-    try {
-      void phoneNetwork.refresh();
-      await remote2.resume();
-    } finally {
-      retryingRemote2 = false;
-    }
+  function retryRemote2() {
+    void phoneNetwork.refresh();
+    void remote2.retry();
   }
-
-  $effect(() => {
-    void remote2.epoch;
-    untrack(() => {
-      retryingRemote2 = false;
-    });
-  });
 
   $effect(() => {
     if (remote2Lost) {

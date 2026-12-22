@@ -326,6 +326,65 @@ test("Remote lost banner shows different-network, mobile-data, and offline hints
   assert.equal(await lost.locator("[data-network-hint]").count(), 0);
 });
 
+test("Retry dials again after a permanent error instead of doing nothing", async (t) => {
+  const page = await openPage(t, {
+    connectMode: "fail",
+    connectErrorCode: "IDENTITY_CHANGED",
+    connectErrorMessage: "REMOTE2_IDENTITY_CHANGED: A different TV answered at this address. Nothing was sent.",
+  });
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:living");
+    router.reset("remote");
+  });
+  const lost = page.locator('[data-testid="remote2-lost-banner"]');
+  await lost.waitFor();
+  await page.evaluate(() => (window.connectMode = "pending"));
+  await lost.getByRole("button", { name: "Retry" }).click();
+  await page.locator('[data-testid="remote2-connecting-banner"]').waitFor();
+  assert.equal(await page.evaluate(() => window.connectResolvers.length), 1);
+});
+
+test("Silent recovery shows only the header badge until it fails", async (t) => {
+  const page = await openPage(t, { connectMode: "ok" });
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:living");
+    router.reset("remote");
+  });
+  const badge = page.locator('[data-testid="remote-connecting-badge"]');
+  const connectingBanner = page.locator('[data-testid="remote2-connecting-banner"]');
+  const lost = page.locator('[data-testid="remote2-lost-banner"]');
+  await page.locator('[data-testid="remote-switcher-pill"] .s-dot.live').waitFor();
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    window.connectMode = "pending";
+    window.remote2Status = {
+      ...window.remote2Status,
+      liveness: "lost",
+      lastError: "REMOTE2_LOST: The TV closed the connection.",
+    };
+    void remote2.refreshStatus();
+  });
+  await badge.waitFor();
+  assert.equal(await connectingBanner.count(), 0);
+  assert.equal(await lost.count(), 0);
+
+  await page.evaluate(() => window.connectResolvers.shift()(false));
+  await lost.waitFor();
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    void remote2.resume();
+  });
+  await connectingBanner.waitFor();
+});
+
 test("ADB ConnectionBanner surfaces different-network and offline hints when lost", async (t) => {
   const page = await openPage(t, {
     networkState: "local",
