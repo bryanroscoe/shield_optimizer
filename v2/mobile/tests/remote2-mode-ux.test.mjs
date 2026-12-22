@@ -256,6 +256,8 @@ test("connecting via ADB clears a stale failed remote2 target so Remote tab open
   await page.evaluate(async () => {
     const { remote2 } = await import("/src/lib/remote2.svelte.ts");
     const { router } = await import("/src/lib/router.svelte.ts");
+    const { preferences } = await import("/src/lib/preferences.svelte.ts");
+    preferences.setRemoteTransportPref("remote2");
     await remote2.load();
     await remote2.activate("r2:shield");
     router.reset("remote");
@@ -273,6 +275,11 @@ test("connecting via ADB clears a stale failed remote2 target so Remote tab open
   await page.getByRole("button", { name: "Remote", exact: true }).click();
   await page.locator('[data-testid="connection-mode-pill"]').waitFor();
   assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0, "no stale REMOTE2_LOST banner");
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("atv.remoteTransportPref.v1")),
+    "auto",
+    "a leftover Remote only choice does not apply to the new TV",
+  );
   assert.match(await page.locator('[data-testid="connection-mode-pill"]').innerText(), /ADB/);
 });
 
@@ -347,6 +354,8 @@ test("Connection mode sheet switches Remote <-> ADB <-> Auto and Remote-only foo
   await page.evaluate(async () => {
     const { remote2 } = await import("/src/lib/remote2.svelte.ts");
     const { router } = await import("/src/lib/router.svelte.ts");
+    const { preferences } = await import("/src/lib/preferences.svelte.ts");
+    preferences.setRemoteTransportPref("remote2");
     await remote2.load();
     await remote2.activate("r2:shield");
     router.reset("remote");
@@ -358,21 +367,14 @@ test("Connection mode sheet switches Remote <-> ADB <-> Auto and Remote-only foo
 
   // Connects saved ADB TV in 1 tap and reveals BottomTabs.
   await page.locator('nav[aria-label="Main"]').waitFor();
+  await page.locator('[data-testid="connection-mode-pill"].adb-live').waitFor();
 
-  // Open Connection mode sheet and switch to ADB mode, then back to Remote mode, then Auto.
-  await page.locator('[data-testid="connection-mode-pill"]').click();
-  const sheet = page.getByRole("dialog", { name: "Connection mode" });
-  await sheet.waitFor();
-  await sheet.getByRole("button", { name: "Use ADB mode" }).click();
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="connection-mode-pill"]')?.textContent?.includes("ADB"),
-  );
-
-  await page.locator('[data-testid="connection-mode-pill"]').click();
-  await page.getByRole("dialog", { name: "Connection mode" }).getByRole("button", { name: "Use Remote mode" }).click();
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="connection-mode-pill"]')?.textContent?.includes("Remote"),
-  );
+  // Then through the sheet: Remote mode, ADB mode, Auto.
+  for (const [button, pill] of [["Use Remote mode", ".remote-live"], ["Use ADB mode", ".adb-live"]]) {
+    await page.locator('[data-testid="connection-mode-pill"]').click();
+    await page.getByRole("dialog", { name: "Connection mode" }).getByRole("button", { name: button }).click();
+    await page.locator(`[data-testid="connection-mode-pill"]${pill}`).waitFor();
+  }
 
   await page.locator('[data-testid="connection-mode-pill"]').click();
   await page.getByRole("dialog", { name: "Connection mode" }).getByRole("button", { name: /Auto \(Recommended\)/ }).click();
@@ -560,4 +562,155 @@ test("a failed Remote v2 press is reported or falls back while the target is the
   await page.getByRole("button", { name: "Mute" }).click();
   await page.waitForFunction(() => window.calls.some((c) => c.command === "send_key"));
   assert.equal(await adbPresses(), 1);
+});
+
+async function openRemoteWithBothConnections(t, options, pref) {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, options);
+  await page.goto(origin);
+  await page.evaluate(async (chosenPref) => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    const { preferences } = await import("/src/lib/preferences.svelte.ts");
+    preferences.setRemoteTransportPref(chosenPref);
+    await remote2.load();
+    await session.connect("192.168.1.42", 5555);
+    await remote2.activate("r2:shield");
+    router.reset("remote");
+  }, pref);
+  return page;
+}
+
+test("the lost banner offers ADB only when it reaches the same verified TV", async (t) => {
+  const lost = { savedDevices: [SAVED_ADB], remote2Saved: [LINKED_TV], failRemote2Connect: true };
+  const useAdb = (page) =>
+    page.locator('[data-testid="remote2-lost-banner"]').getByRole("button", { name: "Use ADB" });
+
+  const same = await openRemoteWithBothConnections(t, lost, "remote2");
+  await useAdb(same).click();
+  await same.locator('[data-testid="connection-mode-pill"].adb-live').waitFor();
+
+  const adbDevice = {
+    id: 1,
+    serial: "192.168.1.42:5555",
+    status: "device",
+    connection: "network",
+    model: "Other TV",
+    device_type: "google_tv",
+    properties: { serial_number: "HW-OTHER-2", friendly_name: "Other TV" },
+  };
+  const other = await openRemoteWithBothConnections(
+    t,
+    { ...lost, savedDevices: [], adbDevice },
+    "remote2",
+  );
+  await other.locator('[data-testid="remote2-lost-banner"]').waitFor();
+  assert.equal(await useAdb(other).count(), 0);
+});
+
+test("pins saved in Remote mode follow the TV when the link is recorded in ADB mode", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, {
+    savedDevices: [SAVED_ADB],
+    remote2Saved: [{ ...LINKED_TV, adbLink: null }],
+    pins: { "r2:shield": ["com.plexapp.android"] },
+  });
+  await page.goto(origin);
+  await page.evaluate(async (linked) => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    await remote2.load();
+    remote2.setTarget({ kind: "adb" });
+    router.reset("remote");
+    remote2.saved = [linked];
+  }, LINKED_TV);
+  await page.getByRole("button", { name: "Open Plex" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("atvopt.remotePins"))), {
+    "HW-SHIELD-1": ["com.plexapp.android"],
+  });
+});
+
+test("a linked TV whose Remote key changed is checked again once, and an old pairing loses the link", async (t) => {
+  const page = await openRemoteWithBothConnections(
+    t,
+    { savedDevices: [SAVED_ADB], remote2Saved: [LINKED_TV] },
+    "auto",
+  );
+  const checks = () =>
+    page.evaluate(() => window.calls.filter((c) => c.command === "remote2_verify_adb_link").length);
+  await page.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  assert.equal(await checks(), 0, "a working link is not checked again");
+
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    remote2.status = {
+      ...remote2.status,
+      liveness: "lost",
+      lastError: "REMOTE2_IDENTITY_CHANGED: This TV has a new identity.",
+    };
+  });
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "remote2_verify_adb_link"));
+
+  const saved = await page.evaluate(async (tv) => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const repaired = { ...tv, id: "r2:repaired" };
+    remote2.saved = [tv, { ...repaired, adbLink: null }];
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) =>
+      command === "remote2_verify_adb_link"
+        ? Promise.resolve({ linked: true, reason: "match", tv: repaired })
+        : invoke(command, args);
+    await remote2.verifyAdbLink("r2:repaired", "192.168.1.42:5555");
+    return remote2.saved.map((item) => [item.id, item.adbLink?.hardwareId ?? null]);
+  }, LINKED_TV);
+  assert.deepEqual(saved, [
+    ["r2:shield", null],
+    ["r2:repaired", "HW-SHIELD-1"],
+  ]);
+  assert.equal(await checks(), 1);
+});
+
+test("app icons name the TV they are for, retry on the next connection, and keep big ones out of storage", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, {});
+  await page.goto(origin);
+  const result = await page.evaluate(async () => {
+    const { appIcons } = await import("/src/lib/appIcons.svelte.ts");
+    const pkg = "com.netflix.ninja";
+    const big = "A".repeat(200 * 1024);
+    const requests = [];
+    let answer = () => Promise.reject(new Error("A different TV answered."));
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command !== "get_app_icon") return invoke(command, args);
+      requests.push(args.expectedHardwareId);
+      return answer();
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+    const ask = async (generation) => {
+      appIcons.ensureIcons("HW-SHIELD-1", "192.168.1.42:5555", generation, [pkg]);
+      await settle();
+    };
+    await ask(1);
+    await ask(1);
+    const afterMismatch = appIcons.get("HW-SHIELD-1", pkg);
+    answer = () => Promise.resolve({ package: pkg, mime: "image/png", base64: big });
+    await ask(2);
+    return {
+      requests,
+      afterMismatch,
+      shown: appIcons.get("HW-SHIELD-1", pkg) !== null,
+      stored: localStorage.getItem("atvopt.appIcons.v1"),
+    };
+  });
+  assert.deepEqual(result.requests, ["HW-SHIELD-1", "HW-SHIELD-1"]);
+  assert.equal(result.afterMismatch, null);
+  assert.equal(result.shown, true);
+  assert.equal(result.stored, "{}");
 });

@@ -16,7 +16,7 @@
   } from "../lib/savedDevices";
   import { normalizeHardwareId } from "../lib/identity";
   import { remote2 } from "../lib/remote2.svelte";
-  import { linkedAdb } from "../lib/remoteRoute";
+  import { targetConnectedAdbTv } from "../lib/adbConnected";
   import { setRemoteLaunchMode } from "../lib/launchMode";
   import type { Remote2SavedTv } from "../lib/remote2Types";
   import { deviceTypeLabel } from "../lib/types";
@@ -173,21 +173,7 @@
     try {
       const r = await session.connectSaved(d, undefined, { allowWake: true });
       if (r.ok) {
-        const keepLiveLinkedRemote =
-          remote2.target.kind === "remote2" &&
-          remote2.live &&
-          linkedAdb(
-            remote2.target,
-            {
-              isConnected: session.isConnected,
-              liveness: session.liveness,
-              serial: session.serial,
-              generation: session.generation,
-              hardwareId: session.connectedDevice?.properties?.serial_number,
-            },
-            remote2.saved,
-          );
-        if (!keepLiveLinkedRemote) remote2.setTarget({ kind: "adb" });
+        targetConnectedAdbTv();
         // The global identity-note toast in App.svelte owns showing a
         // mismatch (it survives this navigate; a toast shown here would not,
         // #154). Suppress only the now-misleading success toast.

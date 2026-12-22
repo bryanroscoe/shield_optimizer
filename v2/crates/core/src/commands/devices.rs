@@ -980,7 +980,7 @@ fn status_name(status: Option<DeviceStatus>) -> &'static str {
     }
 }
 
-async fn read_hardware_id(adb: &dyn AdbDriver, serial: &str) -> Option<String> {
+pub(crate) async fn read_hardware_id(adb: &dyn AdbDriver, serial: &str) -> Option<String> {
     let out = adb.shell(serial, "getprop ro.serialno").await.ok()?;
     verified_hardware_id(&out.stdout).map(str::to_string)
 }
