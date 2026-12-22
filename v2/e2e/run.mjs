@@ -52,9 +52,9 @@ let policy;
 try {
   policy = await control(server.url).offlinePolicy();
   if (policy.driver !== "SimulatedAdb" || !policy.fixture_sweep_installed || !policy.command_allowlist_enforced || policy.fixture_subnet !== "192.0.2") throw new Error("Offline fixture policy is not active; refusing test execution.");
-  vite = await startVite(server.url);
+  vite = await startVite();
   browser = await chromium.launch();
-  console.log(`[e2e] server ${server.url}  ui ${vite.url}`);
+  console.log(`[e2e] server ${new URL(server.url).origin}  ui ${vite.url}`);
   for (const scenario of scenarios) {
     const started = Date.now();
     console.log(`\n▶ ${scenario.name}`);

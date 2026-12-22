@@ -11,9 +11,12 @@
 //!
 //! ```text
 //! e2e_server [--port N] [--fixtures DIR]
+//! e2e_server --live IP:PORT --live-serial SERIAL --live-key PEM [--live-writes]
+//! e2e_server enroll IP:PORT --key PEM [--ask]
 //! e2e_server profile-from-session <session.jsonl> <out-dir> [--name NAME] [--serial KEY]
 //! ```
 
+mod live;
 mod offline;
 
 use std::collections::BTreeMap;
@@ -31,6 +34,7 @@ use tokio::net::{TcpListener, TcpStream};
 use atv_optimizer_core::adb::sim::{
     self, replay, Device, FaultRule, HomePolicy, SimulatedAdb, TransportState, Wireless, World,
 };
+use atv_optimizer_core::adb::AdbDriver;
 use atv_optimizer_core::commands::{loader, AppState};
 use atv_optimizer_core::license::Entitlement;
 use atv_optimizer_lib::commands::diagnostics;
@@ -67,6 +71,8 @@ struct Server {
     fixtures: PathBuf,
     data_dir: PathBuf,
     invokes: Mutex<Vec<Value>>,
+    live: Option<(Arc<live::LiveGuard>, live::LiveTv)>,
+    token: String,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +199,9 @@ impl Server {
     }
 
     fn reset(&self, scenario: Scenario) -> Result<Value, String> {
+        if self.live.is_some() {
+            return Err("a live TV has no simulated world to reset".into());
+        }
         let mut world = World::new(sim::stock_launchers());
         for spec in &scenario.devices {
             let (d, keys) = self.build_device(spec)?;
@@ -340,6 +349,16 @@ impl Server {
         result
     }
 
+    /// The route in `path`, or `None` without this run's token in front. The
+    /// port is open to every process on the machine, and to web pages.
+    fn authorized<'a>(&self, path: &'a str) -> Option<&'a str> {
+        if self.token.is_empty() {
+            return Some(path);
+        }
+        let rest = path.strip_prefix('/')?.strip_prefix(self.token.as_str())?;
+        rest.starts_with('/').then_some(rest)
+    }
+
     async fn route(
         self: &Arc<Self>,
         method: &str,
@@ -361,6 +380,22 @@ impl Server {
                 self.reset(scenario)
             }
             ("GET", "/control/state") => Ok(self.state()),
+            ("GET", "/control/live") => {
+                let (guard, tv) = self.live.as_ref().ok_or("not a live server")?;
+                Ok(json!({
+                    "address": tv.address,
+                    "serial": tv.serial,
+                    "model": tv.model,
+                    "refused": guard.refused(),
+                    "session": atv_optimizer_lib::session::current_file(),
+                }))
+            }
+            ("POST", "/control/live/clear") => {
+                let (guard, _) = self.live.as_ref().ok_or("not a live server")?;
+                guard.clear_refused();
+                self.invokes.lock().unwrap().clear();
+                Ok(json!(true))
+            }
             ("GET", "/control/profiles") => Ok(json!(sim::list_profiles(&self.fixtures))),
             ("POST", "/control/fault") => {
                 let rule: FaultRule = serde_json::from_value(body).map_err(|e| e.to_string())?;
@@ -374,6 +409,13 @@ impl Server {
             ("POST", "/control/shell") => {
                 let serial = field("serial").ok_or("missing serial")?;
                 let command = field("command").ok_or("missing command")?;
+                if let Some((guard, tv)) = &self.live {
+                    return guard
+                        .shell(&tv.address, &command)
+                        .await
+                        .map(|o| json!(o.stdout))
+                        .map_err(|e| e.to_string());
+                }
                 self.sim
                     .world()
                     .setup_shell(&serial, &command)
@@ -436,7 +478,7 @@ impl Server {
                 Ok(json!(true))
             }
             ("GET", "/control/offline-policy") => Ok(json!({
-                "driver": "SimulatedAdb",
+                "driver": if self.live.is_some() { "LiveGuard" } else { "SimulatedAdb" },
                 "fixture_subnet": offline::FIXTURE_SUBNET,
                 "fixture_sweep_installed": atv_optimizer_lib::adb::scan::SWEEP_OVERRIDE.read().map(|s| s.is_some()).unwrap_or(false),
                 "command_allowlist_enforced": true,
@@ -532,7 +574,11 @@ async fn serve_conn(server: Arc<Server>, mut stream: TcpStream) {
         ("204 No Content", String::new())
     } else {
         let body: Value = serde_json::from_slice(&buf[header_end..]).unwrap_or(Value::Null);
-        match server.route(&method, &path, body).await {
+        let routed = match server.authorized(&path) {
+            Some(path) => server.route(&method, path, body).await,
+            None => Err("wrong token".into()),
+        };
+        match routed {
             Ok(v) => ("200 OK", v.to_string()),
             Err(e) => ("400 Bad Request", json!({"error": e}).to_string()),
         }
@@ -587,6 +633,27 @@ fn main() {
         }
         return;
     }
+    if args.first().map(String::as_str) == Some("enroll") {
+        let (Some(address), Some(key)) = (args.get(1), arg_value(&args, "--key")) else {
+            eprintln!("usage: e2e_server enroll <ip:port> --key <pem> [--ask]");
+            std::process::exit(2);
+        };
+        let ask = args.iter().any(|a| a == "--ask");
+        match tauri::async_runtime::block_on(live::enroll(address, &PathBuf::from(key), ask)) {
+            Ok(tv) => println!("{tv}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    let live_options = arg_value(&args, "--live").map(|address| live::Options {
+        address,
+        key: PathBuf::from(arg_value(&args, "--live-key").expect("--live needs --live-key")),
+        serial: arg_value(&args, "--live-serial").expect("--live needs --live-serial"),
+        writes: args.iter().any(|a| a == "--live-writes"),
+    });
     let port: u16 = arg_value(&args, "--port")
         .and_then(|p| p.parse().ok())
         .unwrap_or(0);
@@ -594,9 +661,23 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(sim::fixtures_dir);
 
+    // Kept out of argv, which other users of the machine can read.
+    let token = std::env::var("E2E_TOKEN").unwrap_or_default();
+    if live_options.is_some() && token.is_empty() {
+        eprintln!("--live needs E2E_TOKEN");
+        std::process::exit(2);
+    }
+
     let data_dir = std::env::temp_dir().join(format!("atvopt-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data_dir);
     std::fs::create_dir_all(&data_dir).expect("create data dir");
+    // A live run's session file holds what a real TV said about its owner.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700))
+            .expect("make the data dir private");
+    }
     // The scan's port sweep is answered from the simulated LAN (192.0.2.x).
     std::env::set_var("ATV_OPTIMIZER_SUBNET", offline::FIXTURE_SUBNET);
     let log_control = diagnostics::init_logging(&data_dir);
@@ -616,8 +697,21 @@ fn main() {
                 .collect()
         }));
     }
+    let live = live_options.map(|options| {
+        atv_optimizer_lib::session::install(log_control.dir(), true);
+        tauri::async_runtime::block_on(live::start(options)).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(1);
+        })
+    });
+    let driver: Arc<dyn AdbDriver> = match &live {
+        Some((guard, _)) => Arc::new(atv_optimizer_lib::adb::recorded::RecordedAdb::new(
+            guard.clone(),
+        )),
+        None => Arc::new(sim.clone()),
+    };
     let app_lists = loader::load_embedded_app_lists().expect("embedded app lists");
-    let state = AppState::new(Arc::new(sim.clone()), app_lists, data_dir.clone())
+    let state = AppState::new(driver, app_lists, data_dir.clone())
         .with_entitlement(Entitlement::Pro)
         .with_known_names(loader::load_known_names())
         .with_telemetry(atv_optimizer_core::telemetry::Telemetry::disabled());
@@ -640,6 +734,8 @@ fn main() {
         fixtures,
         data_dir: data_dir.clone(),
         invokes: Mutex::new(Vec::new()),
+        live,
+        token,
     });
 
     tauri::async_runtime::block_on(async move {

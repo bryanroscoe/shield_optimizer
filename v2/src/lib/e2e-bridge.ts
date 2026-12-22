@@ -17,11 +17,15 @@ interface E2EState {
   calls: Call[];
   clipboard: string[];
   dialogResult: unknown;
+  /** App commands still waiting for an answer. */
+  pending: number;
 }
 
 declare global {
   interface Window {
     __E2E__?: E2EState;
+    /** Set by the harness before the page loads; carries the run's token. */
+    __E2E_SERVER__?: string;
   }
 }
 
@@ -34,8 +38,8 @@ function pluginStub(cmd: string, args: Record<string, unknown>, state: E2EState)
 }
 
 export function installE2EBridge(): void {
-  const server = (import.meta.env.VITE_E2E_URL as string | undefined) ?? "http://127.0.0.1:1423";
-  const state: E2EState = { server, calls: [], clipboard: [], dialogResult: null };
+  const server = window.__E2E_SERVER__ ?? (import.meta.env.VITE_E2E_URL as string | undefined) ?? "http://127.0.0.1:1423";
+  const state: E2EState = { server, calls: [], clipboard: [], dialogResult: null, pending: 0 };
   window.__E2E__ = state;
   const callbacks = new Map<number, unknown>();
   let nextId = 1;
@@ -44,15 +48,20 @@ export function installE2EBridge(): void {
   w.__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
       if (cmd.startsWith("plugin:")) return pluginStub(cmd, args, state);
-      const response = await fetch(`${server}/invoke`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cmd, args }),
-      });
-      const result = (await response.json()) as { ok: boolean; value?: unknown; error?: unknown };
-      if (!response.ok) throw (result as { error?: unknown }).error ?? `E2E server ${response.status}`;
-      if (result.ok) return result.value;
-      throw result.error;
+      state.pending += 1;
+      try {
+        const response = await fetch(`${server}/invoke`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cmd, args }),
+        });
+        const result = (await response.json()) as { ok: boolean; value?: unknown; error?: unknown };
+        if (!response.ok) throw (result as { error?: unknown }).error ?? `E2E server ${response.status}`;
+        if (result.ok) return result.value;
+        throw result.error;
+      } finally {
+        state.pending -= 1;
+      }
     },
     transformCallback: (cb: unknown) => {
       const id = nextId++;

@@ -54,6 +54,12 @@ pub fn is_recording() -> bool {
     RECORDING.load(Ordering::Relaxed) && RECORDER.get().is_some()
 }
 
+/// Where this run's session is written; the file exists once a line was recorded.
+#[cfg(feature = "e2e")]
+pub fn current_file() -> Option<PathBuf> {
+    RECORDER.get().map(Recorder::path)
+}
+
 pub fn now_ts() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
