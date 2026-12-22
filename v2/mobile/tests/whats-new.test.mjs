@@ -8,7 +8,7 @@ process.env.VITE_DEMO = "1";
 const { version } = JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
 let server, browser, origin;
 before(async () => {
-  ({ server, origin } = await startViteServer());
+  ({ server, origin } = await startViteServer({ whatsNewSeen: false }));
   browser = await chromium.launch();
 });
 after(async () => {
