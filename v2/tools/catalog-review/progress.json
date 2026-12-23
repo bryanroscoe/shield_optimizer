@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-18",
+  "updated_at": "2026-12-23",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -5604,6 +5604,320 @@
       "unique_profiles": 2,
       "total_catalog_lines": 2,
       "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 total lines, 0 unindexed mentions), live Android TV Play listing (RTL interactive GmbH) and plus.rtl.de identity, and agrees ACCEPT optional Caution."
+    },
+    "tv.anoki.acr.controller": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reconsider_after": "2027-01-22",
+      "reason": "Anoki ACR system priv-app across 18 OEM brands with no Play Store listing, primary manifest, or vendor firmware contract establishing safe package-level isolation (anoki.ai documents TV Settings opt-out menus, not ADB package disable). Unindexed exact-ID observations at hitachi-65qledsm20:26 and jvc-lt55mb508:42 explicitly record com.mediatek.tv.service logging \"Failed to find provider info for tv.anoki.acr.controller.support\" after reboot when disabled. Unenforceable cross-OEM firmware scope stays held.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_search": "Bounded exact-ID searches on anoki.ai, play.google.com, android.googlesource.com; anoki.ai documents Viewing Information Service Settings opt-out only, with no package manifest or OEM caller/recovery contract. No-result searches do not prove absence.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/beko-b43b880b/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e65-730/debloat.txt#L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-ai-pont/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-ai-pont/debloat.txt#L4",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/chiq-u43qm8v/debloat.txt#L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/dyon-2k-android-tv/debloat.txt#L28",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/eko-4k-bangbae/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/grundig-50gfu7850b/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/haier-android-tv-dvb2k/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/haier-android-tv-dvb2k/debloat.txt#L75",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/haier-matrixtv-de/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-hismart-2k-atv4-hamamatsucho/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L4",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/impex-evoq-4k/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-4k-smart-tv-elliniko/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt55mb508/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kivi-43u740nb/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/marq-4k-android-tv/debloat.txt#L28",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/metz-40mtc6120z/debloat.txt#L29",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ok-ai-pont-ikebukuro/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/peaq-ptv43aqu-5023c/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/peaq-ptv43aqu-5023c/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/peaq-ptv43aqu-5023c/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-aquos-tve19c/debloat.txt#L18",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-aquos-tvx19b/debloat.txt#L28",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/strong-srt-43ud6593/debloat.txt#L23"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 20,
+        "commented_profiles": 0,
+        "note_profiles": 6
+      },
+      "unique_profiles": 22,
+      "total_catalog_lines": 27,
+      "unindexed_exact_mentions": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L26",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/jvc-lt55mb508/debloat.txt#L42"
+      ],
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (20 active, 0 commented, 6 note across 22 unique profiles, 27 catalog lines, 2 unindexed exact-ID mentions at hitachi-65qledsm20:26 and jvc-lt55mb508:42 logging missing tv.anoki.acr.controller.support provider from com.mediatek.tv.service) and lack of primary Anoki/OEM disable contract, and agrees HOLD until 2027-01-22 or earlier on material new primary evidence."
+    },
+    "com.amazon.dp.logger": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reconsider_after": "2027-01-22",
+      "reason": "Amazon Fire OS system logging/telemetry package across Fire OS 6/7/8 with no official Amazon developer documentation, manifest, caller boundary, or disable/recovery contract, no Play Store listing, and Fire TV (AFT*) remaining not_supported in device-support.json. Upstream profiles group it beside Fire OS-protected logging packages (com.amazon.device.logmanager, com.amazon.device.crashmanager, com.amazon.diode) and record a commented 8.1.7.4 subset at amazon-fire-tv-stick-4k-2023:100 alongside active :130.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com, play.google.com; no official Amazon manifest or dependency/recovery documentation found. Community debloat lists are not primary proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-aftdec012e/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afteu014/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afttiff43/debloat.txt#L56",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-2020/debloat.txt#L46",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2018/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L100",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L130",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2023/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-lite-2020/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-fire-tv-55qd6qf/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-fire-tv-aftcibfbd1/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/insignia-ns42f201na22/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/insignia-ns55f301na25/debloat.txt#L32",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32sf560-fire-tv/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s450f-ca/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-58s571f-fire-tv/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-fire-tv-aftha004/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-f2-fire-tv-aftma2857f/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-fire-tv-aftne4e43f/debloat.txt#L29"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 19,
+      "total_catalog_lines": 20,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 1 commented at amazon-fire-tv-stick-4k-2023:100 alongside active :130, 0 note across 19 unique Fire TV profiles, 20 catalog lines, 0 unindexed mentions), absence of Amazon primary documentation, and Fire TV not_supported status, and agrees HOLD until 2027-01-22 or earlier on material new primary evidence."
+    },
+    "com.amazon.tmm.tutorial": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reconsider_after": "2027-01-22",
+      "reason": "Amazon Fire OS system tutorial package across Fire OS 6/7/8 with no official Amazon developer documentation, manifest, OOBE/remote-pairing dependency contract, or recovery specification, no Play Store listing, and Fire TV (AFT*) remaining not_supported in device-support.json. Upstream profiles group it with com.amazon.storm.lightning.tutorial and OOBE packages (insignia-ns55f301na25:82-85) and record a commented 8.1.7.4 subset at amazon-fire-tv-stick-4k-2023:110 alongside active :169.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com, play.google.com; no official Amazon manifest or setup/remote-tutorial dependency documentation found. Community debloat lists are not primary proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-aftdec012e/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afteu014/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afttiff43/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-2020/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2018/debloat.txt#L95",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L110",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L169",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt#L72",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2023/debloat.txt#L132",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-lite-2020/debloat.txt#L87",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-fire-tv-55qd6qf/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-fire-tv-aftcibfbd1/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/insignia-ns42f201na22/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/insignia-ns55f301na25/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32sf560-fire-tv/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s450f-ca/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-58s571f-fire-tv/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-fire-tv-aftha004/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-f2-fire-tv-aftma2857f/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-fire-tv-aftne4e43f/debloat.txt#L56"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 19,
+      "total_catalog_lines": 20,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 1 commented at amazon-fire-tv-stick-4k-2023:110 alongside active :169, 0 note across 19 unique Fire TV profiles, 20 catalog lines, 0 unindexed mentions), absence of Amazon primary documentation, OOBE grouping, and Fire TV not_supported status, and agrees HOLD until 2027-01-22 or earlier on material new primary evidence."
+    },
+    "com.smartdevice.aftersale": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reconsider_after": "2027-01-22",
+      "reason": "Skyworth/Coocaa OEM after-sales system service across 10 OEM brands with no primary vendor manifest, Play Store listing, or documentation establishing exported services, callers, or cross-firmware isolation. Upstream profiles record boot and network receivers that can silently install/push APKs (skyworth-sw-22sa:21 notes no separate updater package), location access (philips-smart-4k-google-tv:36), and a USB-to-RS232 after-sales service (walton-gsmart-2ktv:28). Unenforceable OEM firmware scope stays held.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_search": "Bounded exact-ID searches on skyworth.net, coocaa.com, play.google.com; no Skyworth/Coocaa primary manifest or vendor dependency/recovery documentation found. No-result searches do not prove absence.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/motorola-swtv-24ae-4k/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/motorola-swtv-24ae-fhd/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/noblex-dr55x9500/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-4ktv-3su/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-24na-4k/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-smart-4k-google-tv/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/prismplus-p4ka-sw6h/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sampo-oled-55zw8212/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-2t-c32gh3000i/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-2t-c43gh3000x/debloat.txt#L31",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-32gf3265e/debloat.txt#L29",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-sw-22hk-nf/debloat.txt#L41",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-sw-22sa/debloat.txt#L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-sw-22sa/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-22ae-fhd-android11/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-22ae-fhd/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-24ae-4k-nf/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-24na-4k-nf/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-sppl-4k-sw6h/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/walton-gsmart-2ktv/debloat.txt#L28"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 19,
+      "total_catalog_lines": 20,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 0 commented, 1 note at skyworth-sw-22sa:21 across 19 unique profiles, 20 catalog lines, 0 unindexed mentions across 10 brands), absence of Skyworth/Coocaa primary documentation, and boot/network APK-push, location, and USB-to-RS232 observations, and agrees HOLD until 2027-01-22 or earlier on material new primary evidence."
+    },
+    "dw.com.androidtv.live": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (Deutsche Welle) and dw.com establish DW, Deutsche Welle's standalone Android TV / Google TV 24/7 international news and documentary streaming app (distinct from mobile sibling com.idmedia.android.newsportal). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=dw.com.androidtv.live",
+        "https://www.dw.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus9435/debloat.txt#L106",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L91"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed/prose mentions), live Android TV Play Store listing (Deutsche Welle) and dw.com identity distinct from com.idmedia.android.newsportal, and agrees ACCEPT optional Caution."
+    },
+    "com.instantbits.cast.receiver": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (InstantBits Inc.) and webvideocaster.com establish Web Video Caster Receiver, a standalone Android TV / Fire TV companion receiver for the mobile sender app com.instantbits.cast.webvideo, distinct from built-in Chromecast / Google Cast and OEM Miracast receivers. Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.instantbits.cast.receiver",
+        "https://www.webvideocaster.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L76"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed/prose mentions), live Play Store listing (InstantBits Inc.) and webvideocaster.com identity distinct from com.instantbits.cast.webvideo and built-in Cast/Miracast receivers, and agrees ACCEPT optional Caution with ui-copy glossary wording ('paid Web Video Caster upgrade') and exact-ID disclosure applied."
+    },
+    "com.swm.live": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (Seven West Media) and 7plus.com.au establish 7plus, Seven West Media's standalone Australian free-to-air live TV, catch-up and sports streaming app supporting Android TV / Google TV 8.0+. Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.swm.live",
+        "https://7plus.com.au/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21/debloat.txt#L111",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L127"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented owner-choice preload at sony-kd-65x82l:127, 0 note across 3 unique profiles, 3 catalog lines, 0 unindexed exact-ID mentions plus 1 prose 7plus mention at tcl-65c7k-google-tv:21), live Android TV Play Store listing (Seven West Media) and 7plus.com.au identity, and agrees ACCEPT optional Caution."
+    },
+    "com.appgeneration.itunerfree": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (Appgeneration) and mytuner-radio.com establish myTuner Radio, a standalone live AM/FM/internet radio and podcast streaming app supporting Android TV (distinct from paid sibling com.appgeneration.itunerpro). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.appgeneration.itunerfree",
+        "https://mytuner-radio.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sanyo-atv-r2/debloat.txt#L58",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh2/debloat.txt#L283"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed exact-ID mentions plus 2 prose iTuner mentions at sony-bravia-4k-vh2:146 and :189), live Android TV Play Store listing (Appgeneration) and mytuner-radio.com identity distinct from com.appgeneration.itunerpro, and agrees ACCEPT optional Caution with prose-mention and sibling refinements applied."
+    },
+    "com.megogo.application": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (MEGOGO) and megogo.net establish MEGOGO: Live TV & movies, a standalone live TV, movies, series, sports and audiobook streaming app supporting Android TV / Google TV (distinct from MEGOGO LLC's separate Android TV app net.megogo.tv and Philips gallery web-app tile org.droidtv.nettvapp4546). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.megogo.application",
+        "https://megogo.net/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kivi-43u740nb/debloat.txt#L63",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled708/debloat.txt#L93",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-aquos-tve21f/debloat.txt#L59"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented owner-choice preload at kivi-43u740nb:63, 0 note across 3 unique profiles, 3 catalog lines, 0 unindexed exact-ID mentions plus prose MEGOGO mention at philips-55oled707:53 and separate net.megogo.tv / org.droidtv.nettvapp4546 sightings), live Android TV Play Store listing (MEGOGO) and megogo.net identity, and agrees ACCEPT optional Caution with net.megogo.tv distinction corrected."
+    },
+    "com.eltelon.zapping": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-23",
+      "reason": "Exact Play Store listing (Zapping TV, Inc.) and zapping.com establish Zapping, a standalone OTT subscription live TV and replay streaming app operating in Chile, Brazil, Peru and Ecuador with Android TV / Google TV support. Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.eltelon.zapping",
+        "https://www.zapping.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/indurama-google-tv-4k-ktc-hongkong/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rca-2k-android-tv-lasalle/debloat.txt#L51",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21-sa/debloat.txt#L54"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented owner-choice preload at indurama-google-tv-4k-ktc-hongkong:52, 0 note across 3 unique profiles, 3 catalog lines, 0 unindexed exact-ID mentions plus 3 app prose mentions at philips-50pud7406:25, :293 and sony-bravia-4k-vh21-sa:10), live Android TV Play Store listing (Zapping TV, Inc.) and zapping.com identity, and agrees ACCEPT optional Caution."
     }
   }
 }

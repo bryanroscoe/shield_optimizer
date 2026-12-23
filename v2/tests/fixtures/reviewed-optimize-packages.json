@@ -1030,5 +1030,70 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "dw.com.androidtv.live",
+    "name": "DW",
+    "consequence_fragments": [
+      "Deutsche Welle 24/7 news livestreams, documentaries and on-demand programs through the DW Android TV app",
+      "dedicated DW shortcut"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.instantbits.cast.receiver",
+    "name": "Web Video Caster Receiver",
+    "consequence_fragments": [
+      "casting videos, live streams, images and audio from the Web Video Caster mobile app to this TV through Web Video Caster Receiver",
+      "distinct from built-in Chromecast / Google Cast and OEM Miracast receivers",
+      "does not affect the Web Video Caster app or paid Web Video Caster upgrade on your phone"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.swm.live",
+    "name": "7plus",
+    "consequence_fragments": [
+      "live Seven Network channels, catch-up TV, movies and live sports through 7plus on this TV",
+      "dedicated 7plus shortcut",
+      "does not delete or affect a 7plus account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.appgeneration.itunerfree",
+    "name": "myTuner Radio",
+    "consequence_fragments": [
+      "live AM, FM and internet radio stations and podcasts through myTuner Radio on this TV",
+      "distinct from com.appgeneration.itunerpro",
+      "does not cancel a myTuner Radio Pro purchase or subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.megogo.application",
+    "name": "MEGOGO",
+    "consequence_fragments": [
+      "live TV channels, movies, series, sports and audiobooks through MEGOGO on this TV",
+      "distinct from separate Android TV or OEM web-app packages such as net.megogo.tv or org.droidtv.nettvapp4546",
+      "does not cancel a MEGOGO subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.eltelon.zapping",
+    "name": "Zapping",
+    "consequence_fragments": [
+      "live TV channels, sports and replay broadcasts through Zapping on this TV",
+      "dedicated Zapping shortcut",
+      "does not cancel a Zapping subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
