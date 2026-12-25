@@ -3883,5 +3883,146 @@
       "https://play.google.com/store/apps/details?id=tv.projectivy.plugin.wallpaperprovider.overflight",
       "ATV Optimizer catalog"
     ]
+  },
+  {
+    "package": "dw.com.androidtv.live",
+    "name": "DW",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops watching Deutsche Welle 24/7 news livestreams, documentaries and on-demand programs through the DW Android TV app (exact Play Store ID dw.com.androidtv.live), and stops any dedicated DW shortcut from opening it. Keep it if anyone watches DW here.",
+    "restore_description": "Re-enables DW if still installed and permitted by firmware. Does not restore deleted app data or saved language preferences. Regional availability on Play Store and in-app still applies.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=dw.com.androidtv.live",
+      "https://www.dw.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus9435/debloat.txt#L106",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L91",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact Deutsche Welle Android TV Play Store ID only (distinct from mobile sibling com.idmedia.android.newsportal); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.instantbits.cast.receiver",
+    "name": "Web Video Caster Receiver",
+    "method": "disable",
+    "risk": "medium",
+    "category": "utilities",
+    "optimize_description": "Disabling stops casting videos, live streams, images and audio from the Web Video Caster mobile app to this TV through Web Video Caster Receiver (exact Play Store ID com.instantbits.cast.receiver, distinct from built-in Chromecast / Google Cast and OEM Miracast receivers). Keep it if anyone casts from Web Video Caster to this TV. Disabling does not affect the Web Video Caster app or paid Web Video Caster upgrade on your phone.",
+    "restore_description": "Re-enables Web Video Caster Receiver if still installed and permitted by firmware. Does not restore deleted app data or receiver pairing settings. Availability on Play Store still applies.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.instantbits.cast.receiver",
+      "https://www.webvideocaster.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aipro4k/debloat.txt#L67",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L76",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact InstantBits Inc. receiver Play Store ID only (distinct from mobile sender com.instantbits.cast.webvideo, Chromecast / Google Cast and OEM Miracast receivers); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.swm.live",
+    "name": "7plus",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops streaming live Seven Network channels, catch-up TV, movies and live sports through 7plus on this TV, and stops any dedicated 7plus shortcut from opening it. Keep it if anyone watches 7plus here. Disabling does not delete or affect a 7plus account.",
+    "restore_description": "Re-enables 7plus if still installed and permitted by firmware. Does not restore deleted app data, 7plus account sign-in or watchlist preferences. Regional availability in Australia on Play Store and in-app still applies.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.swm.live",
+      "https://7plus.com.au/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-65qledsm20/debloat.txt#L52",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21/debloat.txt#L111",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L127",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact Seven West Media Play Store ID only; no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.appgeneration.itunerfree",
+    "name": "myTuner Radio",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops streaming live AM, FM and internet radio stations and podcasts through myTuner Radio on this TV (exact Play Store ID com.appgeneration.itunerfree, distinct from com.appgeneration.itunerpro). Keep it if anyone listens to radio or podcasts through myTuner here. Disabling does not cancel a myTuner Radio Pro purchase or subscription.",
+    "restore_description": "Re-enables myTuner Radio if still installed and permitted by firmware. Does not restore deleted app data, saved favorite stations or sign-in state. Availability on Play Store and station geo-restrictions still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.appgeneration.itunerfree",
+      "https://mytuner-radio.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sanyo-atv-r2/debloat.txt#L58",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh2/debloat.txt#L283",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact Appgeneration Play Store ID only (distinct from paid sibling com.appgeneration.itunerpro); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.megogo.application",
+    "name": "MEGOGO",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops streaming live TV channels, movies, series, sports and audiobooks through MEGOGO on this TV (exact Play Store ID com.megogo.application, distinct from separate Android TV or OEM web-app packages such as net.megogo.tv or org.droidtv.nettvapp4546), and stops any dedicated MEGOGO remote button or shortcut from opening it. Keep it if anyone watches MEGOGO here. Disabling does not cancel a MEGOGO subscription.",
+    "restore_description": "Re-enables MEGOGO if still installed and permitted by firmware. Does not restore deleted app data, MEGOGO account sign-in or watchlist preferences. Regional availability on Play Store and in-app licensing still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.megogo.application",
+      "https://megogo.net/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kivi-43u740nb/debloat.txt#L63",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled708/debloat.txt#L93",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-aquos-tve21f/debloat.txt#L59",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact MEGOGO Play Store ID only (distinct from MEGOGO LLC's separate Android TV app net.megogo.tv and Philips gallery web-app tile org.droidtv.nettvapp4546); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.eltelon.zapping",
+    "name": "Zapping",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops streaming live TV channels, sports and replay broadcasts through Zapping on this TV (exact Play Store ID com.eltelon.zapping), and stops any dedicated Zapping shortcut from opening it. Keep it if anyone watches Zapping here. Disabling does not cancel a Zapping subscription.",
+    "restore_description": "Re-enables Zapping if still installed and permitted by firmware. Does not restore deleted app data, Zapping account sign-in or channel preferences. Regional availability on Play Store and in-app subscription rules still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-23",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.eltelon.zapping",
+      "https://www.zapping.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/indurama-google-tv-4k-ktc-hongkong/debloat.txt#L52",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/rca-2k-android-tv-lasalle/debloat.txt#L51",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21-sa/debloat.txt#L54",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact Zapping TV, Inc. Play Store ID only (Chile, Brazil, Peru and Ecuador OTT service); no model/firmware compatibility or hardware recovery certification."
+    ]
   }
 ]
