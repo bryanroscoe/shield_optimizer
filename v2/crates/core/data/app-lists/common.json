@@ -4024,5 +4024,123 @@
       "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21-sa/debloat.txt#L54",
       "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-23.md. Exact Zapping TV, Inc. Play Store ID only (Chile, Brazil, Peru and Ecuador OTT service); no model/firmware compatibility or hardware recovery certification."
     ]
+  },
+  {
+    "package": "air.ITVMobilePlayer",
+    "name": "ITVX",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops live ITV channels, catch-up TV, box sets and films through ITVX on this TV (exact Play Store ID air.ITVMobilePlayer, distinct from Freeview Play framework packages and OEM ITV launcher tiles), and stops any dedicated ITVX shortcut from opening it. Keep it if anyone watches ITVX here. Disabling does not cancel an ITVX Premium subscription.",
+    "restore_description": "Re-enables ITVX if still installed and permitted by firmware. Does not restore deleted app data, ITVX sign-in or watchlist preferences. UK regional availability on Play Store and in-app licensing still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-26",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=air.ITVMobilePlayer",
+      "https://www.itv.com/",
+      "https://support.itv.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c745/debloat.txt#L100",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xgimi-mogo-3-pro/debloat.txt#L73",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2015/debloat.txt#L25",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2017/debloat.txt#L28",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md. Exact ITV PLC Play Store ID only (distinct from UK Freeview Play / YouView packages uk.co.freeview.*, com.youview.poa, org.droidtv.nettvbrowser and sibling launcher packages com.itv.youviewandroidlauncher, com.sony.dtv.itvlauncher); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.teamviewer.quicksupport.market",
+    "name": "TeamViewer QuickSupport",
+    "method": "disable",
+    "risk": "medium",
+    "category": "utilities",
+    "optimize_description": "Disabling stops remote IT support and screen-sharing sessions through TeamViewer QuickSupport on this TV (exact Play Store ID com.teamviewer.quicksupport.market, distinct from separate add-ons com.teamviewer.quicksupport.addon.*, TeamViewer Host com.teamviewer.host.market, and TV system remote services). Keep it if anyone or a support team uses TeamViewer QuickSupport to assist this TV.",
+    "restore_description": "Re-enables TeamViewer QuickSupport if still installed and permitted by firmware. Does not restore deleted app data, separate remote-control add-ons or Accessibility permissions needed for remote control. Play Store availability still applies.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-26",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.teamviewer.quicksupport.market",
+      "https://www.teamviewer.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-32pfs6402/debloat.txt#L75",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L97",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md. Exact TeamViewer (TeamViewer Germany GmbH) QuickSupport Play Store ID only (distinct from com.teamviewer.quicksupport.addon.*, com.teamviewer.host.market and TV system remote/input services); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.taiwanmobile.myVideotv",
+    "name": "MyVideo",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops streaming live TV channels, movies, dramas, anime and kids shows through MyVideo on this TV (exact Play Store ID com.taiwanmobile.myVideotv, distinct from mobile sibling com.taiwanmobile.myVideo), and stops any dedicated MyVideo shortcut from opening it. Keep it if anyone watches MyVideo here. Disabling does not cancel a MyVideo subscription.",
+    "restore_description": "Re-enables MyVideo if still installed and permitted by firmware. Does not restore deleted app data, MyVideo sign-in or watchlist preferences. Taiwan regional licensing, DRM checks and Play Store availability still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-26",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.taiwanmobile.myVideotv",
+      "https://www.myvideo.net.tw/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-735/debloat.txt#L43",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21-tw/debloat.txt#L71",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md. Exact Taiwan Mobile Co., Ltd. TV Play Store ID only (distinct from mobile sibling com.taiwanmobile.myVideo); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.yupptv.scope.tvapp",
+    "name": "YuppTV Scope",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops browsing and streaming aggregated live channels, movies and partner catalogs through YuppTV Scope on this TV (exact Play Store ID com.yupptv.scope.tvapp, distinct from com.yupptv.androidtv, com.yupptv.firetv and mobile com.yupptv.scope). Keep it if anyone uses YuppTV Scope here. Disabling does not cancel a YuppTV Scope, ISP-bundled or partner subscription, or disable standalone partner apps.",
+    "restore_description": "Re-enables YuppTV Scope if still installed and permitted by firmware. Does not restore deleted app data, single sign-in sessions or viewing preferences. Regional Play Store availability and partner licensing still apply.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": true,
+    "review": true,
+    "reviewed_at": "2026-12-26",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.yupptv.scope.tvapp",
+      "https://www.yupptvscope.com/",
+      "https://support.google.com/googleplay/answer/7018481",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-vu31/debloat.txt#L152",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L91",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md. Exact YuppTV Digital India Private Limited Android TV Play Store ID only (distinct from com.yupptv.androidtv, com.yupptv.firetv and mobile com.yupptv.scope); no model/firmware compatibility or hardware recovery certification."
+    ]
+  },
+  {
+    "package": "com.vimeo.android.videoapp",
+    "name": "Vimeo",
+    "method": "disable",
+    "risk": "medium",
+    "category": "streaming",
+    "optimize_description": "Disabling stops watching Vimeo videos through this installed Vimeo app on this TV. Keep it if anyone still opens it here. Vimeo ended Android TV app support and TV app-store distribution on June 27, 2023. Disabling does not cancel a Vimeo account or subscription, or affect Chromecast or AirPlay casting from a phone or browser.",
+    "restore_description": "Re-enables Vimeo if still installed and permitted by firmware. Does not restore deleted app data or account sign-in. Vimeo discontinued TV app-store distribution on June 27, 2023, so reinstalling from Play Store on a TV may not be available.",
+    "default_optimize": false,
+    "default_restore": false,
+    "play_store": false,
+    "review": true,
+    "reviewed_at": "2026-12-26",
+    "sources": [
+      "https://play.google.com/store/apps/details?id=com.vimeo.android.videoapp",
+      "https://vimeo.com/",
+      "https://help.vimeo.com/",
+      "https://developer.android.com/tools/adb#pm",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L85",
+      "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L90",
+      "Two-agent source-based optional functional review; docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md. Exact Vimeo.com, Inc. / Vimeo, LLC package ID only; play_store=false (Disable-only) because Vimeo discontinued standard Android TV and Fire TV app support and TV app-store distribution on June 27, 2023, leaving com.vimeo.android.videoapp on Play Store for phones/tablets only. No model/firmware compatibility or hardware recovery certification."
+    ]
   }
 ]
