@@ -332,7 +332,7 @@ impl Device {
         self.launch
             .iter()
             .filter(|a| (a.tv || !tv_only) && self.usable(&a.package))
-            .filter(|a| package.map_or(true, |p| p == a.package))
+            .filter(|a| package.is_none_or(|p| p == a.package))
             .map(|a| format!("{}/{}\n", a.package, a.class))
             .collect()
     }

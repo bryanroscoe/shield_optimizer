@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Summarise exported diagnostics into a candidate list for catalog review"
 authors = ["Bryan Roscoe"]
 edition = "2021"
-rust-version = "1.81"
+rust-version = "1.88"
 license = "LicenseRef-Proprietary"
 publish = false
 
