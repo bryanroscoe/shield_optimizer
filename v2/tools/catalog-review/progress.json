@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-23",
+  "updated_at": "2026-12-26",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -5918,6 +5918,250 @@
       "unique_profiles": 3,
       "total_catalog_lines": 3,
       "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented owner-choice preload at indurama-google-tv-4k-ktc-hongkong:52, 0 note across 3 unique profiles, 3 catalog lines, 0 unindexed exact-ID mentions plus 3 app prose mentions at philips-50pud7406:25, :293 and sony-bravia-4k-vh21-sa:10), live Android TV Play Store listing (Zapping TV, Inc.) and zapping.com identity, and agrees ACCEPT optional Caution."
+    },
+    "com.tcl.hotelmenu": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reconsider_after": "2027-01-25",
+      "reason": "No Google Play Store listing or primary TCL manifest/developer documentation establishing hotel/service-menu boundaries, system callers, or cross-firmware recovery.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and tcl.com; no live Play Store listing or primary TCL developer/manifest contract found. Upstream counts and community scripts are observations, not removal proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55a300w/debloat.txt#L72",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c8l-google-tv/debloat.txt#L54",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c89b-google-tv/debloat.txt#L98",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g10-google-tv/debloat.txt#L312",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L208"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 3,
+        "note_profiles": 5
+      },
+      "unique_profiles": 23,
+      "total_catalog_lines": 29,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 3 commented, 5 note across 23 unique TCL profiles, 29 catalog lines, 0 unindexed exact-ID mentions) and absence of primary TCL/Play Store evidence; both agents agree HOLD until 2027-01-25 or earlier on material new primary evidence."
+    },
+    "com.tcl.ttvs": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reconsider_after": "2027-01-25",
+      "reason": "No Play Store listing or primary TCL dependency contract; numerous upstream DO NOT DISABLE warnings identify TCL OTA firmware updater (versionUpdateApp SystemUpdateActivity), DEVICE_ADMIN_ENABLED, TIAS chain / teletext IME, TvSettings impact, and T-Cast (com.tcl.magiconnectfree) dependency. Model/firmware scope is unenforceable in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and tcl.com; no live Play Store listing or primary TCL vendor dependency contract found.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ffalcon-65s585c-pro/debloat.txt#L13",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hitachi-cdh-le32smart21/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32es570f/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-eu-android12/debloat.txt#L100",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g09-google-tv/debloat.txt#L20",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q10g-pro/debloat.txt#L45",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7l-google-tv/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-85rm7l-google-tv/debloat.txt#L68",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q7d-pro-google-tv/tv.json#L5"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 16,
+        "note_profiles": 37
+      },
+      "unique_profiles": 56,
+      "total_catalog_lines": 86,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 16 commented, 37 note across 56 unique profiles, 86 catalog lines, plus 3 unindexed exact-ID mentions at tcl-65c7l-google-tv:57, tcl-85rm7l-google-tv:68, and tcl-55q7d-pro-google-tv/tv.json:5) and confirmed DO NOT DISABLE firmware/IME/DEVICE_ADMIN warnings; both agents agree HOLD until 2027-01-25 or earlier on material new primary evidence."
+    },
+    "tv.samba.ssm.ui": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reconsider_after": "2027-01-25",
+      "reason": "No Play Store listing or primary Samba TV / Sony / TCL dependency and recovery contract; companion tv.samba.ssm is already held. Upstream tcl-55s470g records firmware-disabled SecurityException refusal on pm disable-user and reboot reactivation while com.tcl.ttvs is enabled.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, samba.tv, sony.com, and tcl.com; no live Play Store listing or primary manifest/caller contract found.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh1/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-8-ii/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55s470g/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55s470g/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g10-google-tv/debloat.txt#L268"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 19,
+        "commented_profiles": 2,
+        "note_profiles": 3
+      },
+      "unique_profiles": 21,
+      "total_catalog_lines": 25,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (19 active, 2 commented, 3 note across 21 unique Sony/TCL profiles, 25 catalog lines, 0 unindexed exact-ID mentions of tv.samba.ssm.ui itself while companion tv.samba.ssm / Samba TV ACR appears widely across upstream) and confirmed tcl-55s470g refusal/reactivation notes; both agents agree HOLD until 2027-01-25 or earlier on material new primary evidence."
+    },
+    "com.amazon.gamehub": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reconsider_after": "2027-01-25",
+      "reason": "No Google Play Store listing or official Amazon developer manifest/caller/recovery contract found; Fire TV (AFT*) remains not_supported in device-support.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com, and play.google.com; no official Amazon developer/manifest dependency or recovery contract found.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L115",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L162",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2023/debloat.txt#L85",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/insignia-ns55f301na25/debloat.txt#L105"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 18,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 18,
+      "total_catalog_lines": 19,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (18 active, 1 commented, 0 note across 18 unique Fire TV profiles, 19 catalog lines, 0 unindexed exact-ID mentions), absence of primary Amazon contract, and not_supported Fire TV status; both agents agree HOLD until 2027-01-25 or earlier on material new primary evidence."
+    },
+    "com.foxsports.videogo": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reconsider_after": "2027-01-25",
+      "reason": "No live Google Play Store listing or primary developer/storefront document directly binds exact ID com.foxsports.videogo to its final operational or recovery status; secondary sources trace FOX Sports GO -> Bally Sports -> FanDuel Sports Network and report storefront removal/shutdown. Hold rather than relying on third-party APK mirrors.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, fanduelsportsnetwork.com, and help.fanduelsportsnetwork.com; 0 live Google Play listings and no primary developer record binding exact package ID com.foxsports.videogo.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2018/debloat.txt#L117",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L89"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed/prose mentions) and 0 Google Play Store results for com.foxsports.videogo; both agents agree HOLD until 2027-01-25 or earlier on material new primary evidence."
+    },
+    "air.ITVMobilePlayer": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reason": "Exact Play Store listing (ITV PLC) and itv.com / support.itv.com establish ITVX, ITV PLC's standalone UK live TV, catch-up, box sets and films streaming app with Android TV / Google TV support (distinct from UK Freeview Play / YouView framework packages and sibling OEM launcher IDs com.itv.youviewandroidlauncher and com.sony.dtv.itvlauncher). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=air.ITVMobilePlayer",
+        "https://www.itv.com/",
+        "https://support.itv.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c745/debloat.txt#L100",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xgimi-mogo-3-pro/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2015/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2017/debloat.txt#L28"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 2
+      },
+      "unique_profiles": 4,
+      "total_catalog_lines": 4,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 2 note across 4 unique profiles, 4 catalog lines, 0 unindexed exact-ID mentions plus 11 prose ITVX mentions, 4 tv.json notes, and distinct sibling launcher IDs com.itv.youviewandroidlauncher and com.sony.dtv.itvlauncher), live Play Store listing (ITV PLC) and Android TV support, and agrees ACCEPT optional Caution with sibling launcher distinctions included."
+    },
+    "com.teamviewer.quicksupport.market": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reason": "Exact Play Store listing (TeamViewer / TeamViewer Germany GmbH) and teamviewer.com establish TeamViewer QuickSupport, an optional remote IT support and screen-sharing client supporting Android TV (distinct from separate add-on packages com.teamviewer.quicksupport.addon.*, TeamViewer Host com.teamviewer.host.market, and TV system remote/input services). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.teamviewer.quicksupport.market",
+        "https://www.teamviewer.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-32pfs6402/debloat.txt#L75",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L97"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed exact-ID mentions plus companion add-on sighting com.teamviewer.quicksupport.addon.tpvision2k16_v1 at philips-32pfs6402:76), live Play Store listing (TeamViewer) and Android TV support, and agrees ACCEPT optional Caution with MDM/add-on/Accessibility boundary refinements applied."
+    },
+    "com.taiwanmobile.myVideotv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reason": "Exact Play Store listing (Taiwan Mobile Co., Ltd. / 台灣大哥大) and myvideo.net.tw establish MyVideo影音隨看(TV), a standalone Android TV / Google TV live TV channels, movies, dramas, anime and kids streaming app in Taiwan (distinct from mobile sibling com.taiwanmobile.myVideo). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.taiwanmobile.myVideotv",
+        "https://www.myvideo.net.tw/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/benq-e55-735/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21-tw/debloat.txt#L71"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed exact-ID mentions plus 3 debloat.txt prose and 2 tv.json mentions), live Android TV Play Store listing (Taiwan Mobile Co., Ltd.) and myvideo.net.tw identity distinct from com.taiwanmobile.myVideo, and agrees ACCEPT optional Caution."
+    },
+    "com.yupptv.scope.tvapp": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reason": "Exact Play Store listing (YuppTV Digital India Private Limited) and yupptvscope.com establish YuppTV Scope - AndroidTV, a standalone Android TV OTT content aggregator (distinct from com.yupptv.androidtv, com.yupptv.firetv, and mobile com.yupptv.scope). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.yupptv.scope.tvapp",
+        "https://www.yupptvscope.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-vu31/debloat.txt#L152",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-32s5400a/debloat.txt#L91"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed exact-ID mentions plus 5 related YuppTV debloat.txt mentions and 1 tv.json note), live Android TV Play Store listing (YuppTV Digital India Private Limited) and yupptvscope.com identity, and agrees ACCEPT optional Caution with sibling boundaries anchored on com.yupptv.androidtv, com.yupptv.firetv, and com.yupptv.scope."
+    },
+    "com.vimeo.android.videoapp": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-26",
+      "reason": "Exact Play Store listing (Vimeo.com, Inc. / Vimeo, LLC), vimeo.com, and Vimeo Help Center ('About support for Vimeo\\'s TV apps') establish Vimeo's official standalone video app. Vimeo ended Android TV and Fire TV app support and TV app-store distribution on June 27, 2023 (directing TV viewers to Chromecast / AirPlay casting), while com.vimeo.android.videoapp remains on Play Store for phones/tablets. Enters common.json as medium-risk Caution Disable-only suggestion (review=true, both defaults=false, initial Keep, play_store=false, defunct omitted).",
+      "decision": "Optional Caution; Disable-only suggestion (play_store=false); review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-26.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.vimeo.android.videoapp",
+        "https://vimeo.com/",
+        "https://help.vimeo.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L85",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L90"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique profiles, 2 catalog lines, 0 unindexed/prose mentions), live phone/tablet Play Store listing (Vimeo.com, Inc. / Vimeo, LLC), and June 27, 2023 Android TV discontinuation via Vimeo Help Center, and agrees ACCEPT optional Caution with play_store=false and defunct unset."
     }
   }
 }
