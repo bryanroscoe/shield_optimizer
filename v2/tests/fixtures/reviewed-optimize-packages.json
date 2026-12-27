@@ -1095,5 +1095,60 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "air.ITVMobilePlayer",
+    "name": "ITVX",
+    "consequence_fragments": [
+      "live ITV channels, catch-up TV, box sets and films through ITVX on this TV",
+      "distinct from Freeview Play framework packages and OEM ITV launcher tiles",
+      "does not cancel an ITVX Premium subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.teamviewer.quicksupport.market",
+    "name": "TeamViewer QuickSupport",
+    "consequence_fragments": [
+      "remote IT support and screen-sharing sessions through TeamViewer QuickSupport on this TV",
+      "distinct from separate add-ons com.teamviewer.quicksupport.addon.*",
+      "TV system remote services"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.taiwanmobile.myVideotv",
+    "name": "MyVideo",
+    "consequence_fragments": [
+      "live TV channels, movies, dramas, anime and kids shows through MyVideo on this TV",
+      "distinct from mobile sibling com.taiwanmobile.myVideo",
+      "does not cancel a MyVideo subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.yupptv.scope.tvapp",
+    "name": "YuppTV Scope",
+    "consequence_fragments": [
+      "aggregated live channels, movies and partner catalogs through YuppTV Scope on this TV",
+      "distinct from com.yupptv.androidtv, com.yupptv.firetv and mobile com.yupptv.scope",
+      "does not cancel a YuppTV Scope, ISP-bundled or partner subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.vimeo.android.videoapp",
+    "name": "Vimeo",
+    "consequence_fragments": [
+      "watching Vimeo videos through this installed Vimeo app on this TV",
+      "Vimeo ended Android TV app support and TV app-store distribution on June 27, 2023",
+      "does not cancel a Vimeo account or subscription, or affect Chromecast or AirPlay casting"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
