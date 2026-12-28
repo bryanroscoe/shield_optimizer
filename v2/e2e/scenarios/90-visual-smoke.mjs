@@ -20,6 +20,26 @@ const TABS = [
   "shell",
 ];
 
+// Runs in the page: the first visible "Checking…", "Loading…" or similar text.
+const BUSY_TEXT = () => {
+  const walker = document.createTreeWalker(document.querySelector("main") ?? document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const text = n.data.trim();
+    if (/^(?:Checking|Loading|Reading|Measuring|Sampling)\b.*…$|\(loading…\)/.test(text) && n.parentElement.checkVisibility()) return text;
+  }
+  return null;
+};
+
+// A tab's reads run one after another, so it has loaded once nothing says it
+// is still working on several looks in a row.
+async function loaded(ctx, tab) {
+  let quiet = 0;
+  await ctx.waitFor(async () => {
+    quiet = (await ctx.page.evaluate(BUSY_TEXT)) ? 0 : quiet + 1;
+    return quiet >= 3;
+  }, { message: `the ${tab} tab finished loading` });
+}
+
 function smoke(theme) {
   return {
     name: `visual-smoke-${theme}`,
@@ -32,7 +52,7 @@ function smoke(theme) {
       await ctx.openDevice(SHIELD.key);
       for (const tab of TABS) {
         await ctx.tab(tab);
-        await ctx.page.waitForTimeout(400);
+        await loaded(ctx, tab);
         await ctx.step(`tab ${tab}`);
       }
       await ctx.open("/snapshots");

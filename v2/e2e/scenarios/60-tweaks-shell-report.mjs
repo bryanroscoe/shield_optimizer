@@ -19,6 +19,8 @@ export const scenarios = [
       const page = ctx.page;
       const section = page.locator(".tweak-row").filter({ hasText: "secure.screensaver_components" }).first();
       await section.getByText(`secure.screensaver_components = ${BACKDROP}`, { exact: false }).waitFor();
+      const restore = section.getByRole("button", { name: /Restore previous/ });
+      ctx.assert.equal(await restore.isDisabled(), true, "nothing to restore while the original screensaver is set");
       await ctx.step("current screensaver read from the device");
 
       await section.getByRole("button", { name: "Basic Daydream" }).click();
@@ -31,11 +33,13 @@ export const scenarios = [
       await ctx.waitFor(async () => (await secure(ctx)).screensaver_enabled === "0", { message: "screensaver off" });
       await ctx.step("None");
 
-      await section.getByRole("button", { name: /Restore previous/ }).click();
+      await restore.click();
       await ctx.waitFor(async () => {
         const s = await secure(ctx);
         return s.screensaver_components === BACKDROP && s.screensaver_enabled === "1";
       }, { message: "previous screensaver restored" });
+      await section.getByText(`secure.screensaver_components = ${BACKDROP}`, { exact: false }).waitFor();
+      ctx.assert.equal(await restore.isDisabled(), true, "restored, so there is nothing left to restore");
       await ctx.step("Restore previous");
 
       // The device refuses the enable flag: neither setting may change.

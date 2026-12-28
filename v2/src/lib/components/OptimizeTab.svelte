@@ -21,7 +21,7 @@
     Safety,
     SnapshotSaveOutcome,
   } from "$lib/types";
-  import { daysSinceUsed } from "$lib/usage";
+  import { daysSinceUsed, isStaleUsage } from "$lib/usage";
   import AppRow from "$lib/components/AppRow.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import CleanYourTvListCard from "../../../shared/components/CleanYourTvListCard.svelte";
@@ -553,7 +553,7 @@
   }
 
   function isReviewRow(item: OptimizePlanItem): boolean {
-    return !!item.entry.review && removalReviewIsAvailable(item);
+    return !!item.entry.review && removalReviewIsAvailable(item) && isStaleUsage(appUsage[item.entry.package]);
   }
 
   /// Why a row offers no choice. A lone disabled "Keep" pill is a control
@@ -1053,7 +1053,7 @@
   name={item.entry.name}
   description={item.entry.optimize_description}
   package={item.entry.package}
-  review={item.entry.review}
+  review={item.entry.review && isStaleUsage(appUsage[item.entry.package])}
   reviewedAt={item.entry.reviewed_at}
   state={rowState(item)}
   mb={(() => {
@@ -1136,7 +1136,7 @@
               />
               <span class="radio-label">{actionLabel(item, opt)}</span>
               {#if isRecommended(item, opt)}
-                <span class="plan-caption mono" data-tip="What we recommend for this app">Recommended</span>
+                <span class="plan-caption mono" data-tip="What we recommend for this app" data-tip-align="end">Recommended</span>
               {/if}
             </button>
           {/each}
@@ -1146,6 +1146,7 @@
         <span
           class="review-pill mono"
           data-tip="Check Last used — remove only if nobody here uses it"
+          data-tip-align="end"
         >{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
       {:else if safetyByPackage[item.entry.package]?.status === "unavailable"}
         <div class="muted small review-hint">Reload the plan to retry safety.</div>
@@ -1333,6 +1334,7 @@
           : usageStatus === "loading"
             ? "Reading app usage from the TV…"
             : "Usage history is unavailable on this TV"}
+        data-tip-align="end"
       >
         <input type="checkbox" bind:checked={optimizeNoRecentUse} disabled={!usageReady} />
         No recent use{#if !usageReady} ({usageStatus === "loading" ? "loading…" : "unavailable"}){/if}

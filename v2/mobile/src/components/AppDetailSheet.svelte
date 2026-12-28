@@ -11,6 +11,7 @@
   import { session } from "../lib/session.svelte";
   import { canUseFreeDisable, reasonOf, tierOf, type SafetyStatus } from "../lib/safety";
   import { safetySourceLabel } from "../../../shared/safety";
+  import { isStaleUsage } from "../../../shared/usage";
   import { canOfferUninstall, recommendation, uninstallOutcome } from "../lib/recommendation";
   import { router } from "../lib/router.svelte";
   import { formatBytes, hasStorage, measuredAt, type AppMeasurements, type ApkReportMeasurement, type MeasureStatus } from "../lib/app-details";
@@ -340,7 +341,9 @@
         : { status: "unavailable", reason: "lookup failed" },
   );
   const rec = $derived(
-    app?.entry && !uninstalled ? recommendation(app.entry, app.state, safetyStatus, installSource) : null,
+    app?.entry && !uninstalled
+      ? recommendation(app.entry, app.state, safetyStatus, installSource, { inUse: !isStaleUsage(usage ?? undefined) })
+      : null,
   );
   const showDescription = $derived(
     !!app?.description && !(reason && reason.includes(app.description.trim())),

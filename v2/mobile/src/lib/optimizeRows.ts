@@ -4,7 +4,7 @@
 // apps for the same TV.
 
 import type { AppCategory, AppUsage, OptimizeMode, OptimizePlanItem, Safety } from "./types";
-import { daysSinceUsed } from "../../../shared/usage";
+import { daysSinceUsed, isStaleUsage } from "../../../shared/usage";
 import { catalogItem, type AppItem } from "./appsList";
 import { SAFETY_TIERS, isBlocked, type SafetyKind, type SafetyStatus, type SafetyTier } from "./safety";
 import {
@@ -67,10 +67,16 @@ export function isPlanRecommended(
 
 /// A "remove if unused" row whose safety is resolved and not protected —
 /// desktop's `isReviewRow`, which earns the amber "Review: … if unused" pill.
-export function isReviewRow(item: OptimizePlanItem, safety: SafetyStatus | undefined): boolean {
+/// An app the TV used in the last 30 days doesn't.
+export function isReviewRow(
+  item: OptimizePlanItem,
+  safety: SafetyStatus | undefined,
+  usage?: AppUsage,
+): boolean {
   const action = naturalAction(item);
   return (
     !!item.entry.review &&
+    isStaleUsage(usage) &&
     planRowState(item) === "enabled" &&
     (action === "disable" || action === "uninstall") &&
     safety?.status === "ready" &&

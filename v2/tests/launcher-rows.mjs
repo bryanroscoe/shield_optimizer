@@ -66,6 +66,12 @@ async function launcherTab(page) {
     1,
     "Projectivy's GitHub releases stay beside its Play listing (#161)",
   );
+  const buttonTops = await currentProjectivy.locator(".row-actions > *").evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); }));
+  assert.ok(
+    Math.max(...buttonTops) - Math.min(...buttonTops) <= 2,
+    `a row's actions share one line in a wide window: ${JSON.stringify(buttonTops)}`,
+  );
 
   // The Advanced picker lists every installed app, so the leanback-only app is
   // reachable there — proof the fixture has it and the list above left it out.
@@ -157,6 +163,41 @@ async function exercise({ browser, base }) {
   console.log(
     "Launcher rows passed: leanback-only app not listed, picker renders and gates the stock takeover, Play Store callout shows, fresh snapshot previews no launcher change with a populated Now column.",
   );
+}
+
+/// Rows stay one line tall while the window has room for their buttons. A
+/// launcher that isn't the current one has the most: Projectivy's four.
+async function rowsShareOneLine({ browser, base }) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 1000 } });
+  for (const [home, widths] of [
+    ["com.spocky.projengmenu", [1360, 1100, 1024, 940]],
+    ["me.efesser.flauncher", [1360, 1100, 1024]],
+    ["com.google.android.tvlauncher", [1360, 1100, 1024]],
+  ]) {
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.evaluate((home) => {
+      const original = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = async (command, args) =>
+        command === "current_launcher" ? { package: home, activity: ".MainActivity" } : original(command, args);
+    }, home);
+    await page.getByText("NVIDIA SHIELD", { exact: false }).first().click();
+    await page.getByRole("tab", { name: "Launcher" }).click();
+    const current = page.locator(".launcher-list li.is-current .launcher-pkg", { hasText: home });
+    await current.waitFor();
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 1000 });
+      const rows = await page.locator(".launcher-list li").evaluateAll((els) =>
+        els.map((el) => [el.querySelector(".launcher-pkg").textContent.trim(), Math.round(el.getBoundingClientRect().height)]));
+      const heights = rows.map(([, h]) => h);
+      assert.ok(rows.length > 3, "the list has rows to compare");
+      assert.ok(
+        Math.max(...heights) - Math.min(...heights) <= 2,
+        `${width}px, ${home} is Home: every row is one line tall: ${JSON.stringify(rows)}`,
+      );
+    }
+  }
+  await page.close();
+  console.log("Launcher rows are one line tall from 1024px, whichever launcher is Home.");
 }
 
 async function genericHomeStates({ browser, base }) {
@@ -282,6 +323,7 @@ async function main() {
     await server.listen();
     browser = await chromium.launch();
     await exercise({ browser, base: serverURL(server) });
+    await rowsShareOneLine({ browser, base: serverURL(server) });
     await genericHomeStates({ browser, base: serverURL(server) });
     await stockDisableNeedsKnownHome({ browser, base: serverURL(server) });
   } finally {

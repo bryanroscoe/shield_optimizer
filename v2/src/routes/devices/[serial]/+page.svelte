@@ -91,6 +91,7 @@
     uninstallOutcome,
     type Recommendation,
   } from "$lib/recommendation";
+  import { isStaleUsage } from "$lib/usage";
   import AppRow from "$lib/components/AppRow.svelte";
   import RemovalHelp from "$lib/components/RemovalHelp.svelte";
   import AppColumnHelp from "$lib/components/AppColumnHelp.svelte";
@@ -1150,6 +1151,17 @@
     }
   }
 
+  /// Health's Refresh re-reads the last-used times too, since its suggestions
+  /// depend on them. A failed read keeps the ones already shown.
+  async function refreshUsage() {
+    const context = capturePageContext();
+    const request = enrichmentRequest;
+    const [usage] = await Promise.allSettled([api.appUsageMap(context.serial)]);
+    if (usage.status !== "fulfilled" || !pageContextIsCurrent(context) || request !== enrichmentRequest) return;
+    appUsage = usage.value;
+    appMeasures = { ...appMeasures, usage: settled(usage, Date.now()) };
+  }
+
   /// Lazy RAM, last-used and storage annotations: one `dumpsys meminfo`, one
   /// `dumpsys usagestats` and one `dumpsys diskstats`, mapped onto the rows.
   /// Run after the list paints and never block it. Each read records when it
@@ -1648,7 +1660,10 @@
     if (entry) {
       return {
         kind: "recommendation",
-        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled), recCtx),
+        rec: recommendation(entry, appStates[pkg] ?? null, packageSafety[pkg], installSource(pkg, userInstalled), {
+          ...recCtx,
+          inUse: !isStaleUsage(appUsage[pkg]),
+        }),
       };
     }
     return { kind: "verdict", status: memorySafety[m.process] };
@@ -3128,7 +3143,7 @@
           >
             {liveRefresh ? "Pause" : "Go live"}
           </button>
-          <button onclick={loadHealth} disabled={reportLoading}>
+          <button onclick={() => { void loadHealth(); void refreshUsage(); }} disabled={reportLoading}>
             {reportLoading ? "Loading…" : "Refresh"}
           </button>
         </div>
@@ -3397,23 +3412,27 @@
                     {m.mb.toFixed(1)} MB
                   </td>
                   <td class="pkg">
-                    {#if appPkg}
-                      <button
-                        class="mem-open"
-                        onclick={(e) => { e.stopPropagation(); openInAppList(appPkg); }}
-                        data-tip={appPkg === m.process ? "Open in the App List" : `Open ${appPkg} in the App List`}
-                      ><BreakableId text={m.process} /></button>
-                    {:else}
-                      <!-- Wrapped so tests/layout-clipping.mjs can measure the name alone. -->
-                      <span class="mem-process"><BreakableId text={m.process} /></span>
-                      <span
-                        class="unconfirmed"
-                        use:tip={"No installed app has this name, so this is a process we can't tie to an app. The catalog isn't applied to unverified names."}
-                      >not a package</span>
-                    {/if}
-                    {#if m.pid !== null}
-                      <span class="mem-pid">pid {m.pid}</span>
-                    {/if}
+                    <div class="mem-name">
+                      {#if appPkg}
+                        <button
+                          class="mem-open"
+                          onclick={(e) => { e.stopPropagation(); openInAppList(appPkg); }}
+                          data-tip={appPkg === m.process ? "Open in the App List" : `Open ${appPkg} in the App List`}
+                        ><BreakableId text={m.process} /></button>
+                      {:else}
+                        <span class="mem-unnamed">
+                          <!-- Wrapped so tests/layout-clipping.mjs can measure the name alone. -->
+                          <span class="mem-process"><BreakableId text={m.process} /></span>
+                          <span
+                            class="unconfirmed"
+                            use:tip={"No installed app has this name, so this is a process we can't tie to an app. The catalog isn't applied to unverified names."}
+                          >not a package</span>
+                        </span>
+                      {/if}
+                      {#if m.pid !== null}
+                        <span class="mem-pid">pid {m.pid}</span>
+                      {/if}
+                    </div>
                   </td>
                   <td
                     class="center suggestion-cell"
@@ -4342,14 +4361,16 @@
             {#each visibleApps as a (a.package)}
               {@const state = appStates[a.package] ?? null}
               {@const safety = packageSafety[a.package]}
-              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled), recCtx)}
+              {@const inUse = !isStaleUsage(appUsage[a.package])}
+              {@const ifUnused = recommendation(a, state, safety, installSource(a.package, userInstalled), recCtx)}
+              {@const rec = inUse ? recommendation(a, state, safety, installSource(a.package, userInstalled), { ...recCtx, inUse }) : ifUnused}
               {@const kept = keptPackages.has(a.package) && rec.kind !== "restore"}
               {@const canRemove = (state === "enabled" || state === "disabled") && safety?.status === "ready" && !isBlocked(safety.verdict)}
               <AppRow
                 name={a.name}
                 description={a.optimize_description}
                 package={a.package}
-                review={a.review}
+                review={a.review && !inUse}
                 reviewedAt={a.reviewed_at}
                 {state}
                 mb={appMemory[a.package]}
@@ -4428,7 +4449,9 @@
                     <span class="muted small" data-rec={rec.label}>{rec.label}</span>
                   {/if}
 
-                  {#if !keptPackages.has(a.package) && state === "enabled" && (rec.kind === "act" || rec.kind === "review")}
+                  <!-- Still offered for an app in use: it is what lets the
+                       person settle the row before the 30 days run out. -->
+                  {#if !keptPackages.has(a.package) && state === "enabled" && (rec.kind === "act" || ifUnused.kind === "review")}
                     <button
                       class="small-action subtle"
                       onclick={() => toggleKept(a.package)}
@@ -5631,8 +5654,24 @@
     overflow-wrap: anywhere;
     cursor: pointer;
   }
+  /* A long name wraps in its own box, so the pids keep one column. In a cell
+     too narrow for both, every row puts its pid on a line below. */
+  .mem-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.45rem;
+  }
+  .mem-open,
+  .mem-unnamed {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+  .mem-unnamed .unconfirmed {
+    margin-left: 0;
+  }
   .mem-pid {
-    margin-left: 0.45rem;
+    flex: none;
     color: var(--fg-muted);
     font-size: 0.75rem;
     white-space: nowrap;
@@ -5969,7 +6008,9 @@
   .launcher-head,
   .launcher-list li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 20rem);
+    /* The action column takes what the name and state leave, up to the four
+       buttons a launcher that isn't the current one can have. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, clamp(20rem, 100cqi - 30rem, 27rem));
     align-items: center;
     gap: 1rem;
   }

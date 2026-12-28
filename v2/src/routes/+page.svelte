@@ -1553,7 +1553,7 @@
      thing it does. -->
 <section class="connect-form">
   <input
-    placeholder="IP[:port] — e.g. 192.168.42.71"
+    placeholder="IP[:port], e.g. 192.168.1.50"
     bind:value={connectAddress}
     disabled={restartBusy}
     bind:this={connectInput}
@@ -1698,7 +1698,7 @@
     </HelpDetails>
     <div class="pair-row">
       <input
-        placeholder="IP:pair_port — e.g. 192.168.42.71:43219"
+        placeholder="IP:pair_port, e.g. 192.168.1.50:43219"
         bind:value={pairAddress}
       />
       <input

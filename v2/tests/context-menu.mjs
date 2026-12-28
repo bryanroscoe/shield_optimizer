@@ -185,7 +185,7 @@ async function exercise({ browser, base }) {
   assert.equal(page.url(), before, "Forget must not navigate into the device");
 
   // A text field keeps the native menu: no preventDefault, no app menu.
-  const input = page.getByPlaceholder("IP[:port] — e.g. 192.168.42.71");
+  const input = page.getByPlaceholder("IP[:port], e.g. 192.168.1.50");
   await input.click({ button: "right" });
   const onInput = await lastContextMenu(page);
   assert.equal(onInput.tag, "INPUT");

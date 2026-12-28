@@ -69,6 +69,19 @@ test("review pill only for resolved, unprotected review rows", () => {
   assert.equal(rows.isReviewRow(item({ kind: "disable" }), ready("caution")), false);
 });
 
+test("review pill only for an app the TV hasn't used this month", () => {
+  const review = item({ kind: "disable" }, { default_optimize: false, review: true });
+  const usedDaysAgo = (days) => {
+    const d = new Date(Date.now() - days * 86_400_000);
+    const two = (n) => String(n).padStart(2, "0");
+    return { last_used: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:00`, launch_count: 3 };
+  };
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(0)), false);
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(20)), false);
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(45)), true);
+  assert.equal(rows.isReviewRow(review, ready("caution"), { last_used: null, launch_count: 0 }), true);
+});
+
 test("plan search matches name or package, case-insensitively", () => {
   const it = item({ kind: "disable" }, { name: "Prime Video", package: "com.amazon.amazonvideo.livingroom" });
   assert.equal(rows.matchesPlanQuery(it, ""), true);
@@ -111,6 +124,20 @@ test("Health: a confirmed catalog app gets the App List's recommendation", () =>
     ready("safe"),
   );
   assert.equal(disabled.rec.label, "Already disabled");
+});
+
+test("Health: an app in use isn't up for review, and one whose use isn't read yet waits", () => {
+  const catalog = { status: "ready", entries: new Map([["com.example.app", entry({ default_optimize: false, review: true })]]) };
+  const suggest = (usage) => mem.suggestionDisplay(
+    mem.memorySuggestion(row("com.example.app"), installedReady([["com.example.app", "enabled"]]), catalog, ready("safe"), usage),
+  );
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} 00:00:00`;
+  assert.deepEqual(suggest({ "com.example.app": { last_used: today, launch_count: 2 } }), { label: "Keep", tone: "muted" });
+  assert.deepEqual(suggest({}), { label: "Review before disabling", tone: "warn" });
+  assert.equal(suggest(null).tone, "muted");
+  assert.notEqual(suggest(null).label, "Keep");
 });
 
 test("Health: a name no installed package carries is a process, not an app", () => {

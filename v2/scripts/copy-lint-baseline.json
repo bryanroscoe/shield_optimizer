@@ -56,7 +56,6 @@
   "v2/src/lib/components/TweaksTab.svelte\thelper-length\t{…} A size or density the TV doesn't handle well can make menus unreadable or push the launcher off screen. Restarting the TV does not undo it. Use Reset here, or run {…} in the Shell tab.": 1,
   "v2/src/lib/safety.ts\tem-dash\tLow risk. Reviewed for Android TV — disabling stops only this app itself. Only given to catalog apps, never as a fallback.": 1,
   "v2/src/lib/safety.ts\tem-dash\tMedium risk — feature trade-off. Recoverable, but disabling affects an optional TV feature such as a screensaver, remote companion, game saves, Live Channels or an active custom launcher.": 1,
-  "v2/src/routes/+page.svelte\tem-dash\tIP:pair_port — e.g. 192.168.42.71:43219": 1,
   "v2/src/routes/devices/[serial]/+page.svelte\tem-dash\tEach app's suggestion matches the App List — click a row to open it there. Names we can't tie to an installed app are processes, not apps, so there's nothing to remove.": 1,
   "v2/src/routes/devices/[serial]/+page.svelte\tem-dash\tInstalled apps that aren't in the catalog — sideloaded apps (SmartTube etc.) get the same Backup and Copy to… tools. Removals here still go through the same safety checks as catalog apps. {…}": 1,
   "v2/src/routes/devices/[serial]/+page.svelte\tem-dash\tNo other connected device to copy to — connect the target device first.": 1,

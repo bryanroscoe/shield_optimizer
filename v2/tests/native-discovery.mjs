@@ -60,7 +60,7 @@ try {
   await scanDetails.locator('summary').click();
   assert.equal(await page.getByRole('button', { name: 'Restart ADB', exact: true }).count(), 0);
   assert.equal(await page.getByText('Stop ADB when quitting', { exact: true }).count(), 0);
-  const input = page.getByPlaceholder('IP[:port] — e.g. 192.168.42.71');
+  const input = page.getByPlaceholder('IP[:port], e.g. 192.168.1.50');
   await input.fill('192.0.2.71');
   await addByIp.click();
   await page.locator('p.connect-message').filter({ hasText: /^Connecting…$/ }).waitFor();

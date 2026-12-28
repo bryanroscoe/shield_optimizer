@@ -184,6 +184,17 @@ test("review rows suggest Disable regardless of source or catalog flags", () => 
   assert.equal(rec.installSource("com.example.app", new Set(["com.other"])), "preinstalled");
 });
 
+test("an app the TV used this month is not up for review", () => {
+  const keep = { kind: "keep", label: "No change needed" };
+  const review = entry({ method: "disable", play_store: true, review: true, default_optimize: false });
+  assert.deepEqual(rec.recommendation(review, "enabled", ready("safe"), "user", { inUse: true }), keep);
+  assert.deepEqual(rec.recommendation(entry(), "enabled", ready("unknown"), "user", { inUse: true }), keep);
+  assert.equal(rec.recommendation(review, "enabled", ready("safe"), "user", { inUse: false }).kind, "review");
+  // A default Optimize row is recommended for what it is, not for lack of use.
+  assert.equal(rec.recommendation(entry(), "enabled", ready("safe"), "user", { inUse: true }).kind, "act");
+  assert.equal(rec.recommendation(review, "enabled", ready("never_disable"), "user", { inUse: true }).label, "Protected");
+});
+
 test("an app we'd uninstall starts on Disable and reads Already uninstalled once gone", () => {
   const stadia = entry({ method: "disable", defunct: true, uninstall_recommended: true });
   assert.deepEqual(rec.recommendation(stadia, "enabled", ready("safe")), {
