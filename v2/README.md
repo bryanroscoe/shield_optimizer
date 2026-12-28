@@ -142,6 +142,20 @@ one, and never deletes the old. Set `ATV_OPTIMIZER_ADB` to use a specific adb an
 work. `tauri dev` runs the bare binary, so on macOS its profile is `~/Library/WebKit/atv-optimizer`
 instead.
 
+## Distribution packages
+
+A build that a system package manager installs (a distribution package under `/usr`) cannot
+update itself: the in-app updater has no permission to replace its own files. Compile such a
+build with `ATVOPT_UPDATE_CHANNEL=package`:
+
+```bash
+ATVOPT_UPDATE_CHANNEL=package npm run tauri build
+```
+
+The app then behaves as it does inside a Flatpak: the updater never runs, the Auto-update switch
+is hidden, and the header and Settings say when a newer version is out and that the package
+manager delivers it. Any other value, or none, leaves the in-app updater on.
+
 ## Telemetry and support tiers
 
 Anonymous reports are **on by default and opt-out**, and compiled in only when the build sets
