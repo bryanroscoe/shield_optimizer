@@ -1079,7 +1079,7 @@ test("releases a held Remote v2 D-pad key even if preferred transport switches t
     const { session } = await import("/src/lib/session.svelte.ts");
     session.liveness = "live";
   });
-  await page.getByText("ready").waitFor();
+  await page.locator('[data-testid="connection-pill"][data-connection="adb"].live').waitFor();
 
   await dpadDown.dispatchEvent("pointerup");
   await page.waitForFunction(() => window.r2Keys.some((k) => k.key === "down" && k.action === "up"));

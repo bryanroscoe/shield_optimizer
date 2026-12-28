@@ -39,6 +39,7 @@
     pinnedApps,
     togglePin,
   } from "../../../shared/remote-shortcuts";
+  import { keepTvApps, pinMessage, savedTvApps, type TvAppList } from "../lib/tvApps";
 
   let { navigate }: { navigate: (screen: Screen) => void } = $props();
 
@@ -908,10 +909,11 @@
     return null;
   });
 
-  // The Open app sheet: the TV's launchable apps by name, and up to three pinned
+  // The Open app sheet: the TV's launchable apps by name, and the pinned
   // shortcuts filed under the TV's hardware id (never its address).
   let appsOpen = $state(false);
   let apps = $state<LaunchableApp[] | null>(null);
+  let savedApps = $state.raw<TvAppList | null>(null);
   let appsLoading = $state(false);
   let appsError = $state("");
   let appsMessage = $state("");
@@ -919,7 +921,7 @@
   let pins = $state<string[]>([]);
 
   function labelFor(pkg: string): string {
-    const app = apps?.find((a) => a.package === pkg);
+    const app = (apps ?? savedApps?.apps)?.find((a) => a.package === pkg);
     if (app) return appLabel(app);
     return commonAppName(pkg) ?? pkg;
   }
@@ -935,6 +937,7 @@
   async function loadApps() {
     if (!hasAdbFeatures || !session.isConnected) return;
     const target = { serial: session.serial, generation: session.generation };
+    const hardwareId = session.connectedDevice?.properties?.serial_number;
     const request = ++appsRequest;
     appsLoading = true;
     appsError = "";
@@ -942,6 +945,9 @@
       const list = await api.listLaunchableApps(target.serial);
       if (request !== appsRequest || !onConnection(target)) return;
       apps = list;
+      void keepTvApps(storage(), target.serial, hardwareId, list).then(() => {
+        savedApps = savedTvApps(storage(), pinScopeId);
+      });
     } catch (e) {
       if (request !== appsRequest || !onConnection(target)) return;
       appsError = String(e);
@@ -976,14 +982,18 @@
         ) {
           return;
         }
-        const msg = r.ok ? `Opened ${label}.` : r.message;
+        const msg = r.ok ? `Asked the TV to open ${label}.` : r.message;
         appsMessage = msg;
         remoteMessage = r.ok ? "" : msg;
         if (!r.ok && isRemote2DisconnectedMsg(r.message)) void remote2.refreshStatus();
       });
       return;
     }
-    if (route.via !== "adb") return;
+    if (route.via !== "adb") {
+      appsMessage = remoteMessage =
+        route.reason === "connecting" ? "Connecting to the TV…" : "Not connected to a TV.";
+      return;
+    }
     const target = {
       serial: route.serial,
       generation: route.generation,
@@ -1011,9 +1021,13 @@
 
   function pin(pkg: string) {
     const store = storage();
-    pins = store ? togglePin(store, pinScopeId, pins, pkg).pins : pins;
+    if (!store) return;
+    const result = togglePin(store, pinScopeId, pins, pkg);
+    pins = result.pins;
+    appsMessage = pinMessage(result, pkg, labelFor(pkg));
   }
 
+  let appsScope: string | null = null;
   $effect(() => {
     const id = pinScopeId;
     const remoteId = linkedRemote?.id;
@@ -1026,17 +1040,20 @@
         migratePins(store, remoteId, linkedHw);
       }
       pins = store ? pinnedApps(store, id) : [];
+      savedApps = savedTvApps(store, id);
       appsRequest++;
       apps = null;
       appsLoading = false;
       appsError = "";
       appsMessage = "";
-      appsOpen = false;
+      // ADB joining the same TV keeps the sheet open and reads its real list.
+      if (id === null || id !== appsScope) appsOpen = false;
+      appsScope = id;
     });
   });
 
   $effect(() => {
-    if (hasAdbFeatures && session.isConnected && pins.length > 0 && apps === null && !appsLoading && !appsError) {
+    if (hasAdbFeatures && session.isConnected && (pins.length > 0 || appsOpen) && apps === null && !appsLoading && !appsError) {
       untrack(() => void loadApps());
     }
   });
@@ -1376,6 +1393,7 @@
   {#if appsOpen}
     <AppsSheet
       {apps}
+      {savedApps}
       loading={appsLoading}
       error={appsError}
       {pins}

@@ -58,7 +58,7 @@ Built and hardware-tested on **NVIDIA SHIELD TV**; also used across **Google TV 
 - **Safe debloat (Optimize):** Labels installed apps as **Safe to remove**, **Caution**, **Protected** or **Unknown** from our reviewed catalog. Optimize preselects **Disable** for reviewed default recommendations; optional catalog apps and matching per-model [CleanYourTV](https://cleanyour.tv) suggestions (537 bundled profiles) start on **Keep** (the action is opt-in), and Uninstall requires an explicit confirmed choice.
 - **Clean home screen (Launcher):** Replace ad-heavy stock home screens with **Projectivy Launcher**, **FLauncher**, **Dispatch**, **ATV Launcher**, **Wolf**, **AT4K** or **Monet** where your TV's firmware allows.
 - **Hidden tweaks:** Animation speed, HDMI-CEC, match-content frame rate, long-press timeout, display scaling, audio passthrough, screensaver, Private DNS and SHIELD-specific toggles.
-- **Fast phone remote:** Low-latency D-pad, media keys, phone volume keys, live typing and clipboard paste, plus **Open app** with up to three pinned shortcuts.
+- **Fast phone remote:** Low-latency D-pad, media keys, phone volume keys, live typing and clipboard paste, plus up to eight pinned app shortcuts.
 - **Live health & playback:** Temperature, RAM and storage usage, top memory users with safety labels, active resolution, refresh rate, HDR formats and audio passthrough.
 - **Files, sideloading & backups:** Browse `/sdcard` and USB drives, move files both ways, sideload APKs with processor (ABI) checks, back up installed APKs, and capture TV screenshots.
 - **Snapshots (Beta) & recovery:** Save disabled apps, settings and Home state to preview and reapply later, or use **Emergency recovery** to re-enable disabled apps.

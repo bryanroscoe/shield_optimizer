@@ -492,6 +492,32 @@ test("an unlinked remote never assumes a saved ADB TV is the same TV", async (t)
   await page.getByRole("dialog", { name: "Connection" }).getByRole("button", { name: /Bedroom Shield.*Connect/ }).waitFor();
 });
 
+test("connecting ADB from the app list keeps it open and reads the TV's apps", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, {
+    savedDevices: [SAVED_ADB],
+    remote2Saved: [LINKED_TV],
+    adbConnected: false,
+  });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:shield");
+    router.reset("remote");
+  });
+  await page.locator("[data-shortcuts]").getByRole("button", { name: "Open or pin an app" }).click();
+  const sheet = page.getByRole("dialog", { name: "Open an app" });
+  await sheet.getByText("Common TV apps").waitFor();
+  await sheet.getByRole("button", { name: "Connect ADB" }).click();
+  await page.getByRole("dialog", { name: "The app list needs ADB" }).getByRole("button", { name: "Connect over ADB" }).click();
+  await sheet.getByRole("heading", { name: "Apps on this TV" }).waitFor();
+  await sheet.getByRole("button", { name: "Open Netflix", exact: true }).waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Open YouTube", exact: true }).count(), 0);
+});
+
 test("Type is dimmed without a focused TV field, and goes over ADB when Auto has both", async (t) => {
   const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
   t.after(() => page.close());
@@ -551,20 +577,17 @@ test("Remote-only Apps section supports pinning common TV apps, custom package I
   });
 
   const appsSection = page.locator('[data-shortcuts]');
-  await appsSection.getByText("0 / 3").waitFor();
-  await appsSection.getByRole("button", { name: "Open app" }).click();
+  await appsSection.getByRole("button", { name: "Open or pin an app" }).click();
 
-  const sheet = page.getByRole("dialog", { name: "Apps on this TV" });
+  const sheet = page.getByRole("dialog", { name: "Open an app" });
   await sheet.getByText("Common TV apps").waitFor();
   await sheet.getByRole("button", { name: "Pin YouTube" }).click();
   await sheet.getByRole("button", { name: "Pin Plex" }).click();
   await sheet.getByLabel("Package ID").fill("com.example.stream");
   await sheet.locator(".custom-pkg-box").getByRole("button", { name: "Pin", exact: true }).click();
-  await sheet.getByText("3 of 3 pinned").waitFor();
-  assert.equal(await sheet.getByRole("button", { name: "Pin Netflix" }).isDisabled(), true);
+  await sheet.getByText("3 of 8 pinned").waitFor();
   await sheet.getByRole("button", { name: "Done" }).click();
 
-  await appsSection.getByText("3 / 3").waitFor();
   await appsSection.getByRole("button", { name: "Open YouTube" }).click();
   await appsSection.getByRole("button", { name: "Open com.example.stream" }).click();
   await page.waitForFunction(() => window.launchedPackages.length === 2);

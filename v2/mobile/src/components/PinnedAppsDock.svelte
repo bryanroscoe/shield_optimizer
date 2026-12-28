@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { MAX_PINS } from "../../../shared/remote-shortcuts";
   import {
     appIcons,
     cssIconBackground,
@@ -8,9 +7,9 @@
     iconInitial,
   } from "../lib/appIcons.svelte";
 
-  /// Pinned app shortcuts dock for the Remote screen: renders real cached TV
-  /// app icons when available (strictly scoped by verified hardware ID), with
-  /// tinted monogram tiles as fallback, ordered by `pins`.
+  /// The Remote's app shortcuts: a tile per pinned app, in pin order, then the
+  /// button that opens the Apps sheet. Tiles show the TV's own app icon when it
+  /// was read for this verified hardware ID, or a tinted initial.
   let {
     pins,
     scopeId = null,
@@ -31,6 +30,10 @@
     onOpenApps: () => void;
   } = $props();
 
+  const COLUMNS = 4;
+  // With no tile beside it, the sheet button is one slim row.
+  const slim = $derived(pins.length % COLUMNS === 0);
+
   $effect(() => {
     const scope = scopeId;
     const serial = adbSerial;
@@ -42,109 +45,80 @@
   });
 </script>
 
-<section class="apps-dock" aria-label="Pinned apps" data-shortcuts>
-  <div class="apps-dock-head">
-    <span class="apps-dock-title">Pinned apps</span>
-    <span class="apps-dock-count">{pins.length} / {MAX_PINS}</span>
-  </div>
-  <div class="dock-row">
-    {#each pins as pkg (pkg)}
-      {@const label = labelFor(pkg)}
-      {@const icon = appIcons.get(scopeId, pkg)}
-      <button
-        type="button"
-        class="dock-tile"
-        onclick={() => onLaunch(pkg)}
-        aria-label={`Open ${label}`}
-      >
-        <span
-          class="dock-icon"
-          style:background={icon ? cssIconBackground(icon.background) : iconFallbackColor(pkg)}
-        >
-          {#if icon}
-            <img class="dock-icon-img" src={icon.dataUrl} alt="" />
-          {:else}
-            <span class="dock-icon-fallback" aria-hidden="true">{iconInitial(pkg, label)}</span>
-          {/if}
-        </span>
-        <span class="dock-label">{label}</span>
-      </button>
-    {/each}
+<section class="apps-dock" aria-label="Apps" style:--columns={COLUMNS} data-shortcuts>
+  {#each pins as pkg (pkg)}
+    {@const label = labelFor(pkg)}
+    {@const icon = appIcons.get(scopeId, pkg)}
     <button
       type="button"
-      class="dock-tile apps-key"
-      onclick={onOpenApps}
-      aria-haspopup="dialog"
-      aria-expanded={appsOpen}
+      class="dock-tile"
+      onclick={() => onLaunch(pkg)}
+      aria-label={`Open ${label}`}
     >
-      <span class="dock-icon apps-key-icon">
-        <span class="msr" aria-hidden="true">smart_display</span>
+      <span
+        class="dock-icon"
+        style:background={icon ? cssIconBackground(icon.background) : iconFallbackColor(pkg)}
+      >
+        {#if icon}
+          <img class="dock-icon-img" src={icon.dataUrl} alt="" />
+        {:else}
+          <span class="dock-icon-fallback" aria-hidden="true">{iconInitial(pkg, label)}</span>
+        {/if}
       </span>
-      <span class="dock-label">Open app</span>
+      <span class="dock-label">
+        {#each label.split(".") as part, i}{#if i > 0}.<wbr />{/if}{part}{/each}
+      </span>
     </button>
-  </div>
+  {/each}
+  <button
+    type="button"
+    class="dock-tile apps-key"
+    class:slim
+    onclick={onOpenApps}
+    aria-haspopup="dialog"
+    aria-expanded={appsOpen}
+  >
+    <span class="dock-icon apps-key-icon">
+      <span class="msr" aria-hidden="true">add</span>
+    </span>
+    <span class="dock-label">{pins.length === 0 ? "Open or pin an app" : "More apps"}</span>
+  </button>
 </section>
 
 <style>
   .apps-dock {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px 10px 9px;
-    border-radius: 16px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    box-sizing: border-box;
+    --gap: 6px;
+    display: grid;
+    /* Four across, fewer once large text needs wider tiles. */
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(
+        min(100%, max(3.9rem, (100% - (var(--columns) - 1) * var(--gap)) / var(--columns))),
+        1fr
+      )
+    );
+    gap: var(--gap);
     width: 100%;
-  }
-  .apps-dock-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding-inline: 2px;
-  }
-  .apps-dock-title {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .apps-dock-count {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--dim);
-  }
-  .dock-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: stretch;
   }
   .dock-tile {
     box-sizing: border-box;
-    flex: 1 1 auto;
-    min-width: min(100%, 4.25rem);
-    max-width: 100%;
+    min-width: 0;
     min-height: 44px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-start;
     gap: 5px;
-    padding: 7px 4px 6px;
+    padding: 7px 0 6px;
     border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface-2);
+    border-radius: 14px;
+    background: var(--surface);
     color: var(--text);
     font-family: var(--sans);
     text-align: center;
     cursor: pointer;
   }
   .dock-tile:active {
-    transform: translateY(1px);
+    background: var(--surface-2);
   }
   .dock-tile:focus-visible {
     outline: 2px solid var(--accent);
@@ -152,8 +126,9 @@
   }
   .dock-icon {
     flex: none;
-    width: 38px;
-    height: 38px;
+    box-sizing: border-box;
+    width: 36px;
+    height: 36px;
     border-radius: 10px;
     display: grid;
     place-items: center;
@@ -175,24 +150,42 @@
     letter-spacing: -0.02em;
   }
   .apps-key-icon {
-    background: rgba(201, 242, 78, 0.12);
-    border-color: rgba(201, 242, 78, 0.28);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 28%, transparent);
     color: var(--accent);
   }
   .apps-key-icon .msr {
     font-size: 20px;
   }
   .dock-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
     max-width: 100%;
     font-size: 0.6875rem;
     font-weight: 600;
     line-height: 1.2;
+    letter-spacing: -0.02em;
     color: var(--text-soft);
-    white-space: normal;
-    word-break: normal;
     overflow-wrap: break-word;
   }
   .apps-key .dock-label {
     color: var(--text);
+  }
+  .apps-key.slim {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+    padding: 5px 12px;
+  }
+  .apps-key.slim .dock-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .apps-key.slim .dock-label {
+    font-size: 0.8125rem;
   }
 </style>
