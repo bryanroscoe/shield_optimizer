@@ -196,7 +196,7 @@ test("a late answer from the previous TV or connection is dropped", async (t) =>
   }
 });
 
-test("setup waits for the presses made before it, and is dropped if the TV changes first", async (t) => {
+test("setup waits for the presses made before it, and is dropped if the TV changes or Remote closes first", async (t) => {
   const page = await open(t, BLOCKED);
   const setup = note(page).getByRole("button", { name: "Volume setup" });
   const pressThenSetup = async (presses) => {
@@ -215,6 +215,15 @@ test("setup waits for the presses made before it, and is dropped if the TV chang
 
   await page.waitForFunction(() => !document.querySelector(".volume-note-btn").disabled);
   await pressThenSetup(2);
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.navigate("dashboard"));
+  await note(page).waitFor({ state: "detached" });
+  await release();
+  await page.waitForTimeout(300);
+  assert.equal((await calls(page, "open_volume_setup")).length, 1, "never opened after leaving Remote");
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.navigate("remote"));
+  await setup.waitFor();
+
+  await pressThenSetup(3);
   await page.evaluate(() => { window.session.connectedDevice = { ...window.session.connectedDevice, serial: "192.168.1.51:5555" }; });
   await release();
   await page.waitForTimeout(300);
