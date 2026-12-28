@@ -348,7 +348,7 @@ impl DiscoveryProvider for MdnsProvider {
             .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending.as_ref().map_or(true, shutdown) {
+        if pending.as_ref().is_none_or(shutdown) {
             *pending = None;
             true
         } else {
