@@ -4,6 +4,7 @@
   // navigation across Home, Optimize, Apps, Diagnostics, Snapshots, and More.
   import BrandMark from "./BrandMark.svelte";
   import type { Screen } from "../lib/router.svelte";
+  import { adbGate } from "../lib/adbGate.svelte";
   import { session } from "../lib/session.svelte";
 
   let { active, navigate }: { active: Screen; navigate: (screen: Screen) => void } = $props();
@@ -31,14 +32,17 @@
 
   <nav class="tv-rail-list" aria-label="Primary TV screens">
     {#each items as item (item.id)}
+      {@const needsAdb = adbGate.blocks(item.id)}
       <button
         type="button"
         class="tv-rail-btn"
         class:active={active === item.id}
+        class:needs-adb={needsAdb}
         class:locked={session.applyInProgress}
         disabled={session.applyInProgress}
         aria-disabled={session.applyInProgress}
         aria-current={active === item.id ? "page" : undefined}
+        aria-label={needsAdb ? `${item.label}, needs ADB` : undefined}
         onclick={() => navigate(item.id)}
       >
         <span class="msr" class:fill={active === item.id} aria-hidden="true">{item.icon}</span>
@@ -145,6 +149,9 @@
     border-color: var(--accent);
   }
 
+  .tv-rail-btn.needs-adb {
+    opacity: 0.55;
+  }
   .tv-rail-btn.locked {
     opacity: 0.45;
     cursor: not-allowed;

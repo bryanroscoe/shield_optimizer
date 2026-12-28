@@ -22,6 +22,8 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Android: **Remote picks the TV and the connection on one line.** Two dropdowns replace the mode button: one for the TV, one for **Auto**, **Wi-Fi remote** or **ADB**, each showing whether it's connected and setting itself up from the same tap. Compatibility mode moved there from the bottom of Remote, and the separate setting in More is gone.
+- Android: **The rest of the app stays visible on the Wi-Fi remote.** Home, Apps and Tweaks, and the tools in More, are grayed out until ADB is connected instead of hidden. Tapping one connects ADB and opens it. Find remote is a bell now, so it doesn't look like the connection.
 - Desktop and Android: **Apps you use are no longer up for review.** An app the TV recorded in use in the last 30 days doesn't get the "Review: disable if unused" suggestion any more. You can still disable it yourself.
 - Desktop: **Layout fixes.** Launcher rows keep their buttons on one line in windows 1024px and wider, process IDs under **Health › Top memory users** line up when a long name wraps, and Optimize no longer scrolls sideways. **Restore previous** under **Tweaks › Screensaver** is off when that screensaver is already set.
 - Android: **The Diagnostics title stays in one piece** on small phones with large text.

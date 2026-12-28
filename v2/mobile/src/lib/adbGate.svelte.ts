@@ -1,0 +1,70 @@
+import { targetConnectedAdbTv } from "./adbConnected";
+import { normalizeHardwareId } from "./identity";
+import { setFullLaunchMode } from "./launchMode";
+import { remote2 } from "./remote2.svelte";
+import type { Remote2SavedTv } from "./remote2Types";
+import type { Screen } from "./router.svelte";
+import { session } from "./session.svelte";
+import type { SavedDevice } from "./types";
+
+/// Screens that read or change the TV and so can't work over the Wi-Fi remote alone.
+const ADB_SCREENS: Partial<Record<Screen, string>> = {
+  dashboard: "Home",
+  apps: "Apps",
+  tweaks: "Tweaks",
+  optimize: "Optimize",
+  diagnostics: "Diagnostics",
+  launcher: "Launcher",
+  snapshots: "Snapshots",
+  files: "Files",
+  sideload: "Install APK",
+  logs: "Device logs",
+  shell: "Shell",
+};
+
+/// The saved ADB TV proven to be this remote's TV. Matched on the verified
+/// hardware id only, never on address or name.
+export function savedAdbFor(tv: Remote2SavedTv | null, saved: SavedDevice[]): SavedDevice | null {
+  const hw = normalizeHardwareId(tv?.adbLink?.hardwareId);
+  if (!hw) return null;
+  return saved.find((d) => normalizeHardwareId(d.hardwareId) === hw) ?? null;
+}
+
+class AdbGate {
+  /// What the person tapped; the sheet is open while this is set.
+  wanted = $state<{ name: string; screen: Screen | null } | null>(null);
+
+  /// True while there is no ADB session, so `screen` would open empty. A lost
+  /// connection keeps its session and its screens.
+  blocks(screen: Screen): boolean {
+    return session.connectedDevice === null && screen in ADB_SCREENS;
+  }
+
+  openFor(screen: Screen): void {
+    this.wanted = { name: ADB_SCREENS[screen] ?? "This", screen };
+  }
+
+  openForFeature(name: string): void {
+    this.wanted = { name, screen: null };
+  }
+
+  close(): void {
+    this.wanted = null;
+  }
+}
+
+export const adbGate = new AdbGate();
+
+/// Adds ADB next to the Wi-Fi remote. For the remote's own TV nothing about the
+/// remote changes: same transport choice, same launch screen. Any other TV
+/// becomes the one the app works with.
+export async function connectAdbAlongside(device: SavedDevice): Promise<void> {
+  const target = remote2.target;
+  const current = target.kind === "remote2" ? (remote2.saved.find((t) => t.id === target.id) ?? null) : null;
+  const sameTv = savedAdbFor(current, [device]) !== null;
+  const res = await session.connectSaved(device, undefined, { allowWake: true });
+  if (!res.ok) throw new Error(res.message || `Couldn't connect to ${device.name}.`);
+  if (sameTv) return;
+  setFullLaunchMode();
+  targetConnectedAdbTv();
+}

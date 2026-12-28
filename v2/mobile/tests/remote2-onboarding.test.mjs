@@ -467,7 +467,7 @@ test("pairing RemoteSetup while ADB is connected keeps BottomTabs and full launc
   await page.getByRole("heading", { name: "Remote paired" }).waitFor();
   await page.getByRole("button", { name: "Open Remote" }).click();
 
-  await page.locator('[data-testid="connection-mode-pill"]').waitFor();
+  await page.locator('[data-testid="connection-pill"]').waitFor();
   assert.equal(await page.locator('nav[aria-label="Main"]').count(), 1, "BottomTabs stay visible when ADB is connected");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.launch.v1") || "null"));
   assert.equal(stored?.mode, "full");

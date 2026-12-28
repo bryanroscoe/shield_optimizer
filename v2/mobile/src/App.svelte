@@ -16,6 +16,7 @@
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "./lib/launchMode";
   import { remote2 } from "./lib/remote2.svelte";
   import { targetConnectedAdbTv } from "./lib/adbConnected";
+  import { adbGate } from "./lib/adbGate.svelte";
   import type { Remote2SavedTv } from "./lib/remote2Types";
   import { api } from "./lib/api";
   import Onboarding from "./screens/Onboarding.svelte";
@@ -36,6 +37,7 @@
   import Logs from "./screens/Logs.svelte";
   import Shell from "./screens/Shell.svelte";
   import Backups from "./screens/Backups.svelte";
+  import AdbNeededSheet from "./components/AdbNeededSheet.svelte";
   import ConnectionBanner from "./components/ConnectionBanner.svelte";
   import Toast from "./components/Toast.svelte";
   import TelemetryNotice from "./components/TelemetryNotice.svelte";
@@ -56,11 +58,14 @@
     writeWhatsNewSeen(appVersion);
   }
 
+  // With only the Wi-Fi remote connected, a screen that needs ADB would open
+  // empty: offer the connection instead.
   function navigate(screen: Screen) {
-    router.navigate(screen);
+    if (adbGate.blocks(screen)) adbGate.openFor(screen);
+    else router.navigate(screen);
   }
   function back() {
-    if (!router.back()) router.navigate("dashboard");
+    if (!router.back()) router.navigate(session.connectedDevice ? "dashboard" : "remote");
   }
 
   function handleConnected() {
@@ -143,7 +148,7 @@
     const detachDpad = tvMode.attachDpadNavigation(
       () => router.current,
       () => {
-        if (!router.back() && router.current !== "onboarding") {
+        if (!router.back() && router.current !== "onboarding" && session.connectedDevice) {
           router.navigate("dashboard");
         }
       },
@@ -374,6 +379,8 @@
 {:else if router.current === "sideload"}
   <Sideload {back} {navigate} />
 {/if}
+
+<AdbNeededSheet navigate={(screen) => router.navigate(screen)} />
 
 <WhatsNewSheet
   open={whatsNewOpen}

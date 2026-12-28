@@ -1,5 +1,5 @@
 // Remote v2 UX fixes: header alignment & sizing, post-ADB Remote entry,
-// ADB-mode prompt, two-way Connection mode sheet, separate Apps section,
+// one-line header, Connection list, tabs that need ADB, separate Apps section,
 // Remote-only pinning (common + custom), and pin migration (SIMULATED).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -102,7 +102,18 @@ function installBackend(options = {}) {
         case "app_list_for_device":
         case "list_launchable_apps":
           return [{ package: "com.netflix.ninja", name: "Netflix" }];
+        case "list_installed_packages":
+        case "list_other_packages":
+        case "boot_packages":
+        case "recent_background_packages":
+        case "user_installed_packages":
+        case "list_snapshots":
+        case "list_backups":
+          return [];
         case "package_states":
+        case "app_memory_map":
+        case "app_storage_map":
+        case "app_usage_map":
           return {};
         case "remote_warm":
           return { transport: "channel", message: "Fast control channel ready." };
@@ -187,7 +198,7 @@ const SAVED_ADB = {
   lastUsed: "2026-12-10T00:00:00.000Z",
 };
 
-test("header alignment, Mode pill, and sizing stay inside 384x812 and 412x915 viewports", async (t) => {
+test("one-line header, help position and sizing stay inside 384x812 and 412x915 viewports", async (t) => {
   for (const vp of [
     { width: 384, height: 812 },
     { width: 412, height: 915 },
@@ -211,29 +222,34 @@ test("header alignment, Mode pill, and sizing stay inside 384x812 and 412x915 vi
       router.reset("dashboard");
       router.navigate("remote");
     });
-    await page.locator('[data-testid="connection-mode-pill"]').waitFor();
+    await page.locator('[data-testid="connection-pill"]').waitFor();
     const layout = await page.evaluate((width) => {
       const topline = document.querySelector(".topline");
-      const title = topline.querySelector("h3");
-      const findBtn = topline.querySelector('button[aria-label="Find remote"]');
-      const titleRect = title.getBoundingClientRect();
-      const findRect = findBtn.getBoundingClientRect();
-      const modeRect = document.querySelector('[data-testid="connection-mode-pill"]').getBoundingClientRect();
-      const appsRect = document.querySelector('[data-shortcuts]').getBoundingClientRect();
+      const rects = [
+        '[data-testid="remote-switcher-pill"]',
+        '[data-testid="connection-pill"]',
+        'button[aria-label="Find remote"]',
+      ].map((sel) => topline.querySelector(sel).getBoundingClientRect());
+      const centers = rects.map((r) => r.top + r.height / 2);
+      const dock = document.querySelector("[data-shortcuts]").getBoundingClientRect();
+      const help = [...document.querySelectorAll(".help-link")].at(-1).getBoundingClientRect();
       return {
         overflow: document.documentElement.scrollWidth > window.innerWidth,
-        alignedCenterDelta: Math.abs(
-          titleRect.top + titleRect.height / 2 - (findRect.top + findRect.height / 2),
-        ),
-        modeFits: modeRect.x >= 0 && modeRect.x + modeRect.width <= width + 1,
-        appsFits: appsRect.x >= 0 && appsRect.x + appsRect.width <= width + 1,
+        centerSpread: Math.max(...centers) - Math.min(...centers),
+        inOrder: rects[0].right <= rects[1].left && rects[1].right <= rects[2].left,
+        fits: rects[0].left >= 0 && rects[2].right <= width + 1,
+        tall: rects.every((r) => r.height >= 44 && r.width >= 44),
+        appsFits: dock.x >= 0 && dock.x + dock.width <= width + 1,
+        helpBelowApps: help.top >= dock.bottom,
       };
     }, vp.width);
     assert.equal(layout.overflow, false, `${vp.width}x${vp.height} horizontal overflow`);
-    assert.ok(layout.alignedCenterDelta < 4, `Find remote centered with title (${layout.alignedCenterDelta}px)`);
-    assert.equal(layout.modeFits, true, "Mode pill fits viewport");
+    assert.ok(layout.centerSpread < 1, `TV, connection and Find remote share one line (${layout.centerSpread}px)`);
+    assert.equal(layout.inOrder, true, "TV, then connection, then Find remote");
+    assert.equal(layout.fits, true, "header fits the viewport");
+    assert.equal(layout.tall, true, "44px targets");
     assert.equal(layout.appsFits, true, "Apps section fits viewport");
-    assert.match(await page.locator('[data-testid="connection-mode-pill"]').innerText(), /Mode:/);
+    assert.equal(layout.helpBelowApps, true, "Remote controls help is at the bottom");
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -273,18 +289,18 @@ test("connecting via ADB clears a stale failed remote2 target so Remote tab open
   await page.waitForFunction(() => document.querySelector(".device-name")?.textContent?.includes("Bedroom Shield"));
 
   await page.getByRole("button", { name: "Remote", exact: true }).click();
-  await page.locator('[data-testid="connection-mode-pill"]').waitFor();
+  await page.locator('[data-testid="connection-pill"]').waitFor();
   assert.equal(await page.locator('[data-testid="remote2-lost-banner"]').count(), 0, "no stale REMOTE2_LOST banner");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("atv.remoteTransportPref.v1")),
     "auto",
     "a leftover Remote only choice does not apply to the new TV",
   );
-  assert.match(await page.locator('[data-testid="connection-mode-pill"]').innerText(), /ADB/);
+  assert.match(await page.locator('[data-testid="connection-pill"]').innerText(), /ADB/);
 });
 
-test("ADB mode prompt offers Switch to Remote (linked) or Set up Remote (unlinked) and dismisses", async (t) => {
-  // 1) Linked TV: shows Switch to Remote
+test("from ADB, the Connection list switches to a paired Wi-Fi remote or starts pairing one", async (t) => {
+  // 1) Linked TV: one tap switches.
   const page1 = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
   await page1.addInitScript(installBackend, {
     savedDevices: [SAVED_ADB],
@@ -304,15 +320,13 @@ test("ADB mode prompt offers Switch to Remote (linked) or Set up Remote (unlinke
     router.reset("dashboard");
     router.navigate("remote");
   });
-  const prompt = page1.locator('[data-testid="mode-switch-prompt"]');
-  await prompt.waitFor();
-  await prompt.getByRole("button", { name: "Switch to Remote" }).click();
-  await page1.waitForFunction(
-    () => document.querySelector('[data-testid="connection-mode-pill"]')?.textContent?.includes("Remote"),
-  );
+  await page1.locator('[data-testid="connection-pill"][data-connection="adb"].live').click();
+  await page1.locator('[data-option="remote2"]').click();
+  await page1.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
+  assert.equal(await page1.getByRole("dialog", { name: "Connection" }).count(), 0);
   await page1.close();
 
-  // 2) Unlinked TV: shows Set up Remote -> opens RemoteSetup pre-targeted to TV IP
+  // 2) No pairing: the same row opens RemoteSetup pre-targeted to the TV's IP.
   const page2 = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
   await page2.addInitScript(installBackend, {
     savedDevices: [SAVED_ADB],
@@ -330,15 +344,16 @@ test("ADB mode prompt offers Switch to Remote (linked) or Set up Remote (unlinke
     router.reset("dashboard");
     router.navigate("remote");
   });
-  const prompt2 = page2.locator('[data-testid="mode-switch-prompt"]');
-  await prompt2.waitFor();
-  await prompt2.getByRole("button", { name: "Set up Remote" }).click();
+  await page2.locator('[data-testid="connection-pill"]').click();
+  await page2.locator('[data-option="remote2"]').getByText("Not set up").waitFor();
+  assert.equal(await page2.locator('[data-option="auto"]').isDisabled(), true);
+  await page2.locator('[data-option="remote2"]').click();
   await page2.getByRole("heading", { name: "Enter TV pairing code" }).waitFor();
   await page2.getByText(/192\.168\.1\.42/).waitFor();
   await page2.close();
 });
 
-test("Connection mode sheet switches Remote <-> ADB <-> Auto and Remote-only footer connects saved ADB TV", async (t) => {
+test("the Connection list connects a saved ADB TV and switches Wi-Fi remote <-> ADB <-> Auto", async (t) => {
   const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
   t.after(() => page.close());
   const errors = [];
@@ -361,27 +376,157 @@ test("Connection mode sheet switches Remote <-> ADB <-> Auto and Remote-only foo
     router.reset("remote");
   });
 
-  // Start in Remote-only mode -> no BottomTabs, Switch to ADB mode footer visible.
-  assert.equal(await page.locator('nav[aria-label="Main"]').count(), 0);
-  await page.locator('[data-testid="remote-adb-switch"]').getByRole("button", { name: "Switch to ADB mode" }).click();
+  const pill = page.locator('[data-testid="connection-pill"]');
+  const live = (kind) => page.locator(`[data-testid="connection-pill"][data-connection="${kind}"].live`);
+  const pick = async (option) => {
+    await pill.click();
+    await page.locator(`[data-option="${option}"]`).click();
+  };
+  const selected = async () => {
+    await pill.click();
+    const key = await page.locator('[data-option][aria-pressed="true"]').getAttribute("data-option");
+    await page.getByRole("dialog", { name: "Connection" }).getByRole("button", { name: "Close" }).click();
+    return key;
+  };
 
-  // Connects saved ADB TV in 1 tap and reveals BottomTabs.
-  await page.locator('nav[aria-label="Main"]').waitFor();
-  await page.locator('[data-testid="connection-mode-pill"].adb-live').waitFor();
+  // Only the Wi-Fi remote is connected, so it is the one marked.
+  await live("remote2").waitFor();
+  assert.equal(await selected(), "remote2");
 
-  // Then through the sheet: Remote mode, ADB mode, Auto.
-  for (const [button, pill] of [["Use Remote mode", ".remote-live"], ["Use ADB mode", ".adb-live"]]) {
-    await page.locator('[data-testid="connection-mode-pill"]').click();
-    await page.getByRole("dialog", { name: "Connection mode" }).getByRole("button", { name: button }).click();
-    await page.locator(`[data-testid="connection-mode-pill"]${pill}`).waitFor();
-  }
+  // One tap on ADB connects the saved TV proven to be this one, and unlocks the tabs.
+  const home = page.locator('nav[aria-label="Main"]').getByRole("button", { name: "Home, needs ADB" });
+  await home.waitFor();
+  await pick("adb");
+  await live("adb").waitFor();
+  await home.waitFor({ state: "detached" });
+  assert.equal(await selected(), "adb");
 
-  await page.locator('[data-testid="connection-mode-pill"]').click();
-  await page.getByRole("dialog", { name: "Connection mode" }).getByRole("button", { name: /Auto \(Recommended\)/ }).click();
-  assert.equal(
-    await page.evaluate(() => localStorage.getItem("atv.remoteTransportPref.v1")),
-    "auto",
-  );
+  await pick("remote2");
+  await live("remote2").waitFor();
+  assert.equal(await selected(), "remote2");
+  await pick("adb");
+  await live("adb").waitFor();
+  await pick("auto");
+  await live("remote2").waitFor();
+  assert.equal(await selected(), "auto");
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.remoteTransportPref.v1")), "auto");
+});
+
+test("a tab that needs ADB offers the connection, opens itself once connected and leaves the remote alone", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  t.after(() => assert.deepEqual(errors, []));
+
+  await page.addInitScript(installBackend, {
+    savedDevices: [SAVED_ADB],
+    remote2Saved: [LINKED_TV],
+    adbConnected: false,
+  });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    const { setRemoteLaunchMode } = await import("/src/lib/launchMode.ts");
+    await remote2.load();
+    await remote2.activate("r2:shield");
+    setRemoteLaunchMode("r2:shield", "Bedroom Shield", true);
+    router.reset("remote");
+  });
+  const launch = () => page.evaluate(() => JSON.parse(localStorage.getItem("atv.launch.v1")));
+  const current = () => page.evaluate(async () => [...(await import("/src/lib/router.svelte.ts")).router.stack]);
+  const tabs = page.locator('nav[aria-label="Main"]');
+  const before = await launch();
+
+  // Not now: nothing connects, still on Remote.
+  await tabs.getByRole("button", { name: "Apps, needs ADB" }).click();
+  const gate = page.getByRole("dialog", { name: "Apps needs ADB" });
+  await gate.getByRole("button", { name: "Not now" }).click();
+  await gate.waitFor({ state: "detached" });
+  assert.deepEqual(await current(), ["remote"]);
+
+  // More works without ADB, marks its ADB tools, and Back returns to Remote, not an empty Home.
+  await tabs.getByRole("button", { name: "More", exact: true }).click();
+  assert.deepEqual(await current(), ["remote", "more"]);
+  await page.getByRole("button", { name: /^Files/ }).getByText("Needs ADB").waitFor();
+  await page.getByRole("button", { name: /^Files/ }).click();
+  await page.getByRole("dialog", { name: "Files needs ADB" }).getByRole("button", { name: "Not now" }).click();
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.back());
+  assert.deepEqual(await current(), ["remote"]);
+
+  await tabs.getByRole("button", { name: "Apps, needs ADB" }).click();
+  await gate.getByRole("button", { name: "Connect over ADB" }).click();
+  await page.waitForFunction(async () => (await import("/src/lib/router.svelte.ts")).router.current === "apps");
+  assert.deepEqual(await launch(), before, "the app still opens on Remote next time");
+  await tabs.getByRole("button", { name: "Remote", exact: true }).click();
+  await page.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
+});
+
+test("an unlinked remote never assumes a saved ADB TV is the same TV", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, {
+    savedDevices: [SAVED_ADB],
+    remote2Saved: [{ ...LINKED_TV, adbLink: null }],
+    adbConnected: false,
+  });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:shield");
+    router.reset("remote");
+  });
+  // Same address, no verified link: no Shield-only control, and the person picks the TV.
+  assert.equal(await page.getByRole("button", { name: /Find remote/ }).count(), 0);
+  await page.getByRole("button", { name: "Home, needs ADB" }).click();
+  const gate = page.getByRole("dialog", { name: "Home needs ADB" });
+  await gate.getByRole("button", { name: /Bedroom Shield.*Connect/ }).waitFor();
+  assert.equal(await gate.getByRole("button", { name: "Connect over ADB" }).count(), 0);
+  await gate.getByRole("button", { name: "Not now" }).click();
+
+  await page.locator('[data-testid="connection-pill"]').click();
+  await page.locator('[data-option="adb"]').click();
+  await page.getByRole("dialog", { name: "Connection" }).getByRole("button", { name: /Bedroom Shield.*Connect/ }).waitFor();
+});
+
+test("Type is dimmed without a focused TV field, and goes over ADB when Auto has both", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, {
+    savedDevices: [SAVED_ADB],
+    remote2Saved: [LINKED_TV],
+    adbConnected: false,
+  });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await remote2.activate("r2:shield");
+    router.reset("remote");
+  });
+  const type = page.getByRole("button", { name: "Keyboard input" });
+  await page.locator(".control-btn.unavailable").waitFor();
+  await type.click();
+  await page.getByText("Select a text field on the TV first.").waitFor();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+  });
+  await page.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
+  await page.locator(".control-btn.unavailable").waitFor({ state: "detached" });
+  await type.click();
+  const dialog = page.getByRole("dialog", { name: "Send text to TV" });
+  await dialog.getByLabel("Text to send").fill("The Bear");
+  await dialog.getByRole("button", { name: "Send text", exact: true }).click();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "send_text"));
+  const sent = await page.evaluate(() => window.calls.filter((c) => /send_text$/.test(c.command)).map((c) => c.command));
+  assert.deepEqual(sent, ["send_text"]);
 });
 
 test("Remote-only Apps section supports pinning common TV apps, custom package IDs, launch, and migration on link", async (t) => {
@@ -551,7 +696,7 @@ test("a failed Remote v2 press is reported or falls back while the target is the
         : invoke(command, args);
     window.delivered = "unknown";
   });
-  await page.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  await page.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
   const adbPresses = () => page.evaluate(() => window.calls.filter((c) => c.command === "send_key").length);
 
   await page.getByRole("button", { name: "Mute" }).click();
@@ -590,7 +735,7 @@ test("the lost banner offers ADB only when it reaches the same verified TV", asy
 
   const same = await openRemoteWithBothConnections(t, lost, "remote2");
   await useAdb(same).click();
-  await same.locator('[data-testid="connection-mode-pill"].adb-live').waitFor();
+  await same.locator('[data-testid="connection-pill"][data-connection="adb"].live').waitFor();
 
   const adbDevice = {
     id: 1,
@@ -643,7 +788,7 @@ test("a linked TV whose Remote key changed is checked again once, and an old pai
   );
   const checks = () =>
     page.evaluate(() => window.calls.filter((c) => c.command === "remote2_verify_adb_link").length);
-  await page.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  await page.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
   assert.equal(await checks(), 0, "a working link is not checked again");
 
   await page.evaluate(async () => {

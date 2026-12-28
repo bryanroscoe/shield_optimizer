@@ -1,6 +1,7 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
   import { onDestroy, untrack } from "svelte";
+  import { adbGate, connectAdbAlongside, savedAdbFor } from "../lib/adbGate.svelte";
   import { api } from "../lib/api";
   import { normalizeHardwareId } from "../lib/identity";
   import { readLaunchMode, setFullLaunchMode, setRemoteLaunchMode } from "../lib/launchMode";
@@ -23,7 +24,7 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import FindRemoteButton from "../components/FindRemoteButton.svelte";
   import AppsSheet from "../components/AppsSheet.svelte";
-  import ConnectionModeSheet from "../components/ConnectionModeSheet.svelte";
+  import ConnectionSheet from "../components/ConnectionSheet.svelte";
   import PinnedAppsDock from "../components/PinnedAppsDock.svelte";
   import TvSwitcherSheet from "../components/TvSwitcherSheet.svelte";
   import { startRemoteVolume } from "../lib/remote-volume";
@@ -64,11 +65,7 @@
   let modalError = $state("");
   let powerConfirm = $state(false);
   let switcherOpen = $state(false);
-  let modeSheetOpen = $state(false);
-  let adbSwitching = $state(false);
-
-  const MODE_PROMPT_DISMISSED_KEY = "atv.remoteModePromptDismissed.v1";
-  let promptDismissRevision = $state(0);
+  let connectionOpen = $state(false);
 
   const sessionView = $derived<SessionRouteView>({
     isConnected: session.isConnected,
@@ -103,7 +100,7 @@
   const savedAdbDevices = $derived.by(() => {
     void session.deviceEpoch;
     void session.connectedDevice;
-    void modeSheetOpen;
+    void connectionOpen;
     void switcherOpen;
     return listSavedDevices();
   });
@@ -114,10 +111,12 @@
     return linkedRemoteTv(effectiveTarget, sessionView, remote2.saved);
   });
   const matchedSavedAdb = $derived.by(() => {
-    const hw = normalizeHardwareId(linkedRemote?.adbLink?.hardwareId);
-    if (!hw) return null;
-    return savedAdbDevices.find((d) => normalizeHardwareId(d.hardwareId) === hw) ?? null;
+    return savedAdbFor(linkedRemote, savedAdbDevices);
   });
+  // Only a Shield has the locator, and only its saved ADB record says it is one.
+  const findRemoteNeedsAdb = $derived(
+    !hasAdbFeatures && !session.connectedDevice && matchedSavedAdb?.deviceType === "shield",
+  );
   const unlinkedSameHostRemote = $derived.by(() => {
     if (!session.isConnected || !session.host) return null;
     return (
@@ -128,50 +127,23 @@
       ) ?? null
     );
   });
-  const promptDismissScope = $derived(
-    normalizeHardwareId(session.connectedDevice?.properties?.serial_number) ?? "session",
+  // The connection in use, or the one being dialed or last lost.
+  const connectionKind = $derived<"remote2" | "adb">(
+    route.via !== "none" ? route.via : effectiveTarget.kind === "adb" ? "adb" : "remote2",
   );
-  function readDismissedPrompts(): Record<string, boolean> {
-    try {
-      const raw = localStorage.getItem(MODE_PROMPT_DISMISSED_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, boolean>)
-        : {};
-    } catch {
-      return {};
-    }
-  }
-  const modePromptDismissed = $derived.by(() => {
-    void promptDismissRevision;
-    return Boolean(readDismissedPrompts()[promptDismissScope]);
+  const connectionText = $derived(connectionKind === "adb" ? "ADB" : "Wi-Fi");
+  const connectionLabel = $derived.by(() => {
+    const name = connectionKind === "adb" ? "ADB" : "Wi-Fi remote";
+    const state =
+      route.via !== "none"
+        ? connectionKind === "adb" && transport === "shell"
+          ? ", compatibility mode"
+          : ""
+        : route.reason === "connecting"
+          ? ", connecting"
+          : ", not connected";
+    return `Connection: ${name}${state}`;
   });
-  function dismissModePrompt() {
-    try {
-      const next = readDismissedPrompts();
-      next[promptDismissScope] = true;
-      localStorage.setItem(MODE_PROMPT_DISMISSED_KEY, JSON.stringify(next));
-    } catch {
-      // Non-fatal.
-    }
-    promptDismissRevision += 1;
-  }
-
-  const modePillText = $derived.by(() => {
-    if (route.via === "remote2") return "Remote";
-    if (route.via === "adb") {
-      if (transport === "shell") return "ADB · compat";
-      if (transport === "channel") {
-        return latency === null ? "ADB · ready" : `ADB · ${latency} ms`;
-      }
-      return "ADB";
-    }
-    if (route.reason === "connecting") return "Connecting…";
-    return "Offline";
-  });
-  const modePillLabel = $derived(
-    `Connection mode: ${modePillText}. Tap to switch.`,
-  );
 
   function useRemoteMode(pref: "remote2" | "auto") {
     if (!linkedRemote) return;
@@ -198,26 +170,16 @@
     remote2.setTarget({ kind: "adb" });
   }
 
-  async function connectSavedAdbDevice(device: SavedDevice) {
-    if (adbSwitching || session.applyInProgress) return;
-    adbSwitching = true;
+  async function connectSavedAdbDevice(device: SavedDevice, pref: "adb" | "auto") {
+    if (session.applyInProgress) return;
     remoteMessage = "";
-    try {
-      const res = await session.connectSaved(device, undefined, {
-        allowWake: true,
-      });
-      if (!res.ok) {
-        const msg = res.message || `Couldn't connect to ${device.name}.`;
-        remoteMessage = msg;
-        throw new Error(msg);
-      }
-      preferences.setRemoteTransportPref("adb");
+    await connectAdbAlongside(device);
+    preferences.setRemoteTransportPref(pref);
+    if (pref === "adb") {
       setFullLaunchMode();
       remote2.setTarget({ kind: "adb" });
-      modeSheetOpen = false;
-    } finally {
-      adbSwitching = false;
     }
+    connectionOpen = false;
   }
 
   async function verifyLinkForRemote(tv: Remote2SavedTv) {
@@ -226,11 +188,11 @@
     if (res.linked) {
       remoteMessage = "";
     } else if (res.reason === "different-tv") {
-      throw new Error("That ADB TV answered with a different remote identity.");
+      throw new Error("That remote belongs to a different TV.");
     } else if (res.reason === "no-remote-service") {
-      throw new Error("No Remote v2 service answered from that TV.");
+      throw new Error("The TV's remote service didn't answer.");
     } else {
-      throw new Error("Could not verify link right now.");
+      throw new Error("Couldn't check the link. Try again in a moment.");
     }
   }
 
@@ -243,16 +205,6 @@
       });
     }
     router.push("remotesetup");
-  }
-
-  function handleSwitchToAdbAction() {
-    if (matchedSavedAdb) {
-      void connectSavedAdbDevice(matchedSavedAdb).catch(() => {});
-    } else if (savedAdbDevices.length > 0) {
-      modeSheetOpen = true;
-    } else {
-      router.push("addtv");
-    }
   }
 
   const targetLabel = $derived.by(() => {
@@ -811,8 +763,22 @@
     }
   }
 
+  // The Wi-Fi remote can only type into a field the TV reports as focused.
+  // ADB types either way, so with both connected it takes over.
+  const typesOverAdb = $derived(
+    route.via === "remote2" &&
+      !remote2.status.textField &&
+      preferences.remoteTransportPref !== "remote2" &&
+      hasAdbFeatures &&
+      session.isConnected &&
+      session.liveness === "live",
+  );
+  const typeNeedsField = $derived(
+    route.via === "remote2" && !remote2.status.textField && !typesOverAdb,
+  );
+
   function openKeyboard() {
-    if (route.via === "remote2") {
+    if (route.via === "remote2" && !typesOverAdb) {
       if (!remote2.status.textField) {
         remoteMessage = "Select a text field on the TV first.";
         return;
@@ -827,14 +793,14 @@
       showKeyboardModal = true;
       return;
     }
-    if (route.via !== "adb") {
+    if (route.via === "none") {
       remoteMessage =
         route.reason === "connecting" ? "Connecting to the TV…" : "Not connected to a TV.";
       return;
     }
     keyboardTarget = {
       via: "adb",
-      serial: route.serial,
+      serial: route.via === "adb" ? route.serial : session.serial,
       epoch: session.deviceEpoch,
       r2Epoch: remote2.epoch,
     };
@@ -1175,25 +1141,12 @@
 
 <svelte:document onvisibilitychange={() => (pageHidden = document.hidden)} />
 
-<div class="screen" class:remote-only={!session.connectedDevice}>
+<div class="screen">
   <div class="topline">
-    <h3 class="header-title">Remote</h3>
-    <div class="header-actions">
-      {#if queuedWork > 0}
-        <span class="queued-badge" aria-live="polite">
-          <span class="pdot blink"></span>queued: {queuedWork}
-        </span>
-      {/if}
-      {#if hasAdbFeatures}
-        <FindRemoteButton />
-      {/if}
-    </div>
-  </div>
-
-  <div class="remote-context-bar">
+    <h3 class="sr-title">Remote</h3>
     <button
       type="button"
-      class="tv-switcher-pill"
+      class="picker tv-picker"
       data-testid="remote-switcher-pill"
       disabled={session.applyInProgress}
       aria-haspopup="dialog"
@@ -1208,30 +1161,35 @@
         class:lost={route.via === "none" && route.reason === "lost"}
         aria-hidden="true"
       ></span>
-      <span class="s-name">{targetLabel}</span>
-      <span class="msr s-chev" aria-hidden="true">expand_more</span>
+      <span class="picker-text">{targetLabel}</span>
+      <span class="msr picker-chev" aria-hidden="true">expand_more</span>
     </button>
 
     <button
       type="button"
-      class="mode-pill"
-      class:remote-live={route.via === "remote2"}
-      class:adb-live={route.via === "adb"}
+      class="picker connection-picker"
+      class:live={isRouteLive}
       class:compat={route.via === "adb" && transport === "shell"}
       class:connecting={isRouteConnecting}
       class:lost={route.via === "none" && route.reason === "lost"}
-      data-testid="connection-mode-pill"
+      data-testid="connection-pill"
+      data-connection={connectionKind}
       disabled={session.applyInProgress}
       aria-haspopup="dialog"
-      aria-expanded={modeSheetOpen}
-      aria-label={modePillLabel}
-      onclick={() => (modeSheetOpen = true)}
+      aria-expanded={connectionOpen}
+      aria-label={connectionLabel}
+      onclick={() => (connectionOpen = true)}
     >
-      <span class="mode-prefix">Mode:</span>
-      <span class="l-dot" aria-hidden="true"></span>
-      <span class="mode-text">{modePillText}</span>
-      <span class="msr mode-swap" aria-hidden="true">sync_alt</span>
+      <span class="msr picker-icon" aria-hidden="true">
+        {isRouteConnecting ? "wifi_find" : connectionKind === "adb" ? "terminal" : "settings_remote"}
+      </span>
+      <span class="picker-text">{connectionText}</span>
+      <span class="msr picker-chev" aria-hidden="true">expand_more</span>
     </button>
+
+    {#if hasAdbFeatures || findRemoteNeedsAdb}
+      <FindRemoteButton needsAdb={findRemoteNeedsAdb} />
+    {/if}
   </div>
 
   {#if remote2ConnectingBanner}
@@ -1271,40 +1229,11 @@
     </div>
   {/if}
 
-  {#if route.via === "adb" && !modePromptDismissed}
-    <div class="mode-prompt" data-testid="mode-switch-prompt" role="status">
-      <span class="mode-prompt-text">
-        {linkedRemote
-          ? "Remote mode is paired for this TV."
-          : "Remote mode works without ADB."}
-      </span>
-      <div class="mode-prompt-actions">
-        <button
-          type="button"
-          class="mode-prompt-btn"
-          onclick={() => {
-            if (linkedRemote) {
-              useRemoteMode("auto");
-            } else {
-              openPairRemoteForCurrentTv();
-            }
-          }}
-        >
-          {linkedRemote ? "Switch to Remote" : "Set up Remote"}
-        </button>
-        <button
-          type="button"
-          class="mode-prompt-dismiss"
-          aria-label="Dismiss mode prompt"
-          onclick={dismissModePrompt}
-        >
-          <span class="msr" aria-hidden="true">close</span>
-        </button>
-      </div>
-    </div>
-  {/if}
-
-  {#if preferences.remoteScreenView && hasAdbFeatures}
+  {#if preferences.remoteScreenView && !session.connectedDevice && effectiveTarget.kind !== "none"}
+    <button type="button" class="screen-needs-adb" onclick={() => adbGate.openForFeature("Screen view")}>
+      <span class="msr" aria-hidden="true">tv</span>Screen view needs ADB
+    </button>
+  {:else if preferences.remoteScreenView && hasAdbFeatures}
     <section class="screen-view" aria-label="TV screen" data-testid="screen-view">
       <div class="screen-frame">
         {#if frameSrc}
@@ -1363,10 +1292,6 @@
         <button class="dpad-center" onclick={() => sendKey("select")}>OK</button>
       </div>
     </div>
-    <HelpSheet title="Remote controls">
-      <span class="helper-text">Tap direction to move · hold to repeat · center to select. Recents switches between recent TV apps, Settings opens Android TV Settings, and Wake turns on a sleeping screen without toggling an awake TV off like Power. The phone's volume buttons control this TV while Remote is open.</span>
-    </HelpSheet>
-
     <div class="media-row">
       <button class="media-btn" onclick={() => sendKey("rewind")} aria-label="Rewind">
         <span class="msr">fast_rewind</span>
@@ -1392,7 +1317,12 @@
     </div>
 
     <div class="secondary-controls keyboard-controls">
-      <button class="control-btn util-btn" onclick={openKeyboard} aria-label="Keyboard input">
+      <button
+        class="control-btn util-btn"
+        class:unavailable={typeNeedsField}
+        onclick={openKeyboard}
+        aria-label="Keyboard input"
+      >
         <span class="msr" aria-hidden="true">keyboard</span>
         <span class="util-label" aria-hidden="true">Type</span>
       </button>
@@ -1425,15 +1355,21 @@
       onOpenApps={openApps}
     />
 
-    {#if hasAdbFeatures}
-      <label class="compat-toggle">
-        <input type="checkbox" checked={forceShell} onchange={toggleForceShell} />
-        Compatibility mode (slower, universal)
-      </label>
-    {/if}
+    <HelpSheet title="Remote controls">
+      <span class="helper-text">Tap direction to move · hold to repeat · center to select. Recents switches between recent TV apps, Settings opens Android TV Settings, and Wake turns on a sleeping screen without toggling an awake TV off like Power. The phone's volume buttons control this TV while Remote is open.</span>
+    </HelpSheet>
 
-    {#if remoteMessage}
-      <p class="remote-message mono">{remoteMessage}</p>
+    {#if remoteMessage || queuedWork > 1}
+      <div class="remote-status">
+        {#if remoteMessage}
+          <p class="remote-message" role="status">{remoteMessage}</p>
+          <button type="button" class="status-close" aria-label="Dismiss" onclick={() => (remoteMessage = "")}>
+            <span class="msr" aria-hidden="true">close</span>
+          </button>
+        {:else}
+          <p class="queued" role="status"><span class="pdot blink"></span>{queuedWork} presses waiting</p>
+        {/if}
+      </div>
     {/if}
   </div>
 
@@ -1450,27 +1386,29 @@
       onPin={pin}
       onRefresh={loadApps}
       onClose={() => (appsOpen = false)}
-      onSwitchToAdb={handleSwitchToAdbAction}
+      onSwitchToAdb={() => adbGate.openForFeature("The app list")}
     />
   {/if}
 
-  <ConnectionModeSheet
-    open={modeSheetOpen}
+  <ConnectionSheet
+    open={connectionOpen}
     {targetLabel}
-    {effectiveTarget}
     {route}
     {hasAdbFeatures}
     {linkedRemote}
     {matchedSavedAdb}
     {savedAdbDevices}
     unlinkedSameHostRemote={linkedRemote ? null : unlinkedSameHostRemote}
-    onClose={() => (modeSheetOpen = false)}
-    onUseRemoteMode={useRemoteMode}
-    onUseAdbMode={useAdbMode}
+    latency={transport === "channel" ? latency : null}
+    {forceShell}
+    onClose={() => (connectionOpen = false)}
+    onUseRemote={useRemoteMode}
+    onUseAdb={useAdbMode}
     onConnectSavedAdb={connectSavedAdbDevice}
     onPairRemote={openPairRemoteForCurrentTv}
     onAddAdb={() => router.push("addtv")}
     onVerifyLink={verifyLinkForRemote}
+    onToggleForceShell={toggleForceShell}
   />
 
   <TvSwitcherSheet
@@ -1552,76 +1490,103 @@
   />
 
   <div class="spacer"></div>
-  {#if session.connectedDevice}
-    <BottomTabs active="remote" {navigate} />
-  {:else}
-    <div class="remote-only-footer" data-testid="remote-adb-switch">
-      <button
-        type="button"
-        class="ghost small adb-tools-chip"
-        disabled={adbSwitching}
-        onclick={handleSwitchToAdbAction}
-      >
-        <span class="msr" aria-hidden="true">cast</span>
-        {#if adbSwitching}
-          Switching to ADB…
-        {:else if matchedSavedAdb || savedAdbDevices.length > 0}
-          Switch to ADB mode
-        {:else}
-          Connect with ADB for full tools
-        {/if}
-      </button>
-    </div>
-  {/if}
+  <BottomTabs active="remote" {navigate} />
 </div>
 
 <style>
-  .screen.remote-only {
-    padding-bottom: calc(env(safe-area-inset-bottom) + 20px);
-  }
-  .screen:not(.remote-only) {
+  .screen {
     padding-bottom: calc(env(safe-area-inset-bottom) + 92px);
   }
   .topline {
-    margin-bottom: 10px;
-    align-items: center;
-  }
-  .header-title {
-    margin: 0;
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-  }
-  .remote-context-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    margin-bottom: 14px;
+    justify-content: flex-start;
     gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
   }
-  .tv-switcher-pill {
+  .sr-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .picker {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    max-width: 100%;
+    gap: 7px;
     min-width: 0;
-    flex: 0 1 auto;
     min-height: 44px;
-    padding: 0 12px;
+    padding: 0 10px 0 13px;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
     box-sizing: border-box;
   }
-  .tv-switcher-pill:disabled {
+  .picker:active {
+    background: var(--surface-2);
+  }
+  .picker:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+  .picker:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .tv-picker {
+    flex: 0 1 auto;
+  }
+  .connection-picker {
+    flex: none;
+  }
+  .picker-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .picker-chev {
+    font-size: 18px;
+    color: var(--muted);
+    flex: none;
+  }
+  .picker-icon {
+    font-size: 19px;
+    flex: none;
+  }
+  .connection-picker.live .picker-icon {
+    color: var(--teal);
+  }
+  .connection-picker.compat .picker-icon {
+    color: var(--muted);
+  }
+  .connection-picker.connecting .picker-icon {
+    color: var(--amber);
+    animation: r2-pulse 1.1s ease-in-out infinite;
+  }
+  .connection-picker.lost .picker-icon {
+    color: var(--danger);
+  }
+  /* The TV's name needs the room more than the word next to an icon does. */
+  @media (max-width: 350px) {
+    .connection-picker .picker-text {
+      display: none;
+    }
+  }
+  /* About 200% text on a phone. */
+  @media (max-width: 270px) {
+    .topline {
+      flex-wrap: wrap;
+    }
+    .tv-picker {
+      flex: 1 1 100%;
+    }
   }
   .s-dot {
     width: 7px;
@@ -1639,132 +1604,6 @@
   }
   .s-dot.lost {
     background: var(--danger);
-  }
-  .s-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .s-chev {
-    font-size: 16px;
-    color: var(--muted);
-    flex: none;
-  }
-  .mode-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    max-width: 100%;
-    padding: 0 12px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--text-soft);
-    font-family: var(--sans);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    box-sizing: border-box;
-    flex: 0 0 auto;
-  }
-  .mode-pill:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .mode-pill.remote-live,
-  .mode-pill.adb-live {
-    color: var(--teal);
-    background: color-mix(in srgb, var(--teal) 10%, transparent);
-    border-color: color-mix(in srgb, var(--teal) 28%, transparent);
-  }
-  .mode-pill.compat {
-    color: var(--muted);
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    border-color: var(--line);
-  }
-  .mode-pill.connecting {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 10%, transparent);
-    border-color: color-mix(in srgb, var(--amber) 30%, transparent);
-  }
-  .mode-pill.connecting .l-dot {
-    animation: r2-pulse 1.1s ease-in-out infinite;
-  }
-  .mode-pill.lost {
-    color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 10%, transparent);
-    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-  }
-  .mode-prefix {
-    color: var(--muted);
-    font-weight: 500;
-  }
-  .mode-text {
-    white-space: nowrap;
-  }
-  .mode-swap {
-    font-size: 15px;
-    opacity: 0.85;
-  }
-  .mode-prompt {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    margin-bottom: 10px;
-  }
-  .mode-prompt-text {
-    flex: 1 1 160px;
-    min-width: 0;
-    font-size: 12px;
-    line-height: 1.3;
-    color: var(--text-soft);
-  }
-  .mode-prompt-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-  }
-  .mode-prompt-btn {
-    min-height: 36px;
-    padding: 0 11px;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-    background: var(--surface);
-    color: var(--accent);
-    font-family: var(--sans);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .mode-prompt-dismiss {
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-  }
-  .mode-prompt-dismiss .msr {
-    font-size: 18px;
-  }
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: none;
   }
   .r2-lost-banner {
     display: flex;
@@ -1823,44 +1662,6 @@
   .r2-lost-actions button {
     white-space: nowrap;
   }
-  .remote-only-footer {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    padding: 4px 0 0;
-  }
-  .adb-tools-chip {
-    width: 100%;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-  }
-  .adb-tools-chip .msr {
-    font-size: 18px;
-  }
-
-  .queued-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--muted);
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    border: 1px solid var(--line);
-    padding: 5px 10px;
-    border-radius: 999px;
-  }
-  .l-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 8px currentColor;
-  }
   @keyframes r2-pulse {
     50% {
       opacity: 0.35;
@@ -1869,12 +1670,31 @@
   @media (prefers-reduced-motion: reduce) {
     .s-dot.connecting,
     .r2-connecting-icon,
-    .mode-pill.connecting .l-dot {
+    .connection-picker.connecting .picker-icon {
       animation: none;
     }
   }
 
   /* Closer to the header than the remote is: the picture belongs to this TV. */
+  .screen-needs-adb {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: 10px;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+  .screen-needs-adb .msr {
+    font-size: 18px;
+  }
   .screen-view {
     display: flex;
     flex-direction: column;
@@ -1972,12 +1792,15 @@
 
   .nav-row {
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
     width: 100%;
   }
   .remote-btn {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: calc((100% - 16px) / 3);
     height: 44px;
+    padding: 0 6px;
     border: 1px solid var(--line);
     border-radius: 14px;
     background: var(--surface);
@@ -2155,29 +1978,57 @@
     white-space: nowrap;
   }
 
-  .compat-toggle {
+  /* Floats above the tabs, so an answer to a press is never below the fold. */
+  .remote-status {
+    position: sticky;
+    bottom: calc(var(--tabbar-height) + 12px);
+    z-index: 5;
+    box-sizing: border-box;
+    width: 100%;
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 16px;
-    font-size: 12px;
-    color: var(--muted);
-    cursor: pointer;
+    padding: 4px 4px 4px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   }
-  .compat-toggle input {
-    accent-color: var(--accent);
-    width: 16px;
-    height: 16px;
-    min-height: 0;
+  .remote-status p {
+    flex: 1 1 0;
+    min-width: 0;
     margin: 0;
-    padding: 0;
-    flex: none;
+    padding: 9px 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
   .remote-message {
-    margin-top: 12px;
-    font-size: 12px;
-    color: var(--danger);
-    text-align: center;
+    color: var(--text);
+  }
+  .queued {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+  }
+  .status-close {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .status-close .msr {
+    font-size: 18px;
+  }
+  .control-btn.unavailable > :is(.msr, .util-label) {
+    opacity: 0.45;
   }
 
   .modal-overlay {
