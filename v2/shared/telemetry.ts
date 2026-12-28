@@ -71,6 +71,8 @@ const QUIET_COMMANDS = new Set([
   "remote_warm",
   "capture_screen_frame",
   "find_remote",
+  // A status read behind a note that stays hidden when it fails.
+  "volume_route",
   "send_key",
   "send_text",
   "log_ui_event",

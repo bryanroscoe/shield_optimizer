@@ -36,6 +36,7 @@ pub mod telemetry_diag;
 pub mod tuning;
 pub mod tv_companion;
 pub mod types;
+pub mod volume_route;
 
 pub use app_lists::{AppList, AppListBundle};
 pub use background::{

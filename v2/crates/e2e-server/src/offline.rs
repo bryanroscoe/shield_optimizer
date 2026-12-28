@@ -102,6 +102,10 @@ pub fn allowed(command: &str) -> bool {
             | "send_text"
             | "send_key"
             | "open_settings"
+            // One read-only batch, and an `am start` of a fixed component,
+            // against the simulator.
+            | "volume_route"
+            | "open_volume_setup"
             // One query-activities read, and an `am start` of a listed app,
             // against the simulator.
             | "list_launchable_apps"

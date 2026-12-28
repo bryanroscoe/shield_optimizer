@@ -2420,6 +2420,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return { ok: true, message: `Opened ${String(args.package)}.`, transport: "shell" };
     case "capture_screen_frame":
       return { base64: DEMO_SCREEN_PNG };
+    case "volume_route":
+      return { cec_volume_off: false, shield_setup: true };
     case "remote_open":
       return { generation: "1" };
     case "remote_close":

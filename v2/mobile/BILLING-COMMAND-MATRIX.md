@@ -97,7 +97,9 @@ Callers name actual API call sites; `session.svelte.ts` mediates Onboarding/Devi
 | `remote_close` | Free | `../crates/core/src/commands/input.rs` | No mobile API wrapper or direct caller |
 | `send_text` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |
 | `send_key` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |
-| `open_settings` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |
+| `open_settings` | Free | `../crates/core/src/commands/input.rs` | `src/components/VolumeRouteNote.svelte`, `src/screens/Remote.svelte` |
+| `volume_route` | Free | `../crates/core/src/commands/input.rs` | `src/components/VolumeRouteNote.svelte` |
+| `open_volume_setup` | Free | `../crates/core/src/commands/input.rs` | `src/components/VolumeRouteNote.svelte` |
 | `list_launchable_apps` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |
 | `get_app_icon` | Free | `../crates/core/src/commands/input.rs` | `src/lib/appIcons.svelte.ts` |
 | `launch_app` | Free | `../crates/core/src/commands/input.rs` | `src/screens/Remote.svelte` |

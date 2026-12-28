@@ -579,6 +579,7 @@ function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "send_key":
     case "send_text":
     case "open_settings":
+    case "open_volume_setup":
       return { ok: true, message: "", transport: "channel" };
     case "get_app_icon":
       return sharedHandle(cmd, args);
