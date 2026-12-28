@@ -10,7 +10,9 @@
 //   `title`, instead of being cut mid-glyph. The App column keeps a readable
 //   width and the page never scrolls sideways (the table scrolls in its own
 //   region at narrow widths).
-// - Health memory table: process names break at their separators.
+// - Health memory table: process names break at their separators, and the
+//   pids line up from row to row.
+// - Optimize: the plan table fits the 1360px window, hidden tooltips included.
 //
 // Runs against the demo fixture layer (VITE_DEMO=1); the restore plan and one
 // app name are swapped for the long values a real Shield produced.
@@ -278,11 +280,38 @@ async function memoryTable(page, base, width) {
   await page.locator(".mem-table").scrollIntoViewIfNeeded();
   await shot(page, `health-memory-${width}`);
   const names = await page
-    .locator(".mem-table td.pkg > .mem-open, .mem-table td.pkg > .mem-process")
+    .locator(".mem-table td.pkg .mem-open, .mem-table td.pkg .mem-process")
     .evaluateAll((els, fn) => els.map((el) => new Function(`return (${fn})`)()(el)), LINE_BREAKS.toString());
   assert.ok(names.length > 5, `${width}: the memory table rendered process names`);
   const midWord = names.flat();
   assert.deepEqual(midWord, [], `${width}: process names must break at a separator, not mid-word`);
+  const beside = await cells.evaluateAll((tds) =>
+    tds
+      .map((td) => ({ pid: td.querySelector(".mem-pid"), name: td.querySelector(".mem-open, .mem-process") }))
+      .filter(({ pid }) => pid)
+      .map(({ pid, name }) => {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const line = [...range.getClientRects()].find((r) => r.width > 0);
+        const r = pid.getBoundingClientRect();
+        return r.left >= line.right && r.top < line.bottom && r.bottom > line.top;
+      }),
+  );
+  assert.equal(new Set(beside).size, 1, `${width}: every pid sits in the same place: ${JSON.stringify(beside)}`);
+  if (width === "1360") assert.ok(beside[0], `${width}: the pid sits beside its name, not under it`);
+}
+
+async function optimizeTable(page, base, width) {
+  await openDevice(page, base);
+  await page.getByRole("tab", { name: "Optimize" }).click();
+  const region = page.locator(".plan-table-scroll");
+  await region.locator(".review-pill").first().waitFor({ timeout: 15000 });
+  await shot(page, `optimize-${width}`);
+  await noPageScroll(page, `${width} Optimize`);
+  // Narrow windows and large text scroll the table in its own region by design.
+  if (width !== "1360") return;
+  const over = await region.evaluate((el) => el.scrollWidth - el.clientWidth);
+  assert.ok(over <= 0, `${width}: the Optimize table scrolls sideways by ${over}px`);
 }
 
 async function main() {
@@ -306,6 +335,7 @@ async function main() {
         await restorePreview(page, base, width);
         await appList(page, base, width);
         await memoryTable(page, base, width);
+        await optimizeTable(page, base, width);
         assert.deepEqual(pageErrors, [], `${width}: the page must not throw`);
       } finally {
         await page.close();

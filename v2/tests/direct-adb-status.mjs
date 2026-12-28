@@ -54,7 +54,7 @@ try {
         await page.getByRole('alert').filter({ hasText: scenario.message }).waitFor();
         assert.equal(await page.getByRole('button', { name: 'Scan LAN', exact: true }).isDisabled(), true);
         assert.equal(await page.getByRole('button', { name: 'Pair PIN', exact: true }).first().isDisabled(), true);
-        await page.getByPlaceholder('IP[:port] — e.g. 192.168.42.71').fill('192.0.2.71');
+        await page.getByPlaceholder('IP[:port], e.g. 192.168.1.50').fill('192.0.2.71');
         assert.equal(await page.getByRole('button', { name: 'Add by IP', exact: true }).first().isDisabled(), true);
         const calls = await page.evaluate(() => window.__fixtureCalls);
         assert.equal(calls.includes('list_devices'), false);

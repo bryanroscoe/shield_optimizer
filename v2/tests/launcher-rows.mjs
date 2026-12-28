@@ -66,6 +66,12 @@ async function launcherTab(page) {
     1,
     "Projectivy's GitHub releases stay beside its Play listing (#161)",
   );
+  const buttonTops = await currentProjectivy.locator(".row-actions > *").evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); }));
+  assert.ok(
+    Math.max(...buttonTops) - Math.min(...buttonTops) <= 2,
+    `a row's actions share one line in a wide window: ${JSON.stringify(buttonTops)}`,
+  );
 
   // The Advanced picker lists every installed app, so the leanback-only app is
   // reachable there — proof the fixture has it and the list above left it out.

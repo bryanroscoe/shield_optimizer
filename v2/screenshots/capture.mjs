@@ -68,9 +68,9 @@ async function captureScreens(page, shot) {
     // connect port (the demo never advertises one, so the frame is stable).
     await page.locator(".connect-form").getByRole("button", { name: "Pair PIN" }).click();
     await page.locator(".pair-form .pair-steps").waitFor();
-    const pairAddress = page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219");
+    const pairAddress = page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219");
     const pairPin = page.getByPlaceholder("6-digit PIN");
-    const connectAddress = page.getByPlaceholder("IP[:port] — e.g. 192.168.42.71");
+    const connectAddress = page.getByPlaceholder("IP[:port], e.g. 192.168.1.50");
     await pairAddress.fill("192.168.1.42:43219");
     await pairPin.fill("123456");
     await page.getByRole("button", { name: "Pair", exact: true }).click();

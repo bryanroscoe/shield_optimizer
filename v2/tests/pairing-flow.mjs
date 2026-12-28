@@ -142,7 +142,7 @@ async function installBridge(page, { probeReplies, connectOk = true, pairError =
 
 async function openAndPair(page, address = PAIR_ADDRESS) {
   await page.locator(".connect-form").getByRole("button", { name: "Pair PIN" }).click();
-  await page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219").fill(address);
+  await page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219").fill(address);
   await page.getByPlaceholder("6-digit PIN").fill(PIN);
   await page.getByRole("button", { name: "Pair", exact: true }).click();
 }
@@ -161,7 +161,7 @@ async function freshPage(browser, base, { clock = false, builtin = false } = {})
 }
 
 async function exercisePairingFlow({ browser, base }) {
-  const connectBox = (page) => page.getByPlaceholder("IP[:port] — e.g. 192.168.42.71");
+  const connectBox = (page) => page.getByPlaceholder("IP[:port], e.g. 192.168.1.50");
   const pairedHost = PAIR_ADDRESS.split(":")[0];
 
   // 1. Success: the connect service appears after the dialog closes, the app
@@ -377,7 +377,7 @@ async function exercisePairingFlow({ browser, base }) {
         "adb pair: adb process failed (exit code Some(1)): error: protocol fault (couldn't read status message): Undefined error: 0",
     });
     await page.locator(".connect-form").getByRole("button", { name: "Pair PIN" }).click();
-    await page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219").fill("182.168.42.211:45439");
+    await page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219").fill("182.168.42.211:45439");
     await page.getByText("This computer is on 192.168.1.x, so 182.168.42.211 looks like a different network. Check for a typo.", { exact: true }).waitFor();
     await page.getByPlaceholder("6-digit PIN").fill(PIN);
     await page.getByRole("button", { name: "Pair", exact: true }).click();
@@ -391,7 +391,7 @@ async function exercisePairingFlow({ browser, base }) {
     await details.getByText("error: protocol fault (couldn't read status message): Undefined error: 0", { exact: true }).waitFor();
     assert.equal((await calls(page, "probe_paired_connect")).length, 0, "a failed pair never polls");
     // Same subnet: no warning.
-    await page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219").fill("192.168.1.88:45439");
+    await page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219").fill("192.168.1.88:45439");
     await page.waitForTimeout(200);
     assert.equal(await page.locator(".pair-warning").count(), 0);
     await page.close();
@@ -404,7 +404,7 @@ async function exercisePairingFlow({ browser, base }) {
     await page.locator(".help-details > summary").filter({ hasText: "Connection help" }).click();
     await page.locator(".devices-note").getByRole("button", { name: "Pair PIN" }).click();
     await page.locator(".pair-form").waitFor();
-    assert.equal(await page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219")
+    assert.equal(await page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219")
       .evaluate((el) => el === document.activeElement), true);
     await page.locator(".devices-note").getByRole("button", { name: "Add by IP" }).click();
     assert.equal(await connectBox(page).evaluate((el) => el === document.activeElement), true);

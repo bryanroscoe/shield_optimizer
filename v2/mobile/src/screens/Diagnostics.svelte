@@ -835,10 +835,12 @@
     gap: 8px;
     align-items: center;
   }
+  /* Sized by its text, which a phone's font setting can enlarge past any rem
+     width: when the row is too tight the Live button wraps, not the word. */
   .header-title {
-    flex: 1 1 8rem;
+    flex: 1 1 auto;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     margin: 0;
     font-size: 1.375rem;
     line-height: 1.2;

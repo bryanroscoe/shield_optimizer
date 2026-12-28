@@ -159,7 +159,7 @@ async function emptyConnectionHelp(browser, base) {
     await help.getByRole('button', { name: 'Pair PIN', exact: true }).click();
     await page.locator('.pair-form').waitFor();
     await help.getByRole('button', { name: 'Add by IP', exact: true }).click();
-    assert.equal(await page.getByPlaceholder('IP[:port] — e.g. 192.168.42.71').evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.getByPlaceholder('IP[:port], e.g. 192.168.1.50').evaluate(el => el === document.activeElement), true);
     await summary.focus(); await summary.press('Escape');
     assert.equal(await help.evaluate(el => el.open), false);
     assert.equal(await summary.evaluate(el => el === document.activeElement), true);

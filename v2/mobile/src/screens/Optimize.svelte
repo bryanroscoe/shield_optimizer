@@ -1476,7 +1476,7 @@
                 {:else}
                   <span class="tier-chip pending">Safety unavailable</span>
                 {/if}
-                {#if mode === "optimize" && isReviewRow(item, statusOf(item))}
+                {#if mode === "optimize" && isReviewRow(item, statusOf(item), usageMap[item.entry.package])}
                   <span class="tier-chip review">{reviewLabel(suggestedMethod(item.entry, item.install_source ?? "unknown"))}</span>
                 {/if}
                 {#if mode === "optimize" && naturalAction(item) === "disable" && item.entry.uninstall_recommended && canOfferUninstall(item.entry, { fireOs: isFireOsProps(session.connectedDevice?.properties) }) && !isHardBlocked(item)}

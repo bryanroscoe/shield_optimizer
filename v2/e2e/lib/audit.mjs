@@ -8,11 +8,12 @@
 //   unnamed-control  a control with no accessible name (from Chromium's own AX tree)
 //   broken-image     an <img> that finished loading with no picture
 //   literal-value    "undefined", "null", "NaN" or "[object Object]" in visible text
+//   broken-word      a plain word split across two lines ("Diagnostic / s")
 //
 // Precision over recall: anything that could be deliberate (text inside a
 // scroller, content slid fully out of view, visually hidden labels, code and
-// log output) is skipped. Accepted findings live in audit-allowlist.json,
-// each with its reason.
+// log output, package ids and paths split mid-segment) is skipped. Accepted
+// findings live in audit-allowlist.json, each with its reason.
 //
 // No npm imports: v2/mobile loads this file with only its own node_modules.
 
@@ -126,7 +127,40 @@ const COLLECT = () => {
     return false;
   };
 
-  // Clipped text and literal values.
+  // The first plain word laid out on two lines. Only words made of letters
+  // count: an id, path, number or address may be wider than its box with no
+  // better place to break, and a break after a hyphen is a normal one. Scripts
+  // written without spaces break anywhere.
+  const PLAIN = /^[^\p{L}\p{N}]*\p{L}+(?:['’-]\p{L}+)*[^\p{L}\p{N}]*$/u;
+  const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+  const rangeOf = (node, from, to) => {
+    const range = document.createRange();
+    range.setStart(node, from);
+    range.setEnd(node, to);
+    return range;
+  };
+  const linesOf = (range) => [...range.getClientRects()].filter((r) => r.width > 0)
+    .reduce((lines, r) => (lines.length && r.top < lines[lines.length - 1].bottom - r.height / 2 ? lines : [...lines, r]), []);
+  const splitWord = (el, nodes) => {
+    if (el.querySelector("wbr") || getComputedStyle(el).hyphens === "auto") return null;
+    for (const node of nodes) {
+      if (linesOf(rangeOf(node, 0, node.length)).length < 2) continue;
+      for (const { 0: token, index } of node.data.matchAll(/\S+/g)) {
+        if (!PLAIN.test(token) || UNSPACED.test(token)) continue;
+        for (const { 0: word, index: at } of token.matchAll(/\p{L}+(?:['’]\p{L}+)*/gu)) {
+          const start = index + at;
+          const [first, ...rest] = linesOf(rangeOf(node, start, start + word.length));
+          if (!rest.length) continue;
+          let cut = 1;
+          while (cut < word.length && linesOf(rangeOf(node, start, start + cut + 1)).length < 2) cut++;
+          return { text: word, split: `${word.slice(0, cut)} / ${word.slice(cut)}`, rect: first };
+        }
+      }
+    }
+    return null;
+  };
+
+  // Clipped text, literal values and split words.
   const SKIP_TEXT = "pre, code, textarea, input, select, script, style, svg, [contenteditable], .msr";
   const LITERAL = /(?:^|[^\w.-])(undefined|null|NaN)(?![\w-])|\[object Object\]/;
   const texts = new Map();
@@ -142,6 +176,8 @@ const COLLECT = () => {
     if (!visible(el)) continue;
     const literal = nodes.map((n) => n.data.match(LITERAL)).find(Boolean);
     if (literal) add("literal-value", el, `shows "${literal[1] ?? literal[0]}"`);
+    const word = splitWord(el, nodes);
+    if (word) add("broken-word", el, `"${word.text}" splits as "${word.split}"`, word.rect);
     const range = document.createRange();
     range.setStartBefore(nodes[0]);
     range.setEndAfter(nodes[nodes.length - 1]);

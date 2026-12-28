@@ -231,7 +231,7 @@ async function errorsAndReports({ browser, base }) {
         ? { ok: false, message: "failed to connect to '192.168.1.88:5555': Connection refused" }
         : prev(command, args);
   });
-  await page.getByPlaceholder("IP[:port] — e.g. 192.168.42.71").fill("192.168.1.88");
+  await page.getByPlaceholder("IP[:port], e.g. 192.168.1.50").fill("192.168.1.88");
   await page.locator(".connect-form").getByRole("button", { name: "Add by IP" }).click();
   const notice = page.locator(".error-notice");
   await notice.waitFor();

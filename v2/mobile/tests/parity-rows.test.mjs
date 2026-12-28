@@ -69,6 +69,19 @@ test("review pill only for resolved, unprotected review rows", () => {
   assert.equal(rows.isReviewRow(item({ kind: "disable" }), ready("caution")), false);
 });
 
+test("review pill only for an app the TV hasn't used this month", () => {
+  const review = item({ kind: "disable" }, { default_optimize: false, review: true });
+  const usedDaysAgo = (days) => {
+    const d = new Date(Date.now() - days * 86_400_000);
+    const two = (n) => String(n).padStart(2, "0");
+    return { last_used: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:00`, launch_count: 3 };
+  };
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(0)), false);
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(20)), false);
+  assert.equal(rows.isReviewRow(review, ready("caution"), usedDaysAgo(45)), true);
+  assert.equal(rows.isReviewRow(review, ready("caution"), { last_used: null, launch_count: 0 }), true);
+});
+
 test("plan search matches name or package, case-insensitively", () => {
   const it = item({ kind: "disable" }, { name: "Prime Video", package: "com.amazon.amazonvideo.livingroom" });
   assert.equal(rows.matchesPlanQuery(it, ""), true);

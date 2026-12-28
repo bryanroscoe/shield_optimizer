@@ -39,7 +39,7 @@ async function open(t, { width = 320, scale = 1, deviceType = "shield", connecte
 async function withinViewport(locator) {
   return locator.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; });
 }
-for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
+for (const [width, scale] of [[320, 1], [384, 1], [360, 1.3], [320, 2], [384, 2]]) {
   test(`Diagnostics header fits ${width}px at ${scale * 100}% text with every control usable`, async t => {
     const page = await open(t, { width, scale }); const header = page.locator(".topline");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -53,8 +53,12 @@ for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
       assert.equal(await withinViewport(control), true);
       const rect = await control.boundingBox(); assert.ok(rect.width >= 44 && rect.height >= 44);
     }
-    assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => getComputedStyle(el).fontSize), `${22 * scale}px`);
-    assert.equal(await live.evaluate(el => getComputedStyle(el).fontSize), `${12 * scale}px`);
+    assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => parseFloat(getComputedStyle(el).fontSize).toFixed(1)), (22 * scale).toFixed(1));
+    assert.equal(await live.evaluate(el => parseFloat(getComputedStyle(el).fontSize).toFixed(1)), (12 * scale).toFixed(1));
+    // The word itself is never split across lines; the Live button moves down.
+    assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+    }), 1);
     const names = await header.locator("button").allTextContents();
     assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "Live off"]);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");

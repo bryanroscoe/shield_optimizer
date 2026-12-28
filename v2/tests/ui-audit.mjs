@@ -1,7 +1,8 @@
 // The e2e UI audit (e2e/lib/audit.mjs) reports each kind of fault on a page
 // built to have it, and stays quiet on the deliberate look-alikes: an
 // ellipsis, a scrolling list, a visually hidden label, a clear button inside
-// a search field, a row scrolled under its list's header, a sheet that scrolls.
+// a search field, a row scrolled under its list's header, a sheet that scrolls,
+// a package id split where it has no better place to break.
 //
 // Run via `npm run test:ui-audit` from v2/.
 
@@ -32,6 +33,7 @@ const FAULTS = `<!doctype html><meta charset="utf-8"><style>
 <section><details><summary id="disclosure"><svg width="16" height="16"></svg></summary>x</details></section>
 <section><button id="nameless"><svg width="16" height="16"></svg></button></section>
 <section><img id="broken" src="/missing.png" width="20" height="20" alt="x"></section>
+<section><div id="split" style="width: 90px; font-size: 22px; overflow-wrap: anywhere">Diagnostics</div></section>
 <section><p id="undef">Free space: undefined GB</p><p id="obj">[object Object]</p></section>`;
 
 const QUIET = `<!doctype html><meta charset="utf-8"><style>
@@ -56,6 +58,8 @@ const QUIET = `<!doctype html><meta charset="utf-8"><style>
   <button style="position: absolute; width: 200px; height: 50px">Card</button>
   <button aria-label="Star" style="position: absolute; left: 160px; top: 10px; width: 24px; height: 24px"></button>
 </section>
+<section><div style="width: 90px; overflow-wrap: anywhere">com.google.android.katniss Self-explanatory plain words that wrap</div></section>
+<section><div style="width: 60px; overflow-wrap: anywhere">com.<wbr>google.<wbr>androidlauncher</div></section>
 <section><pre>value: null</pre><p>Nullable and NaN-free</p></section>
 <div style="position: fixed; left: 0; right: 0; bottom: 0; height: 120px; overflow-y: auto">
   <div style="height: 300px"></div><button>Bottom of sheet</button>
@@ -83,6 +87,7 @@ try {
   assert.ok(has("unnamed-control", "#nameless"), "an icon button without a name");
   assert.ok(has("unnamed-control", "#disclosure"), "an icon-only disclosure without a name");
   assert.ok(has("broken-image", "#broken"), "an image that failed to load");
+  assert.ok(found.some((f) => f.kind === "broken-word" && f.where.includes("#split") && /^"Diagnostics" splits as "\w+ \/ \w+"$/.test(f.detail)), "a word broken across two lines");
   assert.ok(has("literal-value", "#undef") && has("literal-value", "#obj"), "undefined and [object Object] in text");
 
   await page.goto("http://audit.test/quiet");

@@ -54,7 +54,7 @@ try {
     }, { scenario });
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByText('No devices connected.', { exact: true }).waitFor();
-    const box = page.getByPlaceholder('IP[:port] — e.g. 192.168.42.71');
+    const box = page.getByPlaceholder('IP[:port], e.g. 192.168.1.50');
     await box.fill(target);
     if (scenario !== 'unattempted') {
       await page.locator('.connect-form').getByRole('button', { name: 'Add by IP', exact: true }).click();

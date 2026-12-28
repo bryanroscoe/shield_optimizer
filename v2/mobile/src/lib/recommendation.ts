@@ -49,6 +49,10 @@ export interface RecommendationContext {
   /// Confirmed Fire OS TV (ships without Google Play), so `play_store: true`
   /// does not establish reinstallability.
   fireOs?: boolean;
+  /// The TV recorded foreground use in the last 30 days (`!isStaleUsage`), so
+  /// "if unused" is already answered and a review app gets no suggestion.
+  /// Unset when the usage history was not read.
+  inUse?: boolean;
 }
 
 /// Can the user get this back from the store after uninstalling it? Mirrors
@@ -106,7 +110,8 @@ export function reviewLabel(method: RemovalMethod): string {
 
 /// What we'd suggest for this row given its current on-device state.
 /// `act` = recommended by default. `review` = worth removing if you don't use
-/// it, never a default. `restore` = gone, and worth bringing back.
+/// it, never a default, and not suggested for an app in use (`ctx.inUse`).
+/// `restore` = gone, and worth bringing back.
 /// `done` / `keep` = nothing to do. `unavailable` = we can't say yet.
 /// Install source alone never establishes store provenance.
 export function recommendation(
@@ -129,7 +134,7 @@ export function recommendation(
   if (isBlocked(safety.verdict)) return { kind: "done", label: "Protected" };
   const review = suggestedMethod(a, source);
   if (safety.verdict.kind === "unknown") {
-    return state === "enabled"
+    return state === "enabled" && !ctx?.inUse
       ? { kind: "review", label: reviewLabel(review), action: review }
       : { kind: "keep", label: NO_CHANGE_LABEL };
   }
@@ -141,7 +146,7 @@ export function recommendation(
     }
     return { kind: "act", label: "Uninstall", action: "uninstall" };
   }
-  if (a.review && state === "enabled") {
+  if (a.review && state === "enabled" && !ctx?.inUse) {
     return { kind: "review", label: reviewLabel(review), action: review };
   }
   return { kind: "keep", label: NO_CHANGE_LABEL };

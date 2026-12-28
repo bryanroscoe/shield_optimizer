@@ -293,6 +293,49 @@ async function exercise({ browser, base }) {
   );
 }
 
+/// "If unused" is already answered for an app the TV recorded in use this
+/// month: Netflix was used the evening this clock is set to (demo-mock's
+/// app_usage_map), Plex has no record.
+async function checkInUse({ browser, base }) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  await page.clock.setFixedTime(new Date(2026, 5, 5, 22, 0));
+  await page.goto(base, { waitUntil: "networkidle" });
+  await page.getByText("NVIDIA SHIELD", { exact: false }).first().click();
+  const row = (root, pkg) =>
+    root.locator("tr", { has: page.locator(".pkg-id", { hasText: new RegExp(`^${pkg.replaceAll(".", "\\.")}\\s*$`) }) }).first();
+
+  await page.getByRole("tab", { name: "App List" }).click();
+  const apps = page.locator("#tabpanel-apps");
+  await waitResolved(page, "#tabpanel-apps td.verdict-cell");
+  const used = row(apps, PREINSTALLED_STORE_APP);
+  await used.getByText("today", { exact: true }).waitFor();
+  const usedRecs = await used.locator("[data-rec]").evaluateAll((els) => els.map((e) => e.dataset.rec));
+  assert.deepEqual(usedRecs.filter((r) => /review/i.test(r)), [], `an app used today isn't up for review: ${JSON.stringify(usedRecs)}`);
+  assert.equal(await used.locator(".tag.review").count(), 0, "an app used today has no REVIEW tag");
+  assert.equal(await used.getByRole("button", { name: "Disable", exact: true }).count(), 1, "it can still be disabled by hand");
+  assert.equal(
+    await row(apps, USER_STORE_APP).locator("[data-rec]").first().getAttribute("data-rec"),
+    "Review: disable if unused",
+    "an app with no recorded use still is",
+  );
+
+  await page.getByRole("tab", { name: "Optimize" }).click();
+  await page.getByRole("button", { name: "Optimize", exact: true }).click();
+  const opt = page.locator("#tabpanel-optimize");
+  await opt.locator("table.optimize-table tbody tr").first().waitFor();
+  await waitResolved(page, "#tabpanel-optimize td.verdict-cell");
+  const usedInPlan = row(opt, PREINSTALLED_STORE_APP);
+  await usedInPlan.getByText("today", { exact: true }).waitFor();
+  assert.equal(await usedInPlan.locator(".review-pill, .tag.review").count(), 0, "Optimize doesn't ask about an app used today");
+  assert.equal(
+    (await usedInPlan.locator(".radio-pill.active .radio-label").innerText()).trim(),
+    "Keep",
+    "and still starts it on Keep",
+  );
+  assert.equal(await row(opt, USER_REVIEW_IN_PLAN).locator(".review-pill").count(), 1, "Optimize still asks about one with no recorded use");
+  await page.close();
+}
+
 async function main() {
   const restore = setHarnessEnvironment();
   let server, browser;
@@ -313,6 +356,7 @@ async function main() {
       }
     }
     await exercise({ browser, base: serverURL(server) });
+    await checkInUse({ browser, base: serverURL(server) });
   } finally {
     await browser?.close().catch((e) => console.error("browser cleanup failed", e));
     await server?.close().catch((e) => console.error("Vite cleanup failed", e));

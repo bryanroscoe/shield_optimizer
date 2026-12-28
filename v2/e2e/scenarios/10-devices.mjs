@@ -211,7 +211,7 @@ export const scenarios = [
       });
       await ctx.open("/");
       await ctx.page.locator(".connect-form").getByRole("button", { name: "Pair PIN" }).click();
-      await ctx.page.getByPlaceholder("IP:pair_port — e.g. 192.168.42.71:43219").fill("192.0.2.50:41999");
+      await ctx.page.getByPlaceholder("IP:pair_port, e.g. 192.168.1.50:43219").fill("192.0.2.50:41999");
       await ctx.page.getByPlaceholder("6-digit PIN").fill("246810");
       await ctx.step("pair form filled");
       await ctx.page.getByRole("button", { name: "Pair", exact: true }).click();
@@ -229,7 +229,7 @@ export const scenarios = [
     async run(ctx) {
       await ctx.reset({ devices: [] });
       await ctx.open("/");
-      const box = ctx.page.getByPlaceholder("IP[:port] — e.g. 192.168.42.71");
+      const box = ctx.page.getByPlaceholder("IP[:port], e.g. 192.168.1.50");
       await box.fill("192.0.2.999");
       await ctx.page.locator(".connect-form").getByRole("button", { name: "Add by IP" }).click();
       await ctx.text("not an IP address", { exact: false }).waitFor();

@@ -72,6 +72,12 @@
   // just bookkeeping so a device switch (same component instance, new
   // `serial` prop) re-captures instead of reusing the previous TV's value.
   let screensaverLoadedFor: string | null = null;
+  // An unset component and "" are the same choice, and an unset enabled flag
+  // is what Restore writes back as "1".
+  const screensaverUnchanged = $derived(
+    (tweaks?.screensaver_components || "") === (screensaverOriginal || "") &&
+      (tweaks?.screensaver_enabled ?? "1") === (screensaverEnabledOriginal ?? "1"),
+  );
 
   async function loadTweaks() {
     const target = serial;
@@ -1008,7 +1014,7 @@
         >Basic Daydream</button>
         <button
           class="small-action"
-          disabled={tweaksActionBusy === "screensaver_components"}
+          disabled={tweaksActionBusy === "screensaver_components" || screensaverUnchanged}
           onclick={() => writeScreensaver(screensaverOriginal ?? "", screensaverEnabledOriginal ?? "1")}
         >Restore previous ({screensaverLabel(screensaverOriginal, screensaverEnabledOriginal)})</button>
         <button
@@ -1176,6 +1182,11 @@
   .tweak-row .row-actions .small-action:hover:not(.active):not(:disabled) {
     background: var(--bg-button-hover);
     color: var(--fg-primary);
+  }
+  /* Every idle segment is already muted ink, so the shared disabled colours
+     don't show here. */
+  .tweak-row .row-actions .small-action:disabled {
+    opacity: 0.45;
   }
   /* This must out-specify `.tweak-row .row-actions .small-action` above, which
      is (0,3,0) and blanks the background. A bare `.small-action.active` is

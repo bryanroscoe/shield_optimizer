@@ -36,6 +36,7 @@
   } from "../lib/appsList";
   import packageMetadata from "../../package.json";
   import { router, type Screen } from "../lib/router.svelte";
+  import { isStaleUsage } from "../../../shared/usage";
   import type {
     AppEntry,
     AppStorage,
@@ -595,6 +596,7 @@
       app.state,
       catalogSafety[app.package],
       installSource(app.package, userInstalled),
+      { inUse: !isStaleUsage(usageMap[app.package]) },
     );
     // "No change needed" and "unavailable" on every row would drown out the
     // rows that do have a suggestion; the verdict chip already says the rest.
