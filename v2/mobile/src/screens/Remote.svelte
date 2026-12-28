@@ -1844,8 +1844,8 @@
   }
   .dpad-ring {
     position: relative;
-    width: clamp(192px, min(54vw, 24vh), 224px);
-    height: clamp(192px, min(54vw, 24vh), 224px);
+    width: clamp(192px, min(60vw, 28vh), 256px);
+    height: clamp(192px, min(60vw, 28vh), 256px);
     border-radius: 50%;
     background: radial-gradient(circle at 50% 45%, #1d2128, #121418);
     border: 1px solid var(--line);
