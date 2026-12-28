@@ -36,13 +36,13 @@
   } from "$lib/reports.svelte";
   import { loadUiPrefs, uiPrefs } from "$lib/ui-prefs.svelte";
   import { watchLocalNetwork } from "$lib/local-network.svelte";
-  import { provideAppShell } from "$lib/app-shell";
+  import { externalUpdateHint, provideAppShell } from "$lib/app-shell";
   import { installBreadcrumbs, setBreadcrumbsEnabled } from "$lib/breadcrumbs";
   import { parseReleaseNotes, type NoteBlock } from "$lib/release-notes";
   import { notesFor, parseChangelog, recentReleases } from "$lib/changelog";
   import { decideArrival } from "$lib/notes-seen";
   import { isNewerVersion } from "$lib/version";
-  import type { UpdateInfo } from "$lib/types";
+  import type { UpdateChannel, UpdateInfo } from "$lib/types";
   // Bundled at build time, so the notes for the running version are always
   // there — offline, rate-limited, or seconds after a relaunch.
   import changelogSource from "../../CHANGELOG.md?raw";
@@ -60,9 +60,11 @@
   let appVersion = $state<string | null>(null);
   const currentVersion = $derived(appVersion ?? update?.current ?? null);
   let pendingUpdate = $state<Update | null>(null);
-  /// Inside a Flatpak, /app is read-only and Flatpak delivers new versions, so
-  /// the in-app updater never runs and update notices point there instead.
-  let viaFlatpak = $state(false);
+  /// Inside a Flatpak, /app is read-only and Flatpak delivers new versions; a
+  /// distribution package lives under /usr and the package manager does. In
+  /// both the in-app updater never runs and update notices point there instead.
+  let updateChannel = $state<UpdateChannel>("self");
+  const updatesElsewhere = $derived(updateChannel !== "self");
   let updateBusy = $state(false);
   let updateInstalled = $state(false);
   let updateProgress = $state("");
@@ -160,12 +162,12 @@
     checking = true;
     checkMessage = "";
     try {
-      if (viaFlatpak) {
+      if (updatesElsewhere) {
         const u = await api.checkForUpdate();
         update = u;
         checkMessage =
           u.update_available && u.latest
-            ? `v${u.latest} is out. Run flatpak update, or install the new .flatpak from the Releases page if you downloaded this one.`
+            ? `v${u.latest} is out. ${externalUpdateHint(updateChannel)}`
             : "You're up to date.";
         return;
       }
@@ -211,8 +213,8 @@
     get rollingOutVersion() {
       return update && rollingOut ? update.latest : null;
     },
-    get updatesViaFlatpak() {
-      return viaFlatpak;
+    get updateChannel() {
+      return updateChannel;
     },
     get checking() {
       return checking;
@@ -253,11 +255,11 @@
     api
       .updateChannel()
       .then((channel) => {
-        viaFlatpak = channel === "flatpak";
+        updateChannel = channel;
       })
       .catch(() => {})
       .finally(() => {
-        if (!viaFlatpak) checkForUpdate();
+        if (!updatesElsewhere) checkForUpdate();
       });
     return stopLocalNetworkWatch;
   });
@@ -594,12 +596,14 @@
         <!-- Not a button: there is nothing useful to click yet. -->
         <span
           class="update-badge rolling"
-          data-tip={viaFlatpak
+          data-tip={updateChannel === "flatpak"
             ? "Run flatpak update, or download the new .flatpak from Releases"
-            : "The in-app updater will offer it within a few minutes"}
+            : updateChannel === "package"
+              ? "Update the package with your package manager once it carries this version"
+              : "The in-app updater will offer it within a few minutes"}
           data-tip-side="bottom"
         >
-          {viaFlatpak ? `v${update.latest} available` : `v${update.latest} rolling out`}
+          {updatesElsewhere ? `v${update.latest} available` : `v${update.latest} rolling out`}
         </span>
       {/if}
     </div>
