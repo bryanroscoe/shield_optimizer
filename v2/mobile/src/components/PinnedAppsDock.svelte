@@ -89,11 +89,11 @@
   .apps-dock {
     --gap: 6px;
     display: grid;
-    /* Four across, fewer once large text needs wider tiles. */
+    /* Four across; three on a 320px phone and fewer at large text, so a long word fits. */
     grid-template-columns: repeat(
       auto-fill,
       minmax(
-        min(100%, max(3.9rem, (100% - (var(--columns) - 1) * var(--gap)) / var(--columns))),
+        min(100%, max(4.1rem, (100% - (var(--columns) - 1) * var(--gap)) / var(--columns))),
         1fr
       )
     );
