@@ -184,14 +184,16 @@ class Router {
 
   /// Tab-aware navigation. Tabs re-root the stack under the dashboard so the
   /// Home tab always lands on the dashboard and back from any tab returns
-  /// there; detail screens push onto the stack.
+  /// there; detail screens push onto the stack. Started from Remote with no ADB
+  /// session, tabs root under Remote: there is no dashboard to go back to.
   navigate(screen: Screen, packageQuery = ""): void {
     if (session.applyInProgress) return;
     if (screen === this.current) return;
     if (screen === "catalog") this.catalogPackage = packageQuery;
     if (TABS.has(screen)) {
-      this.stack =
-        screen === "dashboard" ? ["dashboard"] : ["dashboard", screen];
+      const root: Screen =
+        this.stack[0] === "remote" && session.connectedDevice === null ? "remote" : "dashboard";
+      this.stack = screen === root ? [root] : [root, screen];
     } else {
       this.stack = [...this.stack, screen];
     }

@@ -1,8 +1,11 @@
-// The Remote's Open app picker: installed apps by name, and up to three pinned
-// shortcuts per TV. Both apps use this module so a TV's pins mean the same
+// The Remote's Open app picker: installed apps by name, and up to
+// `MAX_PINS` pinned shortcuts per TV. Both apps use this module so a TV's pins mean the same
 // thing on either.
 
-export const MAX_PINS = 3;
+export const MAX_PINS = 8;
+
+/// What a refused pin says.
+export const PINS_FULL_MESSAGE = `Remote holds ${MAX_PINS} pinned apps. Unpin one first.`;
 
 /// Curated list of common Android TV / Google TV / Shield apps for Remote-only
 /// mode where the phone cannot list installed packages via ADB. Static
@@ -101,10 +104,12 @@ export type PinResult = {
   /// False when the TV has no id or storage refused the write: the change
   /// holds for the open screen only.
   saved: boolean;
+  /// Set when the pin was refused because the TV already has `MAX_PINS`.
+  full?: true;
 };
 
 /// Pins or unpins `pkg` for this TV, starting from `current` (what the screen
-/// shows). Pinning a fourth app is refused: `pins` comes back unchanged.
+/// shows). Pinning past `MAX_PINS` is refused: `pins` comes back unchanged.
 export function togglePin(
   storage: Storage,
   hardwareId: string | null | undefined,
@@ -112,11 +117,9 @@ export function togglePin(
   pkg: string,
 ): PinResult {
   if (!PACKAGE.test(pkg)) return { pins: [...current], saved: false };
-  const pins = current.includes(pkg)
-    ? current.filter((p) => p !== pkg)
-    : current.length >= MAX_PINS
-      ? [...current]
-      : [...current, pkg];
+  const pinned = current.includes(pkg);
+  if (!pinned && current.length >= MAX_PINS) return { pins: [...current], saved: false, full: true };
+  const pins = pinned ? current.filter((p) => p !== pkg) : [...current, pkg];
   const key = idKey(hardwareId);
   if (!key) return { pins, saved: false };
   const all = readAll(storage);

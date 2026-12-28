@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Screen } from "../lib/router.svelte";
+  import { adbGate } from "../lib/adbGate.svelte";
   import { session } from "../lib/session.svelte";
 
   // Tabs map directly to router screens. The Home tab routes to "dashboard";
@@ -19,14 +20,17 @@
 
 <nav class="bottom-tabs" aria-label="Main">
   {#each tabs as tab (tab.id)}
+    {@const needsAdb = adbGate.blocks(tab.id)}
     <button
       class="tab-btn"
       class:center-tab={tab.center}
       class:active={active === tab.id}
+      class:needs-adb={needsAdb}
       class:locked={session.applyInProgress}
       disabled={session.applyInProgress}
       aria-disabled={session.applyInProgress}
       aria-current={active === tab.id ? "page" : undefined}
+      aria-label={needsAdb ? `${tab.label}, needs ADB` : undefined}
       onclick={() => navigate(tab.id)}
     >
       {#if tab.center}
@@ -34,7 +38,10 @@
           <span class="msr" class:fill={active === tab.id}>{tab.icon}</span>
         </span>
       {:else}
-        <span class="msr" class:fill={active === tab.id} aria-hidden="true">{tab.icon}</span>
+        <span class="tab-icon" aria-hidden="true">
+          <span class="msr" class:fill={active === tab.id}>{tab.icon}</span>
+          {#if needsAdb}<span class="msr fill tab-lock">lock</span>{/if}
+        </span>
       {/if}
       <span class="tab-label">{tab.label}</span>
     </button>
@@ -128,6 +135,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     line-height: 1.25;
+  }
+
+  .tab-icon {
+    position: relative;
+    display: grid;
+  }
+  .tab-btn .tab-lock {
+    position: absolute;
+    top: -3px;
+    right: -9px;
+    font-size: 12px;
+  }
+  /* No ADB session: still tappable, to say what's missing and connect. */
+  .tab-btn.needs-adb .tab-icon > .msr:not(.tab-lock),
+  .tab-btn.needs-adb .tab-label {
+    opacity: 0.55;
   }
 
   /* Locked while an apply loop is running so the loop can't be orphaned. */

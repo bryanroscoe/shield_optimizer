@@ -29,7 +29,7 @@ Wireless debugging grants control of your TV. Enable it only on a trusted networ
 
 - **Connect:** connect to your TV as above. Note anything that didn't work the first time.
 - **Home and Apps:** open the Home tab (the dashboard) and the Apps tab. Check that what they show belongs to your TV, and that apps the app doesn't recognize are labeled Unknown, never Safe.
-- **Remote:** try navigation and Back while watching the TV. Leave power and reboot controls alone until the ordinary controls work.
+- **Remote:** try navigation and Back while watching the TV. Leave power and reboot controls alone until the ordinary controls work. The two menus at the top pick the TV and the connection: Auto, Wi-Fi remote or ADB. With the Wi-Fi remote alone, anything that needs ADB is dimmed; tap it to connect.
 - **Find Emergency recovery:** before changing anything, find More → Emergency recovery. It re-enables apps and is always free; it doesn't reverse every setting or Home-app change.
 - **Reconnect:** close the app completely and reopen it, then try after a short network drop. Tell me if the app restarts, picks the wrong TV, reconnects unexpectedly or shows stale results.
 

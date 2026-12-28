@@ -146,9 +146,11 @@
     unknownDiagnosticsError,
   } from "../lib/unknownDiagnostics";
   import { unreviewedAppInfo, type UnreviewedAppInfo } from "../lib/unreviewedApps";
+  import { adbGate } from "../lib/adbGate.svelte";
   import { api } from "../lib/api";
   import { billing, FREE_RECOVERY_PROMISE, RESTORE_HINT } from "../lib/billing.svelte";
   import { preferences } from "../lib/preferences.svelte";
+  import { remote2 } from "../lib/remote2.svelte";
   import { tvMode } from "../lib/tvMode.svelte";
   import type { Screen } from "../lib/router.svelte";
   import type { LicenseInfo, RebootMode, RecoveryResult } from "../lib/types";
@@ -175,6 +177,10 @@
     onDisconnect: () => void;
     navigate: (screen: Screen) => void;
   } = $props();
+
+  const disconnectName = $derived(
+    session.connectedDevice ? session.deviceLabel : (remote2.active?.name ?? ""),
+  );
 
   let licenseKey = $state("");
   let activating = $state(false);
@@ -670,12 +676,15 @@
       <div class="more-card">
         <span class="card-label">{group.label}</span>
         {#each group.tools as t (t.screen)}
-          <button class="setting-row" onclick={() => navigate(t.screen)}>
+          {@const needsAdb = adbGate.blocks(t.screen)}
+          <button class="setting-row" class:needs-adb={needsAdb} onclick={() => navigate(t.screen)}>
             <span class="msr tool-icon" aria-hidden="true">{t.icon}</span>
             <div class="setting-info">
               <span class="setting-title">{t.title}</span>
             </div>
-            {#if t.pro && !session.isPro}
+            {#if needsAdb}
+              <span class="needs-adb-chip">Needs ADB</span>
+            {:else if t.pro && !session.isPro}
               <span class="msr lock-icon">lock</span>
             {:else}
               <span class="msr chevron">chevron_right</span>
@@ -696,24 +705,6 @@
 
     <div class="more-card" data-testid="settings-card">
       <span class="card-label">Settings</span>
-      <div class="pref-row">
-        <span class="msr tool-icon" aria-hidden="true">settings_remote</span>
-        <span class="setting-title pref-title" id="remote-transport-label">Remote transport</span>
-        <div class="segmented" role="group" aria-labelledby="remote-transport-label">
-          {#each [
-            { id: "auto", label: "Auto" },
-            { id: "adb", label: "ADB" },
-            { id: "remote2", label: "Remote v2" },
-          ] as const as opt (opt.id)}
-            <button
-              class="seg"
-              class:active={preferences.remoteTransportPref === opt.id}
-              aria-pressed={preferences.remoteTransportPref === opt.id}
-              onclick={() => preferences.setRemoteTransportPref(opt.id)}>{opt.label}</button
-            >
-          {/each}
-        </div>
-      </div>
       <div class="pref-row">
         <span class="msr tool-icon" aria-hidden="true">thermostat</span>
         <span class="setting-title pref-title" id="temperature-unit-label">Temperature</span>
@@ -842,6 +833,7 @@
     <div class="more-card">
       <div class="card-head-row">
         <span class="card-label">Recovery</span>
+        {#if !session.connectedDevice}<span class="needs-adb-chip">Needs ADB</span>{/if}
         <HelpSheet compact title="About emergency recovery">
           <p class="card-desc">
             Re-enables every app that is currently disabled on the TV, including ones this app
@@ -850,7 +842,12 @@
           </p>
         </HelpSheet>
       </div>
-      <button class="ghost-btn" disabled={recovering || !session.isConnected} onclick={confirmRecovery}>
+      <button
+        class="ghost-btn"
+        class:needs-adb={!session.connectedDevice}
+        disabled={recovering || (session.connectedDevice !== null && !session.isConnected)}
+        onclick={() => (session.connectedDevice ? confirmRecovery() : adbGate.openForFeature("Emergency recovery"))}
+      >
         {#if recovering}
           <span class="pdot blink"></span>Re-enabling apps…
         {:else}
@@ -876,11 +873,19 @@
 
     <!-- Reboot -->
     <div class="more-card">
-      <span class="card-label">Reboot</span>
+      <div class="card-head-row">
+        <span class="card-label">Reboot</span>
+        {#if !session.connectedDevice}<span class="needs-adb-chip">Needs ADB</span>{/if}
+      </div>
       <p class="card-desc">Every option restarts the TV and drops this connection.</p>
       <div class="reboot-row">
         {#each ["normal", "recovery", "bootloader"] as mode (mode)}
-          <button class="ghost-btn" disabled={rebooting || !session.isConnected} onclick={() => (rebootTarget = mode as RebootMode)}>
+          <button
+            class="ghost-btn"
+            class:needs-adb={!session.connectedDevice}
+            disabled={rebooting || (session.connectedDevice !== null && !session.isConnected)}
+            onclick={() => (session.connectedDevice ? (rebootTarget = mode as RebootMode) : adbGate.openForFeature("Reboot"))}
+          >
             <span class="msr">{mode === "normal" ? "restart_alt" : mode === "recovery" ? "build" : "developer_board"}</span>{rebootLabels[mode as RebootMode]}
           </button>
         {/each}
@@ -1065,9 +1070,11 @@
     </div>
 
     <!-- Disconnect -->
-    <button class="ghost danger-btn" onclick={() => (disconnectConfirm = true)}>
-      <span class="msr">power_settings_new</span>Disconnect from TV
-    </button>
+    {#if disconnectName}
+      <button class="ghost danger-btn" onclick={() => (disconnectConfirm = true)}>
+        <span class="msr">power_settings_new</span>Disconnect from TV
+      </button>
+    {/if}
   </div>
 
   <ConfirmDialog
@@ -1112,7 +1119,7 @@
   <ConfirmDialog
     open={disconnectConfirm}
     icon="power_settings_new"
-    title="Disconnect from {session.deviceLabel}?"
+    title="Disconnect from {disconnectName}?"
     message="The app stops talking to this TV until you connect again. Nothing on the TV changes."
     confirmLabel="Disconnect"
     onConfirm={() => { disconnectConfirm = false; onDisconnect(); }}
@@ -1397,7 +1404,8 @@
   .ghost-btn:active {
     background: var(--surface);
   }
-  .ghost-btn:disabled {
+  .ghost-btn:disabled,
+  .ghost-btn.needs-adb {
     opacity: 0.6;
   }
   .ghost-btn .msr {
@@ -1563,6 +1571,15 @@
     text-align: left;
     color: var(--text);
     font-family: var(--sans);
+  }
+  .setting-row.needs-adb :is(.tool-icon, .setting-title) {
+    opacity: 0.5;
+  }
+  .needs-adb-chip {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
   }
   .setting-info {
     display: flex;

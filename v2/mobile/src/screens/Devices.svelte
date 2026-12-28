@@ -17,6 +17,7 @@
   import { normalizeHardwareId } from "../lib/identity";
   import { remote2 } from "../lib/remote2.svelte";
   import { targetConnectedAdbTv } from "../lib/adbConnected";
+  import { savedAdbFor } from "../lib/adbGate.svelte";
   import { setRemoteLaunchMode } from "../lib/launchMode";
   import type { Remote2SavedTv } from "../lib/remote2Types";
   import { deviceTypeLabel } from "../lib/types";
@@ -36,6 +37,8 @@
 
   let saved = $state<SavedDevice[]>([]);
   let connectingToken = $state("");
+  // Opening the remote already in use changes no target, so it is counted here.
+  let remotesOpened = 0;
   let connectErrorKey = $state("");
   let disconnectConfirm = $state(false);
   let renaming = $state(false);
@@ -170,8 +173,12 @@
     const token = savedDeviceKey(d);
     connectingToken = token;
     connectErrorKey = "";
+    const epoch = remote2.epoch;
+    const opened = remotesOpened;
     try {
       const r = await session.connectSaved(d, undefined, { allowWake: true });
+      // A remote opened meanwhile is the newer choice.
+      if (remote2.epoch !== epoch || remotesOpened !== opened) return;
       if (r.ok) {
         targetConnectedAdbTv();
         // The global identity-note toast in App.svelte owns showing a
@@ -408,6 +415,11 @@
                 <button
                   class="o-connect"
                   onclick={() => {
+                    remotesOpened += 1;
+                    const own = savedAdbFor(tv, saved);
+                    if (!own || connectingToken !== savedDeviceKey(own)) {
+                      session.cancelConnect(session.generation).catch(() => {});
+                    }
                     setRemoteLaunchMode(tv.id, tv.name, !session.connectedDevice);
                     void remote2.activate(tv.id);
                     navigate("remote");

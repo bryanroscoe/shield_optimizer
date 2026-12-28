@@ -9,7 +9,7 @@
   import { uiPrefs } from "$lib/ui-prefs.svelte";
   import { api } from "$lib/api";
   import { getRemoteForceShell, setRemoteForceShell } from "$lib/prefs";
-  import { appLabel, filterApps, MAX_PINS, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
+  import { appLabel, filterApps, MAX_PINS, PINS_FULL_MESSAGE, pinnedApps, togglePin } from "../../../shared/remote-shortcuts";
 
   let {
     serial,
@@ -239,7 +239,7 @@
     remoteEnqueue((target, _mode, generation) => api.openVolumeSetup(target, generation));
   }
 
-  // The Open app picker: the TV's launchable apps by name, and up to three pinned
+  // The Open app picker: the TV's launchable apps by name, and the pinned
   // shortcuts filed under the TV's hardware id (never its address).
   let appsOpen = $state(false);
   let apps = $state<LaunchableApp[] | null>(null);
@@ -323,7 +323,11 @@
     const store = storage();
     const result = store ? togglePin(store, hardwareId, pins, pkg) : { pins, saved: false };
     pins = result.pins;
-    pinNote = !result.saved && hardwareId === null ? "This TV has no hardware id, so pins last until you leave this page." : "";
+    pinNote = result.full
+      ? PINS_FULL_MESSAGE
+      : !result.saved && hardwareId === null
+        ? "This TV has no hardware id, so pins last until you leave this page."
+        : "";
   }
 
   // Pins belong to one TV: reload them whenever the TV changes.
@@ -625,15 +629,13 @@
                   onclick={() => pin(app.package)}
                   aria-pressed={pinned}
                   aria-label={`${pinned ? "Unpin" : "Pin"} ${appLabel(app)}`}
-                  disabled={!pinned && pins.length >= MAX_PINS}
-                  title={!pinned && pins.length >= MAX_PINS ? `Unpin one first: the remote holds ${MAX_PINS}` : undefined}
                 ><Icon name="bookmark" size={14} /> {pinned ? "Unpin" : "Pin"}</button>
               </div>
             </li>
           {/each}
         </ul>
       {/if}
-      {#if pinNote}<p class="muted small">{pinNote}</p>{/if}
+      <p class="muted small pin-note" role="status">{pinNote}</p>
       <p class="small apps-status" role="status">{appsMessage}</p>
     </section>
   {/if}
@@ -1035,6 +1037,7 @@
     align-items: center;
     gap: 0.3rem;
   }
+  .pin-note:empty,
   .apps-status:empty {
     margin: 0;
   }

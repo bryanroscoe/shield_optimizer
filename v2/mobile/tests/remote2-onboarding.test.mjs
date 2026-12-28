@@ -222,7 +222,7 @@ test("reconnect step exposes Open remote in topline and Use as a remote card", a
   await page.getByRole("button", { name: /Use as a remote/ }).waitFor();
 });
 
-test("full RemoteSetup flow handles bad 6-hex code without dropping session and lands on Remote without bottom tabs", async (t) => {
+test("full RemoteSetup flow handles bad 6-hex code without dropping session and lands on Remote with the ADB tabs locked", async (t) => {
   const page = await open(t);
   await page.getByRole("button", { name: /Use as a remote/ }).click();
   await page.getByRole("button", { name: /Living Room TV/ }).click();
@@ -245,7 +245,7 @@ test("full RemoteSetup flow handles bad 6-hex code without dropping session and 
   // Lands on Remote root with switcher pill and no bottom tab bar.
   await page.locator('[data-testid="remote-switcher-pill"]').waitFor();
   await page.getByText("Theater TV").waitFor();
-  assert.equal(await page.locator('nav[aria-label="Main"]').count(), 0);
+  await page.locator('nav[aria-label="Main"]').getByRole("button", { name: "Home, needs ADB" }).waitFor();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.launch.v1") || "null"));
   assert.equal(stored?.mode, "remote");
   assert.equal(stored?.remoteAuto, true);
@@ -272,7 +272,7 @@ test("one-tap Open remote when a Remote TV is saved goes straight to Remote", as
   await page.getByRole("button", { name: "Open remote" }).click();
   await page.locator('[data-testid="remote-switcher-pill"]').waitFor();
   await page.getByText("Living Room Shield").waitFor();
-  assert.equal(await page.locator('nav[aria-label="Main"]').count(), 0);
+  await page.locator('nav[aria-label="Main"]').getByRole("button", { name: "Home, needs ADB" }).waitFor();
 });
 
 test("Back while remote2_pair_start is pending cancels the abandoned pairing session on late resolve", async (t) => {
@@ -467,7 +467,7 @@ test("pairing RemoteSetup while ADB is connected keeps BottomTabs and full launc
   await page.getByRole("heading", { name: "Remote paired" }).waitFor();
   await page.getByRole("button", { name: "Open Remote" }).click();
 
-  await page.locator('[data-testid="connection-mode-pill"]').waitFor();
+  await page.locator('[data-testid="connection-pill"]').waitFor();
   assert.equal(await page.locator('nav[aria-label="Main"]').count(), 1, "BottomTabs stay visible when ADB is connected");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("atv.launch.v1") || "null"));
   assert.equal(stored?.mode, "full");

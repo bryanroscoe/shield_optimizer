@@ -181,6 +181,8 @@
         connectAdbWithError(d);
       }
     } else if (r) {
+      // This TV has no ADB: a dial still running is for the one being left.
+      session.cancelConnect(session.generation).catch(() => {});
       setRemoteLaunchMode(r.id, r.name, true);
       if (remote2.target.kind !== "remote2" || remote2.target.id !== r.id || !remote2.live) {
         void remote2.activate(r.id);
