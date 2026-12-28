@@ -126,6 +126,20 @@ test("Health: a confirmed catalog app gets the App List's recommendation", () =>
   assert.equal(disabled.rec.label, "Already disabled");
 });
 
+test("Health: an app in use isn't up for review, and one whose use isn't read yet waits", () => {
+  const catalog = { status: "ready", entries: new Map([["com.example.app", entry({ default_optimize: false, review: true })]]) };
+  const suggest = (usage) => mem.suggestionDisplay(
+    mem.memorySuggestion(row("com.example.app"), installedReady([["com.example.app", "enabled"]]), catalog, ready("safe"), usage),
+  );
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} 00:00:00`;
+  assert.deepEqual(suggest({ "com.example.app": { last_used: today, launch_count: 2 } }), { label: "Keep", tone: "muted" });
+  assert.deepEqual(suggest({}), { label: "Review before disabling", tone: "warn" });
+  assert.equal(suggest(null).tone, "muted");
+  assert.notEqual(suggest(null).label, "Keep");
+});
+
 test("Health: a name no installed package carries is a process, not an app", () => {
   const catalog = { status: "ready", entries: new Map([["media.codec", entry({ package: "media.codec" })]]) };
   const s = mem.memorySuggestion(row("media.codec"), installedReady([]), catalog, ready("safe"));

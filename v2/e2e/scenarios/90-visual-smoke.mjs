@@ -25,7 +25,7 @@ const BUSY_TEXT = () => {
   const walker = document.createTreeWalker(document.querySelector("main") ?? document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = n.data.trim();
-    if (/^(?:Checking|Loading|Reading|Measuring)\b.*…$|\(loading…\)/.test(text) && n.parentElement.checkVisibility()) return text;
+    if (/^(?:Checking|Loading|Reading|Measuring|Sampling)\b.*…$|\(loading…\)/.test(text) && n.parentElement.checkVisibility()) return text;
   }
   return null;
 };

@@ -48,7 +48,7 @@ export interface RecommendationContext {
   fireOs?: boolean;
   /// The TV recorded foreground use in the last 30 days (`!isStaleUsage`), so
   /// "if unused" is already answered and a review app gets no suggestion.
-  /// Unset when the usage history was not read.
+  /// False or unset when it recorded none, or the usage history was not read.
   inUse?: boolean;
 }
 

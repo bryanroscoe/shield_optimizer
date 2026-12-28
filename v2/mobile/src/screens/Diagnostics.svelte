@@ -14,7 +14,7 @@
     type InstalledState,
   } from "../lib/memorySuggestion";
   import { catalogItem, otherItem, type AppItem } from "../lib/appsList";
-  import type { MemoryEntry, OtherPackage, ResourceSample } from "../lib/types";
+  import type { AppUsage, MemoryEntry, OtherPackage, ResourceSample } from "../lib/types";
   import AppSheetHost from "../components/AppSheetHost.svelte";
   import Toast from "../components/Toast.svelte";
   import DiagnosticReports from "../components/DiagnosticReports.svelte";
@@ -42,6 +42,8 @@
   let installed = $state<InstalledState>({ status: "loading" });
   let catalog = $state<CatalogState>({ status: "loading" });
   let installedRows = new Map<string, OtherPackage>();
+  let usage = $state<Record<string, AppUsage> | null>(null);
+  let usageRequest = 0;
   let safetyRetry = $state(0);
   let safetyRequest = 0;
   let sheetApp = $state<AppItem | null>(null);
@@ -68,6 +70,22 @@
   function afterSheetChange() {
     ++safetyRetry;
     void session.loadHealth(true);
+    void loadUsage();
+  }
+
+  /// When each app was last used, so one in use isn't up for review. A failed
+  /// re-read keeps the times already shown.
+  async function loadUsage() {
+    const { serial, generation } = session;
+    const request = ++usageRequest;
+    const current = () =>
+      !destroyed && request === usageRequest && serial === session.serial && generation === session.generation;
+    try {
+      const map = await api.appUsageMap(serial);
+      if (current()) usage = map;
+    } catch {
+      if (current()) usage ??= {};
+    }
   }
 
   // Real catalog names (app_list_for_device). Missing package = no name, and we
@@ -285,6 +303,16 @@
     })();
   });
 
+  $effect(() => {
+    const device = session.connectedDevice;
+    const liveness = session.liveness;
+    void session.generation;
+    ++usageRequest;
+    usage = null;
+    if (!device || liveness !== "live") return;
+    untrack(() => void loadUsage());
+  });
+
   const safetyFailed = $derived(
     Object.values(memorySafety).some((status) => status.status === "unavailable"),
   );
@@ -348,6 +376,7 @@
     destroyed = true;
     ++safetyRequest;
     ++catalogRequest;
+    ++usageRequest;
     ++playbackRequest;
     ++resourceRequest;
     stopLive();
@@ -355,6 +384,7 @@
   });
 
   async function refresh() {
+    void loadUsage();
     await session.loadHealth(true);
   }
 
@@ -752,7 +782,7 @@
           {:else}
             {#each health.top_memory.slice(0, 8) as consumer, index (`${consumer.process}#${consumer.pid ?? index}`)}
               {@const status = memorySafety[consumer.process]}
-              {@const suggestion = memorySuggestion(consumer, installed, catalog, status)}
+              {@const suggestion = memorySuggestion(consumer, installed, catalog, status, usage)}
               {@const shownSuggestion = suggestionDisplay(suggestion)}
               {@const appPkg = suggestion.kind === "recommendation" || suggestion.kind === "verdict" ? suggestion.pkg : null}
               {@const catName = catalogNames[consumer.process] ?? ""}

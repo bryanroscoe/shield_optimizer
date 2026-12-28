@@ -1151,6 +1151,17 @@
     }
   }
 
+  /// Health's Refresh re-reads the last-used times too, since its suggestions
+  /// depend on them. A failed read keeps the ones already shown.
+  async function refreshUsage() {
+    const context = capturePageContext();
+    const request = enrichmentRequest;
+    const [usage] = await Promise.allSettled([api.appUsageMap(context.serial)]);
+    if (usage.status !== "fulfilled" || !pageContextIsCurrent(context) || request !== enrichmentRequest) return;
+    appUsage = usage.value;
+    appMeasures = { ...appMeasures, usage: settled(usage, Date.now()) };
+  }
+
   /// Lazy RAM, last-used and storage annotations: one `dumpsys meminfo`, one
   /// `dumpsys usagestats` and one `dumpsys diskstats`, mapped onto the rows.
   /// Run after the list paints and never block it. Each read records when it
@@ -3132,7 +3143,7 @@
           >
             {liveRefresh ? "Pause" : "Go live"}
           </button>
-          <button onclick={loadHealth} disabled={reportLoading}>
+          <button onclick={() => { void loadHealth(); void refreshUsage(); }} disabled={reportLoading}>
             {reportLoading ? "Loading…" : "Refresh"}
           </button>
         </div>
@@ -4351,7 +4362,8 @@
               {@const state = appStates[a.package] ?? null}
               {@const safety = packageSafety[a.package]}
               {@const inUse = !isStaleUsage(appUsage[a.package])}
-              {@const rec = recommendation(a, state, safety, installSource(a.package, userInstalled), { ...recCtx, inUse })}
+              {@const ifUnused = recommendation(a, state, safety, installSource(a.package, userInstalled), recCtx)}
+              {@const rec = inUse ? recommendation(a, state, safety, installSource(a.package, userInstalled), { ...recCtx, inUse }) : ifUnused}
               {@const kept = keptPackages.has(a.package) && rec.kind !== "restore"}
               {@const canRemove = (state === "enabled" || state === "disabled") && safety?.status === "ready" && !isBlocked(safety.verdict)}
               <AppRow
@@ -4437,7 +4449,9 @@
                     <span class="muted small" data-rec={rec.label}>{rec.label}</span>
                   {/if}
 
-                  {#if !keptPackages.has(a.package) && state === "enabled" && (rec.kind === "act" || rec.kind === "review")}
+                  <!-- Still offered for an app in use: it is what lets the
+                       person settle the row before the 30 days run out. -->
+                  {#if !keptPackages.has(a.package) && state === "enabled" && (rec.kind === "act" || ifUnused.kind === "review")}
                     <button
                       class="small-action subtle"
                       onclick={() => toggleKept(a.package)}
@@ -5994,7 +6008,9 @@
   .launcher-head,
   .launcher-list li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 22rem);
+    /* The action column takes what the name and state leave, up to the four
+       buttons a launcher that isn't the current one can have. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, clamp(20rem, 100cqi - 30rem, 27rem));
     align-items: center;
     gap: 1rem;
   }
@@ -6055,13 +6071,6 @@
   }
   #tabpanel-launcher {
     container-type: inline-size;
-  }
-  /* A launcher that isn't the current one can have four buttons. */
-  @container (min-width: 60rem) {
-    .launcher-head,
-    .launcher-list li {
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 27rem);
-    }
   }
   @container (max-width: 44rem) {
     .launcher-head {

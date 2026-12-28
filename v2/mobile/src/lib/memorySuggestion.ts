@@ -8,7 +8,8 @@
 // installed list could not be read nothing is confirmed, and a name with
 // package shape says so instead of being called "Not an app".
 
-import type { AppEntry, MemoryEntry } from "./types";
+import type { AppEntry, AppUsage, MemoryEntry } from "./types";
+import { isStaleUsage } from "../../../shared/usage";
 import { installSource, recommendation, type PackageState, type Recommendation } from "./recommendation";
 import { CHECKING_LABEL, safetyLabel, type SafetyStatus } from "./safety";
 
@@ -54,11 +55,14 @@ export function safetyQuery(
   return pkg ? { kind: "package", name: pkg } : { kind: "process", name: m.process };
 }
 
+/// `usage` is null until the TV's usage history has been read, and empty when
+/// it couldn't be.
 export function memorySuggestion(
   m: MemoryEntry,
   installed: InstalledState,
   catalog: CatalogState,
   safety: SafetyStatus | undefined,
+  usage: Record<string, AppUsage> | null,
 ): MemorySuggestion {
   if (installed.status === "loading") return { kind: "checking" };
   const pkg = confirmedPackage(m, installed);
@@ -73,7 +77,9 @@ export function memorySuggestion(
   if (entry && installed.status === "ready") {
     const state = installed.packages.get(pkg) ?? null;
     const source = installSource(pkg, installed.userInstalled ?? null);
-    return { kind: "recommendation", pkg, rec: recommendation(entry, state, safety, source) };
+    const rec = recommendation(entry, state, safety, source, { inUse: !isStaleUsage(usage?.[pkg]) });
+    if (rec.kind === "review" && usage === null) return { kind: "checking" };
+    return { kind: "recommendation", pkg, rec };
   }
   return { kind: "verdict", pkg, status: safety };
 }

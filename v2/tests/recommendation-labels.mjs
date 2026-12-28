@@ -313,6 +313,7 @@ async function checkInUse({ browser, base }) {
   assert.deepEqual(usedRecs.filter((r) => /review/i.test(r)), [], `an app used today isn't up for review: ${JSON.stringify(usedRecs)}`);
   assert.equal(await used.locator(".tag.review").count(), 0, "an app used today has no REVIEW tag");
   assert.equal(await used.getByRole("button", { name: "Disable", exact: true }).count(), 1, "it can still be disabled by hand");
+  assert.equal(await used.getByRole("button", { name: "Keep", exact: true }).count(), 1, "and still be marked as kept");
   assert.equal(
     await row(apps, USER_STORE_APP).locator("[data-rec]").first().getAttribute("data-rec"),
     "Review: disable if unused",
@@ -333,6 +334,22 @@ async function checkInUse({ browser, base }) {
     "and still starts it on Keep",
   );
   assert.equal(await row(opt, USER_REVIEW_IN_PLAN).locator(".review-pill").count(), 1, "Optimize still asks about one with no recorded use");
+
+  // Health agrees, and its Refresh notices an app opened since.
+  await page.getByRole("tab", { name: "Health" }).click();
+  const suggestion = (pkg, label) =>
+    page.locator(`table.mem-table tr[data-package="${pkg}"] td.suggestion-cell`).getByText(label, { exact: true }).waitFor();
+  await suggestion(PREINSTALLED_STORE_APP, "No change needed");
+  await suggestion(USER_STORE_APP, "Review: disable if unused");
+  await page.evaluate((pkg) => {
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      return command === "app_usage_map" ? { ...result, [pkg]: { last_used: "2026-06-05 21:59:00", launch_count: 1 } } : result;
+    };
+  }, USER_STORE_APP);
+  await page.locator("#tabpanel-overview, main").last().getByRole("button", { name: "Refresh", exact: true }).click();
+  await suggestion(USER_STORE_APP, "No change needed");
   await page.close();
 }
 

@@ -582,6 +582,7 @@
       "callers": [
         "src/components/AppSheetHost.svelte",
         "src/screens/Apps.svelte",
+        "src/screens/Diagnostics.svelte",
         "src/screens/Optimize.svelte"
       ]
     },

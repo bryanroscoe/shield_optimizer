@@ -7,13 +7,14 @@ let server, origin, browser;
 before(async () => { ({ server, origin } = await startViteServer()); browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser?.close(); await server?.close(); });
 const dir = "evidence/diagnostics-header-2026-10-17";
-async function open(t, { width = 320, scale = 1, deviceType = "shield", connected = true, record = false } = {}) {
-  const page = await browser.newPage({ viewport: { width, height: 812 }, ...(record ? { recordVideo: { dir: `${dir}/raw`, size: { width: 384, height: 812 } } } : {}) });
+async function open(t, { width = 320, scale = 1, deviceType = "shield", connected = true, record = false, zoom = 0, replies = {} } = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 812 }, isMobile: zoom > 0, ...(record ? { recordVideo: { dir: `${dir}/raw`, size: { width: 384, height: 812 } } } : {}) });
   page.setDefaultTimeout(10000); t.after(() => page.close());
-  await page.addInitScript(({ deviceType }) => {
+  await page.addInitScript(({ deviceType, replies }) => {
     localStorage.clear(); window.calls = [];
     window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       calls.push({ command, args });
+      if (command in replies) { if (replies[command] === null) throw Error(`${command} failed`); return replies[command]; }
       switch(command) {
         case "get_entitlement": return "pro";
         case "wireless_connect": return { ok: true };
@@ -26,7 +27,7 @@ async function open(t, { width = 320, scale = 1, deviceType = "shield", connecte
         default: return { ok: true, message: "fixture" };
       }
     } };
-  }, { deviceType });
+  }, { deviceType, replies });
   await page.goto(origin);
   await page.evaluate(async ({ scale, connected }) => {
     const { session } = await import("/src/lib/session.svelte.ts"); const { router } = await import("/src/lib/router.svelte.ts");
@@ -39,7 +40,7 @@ async function open(t, { width = 320, scale = 1, deviceType = "shield", connecte
 async function withinViewport(locator) {
   return locator.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; });
 }
-for (const [width, scale] of [[320, 1], [384, 1], [360, 1.3], [320, 2], [384, 2]]) {
+for (const [width, scale] of [[320, 1], [384, 1], [320, 2], [384, 2]]) {
   test(`Diagnostics header fits ${width}px at ${scale * 100}% text with every control usable`, async t => {
     const page = await open(t, { width, scale }); const header = page.locator(".topline");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -55,10 +56,6 @@ for (const [width, scale] of [[320, 1], [384, 1], [360, 1.3], [320, 2], [384, 2]
     }
     assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => parseFloat(getComputedStyle(el).fontSize).toFixed(1)), (22 * scale).toFixed(1));
     assert.equal(await live.evaluate(el => parseFloat(getComputedStyle(el).fontSize).toFixed(1)), (12 * scale).toFixed(1));
-    // The word itself is never split across lines; the Live button moves down.
-    assert.equal(await header.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => {
-      const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
-    }), 1);
     const names = await header.locator("button").allTextContents();
     assert.deepEqual(names.map(x => x.trim()), ["arrow_back", "Live off"]);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1.0, viewport-fit=cover");
@@ -74,6 +71,40 @@ for (const [width, scale] of [[320, 1], [384, 1], [360, 1.3], [320, 2], [384, 2]
     await back.click(); await page.locator(".actions-grid").waitFor();
   });
 }
+
+// Android's font size scales text without changing rem, which `scale` above
+// can't reproduce. Under mobile emulation text-size-adjust does the same.
+test("the Diagnostics title stays whole at 360px with Android's text at 130%", async t => {
+  const page = await open(t, { width: 360, zoom: 1.3 });
+  await page.addStyleTag({ content: "html { text-size-adjust: 130% !important; }" });
+  const lines = await page.getByRole("heading", { name: "Diagnostics", exact: true }).evaluate(el => {
+    const range = document.createRange(); range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+  });
+  assert.equal(lines, 1);
+  assert.equal(await page.locator(".topline").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await withinViewport(page.locator(".topline .live-refresh-btn")), true);
+});
+
+test("What's using RAM doesn't suggest reviewing an app in use", async t => {
+  const pkgs = ["com.example.playing", "com.example.idle"];
+  const now = new Date(); const two = n => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} 00:00:00`;
+  const replies = {
+    health_report: { ram: { free_mb: 1024, total_mb: 2048 }, storage: { used_percent: 25 }, display: {}, top_memory: pkgs.map((p, i) => ({ process: p, pid: i + 1, package: p, mb: 300 - i })) },
+    list_installed_packages: pkgs.map(p => ({ package: p, system: false, enabled: true, name: p })),
+    app_list_for_device: pkgs.map(p => ({ package: p, name: p, method: "disable", risk: "safe", optimize_description: "", restore_description: "", default_optimize: false, default_restore: false, play_store: true, review: true })),
+    safety_info: { kind: "safe", reason: "r", source: "reviewed_catalog" },
+    app_usage_map: { [pkgs[0]]: { last_used: today, launch_count: 3 } },
+  };
+  const badge = (page, p) => page.getByRole("button", { name: `Details for ${p}` }).locator(".risk-badge");
+  const page = await open(t, { width: 384, replies });
+  await badge(page, pkgs[0]).getByText("Keep", { exact: true }).waitFor();
+  await badge(page, pkgs[1]).getByText("Review before disabling", { exact: true }).waitFor();
+  // Usage that can't be read claims nothing about use.
+  const unread = await open(t, { width: 384, replies: { ...replies, app_usage_map: null } });
+  await badge(unread, pkgs[0]).getByText("Review before disabling", { exact: true }).waitFor();
+});
 
 test("non-Shield and disconnected headers keep the applicable controls without overflow", async t => {
   for (const setup of [{ deviceType: "google_tv" }, { connected: false }]) {
