@@ -98,6 +98,7 @@
   const hasAdbFeatures = $derived(
     adbFeaturesAvailable(effectiveTarget, sessionView, remote2.saved),
   );
+  const switchingTv = $derived(effectiveTarget.kind === "adb" && session.switchingTo !== "");
   // This TV has an ADB connection, live or not. Matched on the verified id for a Wi-Fi remote.
   const adbSetUp = $derived(
     effectiveTarget.kind === "adb"
@@ -115,6 +116,8 @@
     if (effectiveTarget.kind === "remote2") {
       return remote2.saved.find((t) => t.id === effectiveTarget.id) ?? null;
     }
+    // Until a switch finishes, the session still describes the TV being left.
+    if (switchingTv) return null;
     return linkedRemoteTv(effectiveTarget, sessionView, remote2.saved);
   });
   const matchedSavedAdb = $derived.by(() => {
@@ -982,7 +985,7 @@
   }
 
   function connectForApps() {
-    if (!adbSetUp) {
+    if (!adbSetUp || !session.connectedDevice) {
       adbGate.openForFeature("The app list");
       return;
     }
@@ -1436,7 +1439,7 @@
       onPin={pin}
       onRefresh={loadApps}
       onClose={() => (appsOpen = false)}
-      onSwitchToAdb={connectForApps}
+      onSwitchToAdb={session.liveness === "connecting" || session.liveness === "reconnecting" ? undefined : connectForApps}
     />
   {/if}
 
@@ -1446,6 +1449,7 @@
     {route}
     {hasAdbFeatures}
     {adbSetUp}
+    {switchingTv}
     {linkedRemote}
     {matchedSavedAdb}
     {savedAdbDevices}

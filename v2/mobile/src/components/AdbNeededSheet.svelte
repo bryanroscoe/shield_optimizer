@@ -1,7 +1,7 @@
 <script lang="ts">
   // Opens when something that needs ADB is tapped while only the Wi-Fi remote
   // is connected. Connects in place, then opens what was tapped.
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { adbGate, connectAdbAlongside, savedAdbFor } from "../lib/adbGate.svelte";
   import { modal } from "../lib/modal";
   import { remote2 } from "../lib/remote2.svelte";
@@ -24,9 +24,33 @@
   const saved = $derived(wanted ? listSavedDevices() : []);
   const matched = $derived(savedAdbFor(remoteTv, saved));
 
+  // Closing the sheet abandons its dial; opening it again starts fresh.
   $effect(() => {
-    if (!wanted) error = "";
+    if (!wanted) {
+      error = "";
+      busyKey = "";
+    }
   });
+
+  // An abandoned dial can still connect this TV while the sheet is open again.
+  const alreadyConnected = $derived(
+    wanted !== null &&
+      busyKey === "" &&
+      session.isConnected &&
+      matched !== null &&
+      savedAdbFor(remoteTv, [
+        { ...matched, hardwareId: session.connectedDevice?.properties?.serial_number ?? undefined },
+      ]) !== null,
+  );
+  $effect(() => {
+    if (alreadyConnected) untrack(() => void finish(adbGate.wanted));
+  });
+
+  async function finish(asked: typeof adbGate.wanted) {
+    adbGate.close();
+    if (asked?.screen) navigate(asked.screen);
+    else await focusUnlocked(asked?.name);
+  }
 
   async function connect(device: SavedDevice) {
     if (busyKey || session.applyInProgress) return;
@@ -36,13 +60,11 @@
     try {
       // Closed while connecting: keep the connection, stay where they are.
       if (!(await connectAdbAlongside(device, () => adbGate.wanted === asked))) return;
-      adbGate.close();
-      if (asked?.screen) navigate(asked.screen);
-      else await focusUnlocked(asked?.name);
+      await finish(asked);
     } catch (e) {
       if (adbGate.wanted === asked) error = e instanceof Error ? e.message : String(e);
     } finally {
-      busyKey = "";
+      if (adbGate.wanted === asked) busyKey = "";
     }
   }
 

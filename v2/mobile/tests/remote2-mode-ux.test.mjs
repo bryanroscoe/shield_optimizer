@@ -1068,3 +1068,124 @@ test("Emergency recovery offers the ADB connection it needs", async (t) => {
   await page.locator(".ghost-btn", { hasText: "Emergency recovery" }).click();
   await page.getByRole("dialog", { name: "Emergency recovery needs ADB" }).getByRole("button", { name: "Connect over ADB" }).waitFor();
 });
+
+const SAVED_DEN = { ...SAVED_ADB, host: "192.168.1.70", name: "Den TV", hardwareId: "HW-DEN-1", deviceType: "google_tv" };
+const dials = (page) =>
+  page.evaluate(() => window.calls.filter((c) => c.command === "wireless_connect").map((c) => c.args.host));
+
+async function openAdbRemote(t, options) {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, { savedDevices: [SAVED_ADB], remote2Saved: [], adbConnected: true, ...options });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.load();
+    await session.connect("192.168.1.42", 5555);
+    remote2.setTarget({ kind: "adb" });
+    router.reset("dashboard");
+    router.navigate("remote");
+  });
+  return page;
+}
+
+test("the Connection list waits while another TV is being dialed", async (t) => {
+  const page = await openAdbRemote(t, { savedDevices: [SAVED_ADB, SAVED_DEN], remote2Saved: [LINKED_TV] });
+  await holdDial(page);
+  await page.getByTestId("remote-switcher-pill").click();
+  await page.getByRole("dialog", { name: "Switch TV" }).getByRole("button", { name: /Den TV/ }).click();
+  await page.waitForFunction(() => window.finishDial);
+  await page.getByTestId("connection-pill").click();
+  await connection(page).getByText("Den TV").waitFor();
+  const adb = page.locator('[data-option="adb"]');
+  await adb.getByText("Connecting…").waitFor();
+  assert.equal(await adb.isDisabled(), true);
+  // Bedroom Shield's own remote isn't offered under Den TV's name.
+  assert.equal(await page.locator('[data-option="remote2"]').isDisabled(), true);
+  await page.locator('[data-option="remote2"]').getByText("Not set up").waitFor();
+});
+
+test("retrying a lost Wi-Fi remote keeps Auto when ADB is saved but not connected", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [LINKED_TV], failRemote2Connect: true });
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="remote2"]').click();
+  assert.equal((await remoteState(page)).pref, "auto");
+});
+
+test("checking a connected ADB TV against the wrong remote leaves its connection alone", async (t) => {
+  const page = await openAdbRemote(t, { remote2Saved: [TV_B], linkReason: "different-tv" });
+  await page.evaluate(async () => (await import("/src/lib/remote2.svelte.ts")).remote2.activate("r2:b"));
+  const before = await remoteState(page);
+  const dialed = await dials(page);
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="adb"]').click();
+  await connection(page).getByRole("button", { name: /Bedroom Shield.*Connect/ }).click();
+  await connection(page).getByText(/is a different TV from TV B/).waitFor();
+  assert.deepEqual(await remoteState(page), before);
+  assert.deepEqual(await dials(page), dialed);
+});
+
+test("a wrong ADB pick goes back to the TV that was connected", async (t) => {
+  const page = await openAdbRemote(t, { savedDevices: [SAVED_ADB, SAVED_DEN], remote2Saved: [TV_B], linkReason: "different-tv" });
+  await page.evaluate(async () => {
+    const den = { ...window.adbDevice, serial: "192.168.1.70:5555", model: "Den", properties: { serial_number: "HW-DEN-1" } };
+    const shield = window.adbDevice;
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === "wireless_connect") window.adbDevice = args.host === "192.168.1.70" ? den : shield;
+      return invoke(command, args);
+    };
+    await (await import("/src/lib/remote2.svelte.ts")).remote2.activate("r2:b");
+  });
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="adb"]').click();
+  await connection(page).getByRole("button", { name: /Den TV.*Connect/ }).click();
+  await connection(page).getByText(/Den TV at 192.168.1.70 is a different TV from TV B/).waitFor();
+  await page.waitForFunction(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    return session.isConnected && session.host === "192.168.1.42";
+  });
+});
+
+test("a remote that isn't connected never calls the ADB TV a different one", async (t) => {
+  // Its saved key may be out of date, so a mismatch proves nothing.
+  const page = await openWifiRemote(t, { remote2Saved: [TV_B], linkReason: "different-tv", failRemote2Connect: true }, "r2:b");
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="adb"]').click();
+  await connection(page).getByRole("button", { name: /Bedroom Shield.*Connect/ }).click();
+  await page.locator('[data-testid="connection-pill"][data-connection="adb"].live').waitFor();
+});
+
+test("opening a remote from Devices wins over an ADB dial still running there", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [TV_B] }, "r2:b");
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await remote2.deactivate(false);
+    router.push("devices");
+  });
+  await holdDial(page);
+  await page.getByRole("button", { name: /^(Connect|Reconnect)/ }).first().click();
+  await page.waitForFunction(() => window.finishDial);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  const before = await remoteState(page);
+  assert.equal(before.screen, "remote");
+  await finishDial(page);
+  assert.deepEqual(await remoteState(page), before);
+});
+
+test("reopening the needs-ADB sheet finishes with the dial it left running", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [LINKED_TV] });
+  await holdDial(page);
+  const gate = page.getByRole("dialog", { name: "Apps needs ADB" });
+  await page.getByRole("button", { name: "Apps, needs ADB" }).click();
+  await gate.getByRole("button", { name: "Connect over ADB" }).click();
+  await page.waitForFunction(() => window.finishDial);
+  await gate.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: "Apps, needs ADB" }).click();
+  assert.equal(await gate.getByRole("button", { name: "Connect over ADB" }).isEnabled(), true);
+  await finishDial(page);
+  assert.equal((await remoteState(page)).screen, "apps");
+});

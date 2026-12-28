@@ -17,6 +17,7 @@
     route,
     hasAdbFeatures,
     adbSetUp,
+    switchingTv,
     linkedRemote,
     matchedSavedAdb,
     savedAdbDevices,
@@ -39,6 +40,8 @@
     hasAdbFeatures: boolean;
     /// This TV has an ADB connection, live or not.
     adbSetUp: boolean;
+    /// Another TV's ADB is being dialed, so nothing here is known about it yet.
+    switchingTv: boolean;
     linkedRemote: Remote2SavedTv | null;
     matchedSavedAdb: SavedDevice | null;
     savedAdbDevices: SavedDevice[];
@@ -61,7 +64,10 @@
   let errorMsg = $state("");
   let choosingAdb = $state(false);
 
-  const locked = $derived(busyKey !== "" || session.applyInProgress);
+  const locked = $derived(busyKey !== "" || session.applyInProgress || switchingTv);
+  const adbDialing = $derived(
+    !hasAdbFeatures && adbSetUp && (session.liveness === "connecting" || session.liveness === "reconnecting"),
+  );
   const hasBoth = $derived(linkedRemote !== null && adbSetUp);
   const autoReady = $derived(linkedRemote !== null && (adbSetUp || matchedSavedAdb !== null));
   // With one connection there is nothing to prefer, so the mark sits on that
@@ -104,11 +110,8 @@
       if (route.via === "adb") return latency === null ? "In use" : `In use · ${latency} ms`;
       return "Connected";
     }
-    if (adbSetUp) {
-      return session.liveness === "connecting" || session.liveness === "reconnecting"
-        ? "Connecting…"
-        : "Not reachable. Tap to reconnect";
-    }
+    if (adbDialing) return "Connecting…";
+    if (adbSetUp) return "Not reachable. Tap to reconnect";
     return matchedSavedAdb ? "Tap to connect" : "Not set up";
   });
 
@@ -150,7 +153,7 @@
   function pickAuto() {
     if (!autoReady) return;
     onUseRemote("auto");
-    if (hasAdbFeatures) onClose();
+    if (hasAdbFeatures || adbDialing) onClose();
     else if (adbSetUp) reconnectAdb("auto");
     else if (matchedSavedAdb) connectAdb(matchedSavedAdb, "auto");
   }
@@ -161,8 +164,12 @@
       onPairRemote();
       return;
     }
-    // With nothing else to choose, this is a retry: Auto stays for when ADB is added.
-    if (selected !== "remote2" || route.via !== "remote2") onUseRemote(autoReady ? "remote2" : "auto");
+    // Without ADB connected this is a retry, not a choice: Auto stays for when ADB joins.
+    if (!hasBoth) {
+      if (route.via !== "remote2") onUseRemote(preferences.remoteTransportPref === "remote2" ? "remote2" : "auto");
+    } else if (selected !== "remote2" || route.via !== "remote2") {
+      onUseRemote("remote2");
+    }
     onClose();
   }
 
@@ -282,6 +289,7 @@
           desc: "Adds Home, Apps, Tweaks and screen view.",
           state: adbState,
           dim: !adbSetUp && !matchedSavedAdb,
+          disabled: adbDialing,
           expanded: !adbSetUp && !matchedSavedAdb && savedAdbDevices.length > 0 ? choosingAdb : undefined,
           onPick: pickAdb,
         })}

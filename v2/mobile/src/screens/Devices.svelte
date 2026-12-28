@@ -17,6 +17,7 @@
   import { normalizeHardwareId } from "../lib/identity";
   import { remote2 } from "../lib/remote2.svelte";
   import { targetConnectedAdbTv } from "../lib/adbConnected";
+  import { savedAdbFor } from "../lib/adbGate.svelte";
   import { setRemoteLaunchMode } from "../lib/launchMode";
   import type { Remote2SavedTv } from "../lib/remote2Types";
   import { deviceTypeLabel } from "../lib/types";
@@ -170,8 +171,11 @@
     const token = savedDeviceKey(d);
     connectingToken = token;
     connectErrorKey = "";
+    const epoch = remote2.epoch;
     try {
       const r = await session.connectSaved(d, undefined, { allowWake: true });
+      // A remote opened meanwhile is the newer choice.
+      if (remote2.epoch !== epoch) return;
       if (r.ok) {
         targetConnectedAdbTv();
         // The global identity-note toast in App.svelte owns showing a
@@ -408,6 +412,7 @@
                 <button
                   class="o-connect"
                   onclick={() => {
+                    if (!savedAdbFor(tv, saved)) session.cancelConnect(session.generation).catch(() => {});
                     setRemoteLaunchMode(tv.id, tv.name, !session.connectedDevice);
                     void remote2.activate(tv.id);
                     navigate("remote");

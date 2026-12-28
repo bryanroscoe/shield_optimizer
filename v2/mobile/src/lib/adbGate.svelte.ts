@@ -3,6 +3,12 @@ import { normalizeHardwareId } from "./identity";
 import { remote2 } from "./remote2.svelte";
 import type { Remote2SavedTv } from "./remote2Types";
 import type { Screen } from "./router.svelte";
+import {
+  autoConnectEnabled,
+  listSavedDevices,
+  savedDeviceMatchesConnection,
+  setAutoConnect,
+} from "./savedDevices";
 import { session } from "./session.svelte";
 import type { SavedDevice } from "./types";
 
@@ -67,17 +73,31 @@ export async function connectAdbAlongside(device: SavedDevice, wanted: () => boo
   const sameTv = savedAdbFor(current, [device]) !== null;
   const epoch = remote2.epoch;
   const stillWanted = () => wanted() && remote2.epoch === epoch;
-  const res = await session.connectSaved(device, undefined, { allowWake: true });
-  if (!stillWanted()) return false;
-  if (!res.ok) throw new Error(res.message || `Couldn't connect to ${device.name}.`);
+  const hardwareId = session.connectedDevice?.properties?.serial_number;
+  const isSession = (d: SavedDevice) => savedDeviceMatchesConnection(d, session.host, session.connectPort, hardwareId);
+  const previous = session.isConnected ? (listSavedDevices().find(isSession) ?? null) : null;
+  const autoConnect = autoConnectEnabled();
+  const alreadyConnected = session.isConnected && isSession(device);
+  if (!alreadyConnected) {
+    const res = await session.connectSaved(device, undefined, { allowWake: true });
+    if (!stillWanted()) return false;
+    if (!res.ok) throw new Error(res.message || `Couldn't connect to ${device.name}.`);
+  }
   if (sameTv) return true;
   if (current) {
     const generation = session.generation;
     const check = await remote2.verifyAdbLink(current.id, session.serial).catch(() => null);
     if (!stillWanted() || session.generation !== generation) return false;
     if (check?.linked) return true;
-    if (check?.reason === "different-tv") {
-      await session.disconnect();
+    // A TV can change its remote key. Only a remote that is connected right now
+    // proves its saved key is current, so only then is a mismatch another TV.
+    if (check?.reason === "different-tv" && remote2.live) {
+      if (previous && !alreadyConnected) {
+        void session.connectSaved(previous);
+      } else if (!alreadyConnected) {
+        await session.disconnect();
+        setAutoConnect(autoConnect);
+      }
       throw new Error(`${device.name} at ${device.host} is a different TV from ${current.name}.`);
     }
   }
