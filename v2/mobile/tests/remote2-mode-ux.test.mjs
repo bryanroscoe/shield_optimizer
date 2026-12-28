@@ -406,20 +406,17 @@ test("Remote-only Apps section supports pinning common TV apps, custom package I
   });
 
   const appsSection = page.locator('[data-shortcuts]');
-  await appsSection.getByText("0 / 3").waitFor();
-  await appsSection.getByRole("button", { name: "Open app" }).click();
+  await appsSection.getByRole("button", { name: "Open or pin an app" }).click();
 
-  const sheet = page.getByRole("dialog", { name: "Apps on this TV" });
+  const sheet = page.getByRole("dialog", { name: "Open an app" });
   await sheet.getByText("Common TV apps").waitFor();
   await sheet.getByRole("button", { name: "Pin YouTube" }).click();
   await sheet.getByRole("button", { name: "Pin Plex" }).click();
   await sheet.getByLabel("Package ID").fill("com.example.stream");
   await sheet.locator(".custom-pkg-box").getByRole("button", { name: "Pin", exact: true }).click();
-  await sheet.getByText("3 of 3 pinned").waitFor();
-  assert.equal(await sheet.getByRole("button", { name: "Pin Netflix" }).isDisabled(), true);
+  await sheet.getByText("3 of 8 pinned").waitFor();
   await sheet.getByRole("button", { name: "Done" }).click();
 
-  await appsSection.getByText("3 / 3").waitFor();
   await appsSection.getByRole("button", { name: "Open YouTube" }).click();
   await appsSection.getByRole("button", { name: "Open com.example.stream" }).click();
   await page.waitForFunction(() => window.launchedPackages.length === 2);

@@ -277,6 +277,14 @@ More › About › What's new.
   also connected, `remote2_verify_adb_link` proves same-hardware identity via a host-initiated ADB
   loopback/SPKI check before merging TV Switcher rows; `remote_lifecycle.rs` calls
   `Remote2Manager::suspend()` on background transitions.
+- **Opening apps from Remote**: `PinnedAppsDock.svelte` shows up to eight pins (`MAX_PINS` in
+  `v2/shared/remote-shortcuts.ts`, shared with desktop) and `AppsSheet.svelte` opens or pins any app.
+  `src/lib/tvApps.ts` keeps the last list read over ADB in `atvopt.tvApps.v1` (8 TVs, 400 apps each,
+  256K characters), filed only under the hardware id the TV reports again after the read. The Wi-Fi
+  remote shows that list with its date when the saved TV has a verified `adbLink`; otherwise it shows
+  `COMMON_TV_APPS` without claiming they are installed. The list is only read when the sheet is opened
+  or a pin needs a name. Remote v2 doesn't confirm a launch, so the app never says "Opened" for it.
+  Simulated tests only; not yet run on a phone and TV.
 
 ## 3. Behavior that must not regress
 

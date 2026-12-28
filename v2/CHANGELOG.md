@@ -22,6 +22,7 @@ this file and shows the newest few sections, dated, from its version button.
 
 ## Unreleased
 
+- Desktop and Android: **Pin up to eight apps on Remote**, up from three. On the phone the shortcuts are a compact grid, and pinned apps sit at the top of the app sheet with an **Unpin** button. Without ADB, the sheet lists the apps last read from that TV over ADB, with the date, instead of common TV apps. The list stays on the phone under the TV's hardware ID. Opening an app over the Wi-Fi remote now says "Asked the TV to open …", because the TV doesn't confirm it.
 - Desktop and Android: **Apps you use are no longer up for review.** An app the TV recorded in use in the last 30 days doesn't get the "Review: disable if unused" suggestion any more. You can still disable it yourself.
 - Desktop: **Layout fixes.** Launcher rows keep their buttons on one line in windows 1024px and wider, process IDs under **Health › Top memory users** line up when a long name wraps, and Optimize no longer scrolls sideways. **Restore previous** under **Tweaks › Screensaver** is off when that screensaver is already set.
 - Android: **The Diagnostics title stays in one piece** on small phones with large text.
