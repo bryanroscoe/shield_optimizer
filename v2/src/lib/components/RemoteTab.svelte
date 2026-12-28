@@ -5,6 +5,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ErrorNotice from "$lib/components/ErrorNotice.svelte";
   import ScreenView from "$lib/components/ScreenView.svelte";
+  import VolumeRouteNote from "$lib/components/VolumeRouteNote.svelte";
   import { uiPrefs } from "$lib/ui-prefs.svelte";
   import { api } from "$lib/api";
   import { getRemoteForceShell, setRemoteForceShell } from "$lib/prefs";
@@ -230,6 +231,12 @@
   function openSettings() {
     remoteFlushBuffer();
     remoteEnqueue((target, _mode, generation) => api.openSettings(target, generation));
+  }
+
+  function openVolumeSetup(shieldSetup: boolean) {
+    if (!shieldSetup) return openSettings();
+    remoteFlushBuffer();
+    remoteEnqueue((target, _mode, generation) => api.openVolumeSetup(target, generation));
   }
 
   // The Open app picker: the TV's launchable apps by name, and the pinned
@@ -557,6 +564,7 @@
         <button onclick={() => sendRemoteKey("mute")} title="Mute" data-tip="Mute" aria-label="Mute"><Icon name="volume_off" size={18} /></button>
         <button onclick={() => sendRemoteKey("volume_up")} title="Volume up" data-tip="Volume up" aria-label="Volume up"><Icon name="volume_up" size={18} /></button>
       </div>
+      <VolumeRouteNote {serial} {active} {hardwareId} onOpen={openVolumeSetup} />
       <div class="remote-row">
         <button onclick={openSettings} title="Open TV Settings"><Icon name="settings" size={16} /> Settings</button>
         <button onclick={() => sendRemoteKey("wakeup")} title="Wake the TV">Wake</button>

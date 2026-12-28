@@ -332,6 +332,8 @@ pub fn invoke_handler<R: tauri::Runtime>(
         input::send_text,
         input::send_key,
         input::open_settings,
+        input::volume_route,
+        input::open_volume_setup,
         input::list_launchable_apps,
         input::get_app_icon,
         input::launch_app,

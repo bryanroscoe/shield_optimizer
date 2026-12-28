@@ -22,6 +22,9 @@ use crate::engine::launch::{
     pick_component, LaunchableApp, LAUNCHER, LEANBACK_LAUNCHER,
 };
 use crate::engine::remote_keys::keycode_for;
+use crate::engine::volume_route::{
+    parse_volume_route, VolumeRoute, SHIELD_VOLUME_SETUP, VOLUME_ROUTE_READS,
+};
 
 #[derive(Serialize)]
 pub struct SendTextResult {
@@ -402,12 +405,29 @@ async fn open_settings_impl(
     serial: &str,
     generation: Option<u64>,
 ) -> Result<SendTextResult, String> {
+    start_activity(
+        state,
+        serial,
+        generation,
+        "am start -a android.settings.SETTINGS",
+        "Opened Settings.",
+    )
+    .await
+}
+
+async fn start_activity(
+    state: &AppState,
+    serial: &str,
+    generation: Option<u64>,
+    command: &str,
+    opened: &str,
+) -> Result<SendTextResult, String> {
     let adb = state.adb_snapshot().await;
     let _generation_operation = state
         .lock_remote_generation_operation(serial, generation)
         .await?;
     let out = adb
-        .shell(serial, "am start -a android.settings.SETTINGS")
+        .shell(serial, command)
         .await
         .map_err(|e| format!("am start: {e}"))?;
     // `am start` prints "Starting: Intent { ... }" on success and an
@@ -417,12 +437,63 @@ async fn open_settings_impl(
     Ok(SendTextResult {
         ok,
         message: if ok {
-            "Opened Settings.".to_string()
+            opened.to_string()
         } else {
             combined.trim().to_string()
         },
         transport: "shell",
     })
+}
+
+/// `volume_route` — whether volume keys sent to this TV can reach its speakers;
+/// see [`crate::engine::volume_route`]. Read-only, one batched shell call.
+#[tauri::command]
+pub async fn volume_route(
+    state: State<'_, AppState>,
+    serial: String,
+) -> Result<VolumeRoute, String> {
+    volume_route_impl(state.inner(), &serial).await
+}
+
+pub(crate) async fn volume_route_impl(
+    state: &AppState,
+    serial: &str,
+) -> Result<VolumeRoute, String> {
+    let adb = state.adb_snapshot().await;
+    let out = crate::adb::shell_checked_batch(&*adb, serial, &VOLUME_ROUTE_READS)
+        .await
+        .map_err(|e| format!("Couldn't read the TV's volume control: {e}"))?;
+    let sections = crate::adb::parse_checked_batch(&out.stdout, VOLUME_ROUTE_READS.len(), &[])
+        .map_err(|e| format!("Couldn't read the TV's volume control: {e}"))?;
+    Ok(parse_volume_route(&sections))
+}
+
+/// `open_volume_setup` — open the Shield's volume control setup on the TV,
+/// where the remote can be switched from infrared to HDMI-CEC. Runs in the
+/// Remote's session order, like Settings.
+#[tauri::command]
+pub async fn open_volume_setup(
+    state: State<'_, AppState>,
+    serial: String,
+    generation: Option<String>,
+) -> Result<SendTextResult, String> {
+    let generation = Some(request_generation(&state, &serial, generation.as_deref()).await?);
+    open_volume_setup_impl(&state, &serial, generation).await
+}
+
+pub(crate) async fn open_volume_setup_impl(
+    state: &AppState,
+    serial: &str,
+    generation: Option<u64>,
+) -> Result<SendTextResult, String> {
+    start_activity(
+        state,
+        serial,
+        generation,
+        SHIELD_VOLUME_SETUP,
+        "Opened volume control setup on the TV.",
+    )
+    .await
 }
 
 /// `list_launchable_apps` — the apps the Remote's Open app picker can launch: every
@@ -1291,12 +1362,54 @@ mod tests {
         assert!(open_settings_impl(&state, "fixture-TV", Some(old))
             .await
             .is_err());
+        assert!(open_volume_setup_impl(&state, "fixture-TV", Some(old))
+            .await
+            .is_err());
         close_attempted_generation(&state, "fixture-TV", Some(old)).await;
         assert!(validate_generation(&state, "fixture-TV", Some(current))
             .await
             .is_ok());
         assert!(raw.lock().unwrap().is_empty());
         assert!(shell.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn volume_route_is_one_read_and_a_failed_section_claims_nothing() {
+        use super::super::test_support::{state_with, MockAdb};
+        let batch = |sections: [(&str, i32); 4]| {
+            sections
+                .map(|(body, status)| format!("{body}\n__SHIELDOPT_STATUS__{status}\n"))
+                .join("__SHIELDOPT_SEP__\n")
+        };
+        let mock = MockAdb::default().on_shell(
+            "ro.hdmi.device_type",
+            &batch([
+                ("4", 0),
+                ("1", 0),
+                ("0", 0),
+                ("package:com.nvidia.irtuner", 0),
+            ]),
+        );
+        let shell = mock.shell_log();
+        let route = volume_route_impl(&state_with(mock), "fixture-TV")
+            .await
+            .unwrap();
+        assert!(route.cec_volume_off);
+        assert!(route.shield_setup);
+        assert_eq!(shell.lock().unwrap().len(), 1);
+
+        let refused = batch([("4", 0), ("1", 0), ("0", 255), ("", 1)]);
+        let mock = MockAdb::default().on_shell("ro.hdmi.device_type", &refused);
+        let route = volume_route_impl(&state_with(mock), "fixture-TV")
+            .await
+            .unwrap();
+        assert!(!route.cec_volume_off);
+        assert!(!route.shield_setup);
+
+        let mock = MockAdb::default().on_shell("ro.hdmi.device_type", "4\n");
+        assert!(volume_route_impl(&state_with(mock), "fixture-TV")
+            .await
+            .is_err());
     }
 
     #[tokio::test]

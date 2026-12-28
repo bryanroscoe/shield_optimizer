@@ -263,6 +263,14 @@ More › About › What's new.
   a modal or text input. Native interception expires after 1.6 seconds without a frontend renewal
   and clears on pause. Presses use the normal bounded queue and session generation checks.
   Simulated and JVM tests do not establish physical phone/TV acceptance.
+- **Volume note** (`components/VolumeRouteNote.svelte`, desktop's own copy in `src/lib/components/`,
+  shared polling in `v2/shared/volume-route.ts`): volume keys reach the TV or receiver only when the
+  streamer forwards them over HDMI-CEC. `volume_route` reads that over ADB (pure rules in
+  `engine/volume_route.rs`), and a note under the volume buttons says when it is reported off, with
+  **Volume setup** (`open_volume_setup`, the Shield's infrared or HDMI-CEC choice) or Settings on
+  other streamers. An unset or unreadable value shows nothing. The phone shows it only while ADB is
+  connected to the TV on screen, whichever transport sends the keys, and reads again every 5 seconds
+  while it shows. The reading came from one real Shield; the note and button aren't verified on a TV.
 - **Fast remote**: a scrcpy control-only channel over its own authenticated connection, with
   transparent same-request fallback to `adb shell input`. Android keeps the channel through a
   30-second background grace (remaining Phase 4 device checks tracked in

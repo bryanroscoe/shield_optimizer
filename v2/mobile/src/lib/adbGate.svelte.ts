@@ -92,11 +92,10 @@ export async function connectAdbAlongside(device: SavedDevice, wanted: () => boo
     // A TV can change its remote key. Only a remote that is connected right now
     // proves its saved key is current, so only then is a mismatch another TV.
     if (check?.reason === "different-tv" && remote2.live) {
-      if (previous && !alreadyConnected) {
-        void session.connectSaved(previous);
-      } else if (!alreadyConnected) {
+      if (!alreadyConnected) {
         await session.disconnect();
         setAutoConnect(autoConnect);
+        if (previous) session.connectSaved(previous).catch(() => {});
       }
       throw new Error(`${device.name} at ${device.host} is a different TV from ${current.name}.`);
     }

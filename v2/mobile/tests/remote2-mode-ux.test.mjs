@@ -1189,3 +1189,39 @@ test("reopening the needs-ADB sheet finishes with the dial it left running", asy
   await finishDial(page);
   assert.equal((await remoteState(page)).screen, "apps");
 });
+
+test("opening the remote already in use from Devices also wins over a dial to another TV", async (t) => {
+  const page = await openWifiRemote(t, { savedDevices: [SAVED_ADB, SAVED_DEN], remote2Saved: [LINKED_TV] });
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.push("devices"));
+  await holdDial(page);
+  await page.locator(".o-row, li, .other-row").filter({ hasText: "Den TV" }).getByRole("button", { name: /^(Connect|Reconnect)/ }).first().click();
+  await page.waitForFunction(() => window.finishDial);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  const before = await remoteState(page);
+  assert.deepEqual(before.target, { kind: "remote2", id: "r2:shield" });
+  await finishDial(page);
+  assert.deepEqual(await remoteState(page), before);
+});
+
+test("a wrong ADB pick never stays connected when going back fails", async (t) => {
+  const page = await openAdbRemote(t, { savedDevices: [SAVED_ADB, SAVED_DEN], remote2Saved: [TV_B], linkReason: "different-tv" });
+  await page.evaluate(async () => {
+    const den = { ...window.adbDevice, serial: "192.168.1.70:5555", model: "Den", properties: { serial_number: "HW-DEN-1" } };
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "wireless_connect") {
+        if (args.host !== "192.168.1.70") return { ok: false, message: "No route to host." };
+        window.adbDevice = den;
+      }
+      return invoke(command, args);
+    };
+    await (await import("/src/lib/remote2.svelte.ts")).remote2.activate("r2:b");
+  });
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="adb"]').click();
+  await connection(page).getByRole("button", { name: /Den TV.*Connect/ }).click();
+  await connection(page).getByText(/is a different TV from TV B/).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal((await remoteState(page)).adb, false);
+  assert.equal(await page.evaluate(() => localStorage.getItem("atv.autoConnect.v1")), "1", "auto-connect stays as it was");
+});

@@ -298,6 +298,9 @@ of being labeled "ADB not found".
 - **Remote paste** works through an `onpaste` handler on the focused remote element plus a Paste
   button; a focused non-editable element receives `clipboardData` in both Chromium and WebKit, so
   no clipboard plugin is needed (#91).
+- **Volume note** in Remote: shown only when a streamer reports HDMI-CEC or its volume control off
+  (`engine/volume_route.rs`, `VolumeRouteNote.svelte`, `shared/volume-route.ts`). Unset or
+  unreadable shows nothing. See `mobile/HANDOFF.md` for the shared behavior.
 - **Stop ADB when quitting** (`src-tauri/src/commands/quit.rs`, `crates/core/src/adb/lifetimes.rs`)
   is off by default because the adb server is shared by every tool on the machine. Even when on,
   quit leaves the server running while any operation lease or adb process is outstanding after

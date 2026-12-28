@@ -27,6 +27,7 @@
   import ConnectionSheet from "../components/ConnectionSheet.svelte";
   import PinnedAppsDock from "../components/PinnedAppsDock.svelte";
   import TvSwitcherSheet from "../components/TvSwitcherSheet.svelte";
+  import VolumeRouteNote from "../components/VolumeRouteNote.svelte";
   import { startRemoteVolume } from "../lib/remote-volume";
   import { modal } from "../lib/modal";
   import { preferences } from "../lib/preferences.svelte";
@@ -1366,6 +1367,7 @@
         <span class="msr">volume_off</span>
       </button>
     </div>
+    <VolumeRouteNote available={hasAdbFeatures} {enqueue} />
 
     <div class="secondary-controls keyboard-controls">
       <button
