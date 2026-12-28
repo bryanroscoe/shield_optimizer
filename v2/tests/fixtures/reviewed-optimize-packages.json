@@ -1150,5 +1150,60 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "com.vectorunit.purple.googleplay",
+    "name": "Beach Buggy Racing",
+    "consequence_fragments": [
+      "opening or playing Beach Buggy Racing",
+      "distinct from Beach Buggy Racing 2 com.vectorunit.cobalt.googleplay",
+      "does not delete Google Play Games cloud saves when enabled or revoke Play Store in-app purchases"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "ru.ivi.client",
+    "name": "Ivi",
+    "consequence_fragments": [
+      "movies, TV series, cartoons and live TV channels through Ivi on this TV",
+      "does not cancel an Ivi subscription",
+      "Some regional TV builds ship it already disabled from the factory"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.vk.tv",
+    "name": "VK Video",
+    "consequence_fragments": [
+      "shows, movies, live broadcasts, sports and creator videos through VK Video on this TV",
+      "distinct from mobile apps com.vkontakte.android and com.vk.vkvideo and store package ru.vk.store.tv",
+      "does not delete a VK account or cancel subscriptions"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.netflix.mediaclient",
+    "name": "Netflix (mobile app)",
+    "consequence_fragments": [
+      "Netflix playback through this phone and tablet Netflix build on this TV",
+      "distinct from the Android TV app com.netflix.ninja",
+      "does not cancel a Netflix membership"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.hulu.plus",
+    "name": "Hulu (mobile / Fire TV app)",
+    "consequence_fragments": [
+      "Hulu on-demand and Live TV streaming through this exact Hulu build",
+      "distinct from Android TV com.hulu.livingroomplus",
+      "does not cancel a Hulu or Disney+ bundle subscription"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
