@@ -48,6 +48,7 @@ async function open(t, answer, { width = 412, scale = 1, target = "adb", linked 
         if (now === "error") throw new Error("SIMULATED read failed");
         return now;
       }
+      if (command === "send_key" && window.holdKeys) await new Promise((resolve) => window.held.push(resolve));
       if (command === "open_volume_setup" && setupFails) {
         return { ok: false, transport: "shell", message: "Error: Activity class does not exist." };
       }
@@ -193,6 +194,31 @@ test("a late answer from the previous TV or connection is dropped", async (t) =>
     await page.waitForTimeout(200);
     assert.equal(await note(page).count(), 0, `${change} changed: the old answer isn't shown`);
   }
+});
+
+test("setup waits for the presses made before it, and is dropped if the TV changes first", async (t) => {
+  const page = await open(t, BLOCKED);
+  const setup = note(page).getByRole("button", { name: "Volume setup" });
+  const pressThenSetup = async (presses) => {
+    await page.evaluate(() => { window.holdKeys = true; window.held = []; });
+    await page.getByRole("button", { name: "Mute", exact: true }).tap();
+    await page.waitForFunction((n) => window.calls.filter((c) => c.command === "send_key").length === n, presses);
+    await setup.tap();
+    await page.waitForTimeout(200);
+  };
+  const release = () => page.evaluate(() => { window.holdKeys = false; window.held.forEach((resolve) => resolve()); });
+
+  await pressThenSetup(1);
+  assert.equal((await calls(page, "open_volume_setup")).length, 0, "the pending press goes first");
+  await release();
+  await page.waitForFunction(() => window.calls.some((c) => c.command === "open_volume_setup"));
+
+  await page.waitForFunction(() => !document.querySelector(".volume-note-btn").disabled);
+  await pressThenSetup(2);
+  await page.evaluate(() => { window.session.connectedDevice = { ...window.session.connectedDevice, serial: "192.168.1.51:5555" }; });
+  await release();
+  await page.waitForTimeout(300);
+  assert.equal((await calls(page, "open_volume_setup")).length, 1, "never opened on the next TV");
 });
 
 test("a setup screen that won't open says so on the note", async (t) => {

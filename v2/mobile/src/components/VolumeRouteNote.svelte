@@ -10,7 +10,8 @@
 
   // `available`: ADB is connected to the TV this Remote controls. The keys may go over
   // either transport, but only ADB can read the setting.
-  let { available }: { available: boolean } = $props();
+  // `enqueue`: the Remote's press queue, so setup opens after the presses made before it.
+  let { available, enqueue }: { available: boolean; enqueue: (work: () => Promise<void>) => void } = $props();
 
   let route = $state<VolumeRoute | null>(null);
   let opening = $state(false);
@@ -29,21 +30,25 @@
     };
   });
 
-  async function openSetup() {
+  function openSetup() {
     if (opening || !serial || !route) return;
     const target = serial;
+    const shieldSetup = route.shield_setup;
     const generation = session.generation;
     const current = () => serial === target && session.generation === generation;
     opening = true;
     error = "";
-    try {
-      const r = await (route.shield_setup ? api.openVolumeSetup(target) : api.openSettings(target));
-      if (!r.ok && current()) error = r.message;
-    } catch (e) {
-      if (current()) error = String(e);
-    } finally {
-      opening = false;
-    }
+    enqueue(async () => {
+      try {
+        if (!current()) return;
+        const r = await (shieldSetup ? api.openVolumeSetup(target) : api.openSettings(target));
+        if (!r.ok && current()) error = r.message;
+      } catch (e) {
+        if (current()) error = String(e);
+      } finally {
+        opening = false;
+      }
+    });
   }
 </script>
 

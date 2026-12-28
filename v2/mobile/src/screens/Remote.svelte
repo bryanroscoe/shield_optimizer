@@ -1391,7 +1391,7 @@
         <span class="msr">volume_off</span>
       </button>
     </div>
-    <VolumeRouteNote available={hasAdbFeatures} />
+    <VolumeRouteNote available={hasAdbFeatures} {enqueue} />
 
     <div class="secondary-controls keyboard-controls">
       <button class="control-btn util-btn" onclick={openKeyboard} aria-label="Keyboard input">
