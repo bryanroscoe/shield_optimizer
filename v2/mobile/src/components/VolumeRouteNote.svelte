@@ -1,7 +1,7 @@
 <script lang="ts">
   // Under the Remote's volume buttons: the streamer reported that it doesn't pass
   // volume on over HDMI-CEC, so they can't change what you hear.
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import { watchVolumeRoute, type VolumeRoute } from "../../../shared/volume-route";
@@ -15,6 +15,7 @@
 
   let route = $state<VolumeRoute | null>(null);
   let opening = $state(false);
+  let destroyed = false;
   let error = $state("");
 
   const serial = $derived(available && session.isConnected ? session.serial : "");
@@ -30,12 +31,15 @@
     };
   });
 
+  // Setup still waiting in the queue isn't opened once Remote is closed.
+  onDestroy(() => (destroyed = true));
+
   function openSetup() {
     if (opening || !serial || !route) return;
     const target = serial;
     const shieldSetup = route.shield_setup;
     const generation = session.generation;
-    const current = () => serial === target && session.generation === generation;
+    const current = () => !destroyed && serial === target && session.generation === generation;
     opening = true;
     error = "";
     enqueue(async () => {
