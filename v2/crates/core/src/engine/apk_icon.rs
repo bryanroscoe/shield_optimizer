@@ -160,7 +160,9 @@ impl<'a> StringPool<'a> {
             let end = p.checked_add(byte_len)?;
             let bytes = self.chunk.get(p..end)?;
             let units: Vec<u16> = bytes
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             Some(String::from_utf16_lossy(&units))
@@ -301,7 +303,9 @@ fn parse_resource_map(chunk: &[u8], header_size: usize) -> Option<Vec<u32>> {
     }
     let body = &chunk[header_size..];
     Some(
-        body.chunks_exact(4)
+        body.as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect(),
     )

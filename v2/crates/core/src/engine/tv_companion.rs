@@ -551,10 +551,7 @@ mod tests {
             verify_companion_sha256(&digest, Some(&hex.to_uppercase())).unwrap(),
             hex
         );
-        let colon_sep = std::iter::repeat("AB")
-            .take(32)
-            .collect::<Vec<_>>()
-            .join(":");
+        let colon_sep = std::iter::repeat_n("AB", 32).collect::<Vec<_>>().join(":");
         assert_eq!(
             verify_companion_sha256(&digest, Some(&colon_sep)).unwrap(),
             hex
