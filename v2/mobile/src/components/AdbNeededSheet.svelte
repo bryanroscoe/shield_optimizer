@@ -1,6 +1,7 @@
 <script lang="ts">
   // Opens when something that needs ADB is tapped while only the Wi-Fi remote
   // is connected. Connects in place, then opens what was tapped.
+  import { tick } from "svelte";
   import { adbGate, connectAdbAlongside, savedAdbFor } from "../lib/adbGate.svelte";
   import { modal } from "../lib/modal";
   import { remote2 } from "../lib/remote2.svelte";
@@ -33,16 +34,26 @@
     busyKey = savedDeviceKey(device);
     error = "";
     try {
-      await connectAdbAlongside(device);
       // Closed while connecting: keep the connection, stay where they are.
-      if (adbGate.wanted !== asked) return;
+      if (!(await connectAdbAlongside(device, () => adbGate.wanted === asked))) return;
       adbGate.close();
       if (asked?.screen) navigate(asked.screen);
+      else await focusUnlocked(asked?.name);
     } catch (e) {
       if (adbGate.wanted === asked) error = e instanceof Error ? e.message : String(e);
     } finally {
       busyKey = "";
     }
+  }
+
+  /// The grayed-out control that opened the sheet is gone once ADB connects.
+  async function focusUnlocked(name: string | undefined) {
+    await tick();
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const same = name ? document.querySelector<HTMLElement>(`button[aria-label="${name}"]`) : null;
+      (same ?? document.querySelector<HTMLElement>('[data-testid="connection-pill"]'))?.focus();
+    });
   }
 
   function setUp() {

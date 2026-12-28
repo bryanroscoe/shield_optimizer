@@ -29,6 +29,7 @@
     pins,
     message,
     remoteOnly = false,
+    adbDown = false,
     scopeId = null,
     onOpen,
     onPin,
@@ -43,6 +44,8 @@
     pins: string[];
     message: string;
     remoteOnly?: boolean;
+    /// ADB is set up for this TV but not connected right now.
+    adbDown?: boolean;
     scopeId?: string | null;
     onOpen: (pkg: string) => void;
     onPin: (pkg: string) => void;
@@ -156,6 +159,8 @@
           <p class="apps-note">
             {#if savedApps}
               Read over ADB on {readDate(savedApps.readAt)}. Apps may have changed since.
+            {:else if adbDown}
+              ADB isn't connected. Some of these may not be installed.
             {:else}
               The Wi-Fi remote can't read this TV's apps. Some of these may not be installed.
             {/if}
@@ -166,7 +171,7 @@
               class="ghost small switch-adb-btn"
               onclick={onSwitchToAdb}
             >
-              Connect ADB
+              {adbDown ? "Reconnect ADB" : "Connect ADB"}
             </button>
           {/if}
         </div>

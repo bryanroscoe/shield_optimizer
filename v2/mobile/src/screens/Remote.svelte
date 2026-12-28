@@ -98,6 +98,12 @@
   const hasAdbFeatures = $derived(
     adbFeaturesAvailable(effectiveTarget, sessionView, remote2.saved),
   );
+  // This TV has an ADB connection, live or not. Matched on the verified id for a Wi-Fi remote.
+  const adbSetUp = $derived(
+    effectiveTarget.kind === "adb"
+      ? session.connectedDevice !== null || session.liveness === "connecting"
+      : linkedRemoteTv(effectiveTarget, sessionView, remote2.saved) !== null,
+  );
   const savedAdbDevices = $derived.by(() => {
     void session.deviceEpoch;
     void session.connectedDevice;
@@ -171,10 +177,23 @@
     remote2.setTarget({ kind: "adb" });
   }
 
-  async function connectSavedAdbDevice(device: SavedDevice, pref: "adb" | "auto") {
+  async function connectSavedAdbDevice(device: SavedDevice, pref: "adb" | "auto", wanted: () => boolean) {
     if (session.applyInProgress) return;
     remoteMessage = "";
-    await connectAdbAlongside(device);
+    if (await connectAdbAlongside(device, wanted)) chooseConnectedAdb(pref);
+  }
+
+  async function reconnectAdb(pref: "adb" | "auto", wanted: () => boolean) {
+    if (session.applyInProgress) return;
+    remoteMessage = "";
+    const epoch = remote2.epoch;
+    const res = await session.reconnect({ allowWake: true });
+    if (!wanted() || remote2.epoch !== epoch) return;
+    if (!res.ok) throw new Error(res.message || "Couldn't reconnect.");
+    chooseConnectedAdb(pref);
+  }
+
+  function chooseConnectedAdb(pref: "adb" | "auto") {
     preferences.setRemoteTransportPref(pref);
     if (pref === "adb") {
       setFullLaunchMode();
@@ -962,6 +981,18 @@
     if (hasAdbFeatures && !apps && !appsLoading) void loadApps();
   }
 
+  function connectForApps() {
+    if (!adbSetUp) {
+      adbGate.openForFeature("The app list");
+      return;
+    }
+    appsMessage = "Reconnecting ADB…";
+    session.reconnect({ allowWake: true }).then(
+      (res) => (appsMessage = res.ok ? "" : res.message || "Couldn't reconnect."),
+      (e) => (appsMessage = String(e)),
+    );
+  }
+
   function launch(pkg: string) {
     if (destroyed || queuedWork >= 8) return;
     if (route.via === "remote2") {
@@ -1399,12 +1430,13 @@
       {pins}
       message={appsMessage}
       remoteOnly={!hasAdbFeatures}
+      adbDown={adbSetUp && !hasAdbFeatures}
       scopeId={pinScopeId}
       onOpen={launch}
       onPin={pin}
       onRefresh={loadApps}
       onClose={() => (appsOpen = false)}
-      onSwitchToAdb={() => adbGate.openForFeature("The app list")}
+      onSwitchToAdb={connectForApps}
     />
   {/if}
 
@@ -1413,6 +1445,7 @@
     {targetLabel}
     {route}
     {hasAdbFeatures}
+    {adbSetUp}
     {linkedRemote}
     {matchedSavedAdb}
     {savedAdbDevices}
@@ -1423,6 +1456,7 @@
     onUseRemote={useRemoteMode}
     onUseAdb={useAdbMode}
     onConnectSavedAdb={connectSavedAdbDevice}
+    onReconnectAdb={reconnectAdb}
     onPairRemote={openPairRemoteForCurrentTv}
     onAddAdb={() => router.push("addtv")}
     onVerifyLink={verifyLinkForRemote}

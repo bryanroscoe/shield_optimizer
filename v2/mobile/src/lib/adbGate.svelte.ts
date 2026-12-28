@@ -1,6 +1,5 @@
 import { targetConnectedAdbTv } from "./adbConnected";
 import { normalizeHardwareId } from "./identity";
-import { setFullLaunchMode } from "./launchMode";
 import { remote2 } from "./remote2.svelte";
 import type { Remote2SavedTv } from "./remote2Types";
 import type { Screen } from "./router.svelte";
@@ -58,13 +57,30 @@ export const adbGate = new AdbGate();
 /// Adds ADB next to the Wi-Fi remote. For the remote's own TV nothing about the
 /// remote changes: same transport choice, same launch screen. Any other TV
 /// becomes the one the app works with.
-export async function connectAdbAlongside(device: SavedDevice): Promise<void> {
+///
+/// A dial can outlast the sheet that started it. Resolves false, and leaves
+/// Remote on whatever TV it is on by then, once `wanted` says the sheet was
+/// closed or another TV was picked.
+export async function connectAdbAlongside(device: SavedDevice, wanted: () => boolean): Promise<boolean> {
   const target = remote2.target;
   const current = target.kind === "remote2" ? (remote2.saved.find((t) => t.id === target.id) ?? null) : null;
   const sameTv = savedAdbFor(current, [device]) !== null;
+  const epoch = remote2.epoch;
+  const stillWanted = () => wanted() && remote2.epoch === epoch;
   const res = await session.connectSaved(device, undefined, { allowWake: true });
+  if (!stillWanted()) return false;
   if (!res.ok) throw new Error(res.message || `Couldn't connect to ${device.name}.`);
-  if (sameTv) return;
-  setFullLaunchMode();
+  if (sameTv) return true;
+  if (current) {
+    const generation = session.generation;
+    const check = await remote2.verifyAdbLink(current.id, session.serial).catch(() => null);
+    if (!stillWanted() || session.generation !== generation) return false;
+    if (check?.linked) return true;
+    if (check?.reason === "different-tv") {
+      await session.disconnect();
+      throw new Error(`${device.name} at ${device.host} is a different TV from ${current.name}.`);
+    }
+  }
   targetConnectedAdbTv();
+  return true;
 }

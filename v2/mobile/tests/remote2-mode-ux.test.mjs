@@ -168,6 +168,7 @@ function installBackend(options = {}) {
           window.launchedPackages.push(args.package);
           return { ok: true, message: "Sent.", transport: "remote2", delivered: "written" };
         case "remote2_verify_adb_link":
+          if (options.linkReason) return { linked: false, reason: options.linkReason, tv: null };
           return { linked: false, reason: "no-remote-service", tv: window.remote2Saved[0] ?? null };
         default:
           return null;
@@ -881,4 +882,189 @@ test("app icons name the TV they are for, retry on the next connection, and keep
   assert.equal(result.afterMismatch, null);
   assert.equal(result.shown, true);
   assert.equal(result.stored, "{}");
+});
+
+const TV_B = { ...LINKED_TV, id: "r2:b", short: "BBBBBB", name: "TV B", lastHost: "192.168.1.60", adbLink: null };
+
+async function openWifiRemote(t, options, id = "r2:shield") {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.addInitScript(installBackend, { savedDevices: [SAVED_ADB], adbConnected: false, ...options });
+  await page.goto(origin);
+  await page.evaluate(async (id) => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    const { setRemoteLaunchMode } = await import("/src/lib/launchMode.ts");
+    await remote2.load();
+    await remote2.activate(id);
+    setRemoteLaunchMode(id, remote2.active.name, true);
+    router.reset("remote");
+  }, id);
+  return page;
+}
+
+// Holds every ADB dial until `window.finishDial()`.
+const holdDial = (page) =>
+  page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "wireless_connect") await new Promise((resolve) => (window.finishDial = resolve));
+      return invoke(command, args);
+    };
+  });
+const finishDial = async (page) => {
+  await page.evaluate(() => window.finishDial());
+  await page.waitForTimeout(300);
+};
+const remoteState = (page) =>
+  page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    return {
+      target: { ...remote2.target },
+      launch: JSON.parse(localStorage.getItem("atv.launch.v1")),
+      pref: localStorage.getItem("atv.remoteTransportPref.v1") ?? "auto",
+      adb: session.isConnected,
+      screen: router.current,
+    };
+  });
+const connection = (page) => page.getByRole("dialog", { name: "Connection" });
+
+for (const from of ["the Connection list", "the needs-ADB sheet"]) {
+  test(`an ADB dial left behind in ${from} never takes Remote off the TV picked next`, async (t) => {
+    const linked = from === "the Connection list";
+    const page = await openWifiRemote(t, { remote2Saved: [{ ...LINKED_TV, ...(linked ? {} : { adbLink: null }) }, TV_B] });
+    await holdDial(page);
+    if (linked) {
+      await page.getByTestId("connection-pill").click();
+      await page.locator('[data-option="adb"]').click();
+      await page.waitForFunction(() => window.finishDial);
+      await connection(page).getByRole("button", { name: "Close" }).click();
+    } else {
+      await page.getByRole("button", { name: "Apps, needs ADB" }).click();
+      const gate = page.getByRole("dialog", { name: "Apps needs ADB" });
+      await gate.getByRole("button", { name: /Bedroom Shield.*Connect/ }).click();
+      await page.waitForFunction(() => window.finishDial);
+      await gate.getByRole("button", { name: "Not now" }).click();
+    }
+    await page.getByTestId("remote-switcher-pill").click();
+    await page.getByRole("dialog", { name: "Switch TV" }).getByRole("button", { name: /TV B/ }).click();
+    const before = await remoteState(page);
+    assert.deepEqual(before.target, { kind: "remote2", id: "r2:b" });
+    await finishDial(page);
+    assert.deepEqual(await remoteState(page), before);
+    assert.equal(before.launch.remote.id, "r2:b");
+    assert.equal(before.adb, false, "the dial for the TV left behind is canceled");
+  });
+}
+
+test("closing the Connection list drops the choice still connecting, and its late error", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [LINKED_TV] });
+  await holdDial(page);
+  const before = await remoteState(page);
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="adb"]').click();
+  await page.waitForFunction(() => window.finishDial);
+  await connection(page).getByRole("button", { name: "Close" }).click();
+  await finishDial(page);
+  assert.deepEqual(await remoteState(page), { ...before, adb: true }, "ADB joins, the remote stays on Wi-Fi");
+  await page.getByTestId("connection-pill").click();
+  assert.equal(await connection(page).getByRole("alert").count(), 0);
+  assert.equal(await page.locator('[data-option="auto"]').getAttribute("aria-pressed"), "true");
+});
+
+test("choosing a different TV's ADB says so and changes nothing", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [TV_B], linkReason: "different-tv" }, "r2:b");
+  const before = await remoteState(page);
+  await page.getByRole("button", { name: "Apps, needs ADB" }).click();
+  const gate = page.getByRole("dialog", { name: "Apps needs ADB" });
+  await gate.getByRole("button", { name: /Bedroom Shield.*Connect/ }).click();
+  await gate.getByText("Bedroom Shield at 192.168.1.42 is a different TV from TV B.").waitFor();
+  assert.deepEqual(await remoteState(page), before);
+});
+
+test("connecting a TV from Devices makes the next launch open that TV", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [TV_B] }, "r2:b");
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.push("devices"));
+  await page.getByRole("button", { name: /^(Connect|Reconnect)/ }).first().click();
+  await page.waitForFunction(async () => (await import("/src/lib/router.svelte.ts")).router.current === "dashboard");
+  const { launch, target } = await remoteState(page);
+  assert.equal(target.kind, "adb");
+  assert.equal(launch.mode, "full");
+  assert.equal(launch.remoteAuto, false);
+});
+
+const dropAdb = (page) =>
+  page.evaluate(async () => {
+    (await import("/src/lib/session.svelte.ts")).session.liveness = "lost";
+  });
+
+test("a dropped ADB connection stays selected in the Connection list and reconnects from it", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+  t.after(() => page.close());
+  await page.addInitScript(installBackend, { savedDevices: [SAVED_ADB], remote2Saved: [], adbConnected: true });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { session } = await import("/src/lib/session.svelte.ts");
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    await session.connect("192.168.1.42", 5555);
+    remote2.setTarget({ kind: "adb" });
+    router.reset("dashboard");
+    router.navigate("remote");
+  });
+  await dropAdb(page);
+
+  await page.locator("[data-shortcuts] .apps-key").click();
+  const apps = page.getByRole("dialog", { name: "Open an app" });
+  await apps.getByRole("button", { name: "Reconnect ADB" }).waitFor();
+  assert.equal(await apps.getByText("Wi-Fi remote").count(), 0);
+  await apps.getByRole("button", { name: "Done" }).click();
+
+  await page.getByTestId("connection-pill").click();
+  const adb = page.locator('[data-option="adb"]');
+  assert.equal(await adb.getAttribute("aria-pressed"), "true");
+  await adb.getByText("Not reachable. Tap to reconnect").waitFor();
+  await adb.click();
+  await connection(page).waitFor({ state: "detached" });
+  const { adb: live, pref } = await remoteState(page);
+  assert.equal(live, true);
+  assert.equal(pref, "auto", "one connection is no reason to turn Auto off");
+});
+
+test("Auto starts the Wi-Fi remote at once when ADB has dropped", async (t) => {
+  const page = await openRemoteWithBothConnections(t, { savedDevices: [SAVED_ADB], remote2Saved: [LINKED_TV], adbConnected: true }, "adb");
+  await page.evaluate(async () => (await import("/src/lib/remote2.svelte.ts")).remote2.setTarget({ kind: "adb" }));
+  await dropAdb(page);
+  await holdDial(page);
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="auto"]').click();
+  await page.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
+  assert.equal(await page.locator('[data-option="auto"]').getAttribute("aria-pressed"), "true");
+  assert.equal((await remoteState(page)).pref, "auto");
+});
+
+test("retrying the only Wi-Fi remote keeps Auto for when ADB is added", async (t) => {
+  const page = await openWifiRemote(t, { savedDevices: [], remote2Saved: [TV_B], failRemote2Connect: true }, "r2:b");
+  await page.getByTestId("connection-pill").click();
+  await page.locator('[data-option="remote2"]').click();
+  assert.equal((await remoteState(page)).pref, "auto");
+});
+
+test("focus moves to the unlocked control after connecting from Find remote", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [LINKED_TV] });
+  await page.getByRole("button", { name: "Find remote, needs ADB" }).click();
+  await page.getByRole("dialog", { name: "Find remote needs ADB" }).getByRole("button", { name: "Connect over ADB" }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find remote");
+});
+
+test("Emergency recovery offers the ADB connection it needs", async (t) => {
+  const page = await openWifiRemote(t, { remote2Saved: [LINKED_TV] });
+  await page.evaluate(async () => (await import("/src/lib/router.svelte.ts")).router.navigate("more"));
+  await page.locator(".ghost-btn", { hasText: "Emergency recovery" }).click();
+  await page.getByRole("dialog", { name: "Emergency recovery needs ADB" }).getByRole("button", { name: "Connect over ADB" }).waitFor();
 });

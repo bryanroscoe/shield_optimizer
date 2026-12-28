@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Connection dropdown on Remote: one list, one tap. A connection that
   // isn't set up says so and starts its setup from the same row.
+  import { onDestroy } from "svelte";
   import { modal } from "../lib/modal";
   import { preferences } from "../lib/preferences.svelte";
   import { remote2 } from "../lib/remote2.svelte";
@@ -15,6 +16,7 @@
     targetLabel,
     route,
     hasAdbFeatures,
+    adbSetUp,
     linkedRemote,
     matchedSavedAdb,
     savedAdbDevices,
@@ -25,6 +27,7 @@
     onUseRemote,
     onUseAdb,
     onConnectSavedAdb,
+    onReconnectAdb,
     onPairRemote,
     onAddAdb,
     onVerifyLink,
@@ -34,6 +37,8 @@
     targetLabel: string;
     route: RemoteRoute;
     hasAdbFeatures: boolean;
+    /// This TV has an ADB connection, live or not.
+    adbSetUp: boolean;
     linkedRemote: Remote2SavedTv | null;
     matchedSavedAdb: SavedDevice | null;
     savedAdbDevices: SavedDevice[];
@@ -43,7 +48,8 @@
     onClose: () => void;
     onUseRemote: (pref: "remote2" | "auto") => void;
     onUseAdb: () => void;
-    onConnectSavedAdb: (device: SavedDevice, pref: "adb" | "auto") => Promise<void>;
+    onConnectSavedAdb: (device: SavedDevice, pref: "adb" | "auto", wanted: () => boolean) => Promise<void>;
+    onReconnectAdb: (pref: "adb" | "auto", wanted: () => boolean) => Promise<void>;
     onPairRemote: () => void;
     onAddAdb: () => void;
     onVerifyLink: (tv: Remote2SavedTv) => Promise<void>;
@@ -56,8 +62,8 @@
   let choosingAdb = $state(false);
 
   const locked = $derived(busyKey !== "" || session.applyInProgress);
-  const hasBoth = $derived(linkedRemote !== null && hasAdbFeatures);
-  const autoReady = $derived(linkedRemote !== null && (hasAdbFeatures || matchedSavedAdb !== null));
+  const hasBoth = $derived(linkedRemote !== null && adbSetUp);
+  const autoReady = $derived(linkedRemote !== null && (adbSetUp || matchedSavedAdb !== null));
   // With one connection there is nothing to prefer, so the mark sits on that
   // one. Auto is the stored default, but it isn't running until the paired
   // Wi-Fi remote has been started for this TV.
@@ -71,7 +77,7 @@
         : preferences.remoteTransportPref
       : linkedRemote
         ? "remote2"
-        : hasAdbFeatures
+        : adbSetUp
           ? "adb"
           : null,
   );
@@ -96,45 +102,57 @@
     if (busyKey.startsWith("adb:")) return "Connecting…";
     if (hasAdbFeatures) {
       if (route.via === "adb") return latency === null ? "In use" : `In use · ${latency} ms`;
-      if (session.liveness === "live") return "Connected";
-      return session.liveness === "lost" ? "Not reachable" : "Connecting…";
+      return "Connected";
+    }
+    if (adbSetUp) {
+      return session.liveness === "connecting" || session.liveness === "reconnecting"
+        ? "Connecting…"
+        : "Not reachable. Tap to reconnect";
     }
     return matchedSavedAdb ? "Tap to connect" : "Not set up";
   });
 
+  // Closing the sheet drops the choice that was still connecting.
+  let attempt = 0;
   $effect(() => {
     if (!open) {
+      attempt += 1;
       busyKey = "";
       errorMsg = "";
       choosingAdb = false;
     }
   });
+  onDestroy(() => (attempt += 1));
 
-  async function run(key: string, work: () => Promise<void>) {
+  async function run(key: string, work: (wanted: () => boolean) => Promise<void>) {
     if (locked) return;
+    const mine = ++attempt;
+    const wanted = () => mine === attempt;
     busyKey = key;
     errorMsg = "";
     try {
-      await work();
+      await work(wanted);
     } catch (e) {
-      errorMsg = e instanceof Error ? e.message : String(e);
+      if (wanted()) errorMsg = e instanceof Error ? e.message : String(e);
     } finally {
-      busyKey = "";
+      if (wanted()) busyKey = "";
     }
   }
 
   function connectAdb(device: SavedDevice, pref: "adb" | "auto") {
-    void run(`adb:${savedDeviceKey(device)}`, () => onConnectSavedAdb(device, pref));
+    void run(`adb:${savedDeviceKey(device)}`, (wanted) => onConnectSavedAdb(device, pref, wanted));
+  }
+
+  function reconnectAdb(pref: "adb" | "auto") {
+    void run("adb:current", (wanted) => onReconnectAdb(pref, wanted));
   }
 
   function pickAuto() {
     if (!autoReady) return;
-    if (!hasAdbFeatures && matchedSavedAdb) {
-      connectAdb(matchedSavedAdb, "auto");
-      return;
-    }
     onUseRemote("auto");
-    onClose();
+    if (hasAdbFeatures) onClose();
+    else if (adbSetUp) reconnectAdb("auto");
+    else if (matchedSavedAdb) connectAdb(matchedSavedAdb, "auto");
   }
 
   function pickWifi() {
@@ -143,14 +161,18 @@
       onPairRemote();
       return;
     }
-    if (selected !== "remote2" || route.via !== "remote2") onUseRemote("remote2");
+    // With nothing else to choose, this is a retry: Auto stays for when ADB is added.
+    if (selected !== "remote2" || route.via !== "remote2") onUseRemote(autoReady ? "remote2" : "auto");
     onClose();
   }
 
   function pickAdb() {
     if (hasAdbFeatures) {
-      onUseAdb();
+      // With nothing else to choose, Auto stays for when a Wi-Fi remote is paired.
+      if (linkedRemote) onUseAdb();
       onClose();
+    } else if (adbSetUp) {
+      reconnectAdb(linkedRemote ? "adb" : "auto");
     } else if (matchedSavedAdb) {
       connectAdb(matchedSavedAdb, "adb");
     } else if (savedAdbDevices.length > 0) {
@@ -259,11 +281,11 @@
           title: "ADB",
           desc: "Adds Home, Apps, Tweaks and screen view.",
           state: adbState,
-          dim: !hasAdbFeatures && !matchedSavedAdb,
-          expanded: !hasAdbFeatures && !matchedSavedAdb && savedAdbDevices.length > 0 ? choosingAdb : undefined,
+          dim: !adbSetUp && !matchedSavedAdb,
+          expanded: !adbSetUp && !matchedSavedAdb && savedAdbDevices.length > 0 ? choosingAdb : undefined,
           onPick: pickAdb,
         })}
-        {#if choosingAdb && !hasAdbFeatures && !matchedSavedAdb}
+        {#if choosingAdb && !adbSetUp && !matchedSavedAdb}
           <div class="adb-choices">
             <p class="adb-hint">Choose this TV's ADB connection. The app checks whether it's the same TV.</p>
             {#each savedAdbDevices as d (savedDeviceKey(d))}

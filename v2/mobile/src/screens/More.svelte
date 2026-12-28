@@ -842,7 +842,12 @@
           </p>
         </HelpSheet>
       </div>
-      <button class="ghost-btn" disabled={recovering || !session.isConnected} onclick={confirmRecovery}>
+      <button
+        class="ghost-btn"
+        class:needs-adb={!session.connectedDevice}
+        disabled={recovering || (session.connectedDevice !== null && !session.isConnected)}
+        onclick={() => (session.connectedDevice ? confirmRecovery() : adbGate.openForFeature("Emergency recovery"))}
+      >
         {#if recovering}
           <span class="pdot blink"></span>Re-enabling apps…
         {:else}
@@ -875,7 +880,12 @@
       <p class="card-desc">Every option restarts the TV and drops this connection.</p>
       <div class="reboot-row">
         {#each ["normal", "recovery", "bootloader"] as mode (mode)}
-          <button class="ghost-btn" disabled={rebooting || !session.isConnected} onclick={() => (rebootTarget = mode as RebootMode)}>
+          <button
+            class="ghost-btn"
+            class:needs-adb={!session.connectedDevice}
+            disabled={rebooting || (session.connectedDevice !== null && !session.isConnected)}
+            onclick={() => (session.connectedDevice ? (rebootTarget = mode as RebootMode) : adbGate.openForFeature("Reboot"))}
+          >
             <span class="msr">{mode === "normal" ? "restart_alt" : mode === "recovery" ? "build" : "developer_board"}</span>{rebootLabels[mode as RebootMode]}
           </button>
         {/each}
@@ -1394,7 +1404,8 @@
   .ghost-btn:active {
     background: var(--surface);
   }
-  .ghost-btn:disabled {
+  .ghost-btn:disabled,
+  .ghost-btn.needs-adb {
     opacity: 0.6;
   }
   .ghost-btn .msr {
