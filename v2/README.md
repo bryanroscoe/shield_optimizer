@@ -126,6 +126,8 @@ npm run tauri build
 The development flow is:
 - `cd v2 && npm run tauri dev` to run the GUI
 - `cd v2 && cargo test -p atv-optimizer-core -p atv-optimizer` to run Rust tests
+- Dev builds carry only file and line debug info. To step through our code in a debugger, build with
+  `CARGO_PROFILE_DEV_DEBUG=full`
 - `cd v2 && npm run check` to type-check the frontend
 
 ### Where the app keeps things
