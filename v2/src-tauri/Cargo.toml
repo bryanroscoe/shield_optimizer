@@ -4,7 +4,7 @@ version = "2.6.1"
 description = "ATV Optimizer — desktop app for debloating and tuning Android TV devices"
 authors = ["Bryan Roscoe"]
 edition = "2021"
-rust-version = "1.81"
+rust-version = "1.88"
 default-run = "atv-optimizer"
 
 [lib]

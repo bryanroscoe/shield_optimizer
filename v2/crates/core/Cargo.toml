@@ -4,7 +4,7 @@ version = "2.6.1"
 description = "Shared engine, ADB abstractions, and Tauri commands for ATV Optimizer"
 authors = ["Bryan Roscoe"]
 edition = "2021"
-rust-version = "1.81"
+rust-version = "1.88"
 license = "LicenseRef-Proprietary"
 publish = false
 

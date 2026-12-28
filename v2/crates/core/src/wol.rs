@@ -36,7 +36,7 @@ pub fn parse_mac(text: &str) -> Option<[u8; 6]> {
 
 pub fn magic_packet(mac: [u8; 6]) -> [u8; MAGIC_PACKET_LEN] {
     let mut packet = [0xFF; MAGIC_PACKET_LEN];
-    for chunk in packet[6..].chunks_exact_mut(6) {
+    for chunk in packet[6..].as_chunks_mut::<6>().0 {
         chunk.copy_from_slice(&mac);
     }
     packet
