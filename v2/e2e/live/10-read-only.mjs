@@ -43,4 +43,17 @@ export const scenarios = [
       await ctx.step("launcher");
     },
   },
+  {
+    name: "volume-note-matches-the-tv",
+    async run(ctx, tv) {
+      const read = async (command) => (await tv.shell(command)).trim();
+      const streamer = (await read("getprop ro.hdmi.device_type")).split(",").some((type) => type.trim() === "4");
+      const cec = await read("settings get global hdmi_control_enabled");
+      const volume = await read("settings get global hdmi_control_volume_control_enabled");
+      await openTab(ctx, tv, "remote");
+      const shown = await ctx.page.getByTestId("volume-route-note").count();
+      ctx.assert.equal(shown, streamer && (cec === "0" || volume === "0") ? 1 : 0, `streamer: ${streamer}, CEC ${cec}, volume ${volume}`);
+      await ctx.step("remote");
+    },
+  },
 ];

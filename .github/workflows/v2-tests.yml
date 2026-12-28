@@ -516,6 +516,10 @@ jobs:
         working-directory: v2
         run: npm run test:remote-apps
 
+      - name: Remote volume note
+        working-directory: v2
+        run: npm run test:volume-route-note
+
       - name: Remote screen view
         working-directory: v2
         run: npm run test:screen-view

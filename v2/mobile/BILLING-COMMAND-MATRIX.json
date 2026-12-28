@@ -810,7 +810,26 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/input.rs",
       "callers": [
+        "src/components/VolumeRouteNote.svelte",
         "src/screens/Remote.svelte"
+      ]
+    },
+    {
+      "command": "volume_route",
+      "api": "volumeRoute",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/input.rs",
+      "callers": [
+        "src/components/VolumeRouteNote.svelte"
+      ]
+    },
+    {
+      "command": "open_volume_setup",
+      "api": "openVolumeSetup",
+      "gate": "Free",
+      "backend": "../crates/core/src/commands/input.rs",
+      "callers": [
+        "src/components/VolumeRouteNote.svelte"
       ]
     },
     {

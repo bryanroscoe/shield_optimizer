@@ -12,6 +12,7 @@ import { parseSafety } from "../../../shared/safety";
 import type { MediaCapabilities } from "../../../shared/media";
 import type { DeviceLogOptions, DeviceLogResult } from "../../../shared/device-logs";
 import type { ShellRunResult } from "../../../shared/shell";
+import type { VolumeRoute } from "../../../shared/volume-route";
 import { observeCall, type Send, type TelemetrySettings } from "../../../shared/telemetry";
 import { logCall, summarizeArgs } from "./log";
 import { SUPPORT_EMAIL, type BugReportResult, type BugReportSummary, type ConnectionStep } from "./bug-report";
@@ -285,6 +286,10 @@ export const api = {
     call<SendTextResult>("send_text", { serial, text, forceShell }),
   openSettings: (serial: string) =>
     call<SendTextResult>("open_settings", { serial }),
+  volumeRoute: (serial: string) =>
+    call<VolumeRoute>("volume_route", { serial }),
+  openVolumeSetup: (serial: string) =>
+    call<SendTextResult>("open_volume_setup", { serial }),
   listLaunchableApps: (serial: string) =>
     call<LaunchableApp[]>("list_launchable_apps", { serial }),
   getAppIcon: (serial: string, pkg: string, expectedHardwareId: string) =>

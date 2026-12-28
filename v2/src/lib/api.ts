@@ -3,6 +3,7 @@
 
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { parseSafety } from "../../shared/safety";
+import type { VolumeRoute } from "../../shared/volume-route";
 import {
   observeCall,
   type DiagnosticsUploadResult,
@@ -356,6 +357,9 @@ export const api = {
     invoke<SendTextResult>("send_key", { serial, key, forceShell, generation }),
   openSettings: (serial: string, generation?: string) =>
     invoke<SendTextResult>("open_settings", { serial, generation }),
+  volumeRoute: (serial: string) => invoke<VolumeRoute>("volume_route", { serial }),
+  openVolumeSetup: (serial: string, generation?: string) =>
+    invoke<SendTextResult>("open_volume_setup", { serial, generation }),
   listLaunchableApps: (serial: string) => invoke<LaunchableApp[]>("list_launchable_apps", { serial }),
   launchApp: (serial: string, pkg: string, generation?: string) =>
     invoke<SendTextResult>("launch_app", { serial, package: pkg, generation }),
