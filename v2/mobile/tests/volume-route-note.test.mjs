@@ -143,13 +143,13 @@ test("volume that works, an unknown answer and a failed read show nothing", asyn
   }
 });
 
-test("over Remote mode the note needs ADB on the same TV", async (t) => {
+test("over the Wi-Fi remote the note needs ADB on the same TV", async (t) => {
   const linked = await open(t, BLOCKED, { target: "remote2" });
-  await linked.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  await linked.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
   await note(linked).waitFor();
 
   const other = await open(t, BLOCKED, { target: "remote2", linked: false });
-  await other.locator('[data-testid="connection-mode-pill"].remote-live').waitFor();
+  await other.locator('[data-testid="connection-pill"][data-connection="remote2"].live').waitFor();
   await other.waitForTimeout(300);
   assert.equal(await note(other).count(), 0, "ADB is connected to a different TV");
   assert.equal((await calls(other, "volume_route")).length, 0, "and that TV isn't asked");

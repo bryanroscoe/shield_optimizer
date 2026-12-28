@@ -41,6 +41,8 @@ export const SCREENS = [
   { name: "add-tv", open: ["addtv"] },
   { name: "remotesetup", open: ["remotesetup"], connect: false, ready: (p) => p.getByText("Living Room TV").waitFor() },
   { name: "remote-switcher", open: ["remote"], then: openRemoteSwitcher },
+  { name: "remote-wifi", connect: false, then: useWifiRemoteOnly },
+  { name: "remote-connection", connect: false, then: openConnectionList },
   { name: "catalog", open: ["catalog"], then: openCatalogProfile },
   // Variants for the store listing. `npm run screenshots` skips them unless named.
   { name: "diagnostics-live", open: ["diagnostics"], then: turnOnLive, extra: true },
@@ -137,6 +139,24 @@ async function openCatalogProfile(page) {
 async function openRemoteSwitcher(page) {
   await page.locator('[data-testid="remote-switcher-pill"]').click();
   await page.getByRole("dialog", { name: "Switch TV" }).waitFor();
+}
+
+// Only the Wi-Fi remote connected, no ADB: the tabs that need ADB are grayed out.
+async function useWifiRemoteOnly(page) {
+  await page.evaluate(async () => {
+    const { remote2 } = await import("/src/lib/remote2.svelte.ts");
+    const { router } = await import("/src/lib/router.svelte.ts");
+    const [tv] = await remote2.load();
+    await remote2.activate(tv.id);
+    router.reset("remote");
+  });
+  await page.getByRole("button", { name: "Home, needs ADB" }).waitFor();
+}
+
+async function openConnectionList(page) {
+  await useWifiRemoteOnly(page);
+  await page.getByTestId("connection-pill").click();
+  await page.getByRole("dialog", { name: "Connection" }).waitFor();
 }
 
 async function openPaywall(page) {

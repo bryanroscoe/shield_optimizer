@@ -259,7 +259,8 @@
       "gate": "Free",
       "backend": "../crates/core/src/commands/mac_address.rs",
       "callers": [
-        "src/lib/session.svelte.ts"
+        "src/lib/session.svelte.ts",
+        "src/lib/tvApps.ts"
       ]
     },
     {

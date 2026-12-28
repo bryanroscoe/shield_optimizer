@@ -169,7 +169,12 @@ test("remoteAuto relaunches directly into Remote without Onboarding flash, and D
   await page.locator('[data-testid="remote-switcher-pill"]').waitFor();
   await page.getByText("Living Room Shield").waitFor();
   assert.equal(await page.getByText("Use as a remote").count(), 0);
-  assert.equal(await page.locator('nav[aria-label="Main"]').count(), 0);
+  // Every tab is there; the ones that need ADB say so.
+  const tabs = page.locator('nav[aria-label="Main"]');
+  assert.deepEqual(
+    await tabs.getByRole("button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.innerText.trim().split("\n").pop())),
+    ["Home, needs ADB", "Apps, needs ADB", "Remote", "Tweaks, needs ADB", "More"],
+  );
 
   // Explicit Disconnect in switcher flips remoteAuto to false and navigates to Onboarding.
   await page.locator('[data-testid="remote-switcher-pill"]').click();

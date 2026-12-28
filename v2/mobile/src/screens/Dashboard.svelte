@@ -127,8 +127,11 @@
     showDeviceMenu = false;
     switchingKey = savedDeviceKey(device);
     switchFailure = null;
+    const epoch = remote2.epoch;
     try {
       const result = await session.connectSaved(device, undefined, { allowWake: true });
+      // A TV picked on Remote meanwhile is the newer choice.
+      if (remote2.epoch !== epoch) return;
       if (result.ok) {
         savedTvs = listSavedDevices();
         targetConnectedAdbTv();

@@ -292,7 +292,9 @@ test("switching TV stays on Remote, hides unlinked ADB-only UI, and scopes pins 
   // On linked Living Room Shield: Screen View, Find remote, Compat toggle, and Netflix pin are visible.
   await page.locator('[data-testid="screen-view"]').waitFor();
   await page.getByRole("button", { name: "Find remote" }).waitFor();
+  await page.locator('[data-testid="connection-pill"]').click();
   await page.getByLabel("Compatibility mode (slower, universal)").waitFor();
+  await page.getByRole("dialog", { name: "Connection" }).getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Open Netflix" }).waitFor();
 
   // Open switcher and switch to unlinked Bedroom Google TV (shares IP 192.168.1.99 with Guest ADB TV!).
@@ -307,6 +309,9 @@ test("switching TV stays on Remote, hides unlinked ADB-only UI, and scopes pins 
   assert.equal(await page.getByRole("button", { name: "Open Netflix" }).count(), 0);
   assert.equal(await page.locator('[data-testid="screen-view"]').count(), 0);
   assert.equal(await page.getByRole("button", { name: "Find remote" }).count(), 0);
+  await page.locator('[data-testid="connection-pill"]').click();
+  await page.getByRole("dialog", { name: "Connection" }).waitFor();
   assert.equal(await page.getByLabel("Compatibility mode (slower, universal)").count(), 0);
+  await page.getByRole("dialog", { name: "Connection" }).getByRole("button", { name: "Close" }).click();
   assert.equal(await page.locator('nav[aria-label="Main"]').count(), 1);
 });

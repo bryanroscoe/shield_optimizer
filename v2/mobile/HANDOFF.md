@@ -285,6 +285,14 @@ More › About › What's new.
   also connected, `remote2_verify_adb_link` proves same-hardware identity via a host-initiated ADB
   loopback/SPKI check before merging TV Switcher rows; `remote_lifecycle.rs` calls
   `Remote2Manager::suspend()` on background transitions.
+- **Opening apps from Remote**: `PinnedAppsDock.svelte` shows up to eight pins (`MAX_PINS` in
+  `v2/shared/remote-shortcuts.ts`, shared with desktop) and `AppsSheet.svelte` opens or pins any app.
+  `src/lib/tvApps.ts` keeps the last list read over ADB in `atvopt.tvApps.v1` (8 TVs, 400 apps each,
+  256K characters), filed only under the hardware id the TV reports again after the read. The Wi-Fi
+  remote shows that list with its date when the saved TV has a verified `adbLink`; otherwise it shows
+  `COMMON_TV_APPS` without claiming they are installed. The list is only read when the sheet is opened
+  or a pin needs a name. Remote v2 doesn't confirm a launch, so the app never says "Opened" for it.
+  Simulated tests only; not yet run on a phone and TV.
 
 ## 3. Behavior that must not regress
 
@@ -401,6 +409,13 @@ More › About › What's new.
   replaying `"written"` or `"unknown"` frames. `isConnectionLostError` ignores every `REMOTE2_*`
   code so Remote v2 failures show only the inline Remote banner and never mount ADB `ConnectionBanner`
   or trigger `wireless_connect` redials.
+- **Remote has one header line and never hides the app.** The TV dropdown (`TvSwitcherSheet`) and the
+  connection dropdown (`ConnectionSheet`: Auto, Wi-Fi remote, ADB, Compatibility mode) are the only
+  places either is chosen. With no ADB session every tab stays in place; `lib/adbGate.svelte.ts` says
+  which screens need ADB, `App.navigate` opens `AdbNeededSheet` instead of an empty screen, and the
+  router roots tabs under `remote` so Back never lands on an empty Home. Connecting from there keeps
+  the transport choice and the launch screen when the ADB TV has the remote's verified hardware id;
+  without a verified link the person picks the TV, and an address match is never enough.
 - **5-tier safety & mDNS/WOL.** Apps render across 5 safety tiers with neutral `Caution` tags
   under collapsed `TV features · Caution & High risk` plus a lazy `"No recent use"` chip. mDNS
   rediscovery resolves saved TVs by verified `ro.serialno` when IPs change; Wake-on-LAN fires

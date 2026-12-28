@@ -1,5 +1,5 @@
 // The Remote's Open app picker: the TV's launchable apps by name, opened through the
-// Remote's session order, and up to three pinned shortcuts filed under the
+// Remote's session order, and up to eight pinned shortcuts filed under the
 // TV's hardware id (never its address).
 //
 // SIMULATED: demo fixtures, no TV.
@@ -43,8 +43,14 @@ async function moduleChecks(server) {
   let pins = [];
   for (const pkg of ["a.one", "b.two", "c.three"]) ({ pins } = m.togglePin(s, "TV-1", pins, pkg));
   assert.deepEqual(pins, ["a.one", "b.two", "c.three"]);
-  const full = m.togglePin(s, "TV-1", pins, "d.four");
-  assert.deepEqual(full.pins, pins, "a fourth pin is refused");
+  assert.equal(m.MAX_PINS, 8);
+  const eight = [...pins, "d.four", "e.five", "f.six", "g.seven", "h.eight"];
+  let grown = pins;
+  for (const pkg of eight.slice(3)) ({ pins: grown } = m.togglePin(s, "TV-8", grown, pkg));
+  assert.deepEqual(m.pinnedApps(s, "TV-8"), eight, "eight pins are kept, in order");
+  assert.deepEqual(m.togglePin(s, "TV-8", eight, "i.nine"), { pins: eight, saved: false, full: true }, "a ninth pin is refused");
+  assert.deepEqual(m.pinnedApps(s, "TV-8"), eight, "a refused pin changes nothing");
+  assert.deepEqual(m.togglePin(s, "TV-8", eight, "a.one"), { pins: eight.slice(1), saved: true }, "unpinning works when full");
   ({ pins } = m.togglePin(s, "TV-1", pins, "b.two"));
   assert.deepEqual(m.pinnedApps(s, "TV-1"), ["a.one", "c.three"], "unpin is saved");
   assert.deepEqual(m.pinnedApps(s, " TV-1 "), ["a.one", "c.three"], "ids are trimmed");
@@ -55,8 +61,8 @@ async function moduleChecks(server) {
     assert.deepEqual(m.pinnedApps(s, id), []);
   }
   assert.deepEqual(m.togglePin(s, "TV-1", [], "a.one; reboot").pins, [], "only package ids can be pinned");
-  s.setItem(KEY, JSON.stringify({ "TV-3": ["ok.app", "bad pkg", "ok.app", 7, "b.b", "c.c", "d.d"] }));
-  assert.deepEqual(m.pinnedApps(s, "TV-3"), ["ok.app", "b.b", "c.c"], "stored pins are cleaned and capped");
+  s.setItem(KEY, JSON.stringify({ "TV-3": ["ok.app", "bad pkg", "ok.app", 7, ...eight] }));
+  assert.deepEqual(m.pinnedApps(s, "TV-3"), ["ok.app", ...eight.slice(0, 7)], "stored pins are cleaned and capped");
   s.setItem(KEY, "{not json");
   assert.deepEqual(m.pinnedApps(s, "TV-1"), []);
   assert.equal(m.togglePin(memoryStorage(true), "TV-1", [], "a.one").saved, false, "a refused write reports false");
@@ -70,7 +76,7 @@ async function moduleChecks(server) {
   assert.deepEqual(
     m.migratePins(mig, "r2:abc", "HW-1"),
     ["com.google.android.youtube.tv", "com.plexapp.android", "com.netflix.ninja"],
-    "migratePins merges existing destination pins first and caps at MAX_PINS",
+    "migratePins merges existing destination pins first",
   );
   assert.deepEqual(m.pinnedApps(mig, "r2:abc"), [], "old r2 key is removed after migration");
   assert.deepEqual(
@@ -78,7 +84,9 @@ async function moduleChecks(server) {
     ["com.google.android.youtube.tv", "com.plexapp.android", "com.netflix.ninja"],
     "migrated pins persist under verified hardware id",
   );
-  console.log("Remote shortcuts module passed: labels, search, 3-pin cap, per-id storage, no-id and bad storage.");
+  mig.setItem(KEY, JSON.stringify({ "r2:abc": ["x.one", "x.two"], "HW-1": eight.slice(0, 7) }));
+  assert.deepEqual(m.migratePins(mig, "r2:abc", "HW-1"), [...eight.slice(0, 7), "x.one"], "a merge stops at MAX_PINS");
+  console.log("Remote shortcuts module passed: labels, search, 8-pin cap, per-id storage, no-id and bad storage.");
 }
 
 async function openRemote(page, base, { pins = null, launchFails = false } = {}) {
@@ -169,8 +177,7 @@ try {
       await apps.getByRole("button", { name: `Pin ${name}`, exact: true }).click();
     }
     assert.equal(await apps.getByRole("button", { name: "Unpin Netflix", exact: true }).getAttribute("aria-pressed"), "true");
-    assert.equal(await apps.getByRole("button", { name: "Pin VLC", exact: true }).isDisabled(), true, "a fourth pin is refused");
-    await apps.getByText("3 of 3 pinned").waitFor();
+    await apps.getByText("3 of 8 pinned").waitFor();
     const shortcuts = panel.locator("[data-shortcuts]");
     assert.deepEqual(await labels(shortcuts.getByRole("button")), ["Netflix", "YouTube", "Plex", "Open app"]);
     assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY),
@@ -225,6 +232,34 @@ try {
     await page.close();
   }
 
+  // Eight shortcuts fit, and a ninth is refused in words.
+  {
+    const page = await browser.newPage({ viewport: { width: 720, height: 900 } });
+    const eight = ["com.amazon.amazonvideo.livingroom", "com.crunchyroll.crunchyroid", "com.netflix.ninja", "com.plexapp.android",
+      "org.videolan.vlc", "com.google.android.youtube.tv", "com.example.homecam", "com.example.removed"];
+    const panel = await openRemote(page, base, { pins: eight });
+    const shortcuts = panel.locator("[data-shortcuts]");
+    await shortcuts.getByRole("button", { name: "Amazon Prime Video", exact: true }).waitFor();
+    assert.equal(await shortcuts.getByRole("button").count(), 9);
+    for (const [width, size] of [[1280, "100%"], [720, "100%"], [720, "150%"]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((s) => (document.documentElement.style.fontSize = s), size);
+      const clipped = await shortcuts.evaluate((root) => [...root.querySelectorAll("button")]
+        .filter((n) => n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > innerWidth + 1).map((n) => n.textContent.trim()));
+      assert.deepEqual(clipped, [], `eight shortcuts at ${width}px ${size}: nothing is clipped`);
+      if (evidence) await page.screenshot({ path: join(evidence, `eight-${width}-${size.replace("%", "")}.png`), fullPage: true });
+    }
+    await shortcuts.getByRole("button", { name: "Open app", exact: true }).click();
+    const apps = panel.locator("#remote-apps-panel");
+    await apps.getByRole("button", { name: "Pin com.example.phoneonly", exact: true }).click();
+    await apps.getByText("Remote holds 8 pinned apps. Unpin one first.", { exact: true }).waitFor();
+    assert.equal(await shortcuts.getByRole("button").count(), 9, "a ninth pin is refused");
+    await apps.getByRole("button", { name: "Unpin Netflix", exact: true }).click();
+    await apps.getByRole("button", { name: "Pin com.example.phoneonly", exact: true }).click();
+    await shortcuts.getByRole("button", { name: "com.example.phoneonly", exact: true }).waitFor();
+    await page.close();
+  }
+
   // Another TV in the demo has no pins of its own.
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -270,7 +305,7 @@ try {
     await panel.getByText("Couldn't open Plex. Error: Activity not started, unable to resolve Intent { … }").waitFor();
     await page.close();
   }
-  console.log("Remote apps passed: lazy list, named order, search, Open through the session, 3 pins per hardware id, shortcuts, reload, another TV, refusal, 1280/720/150% in both themes, keyboard.");
+  console.log("Remote apps passed: lazy list, named order, search, Open through the session, 8 pins per hardware id, shortcuts, reload, another TV, refusal, 1280/720/150% in both themes, keyboard.");
 } finally {
   await browser?.close();
   await server?.close();
