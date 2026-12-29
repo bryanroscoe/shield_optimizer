@@ -1205,5 +1205,49 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "com.mgmedia.androidApp",
+    "name": "CHILI",
+    "consequence_fragments": [
+      "rented, purchased or free ad-supported movies and TV series through CHILI on this TV",
+      "does not delete a CHILI account or remove purchased titles",
+      "offline downloads are unavailable while disabled and lost if uninstalled"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.yandex.browser.tv",
+    "name": "Yandex Browser for TV",
+    "consequence_fragments": [
+      "browsing websites, using saved Tableau sites and playing or translating web videos through Yandex Browser for TV",
+      "distinct from Android System WebView and YaOS system packages",
+      "does not delete a synced Yandex account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.facebook.katana",
+    "name": "Facebook (mobile app)",
+    "consequence_fragments": [
+      "opening or using this mobile Facebook app on this TV",
+      "distinct from Meta companion services such as com.facebook.appmanager and com.facebook.system",
+      "does not delete a Facebook account or affect Facebook on other devices"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.joxdev.orbia",
+    "name": "Orbia",
+    "consequence_fragments": [
+      "opening or playing Orbia on this TV",
+      "does not revoke Play Store in-app purchases or delete Google Play Games cloud progress",
+      "unsynced local progress is unavailable while disabled"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
