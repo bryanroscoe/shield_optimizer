@@ -1,7 +1,7 @@
 # ATV Optimizer (mobile)
 
-An Android phone/tablet app that drives an Android TV over **wireless ADB** — no PC in the loop.
-Tauri 2 + Rust + Svelte 5, sharing the audited engine (`v2/crates/core`) with the desktop app.
+The Android app controls a TV from a phone or tablet. It shares the Rust engine in
+[`crates/core`](../crates/core) with the desktop app.
 
 <img alt="ATV Optimizer phone app walkthrough" src="screenshots/gallery.gif" width="300" />
 
@@ -22,7 +22,10 @@ this file is only an orientation. Open tasks live in
 
 ## How it talks to the TV
 
-- **Transport is the vendored pure-Rust `adb_client`** (`v2/vendor/adb_client`, MIT), wrapped by
+- **Wi-Fi remote** uses [Android TV Remote v2](../crates/atv-remote2) for pairing and control
+  without Developer options on compatible TVs. Linking a saved remote to ADB requires verified
+  TV identity. [Physical TV checks](HANDOFF.md#9-what-remains) remain open.
+- **Wireless ADB** uses the vendored Rust `adb_client` (`v2/vendor/adb_client`, MIT), wrapped by
   `WirelessAdb` in `src-tauri/src/wireless_adb.rs`, which implements the shared `AdbDriver` trait.
   Shell, push/pull, screencap and pairing all run through it.
 - **The Kotlin plugin (`tauri-plugin-atv-adb/`) is mDNS discovery plus a network-change watch** —
@@ -37,9 +40,10 @@ this file is only an orientation. Open tasks live in
 
 - `src/` — Svelte 5 frontend: screen views in `screens/`, shared components in `components/`, and
   the typed API / session / router / saved-device logic in `lib/`.
-- `src-tauri/src/` — `lib.rs` (command registration), `wireless_adb.rs` (the transport),
-  `wireless_commands.rs`, `file_commands.rs`, `import_commands.rs`, `export_commands.rs`,
-  `billing_commands.rs`, `bug_report_commands.rs`, `app_review_commands.rs`.
+- [`src-tauri/src/`](src-tauri/src/) — command registration, ADB, Remote v2, files, billing and reports.
+- [`src-tauri/gen/android/`](src-tauri/gen/android/) includes hand edits. Keep it in git and avoid
+  rerunning `tauri android init`. The Android build generates editor schemas under
+  `src-tauri/gen/schemas/` from the plugins and [capabilities](src-tauri/capabilities/).
 - `tauri-plugin-atv-adb/` — the mDNS discovery and network-watch plugin.
 - `tauri-plugin-atv-billing/` — Google Play Billing adapter.
 

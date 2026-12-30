@@ -10,21 +10,10 @@ source and contributing.
 [`HANDOFF.md`](HANDOFF.md) carries the current roadmap and priorities; read it before starting work.
 Release notes live in [`CHANGELOG.md`](CHANGELOG.md).
 
-## Technology choices
-
-| Layer | Pick | Rationale |
-|---|---|---|
-| Application framework | **Tauri 2** | Native installers (.msi / .dmg / .deb / .rpm / .AppImage) built in, signed auto-update plugin, single codebase covers desktop *and* mobile (Tauri 2 mobile support is stable). |
-| Backend language | **Rust** | Tauri's host language. Engine + ADB driver written in Rust, exposed to the frontend via Tauri commands. |
-| Frontend framework | **Svelte 5 + SvelteKit** (locked) | Picked for small bundle, rune-based reactivity, and minimal boilerplate. React and Solid would also have been reasonable; switching after the first views land is the expensive moment so we lock here. |
-| Build / package mgmt | `cargo` (Rust) + `npm` (Node, for frontend bundling) | Standard Tauri layout |
-| Update channel | Tauri Updater plugin → GitHub Releases JSON manifest | Signed (Ed25519), automatic on desktop |
-
-Rust + Tauri 2 was picked because it is the only stack that covers "installable desktop + mobile from one codebase" without paying for features we don't use.
-
 ## Architecture
 
-Three-layer separation. The legacy v1 script tangles policy, I/O and UI in one PowerShell file; v2 keeps them apart.
+Both Svelte frontends call Rust through Tauri. The shared engine makes decisions from data
+the command layer supplies. Drivers handle device I/O.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -50,8 +39,6 @@ Three-layer separation. The legacy v1 script tangles policy, I/O and UI in one P
 └────────────────────┘   └──────────────────────────────────┘
 ```
 
-The engine is the part that's portable. It knows what the rules are (which packages are bloat on which device, which settings get tuned to what values, what a valid snapshot looks like) without knowing how to talk to a device.
-
 ## Project layout
 
 ```
@@ -66,9 +53,12 @@ v2/
 │   │       ├── engine/       # pure safety/planning logic (no I/O)
 │   │       ├── adb/          # shared driver trait + parsers
 │   │       └── commands/     # driver-generic Tauri commands
-│   └── direct-adb/           # built-in pure-Rust ADB transport (mobile + desktop default)
+│   ├── direct-adb/           # built-in Rust ADB transport (mobile + desktop default)
+│   ├── atv-remote2/          # Android TV Remote v2 protocol for the phone app
+│   └── e2e-server/           # simulated-device test server
 ├── mobile/                   # ATV Optimizer for Android (see mobile/HANDOFF.md)
-├── src/                      # desktop Svelte frontend (TypeScript)
+├── shared/                   # TypeScript shared by desktop and mobile
+├── src/                      # desktop SvelteKit frontend
 └── src-tauri/                # desktop Tauri app
     ├── Cargo.toml, build.rs, tauri.conf.json
     ├── icons/, capabilities/, resources/
@@ -84,11 +74,10 @@ v2/
 These are non-negotiable; deviating is a regression:
 
 1. **Engine has no I/O.** It returns plans and inspects results — does not call `adb`, does not read files, does not make HTTP requests, does not log. The tests prove this by injecting a mock ADB driver.
-2. **App lists are runtime data, not embedded code.** A separate **loader** lives in the shared command layer (next to the command bridge, not in the engine) and embeds the JSON at compile time via `include_str!`. The engine accepts app lists as inputs and doesn't care where they came from, which leaves the door open to fetching a newer list at runtime — **not built.** Editing the JSON currently requires a rebuild and a release. If runtime fetching
-is ever added it needs signature verification and an offline fallback to embedded.
+2. **App lists ship with the build.** The [loader](crates/core/src/commands/loader.rs) embeds JSON with `include_str!` and passes the lists to the engine. Catalog changes require a rebuild and release. Any future runtime updates need signature verification and an offline fallback to the bundled lists.
 3. **All ADB output goes through one wrapper.** Single point for tracing, retries, structured logging. No naked `adb ...` calls scattered through the codebase.
 4. **The detection logic exists exactly once.** v1 grew two device-type-detection paths that disagree on edge cases (see `docs/FEATURES.md` §13.1). v2 has one.
-5. **Snapshots are versioned.** `schemaVersion` in every snapshot file. The reader handles old versions or rejects them with a clear error.
+5. **Snapshots are versioned.** The [reader](crates/core/src/engine/snapshot.rs) uses `schema_version` to migrate supported older files and reject unsupported versions.
 6. **Strict mode everywhere.** Rust's compiler catches the equivalent of v1's `Set-StrictMode -Version Latest`; preserve that. No `unwrap()` on values that can fail at runtime — propagate `Result`.
 7. **Reversibility model preserved.** Same disable/uninstall/settings tiers as v1. Recovery requests re-enable/reset actions and reports failures; firmware restrictions can prevent a backout.
 
@@ -145,6 +134,8 @@ work. `tauri dev` runs the bare binary, so on macOS its profile is `~/Library/We
 instead.
 
 ## Distribution packages
+
+Desktop builds use Tauri's updater with an Ed25519-signed update for each platform.
 
 A build that a system package manager installs (a distribution package under `/usr`) cannot
 update itself: the in-app updater has no permission to replace its own files. Compile such a

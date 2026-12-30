@@ -18,9 +18,6 @@ current state. Open tasks live in
 - Export/import storage behavior is in [`DATA-INVENTORY.md`](DATA-INVENTORY.md) (archived pre-ship
   docs are listed in [`docs/ARCHIVE-INDEX.md`](../../docs/ARCHIVE-INDEX.md)).
 
-Cross-session agent memory also lives in
-`~/.claude/projects/-Users-bryanroscoe-Developer-shield-optimizer/memory/`.
-
 ## Status
 
 Authorization diagnostics now distinguish an RSA public-key offer from the TV accepting a
@@ -174,12 +171,14 @@ tab: core `commands::shell::run_shell` with the same lexical gate and bounds, th
 `v2/shared/shell.ts`, local bookmarks, and Run enabled only after a per-TV risk acknowledgment
 kept by hardware id. A TV without a verified id can't use it: the phone's ADB refuses to run
 commands there, so the box stays off. The debug log redacts the command. Not
-yet run on a phone. More › Bug report builds desktop's narrow bundle through core
-`commands::diagnostics` (with this app's `debug.log` tail), shows it for review and copies it to the
-clipboard; nothing is sent. More › Help › Report a bug (`BugReportSheet.svelte`, 2026-11-22) is the
-one upload the user starts: a description plus a short redacted summary built in Rust
-(`bug_report_commands.rs`, `engine/bug_report.rs`), previewed exactly, posted to `/v1/diagnostics`
-as schema 2 `kind: "bug"`. No log goes with it. Not yet run on a phone.
+yet run on a phone.
+
+More › Help › Report a bug (`BugReportSheet.svelte`) offers three routes. Send uploads the
+previewed description and redacted summary without logs. Email opens a draft with the private
+report, including a debug log excerpt. GitHub opens a public issue form with the limited public
+report. Sending unreviewed preinstalled apps for catalog review is a separate opt-in upload.
+See [the data inventory](DATA-INVENTORY.md) for the fields each route shares. The bug report
+upload still needs a physical phone check.
 
 Not on mobile yet, and why: export of APK bundles and snapshots needs its own format and privacy
 decisions; Install APK can't read an APK's package id or say whether it is already installed (see
@@ -576,9 +575,10 @@ this; see `v2/tools/emulator/README.md`.
 ## 8. Invariants and conventions
 
 From the repo `CLAUDE.md`: the engine (`crates/core/src/engine/`) stays pure. One `AdbDriver` seam
-(desktop `SubprocessAdb`, mobile `WirelessAdb`). `engine::safety` gates every disable path. App lists
+(built-in ADB by default on desktop, `SubprocessAdb` for platform-tools, mobile `WirelessAdb`).
+`engine::safety` gates every curated disable path. App lists
 live in JSON, not code. Tauri commands return `Result<T, String>`. Svelte 5 runes only. Command
-argument names are camelCase in TS and Tauri maps them to snake_case (`pkg` → `package`).
+argument names are camelCase in TS and Tauri maps them to snake_case.
 
 ## 9. What remains
 
@@ -596,5 +596,5 @@ Open items are tracked in [GitHub issues](https://github.com/bryanroscoe/shield_
    - IME focus / blur signal (`RemoteImeShowRequest` / `RemoteTextFieldStatus`).
    - Standby / deep-sleep reachability on TCP 6466 and `_androidtvremote2._tcp.`.
 2. Feature & UX backlog: [#459](https://github.com/bryanroscoe/shield_optimizer/issues/459)
-   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates, mobile Disable-vs-Uninstall `?` help), plus planned drag-to-reorder and edit mode for pinned apps on `Remote` (`PinnedAppsDock.svelte` keeps an ordered `string[]` array keyed by verified hardware ID so reordering can be added later without changing storage).
+   (bounded Free undo, unused `Feature::FileManager` / `Feature::BackupClone` gates), plus planned drag-to-reorder and edit mode for pinned apps on `Remote` (`PinnedAppsDock.svelte` keeps an ordered `string[]` array keyed by verified hardware ID so reordering can be added later without changing storage).
 3. Release & Play Console checks: [`RELEASE.md`](RELEASE.md).

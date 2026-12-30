@@ -32,7 +32,6 @@ $RECYCLE.BIN/
 .LSOverride
 
 # Linux
-*~
 .fuse_hidden*
 .directory
 .Trash-*
@@ -125,7 +124,15 @@ debug/
 *.bak
 *.backup
 *.cache
-screenshots/tmp/
+
+# Legacy gallery frames. Only the finished GIF belongs in git.
+/screenshots/*.png
+/screenshots/frames.*
+
+# Pester output
+/test-results.xml
+/coverage.xml
+/TestResults/
 
 # ===================
 # Environment / Secrets

@@ -2,6 +2,9 @@
 /build
 /dist
 
+# Tauri generates these from the app and plugin permissions during builds.
+/src-tauri/gen/schemas/
+
 # Dependencies
 /node_modules
 

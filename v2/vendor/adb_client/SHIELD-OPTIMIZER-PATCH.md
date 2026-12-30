@@ -30,7 +30,8 @@ in the sections below, `adb_client::ConnectionInfo`, `adb_client::ShellExit` and
 
 The workspace pins this directory through `[patch.crates-io]` in `v2/Cargo.toml`. Before replacing
 it with a newer upstream release, verify that the release exposes an equivalent owned raw-service
-stream, then rerun the tests and Android cross-compile documented in `mobile/FAST-REMOTE-PLAN.md`.
+stream, then rerun the [transport tests](../../mobile/HANDOFF.md#6-validation)
+and [Android build](../../mobile/RELEASE.md#5-build).
 
 ## Finite default read timeout (2026-09-04)
 
