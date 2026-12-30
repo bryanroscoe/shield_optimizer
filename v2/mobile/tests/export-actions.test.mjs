@@ -3,9 +3,7 @@ import { before, after, test } from "node:test";
 import { chromium } from "playwright";
 import { startViteServer } from "./helpers/vite-harness.mjs";
 
-// Save a copy / Share (EXPORT-DISCOVERABILITY.md phase 1) against a mocked Tauri layer. The
-// mock stands in for export_file, so these cover the UI's requests and its truthful states,
-// not Android's picker or share sheet.
+// Mock export_file to check Save a copy and Share without opening Android's picker or share sheet.
 let server, origin, browser;
 before(async () => { ({ server, origin } = await startViteServer()); browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser?.close(); await server?.close(); });

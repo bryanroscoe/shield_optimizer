@@ -34,7 +34,8 @@ NEARBY_WIFI_DEVICES was removed: mDNS discovery through NsdManager does not need
 microphone permission is declared here: the Assistant control changes a permission on the selected
 TV. The Play Billing Library is the only billing SDK, and no third-party analytics SDK was found in
 the inspected source. The app's own anonymous reports (above) are the only automatic upload to the
-developer, and Report a bug (above) the only one the user starts; they use `reqwest`/`rustls` with Android's system CA store and are a no-op in builds
+developer. Users can also send a bug report or a list of unreviewed preinstalled apps (above).
+These uploads use `reqwest`/`rustls` with Android's system CA store and are a no-op in builds
 without `ATVOPT_TELEMETRY_URL`. Purchase records are never part of those reports: a finished Buy
 attempt is reported only as an `other` action with success or a `billing_<outcome>` code (no order
 id, purchase token, price, product or license data; cancels and pending payments are not reported). This is a scoped

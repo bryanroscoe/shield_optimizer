@@ -1,5 +1,4 @@
-//! Import from the phone (`EXPORT-DISCOVERABILITY.md`, phase 2): Upload to TV in Files and
-//! Install APK.
+//! Import files from the phone for Upload to TV and Install APK.
 //!
 //! Android's open-document picker (Storage Access Framework, through the atv-adb Kotlin plugin)
 //! copies the documents the user picks into a fresh `<cache>/imports/import-<n>/` folder, under

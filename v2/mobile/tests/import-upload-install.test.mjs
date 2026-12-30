@@ -3,9 +3,7 @@ import { before, after, test } from "node:test";
 import { chromium } from "playwright";
 import { startViteServer } from "./helpers/vite-harness.mjs";
 
-// Upload to TV (Files) and Install APK against a mocked Tauri layer (EXPORT-DISCOVERABILITY.md
-// phase 2). The mock stands in for the picker and the TV, so these cover the UI's requests and
-// its truthful states, not Android's picker or a real install.
+// Upload to TV and Install APK exercise the UI with a mocked picker and TV.
 let server, origin, browser;
 before(async () => { ({ server, origin } = await startViteServer()); browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser?.close(); await server?.close(); });

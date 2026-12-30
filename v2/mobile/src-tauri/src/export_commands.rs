@@ -1,4 +1,4 @@
-//! Save a copy / Share for one file the user picked (`EXPORT-DISCOVERABILITY.md`, phase 1).
+//! Save a copy / Share for one file the user picked.
 //!
 //! Only two kinds of file can leave the app: a TV screenshot (`<data>/screenshots/*.png`) and a
 //! file copied off the TV (`<data>/downloads/*`). Every request names one file, which is

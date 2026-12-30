@@ -6,7 +6,7 @@ ADB := ./platform-tools/adb
 SHIELD := 192.168.42.143:5555
 ONN := 192.168.42.25:5555
 
-.PHONY: test test-verbose test-coverage fixtures lint help connect clean screenshots screenshots-auto screenshots-gif screenshots-all
+.PHONY: test test-verbose test-coverage fixtures fixtures-shield fixtures-onn lint help connect clean screenshots screenshots-auto screenshots-gif screenshots-all
 
 # Default target
 help:
@@ -28,9 +28,9 @@ help:
 	@echo ""
 	@echo "  Screenshots:"
 	@echo "    screenshots      - Interactive screenshot gallery (N/P/Q to navigate)"
-	@echo "    screenshots-all  - Clean, capture PNGs, and create GIF (one command)"
+	@echo "    screenshots-all  - Recapture all PNGs and build the GIF"
 	@echo "    screenshots-auto - Automated PNG capture (requires: brew install homeport/tap/termshot)"
-	@echo "    screenshots-gif  - Create animated GIF from screenshots (requires: ffmpeg)"
+	@echo "    screenshots-gif  - Build GIF with ffmpeg (missing frames need termshot and pwsh)"
 	@echo ""
 	@echo "  Cleanup:"
 	@echo "    clean         - Remove generated files"
@@ -88,75 +88,29 @@ clean:
 screenshots:
 	pwsh -NoProfile -File ./demos/ScreenshotGallery.ps1
 
-# Automated PNG capture (requires: brew install homeport/tap/termshot)
-# Flow: main menu -> scan -> actions -> report -> bloat -> optimize -> summary -> launcher -> restore
 SCREENSHOT_NAMES := main-menu scanning action-menu report bloat-check optimize optimize-progress summary launcher restore
 
-screenshots-auto:
+screenshots-auto screenshots-all screenshots-gif:
 	@mkdir -p screenshots
-	@i=1; for name in $(SCREENSHOT_NAMES); do \
+	@set -e; tmp=$$(mktemp -d screenshots/frames.XXXXXX); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	i=0; for name in $(SCREENSHOT_NAMES); do \
+		i=$$((i + 1)); \
+		if [[ "$@" == screenshots-gif && -s screenshots/$$name.png ]]; then continue; fi; \
 		echo "Capturing $$name..."; \
-		termshot --no-shadow --columns 70 -f screenshots/$$name.png -- pwsh -NoProfile -File ./demos/ScreenshotGallery.ps1 -Screen $$i; \
-		i=$$((i + 1)); \
+		termshot --no-shadow --columns 70 -f "$$tmp/$$name.png" -- pwsh -NoProfile -File ./demos/ScreenshotGallery.ps1 -Screen $$i; \
+		mv "$$tmp/$$name.png" screenshots/; \
 	done
-	@echo "Done! Screenshots saved to ./screenshots/"
-
-# Create animated GIF from screenshots (requires: ffmpeg)
-# Uses two-pass palette generation for quality, 1 second per frame
-screenshots-gif:
-	@echo "Creating animated GIF (1s per frame)..."
-	@mkdir -p screenshots/tmp
-	@for name in $(SCREENSHOT_NAMES); do \
-		cp screenshots/$$name.png screenshots/tmp/$$name.png; \
-	done
-	@printf "%s\n" \
-		"file 'main-menu.png'" "duration 1" \
-		"file 'scanning.png'" "duration 1" \
-		"file 'action-menu.png'" "duration 1" \
-		"file 'report.png'" "duration 1" \
-		"file 'bloat-check.png'" "duration 1" \
-		"file 'optimize.png'" "duration 1" \
-		"file 'optimize-progress.png'" "duration 1" \
-		"file 'summary.png'" "duration 1" \
-		"file 'launcher.png'" "duration 1" \
-		"file 'restore.png'" "duration 1" \
-		"file 'restore.png'" > screenshots/tmp/concat.txt
-	@cd screenshots/tmp && ffmpeg -y -f concat -i concat.txt \
+	@if [[ "$@" == screenshots-auto ]]; then exit 0; fi; \
+	set -e; cd screenshots; \
+	list=$$(mktemp frames.XXXXXX); \
+	trap 'rm -f "$$list" "$$list.gif"' EXIT; \
+	for name in $(SCREENSHOT_NAMES); do \
+		printf "file '%s.png'\nduration 1\n" "$$name"; \
+	done > "$$list"; \
+	printf "file '%s.png'\n" "$(lastword $(SCREENSHOT_NAMES))" >> "$$list"; \
+	ffmpeg -v error -f concat -i "$$list" \
 		-vf "split[s0][s1];[s0]palettegen=reserve_transparent=1:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg:alpha_threshold=128" \
-		-gifflags +transdiff -loop 0 ../gallery.gif 2>/dev/null
-	@rm -rf screenshots/tmp
-	@echo "Done! Created screenshots/gallery.gif ($$(du -h screenshots/gallery.gif | cut -f1))"
-
-# All-in-one: clean, capture, and create GIF
-screenshots-all:
-	@echo "Cleaning screenshots folder..."
-	@rm -rf screenshots/*.png screenshots/*.gif screenshots/tmp
-	@echo "Capturing screenshots..."
-	@mkdir -p screenshots
-	@i=1; for name in $(SCREENSHOT_NAMES); do \
-		echo "  $$name..."; \
-		termshot --no-shadow --columns 70 -f screenshots/$$name.png -- pwsh -NoProfile -File ./demos/ScreenshotGallery.ps1 -Screen $$i; \
-		i=$$((i + 1)); \
-	done
-	@echo "Creating GIF..."
-	@mkdir -p screenshots/tmp
-	@for name in $(SCREENSHOT_NAMES); do \
-		cp screenshots/$$name.png screenshots/tmp/$$name.png; \
-	done
-	@printf "%s\n" \
-		"file 'main-menu.png'" "duration 1" \
-		"file 'scanning.png'" "duration 1" \
-		"file 'action-menu.png'" "duration 1" \
-		"file 'report.png'" "duration 1" \
-		"file 'bloat-check.png'" "duration 1" \
-		"file 'optimize.png'" "duration 1" \
-		"file 'optimize-progress.png'" "duration 1" \
-		"file 'summary.png'" "duration 1" \
-		"file 'launcher.png'" "duration 1" \
-		"file 'restore.png'" "duration 1" \
-		"file 'restore.png'" > screenshots/tmp/concat.txt
-	@cd screenshots/tmp && ffmpeg -y -f concat -i concat.txt \
-		-vf "split[s0][s1];[s0]palettegen=reserve_transparent=1:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg:alpha_threshold=128" \
-		-gifflags +transdiff -loop 0 ../gallery.gif 2>/dev/null
-	@rm -rf screenshots/tmp
-	@echo "Done! Created screenshots/gallery.gif ($$(du -h screenshots/gallery.gif | cut -f1))"
+		-gifflags +transdiff -loop 0 "$$list.gif"; \
+	mv "$$list.gif" gallery.gif; \
+	echo "Done! Created screenshots/gallery.gif"

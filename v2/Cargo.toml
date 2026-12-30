@@ -23,6 +23,5 @@ debug = "line-tables-only"
 debug = false
 
 [patch.crates-io]
-# Exact 3.2.2 source plus the generic raw-service stream required by mobile's
-# direct-to-adbd scrcpy control channel. See mobile/FAST-REMOTE-PLAN.md.
+# Local changes to 3.2.2 are listed in vendor/adb_client/SHIELD-OPTIMIZER-PATCH.md.
 adb_client = { path = "vendor/adb_client" }
