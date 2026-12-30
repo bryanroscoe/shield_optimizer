@@ -710,6 +710,7 @@ mod tests {
     use crate::adb::{AdbOutput, AdbResult};
     use std::io::Write;
     use std::sync::{atomic::AtomicBool, Condvar};
+    use tokio::sync::Notify;
     #[derive(Default)]
     struct Stop {
         stopped: Mutex<bool>,
@@ -802,9 +803,15 @@ mod tests {
         control_refusals: AtomicU32,
         uncertain_open: AtomicBool,
         cancel_on_control: Mutex<Option<Arc<RemoteStartCancellation>>>,
-        slow_identity: AtomicBool,
-        identity_checks_started: AtomicU32,
-        identity_checks_finished: AtomicU32,
+        held_identity: Option<IdentityCheck>,
+        identity_started: Notify,
+        resume_identity: Notify,
+        identity_finished: Notify,
+    }
+    #[derive(PartialEq)]
+    enum IdentityCheck {
+        Binding,
+        Upload,
     }
     #[async_trait]
     impl AdbDriver for Fake {
@@ -821,7 +828,7 @@ mod tests {
             panic!("unbound shell forbidden")
         }
         async fn device_binding(&self, serial: &str) -> AdbResult<AdbDeviceBinding> {
-            self.identity_check().await;
+            self.identity_check(IdentityCheck::Binding).await;
             Ok(AdbDeviceBinding {
                 serial: serial.into(),
                 hardware_id: "fixture-hardware".into(),
@@ -843,7 +850,9 @@ mod tests {
             );
             self.bindings.lock().unwrap().push(binding.clone());
             self.services.lock().unwrap().push(service.into());
-            self.identity_check().await;
+            if service == "sync:" {
+                self.identity_check(IdentityCheck::Upload).await;
+            }
             if service.starts_with("shell:rm ") {
                 if self.cleanup_pending.load(Ordering::Acquire) {
                     std::future::pending::<()>().await;
@@ -936,12 +945,12 @@ mod tests {
     impl Fake {
         /// Stands in for the probe a real driver runs on the TV's own connection,
         /// which closes that connection if it is dropped midway.
-        async fn identity_check(&self) {
-            self.identity_checks_started.fetch_add(1, Ordering::AcqRel);
-            if self.slow_identity.load(Ordering::Acquire) {
-                tokio::time::sleep(Duration::from_millis(150)).await;
+        async fn identity_check(&self, check: IdentityCheck) {
+            if self.held_identity == Some(check) {
+                self.identity_started.notify_one();
+                self.resume_identity.notified().await;
+                self.identity_finished.notify_one();
             }
-            self.identity_checks_finished.fetch_add(1, Ordering::AcqRel);
         }
     }
     fn fixture() -> std::path::PathBuf {
@@ -1108,41 +1117,43 @@ mod tests {
 
     #[tokio::test]
     async fn native_remote_cancel_never_drops_an_identity_check_midway() {
-        for cancel_at in [Duration::from_millis(50), Duration::from_millis(200)] {
-            let fake = Arc::new(Fake::default());
-            fake.slow_identity.store(true, Ordering::Release);
+        for check in [IdentityCheck::Binding, IdentityCheck::Upload] {
+            let fake = Arc::new(Fake {
+                held_identity: Some(check),
+                ..Fake::default()
+            });
             let cancel = Arc::new(RemoteStartCancellation::default());
             let task = tokio::spawn({
                 let fake = fake.clone();
                 let cancel = cancel.clone();
                 async move { NativeRemoteSession::start(fake, &fixture(), "fixture", cancel).await }
             });
-            tokio::time::sleep(cancel_at).await;
-            assert!(
-                fake.identity_checks_started.load(Ordering::Acquire)
-                    > fake.identity_checks_finished.load(Ordering::Acquire),
-                "cancel lands while an identity check is running"
-            );
+            tokio::time::timeout(Duration::from_secs(2), fake.identity_started.notified())
+                .await
+                .expect("startup reached the selected identity check");
             cancel.cancel();
             let returned = tokio::time::timeout(Duration::from_millis(100), task)
                 .await
                 .expect("cancellation returns without waiting for the probe")
                 .unwrap();
-            assert!(returned.is_err());
-            // The interrupted probe (and any service it was opening) still finishes,
-            // and whatever it opened is cancelled rather than kept.
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            assert_eq!(
-                fake.identity_checks_finished.load(Ordering::Acquire),
-                fake.identity_checks_started.load(Ordering::Acquire),
-                "an identity check was dropped midway"
-            );
-            assert!(fake
-                .stops
-                .lock()
-                .unwrap()
-                .iter()
-                .all(|stop| *stop.stopped.lock().unwrap()));
+            assert!(matches!(returned, Err(error) if error.contains("Remote startup canceled")));
+            fake.resume_identity.notify_one();
+            tokio::time::timeout(Duration::from_secs(2), fake.identity_finished.notified())
+                .await
+                .expect("an identity check was dropped midway");
+            if fake.held_identity == Some(IdentityCheck::Upload) {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while !matches!(fake.stops.lock().unwrap().as_slice(),
+                        [stop] if *stop.stopped.lock().unwrap())
+                    {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("the late upload service must be opened and cancelled");
+            } else {
+                assert!(fake.stops.lock().unwrap().is_empty());
+            }
         }
     }
     #[tokio::test]
