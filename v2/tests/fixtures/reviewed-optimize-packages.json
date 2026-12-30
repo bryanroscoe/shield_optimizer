@@ -1249,5 +1249,71 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "it.mediaset.infinitytv",
+    "name": "Mediaset Infinity Italia TV",
+    "consequence_fragments": [
+      "live Mediaset channels, catch-up TV and Infinity+ on-demand movies and series",
+      "distinct from mobile com.mediaset.infinity",
+      "does not cancel an Infinity+ subscription or delete a Mediaset Infinity account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "ca.bellmedia.cravetv",
+    "name": "Crave (Google Play)",
+    "consequence_fragments": [
+      "Crave, HBO, Max Originals, STARZ add-ons and live events",
+      "distinct from ca.bellmedia.crave",
+      "does not cancel a Crave, STARZ or Bell TV subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "de.prosiebensat1digital.seventv",
+    "name": "Joyn",
+    "consequence_fragments": [
+      "live TV channels, catch-up libraries, Joyn+ streams and Joyn home screen rows",
+      "distinct from Joyn Austria com.zappntv",
+      "does not cancel a Joyn+ subscription or delete a Joyn account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.curiosity.curiositystream.androidtv",
+    "name": "Curiosity Stream (TV)",
+    "consequence_fragments": [
+      "Curiosity Stream documentaries and non-fiction series through this TV app",
+      "distinct from mobile com.curiosity.curiositystream",
+      "does not cancel a Curiosity Stream subscription or delete account watchlists or history"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "au.com.ninenow.ctv",
+    "name": "9Now",
+    "consequence_fragments": [
+      "live Nine Network TV channels (Channel 9, 9Go!, 9Gem, 9Life and 9Rush)",
+      "catch-up video on demand through 9Now on this TV",
+      "does not delete a Nine account or cross-device watch history"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "ru.more.play",
+    "name": "Okko",
+    "consequence_fragments": [
+      "movies, TV series, cartoons, sports and live TV channels through Okko on this TV",
+      "distinct from ru.okko.android and tv.okko.androidtv",
+      "Sber StarOS firmware (ru.sberdevices.services), the TV may re-enable or re-install ru.more.play after reboot"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]
