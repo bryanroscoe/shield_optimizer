@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-28",
+  "updated_at": "2026-12-29",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -6455,6 +6455,296 @@
       "unique_profiles": 2,
       "total_catalog_lines": 2,
       "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique Fire TV profiles, 2 catalog lines, 0 unindexed exact-ID mentions plus 6 mentions of com.hulu.livingroomplus across 5 profiles), live Play Store listing (Hulu, LLC) and help.hulu.com, and agrees ACCEPT optional Caution with play_store=false, Fire TV not_supported note, and UI-copy refinements applied."
+    },
+    "com.tcl.overseasappshow": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "TCL OEM system-UID firmware service with priority-1000 boot/resume/country/package/connectivity receivers; upstream profiles document cross-firmware architectural variance (absent on some builds, kept on tcl-beyondtv-jp, or hosted inside com.tcl.ttvs on other builds). No Play Store listing or primary TCL manifest/dependency/recovery contract exists, and firmware-specific applicability cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and tcl.com; no live Play Store listing or primary TCL developer dependency/recovery contract found.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43p725/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-android-11/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv4-uk/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv-jp/debloat.txt#L47",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L372"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 18,
+        "commented_profiles": 0,
+        "note_profiles": 5
+      },
+      "unique_profiles": 21,
+      "total_catalog_lines": 26,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (18 active, 0 commented, 5 note profiles / 8 note lines across 21 unique TCL profiles, 26 catalog lines, 3 unindexed tv.json hits, 10 prose mentions), system-UID/receiver observations, and absence of primary TCL contract; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.tcl.tvweishi": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "TCL Safety Guard / TV Guard system utility with active installer and Settings dependencies: upstream profiles warn it carries a PackageInstallerService, is opened by Settings > Applications, and must be kept or re-enabled alongside com.tcl.appmarket2 when installing a launcher. No Play Store listing or primary TCL manifest/dependency/recovery contract binds com.tcl.tvweishi across firmwares, and firmware scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and tcl.com; generic TCL Safety Guard support pages exist without any primary exact-ID manifest or cross-firmware isolation/recovery contract for com.tcl.tvweishi.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/semp-tcl-50p8m/debloat.txt#L21",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/semp-tcl-50p8m/debloat.txt#L101",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c715/debloat.txt#L28",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65p615/debloat.txt#L12",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ffalcon-r34a0-cn/debloat.txt#L31"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 18,
+        "commented_profiles": 0,
+        "note_profiles": 5
+      },
+      "unique_profiles": 19,
+      "total_catalog_lines": 24,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (18 active, 0 commented, 5 note profiles / 6 note lines across 19 unique FFalcon/TCL/Thomson profiles, 24 catalog lines, 0 unindexed exact-ID hits, 3 prose mentions), PackageInstallerService and Settings > Applications hooks, and absence of primary TCL contract; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.android.camera2": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "AOSP system Camera2 application (platform/packages/apps/Camera2) handling system camera-capture intents and pre-provisioned in AOSP default Do Not Disturb access packages (also observed in shield-tv-pro settings-secure.txt). Upstream profiles document boot-time firmware keep-alive reactivation (hisense-40e2f, tcl-beyondtv4-uk, haier-l55f5), DELETE_FAILED_INTERNAL_ERROR on uninstall, and built-in/USB camera hardware variance that common.json cannot enforce.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Primary AOSP source inspection of platform/packages/apps/Camera2 AndroidManifest.xml and frameworks/base default DND config; distinct from framework API android.hardware.camera2, but TV camera-intent callers and firmware recovery remain unresolved.",
+      "independent_evidence": "https://android.googlesource.com/platform/packages/apps/Camera2/+/refs/heads/main/AndroidManifest.xml",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-40e2f/debloat.txt#L26",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sankey-smart2ktvse/debloat.txt#L44",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv4-uk/debloat.txt#L60",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/vidda-vl7r-pro/debloat.txt#L16",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-vu31/debloat.txt#L139"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 4,
+        "note_profiles": 9
+      },
+      "unique_profiles": 27,
+      "total_catalog_lines": 32,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (17 active, 4 commented, 9 note profiles / 11 note lines across 27 unique profiles / 20 brands, 32 catalog lines, 1 unindexed tv.json hit, 10 prose mentions), AOSP Camera2 manifest and DND policy provisioning, and webcam/boot-reactivation risks; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.apps.wifihotspot": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "MOKA/Realtek OEM Wi-Fi hotspot networking system package across 11 white-label/OEM TV brands; touches a sensitive networking surface with no Play Store listing or primary vendor manifest/dependency/recovery contract, and OEM firmware scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, android.googlesource.com, and vendor sites; no Play Store listing or primary MOKA/Realtek/OEM dependency contract binds com.apps.wifihotspot.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar3-r3/debloat.txt#L93",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/acer-ar32hdigu2841at/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/artel-a55lu8500/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kalley-r10g/debloat.txt#L41"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 0,
+        "note_profiles": 2
+      },
+      "unique_profiles": 17,
+      "total_catalog_lines": 19,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (17 active, 0 commented, 2 note across 17 unique profiles / 11 brands, 19 catalog lines, 0 unindexed exact-ID hits) and absence of primary exact-ID networking contract; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.gameloft.android.HEP.GloftANHP": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "Bounded primary search on play.google.com and gameloft.com found no live Play Store listing or primary Gameloft/Philips document directly binding the exact OEM/HEP preload ID com.gameloft.android.HEP.GloftANHP, and secondary community sources conflict on the exact game title (Asphalt Nitro vs Asphalt 8: Airborne). Hold rather than relying on community posts or mirrors.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and gameloft.com; no live Play Store listing or primary Gameloft/Philips document binds com.gameloft.android.HEP.GloftANHP.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-32pfs6402/debloat.txt#L102",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus8102/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-75pus8303/debloat.txt#L87"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (3 active, 0 commented, 0 note across 3 unique Philips profiles, 3 catalog lines, 0 unindexed exact-ID hits, 1 prose mention at philips-55pos9002:8), absence of primary Play/Gameloft binding, and secondary title conflict; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.crackle.androidtv": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "Sony support documentation (Article 00346761) confirms Crackle streaming ended following Chicken Soup for the Soul Entertainment's 2024 Chapter 7 liquidation, but bounded primary search on play.google.com, sony.com, and crackle.com found no live Play Store listing or primary Sony/Crackle document directly binding the exact package ID string com.crackle.androidtv (only third-party APK mirrors). Hold rather than relying on third-party mirrors.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, sony.com, and crackle.com; Sony Article 00346761 confirms Crackle service end without binding exact package ID com.crackle.androidtv, and no live Play Store listing was found.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850c/debloat.txt#L77",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-55x850d/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x9300d/debloat.txt#L17"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 1 note across 3 unique Sony Android TV 8.0 profiles, 3 catalog lines, 0 unindexed exact-ID hits, 2 prose mentions) and absence of a live Play Store or primary exact-ID binding for com.crackle.androidtv; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.imdbtv.livingroom": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "Amazon sunsetted the standalone Freevee (formerly IMDb TV) app in 2025 and moved its free ad-supported library into Prime Video, but bounded primary search on play.google.com, developer.amazon.com, amazon.com, imdb.com, and nvidia.com found no live Play Store listing or primary Amazon/IMDb document directly binding the exact package ID string com.imdbtv.livingroom (only third-party APK mirrors and display-only known-names.json). Hold rather than relying on third-party mirrors; if promoted later, loader.rs requires removing its display-only entry from known-names.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, developer.amazon.com, amazon.com, amazonmgmstudios.com, imdb.com, and nvidia.com; no live Play Store listing or primary Amazon/IMDb document binds com.imdbtv.livingroom.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-smarttv-4k-ffm/debloat.txt#L92",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2017/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/nvidia-shield-tv-2015/debloat.txt#L6"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 1 note across 3 unique Hisense/NVIDIA Shield profiles, 3 catalog lines, 0 unindexed exact-ID hits, 7 prose/Freevee mentions across Fire TV and Hisense PAI), known-names.json display-only overlap, and absence of a live Play Store or primary exact-ID binding; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.viacom18.tv.voot": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reconsider_after": "2027-01-28",
+      "reason": "Viacom18 discontinued Voot and migrated its catalog to JioCinema (later merged into JioHotstar), upstream profiles conflict on whether this package shipped as Voot TV or JioCinema (hisense-hismart-2k-atv4-hamamatsucho:58 labels it JioCinema while oneplus-tv-y1:58 and sony-bravia-vu31:156 label it Voot), and bounded primary search on play.google.com, viacom18.com, jiocinema.com, jiohotstar.com, and voot.com found no live Play Store listing or primary document directly binding exact package ID com.viacom18.tv.voot (only third-party APK mirrors).",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, viacom18.com, jiocinema.com, jiohotstar.com, and voot.com; no live Play Store listing or primary Viacom18/JioStar document binds com.viacom18.tv.voot.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/oneplus-tv-y1/debloat.txt#L58",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-vu31/debloat.txt#L156",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/hisense-hismart-2k-atv4-hamamatsucho/debloat.txt#L58"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented, 0 note across 3 unique Hisense/OnePlus/Sony profiles, 3 catalog lines, 0 unindexed exact-ID hits, 1 prose mention at sony-bravia-vu31:93), Voot vs JioCinema label conflict, and absence of a live Play Store or primary exact-ID binding; both agents agree HOLD until 2027-01-28 or earlier on material new primary evidence."
+    },
+    "com.mgmedia.androidApp": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reason": "Exact live Play Store listing (CHILI S.p.A.) and chili.com establish CHILI - Films & TV Series, a standalone transactional/ad-supported video-on-demand streaming app with Android TV support and no TV system dependencies. Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.mgmedia.androidApp",
+        "https://www.chili.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-55oled707/debloat.txt#L275",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus9435/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-75pus8303/debloat.txt#L89",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pud7406/debloat.txt#L273",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pus8517/debloat.txt#L101",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65oled706/debloat.txt#L73"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 1,
+        "note_profiles": 2
+      },
+      "unique_profiles": 6,
+      "total_catalog_lines": 6,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (3 active, 1 commented, 2 note across 6 unique Philips profiles, 6 catalog lines, 0 unindexed exact-ID hits), live Play Store listing (CHILI S.p.A.) and chili.com Android TV support, and agrees ACCEPT optional Caution with play_store=true."
+    },
+    "com.yandex.browser.tv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reason": "Exact live Play Store listing (Direct Cursus Computer Systems Trading LLC / Yandex), Yandex support docs, and RuStore listing establish Yandex Browser for TV, a standalone remote-controlled TV web browser distinct from Android System WebView and YaOS system packages (com.yandex.tv.*). Enters common.json under active scheduled batch rule as medium-risk Caution Disable suggestion (review=true, both defaults=false, initial Keep, play_store=true).",
+      "decision": "Optional Caution; Disable suggestion; review=true; both defaults=false; Keep initially; no automatic Restore; play_store=true.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.yandex.browser.tv",
+        "https://yandex.com/support",
+        "https://yandex.ru/support",
+        "https://www.rustore.ru/catalog/app/com.yandex.browser.tv"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sber-salute-tv-pb766/debloat.txt#L61",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-tv-a43-2025/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/artel-43d1200b/debloat.txt#L33"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 1 commented, 0 note across 3 unique Artel/Sber/Xiaomi profiles, 3 catalog lines, 0 unindexed exact-ID hits), live Play Store listing (Direct Cursus Computer Systems Trading LLC), RuStore and Yandex support docs, and WebView/YaOS separation, and agrees ACCEPT optional Caution with play_store=true."
+    },
+    "com.facebook.katana": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reason": "Exact live Play Store listing (Meta Platforms, Inc.) and facebook.com establish Meta's official phone and tablet Android Facebook app (distinct from Meta companion services com.facebook.appmanager, com.facebook.system, com.facebook.services and Messenger com.facebook.orca). Enters common.json as medium-risk Caution Disable-only suggestion (review=true, both defaults=false, initial Keep, play_store=false, defunct omitted) because Play Store on a TV does not distribute the mobile Facebook build.",
+      "decision": "Optional Caution; Disable-only suggestion (play_store=false); review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.facebook.katana",
+        "https://www.facebook.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/caxium-58-realtek-rtk2851p/debloat.txt#L43",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/karbonn-swtv-20ae/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/skyworth-swtv-20sa-pro/debloat.txt#L75",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh2/debloat.txt#L83"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "unique_profiles": 4,
+      "total_catalog_lines": 4,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 2 commented, 0 note across 4 unique Caxium/Karbonn/Skyworth/Sony profiles, 4 catalog lines, 0 unindexed exact-ID hits, 2 tv.json prose mentions), live Play Store listing (Meta Platforms, Inc.), mobile-only TV Play Store distribution (play_store=false), and demo-mock.ts DISABLED interaction, and agrees ACCEPT optional Caution."
+    },
+    "com.joxdev.orbia": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-29",
+      "reason": "Exact live Play Store listing (JOX Development LLC) and playorbia.com / joxdev.com establish Orbia, a standalone casual tap-to-jump arcade game with no TV system dependencies. Enters common.json as medium-risk Caution Disable-only suggestion (review=true, both defaults=false, initial Keep, play_store=false, defunct omitted) because primary Play Store sources confirm mobile Android and Google Play Games on PC availability while current Android TV Play Store distribution is unverified.",
+      "decision": "Optional Caution; Disable-only suggestion (play_store=false); review=true; both defaults=false; Keep initially; no automatic Restore.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-29.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.joxdev.orbia",
+        "https://playorbia.com/",
+        "https://www.joxdev.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/panasonic-4ktv-0su/debloat.txt#L87",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L80"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique Panasonic/TCL profiles, 2 catalog lines, 0 unindexed exact-ID hits), live Play Store listing (JOX Development LLC) and playorbia.com, and agrees ACCEPT optional Caution with play_store=false when Android TV Play Store distribution is not directly confirmed on primary sources."
     }
   }
 }

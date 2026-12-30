@@ -1045,7 +1045,7 @@ function optimizePlan(mode: "optimize" | "restore"): OptimizePlan {
     .map((entry) => {
       const state = MISSING.has(entry.package)
         ? "missing"
-        : DISABLED.has(entry.package)
+        : DISABLED.has(entry.package) && !(demoFlag("reviewedCatalog") && entry.review)
           ? "disabled"
           : "enabled";
       let action: OptimizePlanItem["action"];
