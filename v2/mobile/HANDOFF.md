@@ -20,6 +20,10 @@ current state. Open tasks live in
 
 ## Status
 
+Preparing 0.2.0. The Play notes are staged and hidden from earlier builds. Automatic reconnects use saved signatures without offering a public key. A tap can still request approval. For #442, confirm on SHIELD after a network change and a cold launch. This prevents an automatic offer but doesn't explain why the TV rejected a saved key.
+
+Diagnostics refreshes after reconnects and switches, including with Live off (#580). Remote names the ADB TV when the selected Wi-Fi remote has no verified link to it (#583). Recheck both with two TVs. The experimental companion needs a separate APK and a physical installation check.
+
 Authorization diagnostics now distinguish an RSA public-key offer from the TV accepting a
 signature/TLS certificate or accepting a connection after an offer. A bounded app-private
 `adb-auth-history.json` remembers local public-key and verified-TV digests across restarts;

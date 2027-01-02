@@ -20,7 +20,11 @@ after(async () => {
 });
 
 async function createPage(t, options = {}) {
-  const page = await browser.newPage({ viewport: { width: 384, height: 812 } });
+  const viewport = { width: 384, height: 812 };
+  const page = await browser.newPage({
+    viewport,
+    ...(options.videoDir ? { recordVideo: { dir: options.videoDir, size: viewport } } : {}),
+  });
   t.after(() => page.close());
   await page.addInitScript((options) => {
     localStorage.removeItem("atv.savedDevices.v1");
@@ -70,7 +74,9 @@ async function createPage(t, options = {}) {
             }));
           }
           if (window.connectMode === "false") {
-            return { ok: false, message: "Authorization was not accepted." };
+            return args.recovery
+              ? { ok: false, approval: "required", message: "Unauthorized ADB connection." }
+              : { ok: false, approval: "requested", message: "Authorization was not accepted." };
           }
           if (window.connectMode === "reject") throw new Error("Connection request rejected");
           window.activeHost = args.host;
@@ -981,10 +987,26 @@ for (const [name, options] of [
 }
 
 test("authorization failure stays honest and a deliberate retry can open Dashboard", async (t) => {
-  const page = await createPage(t, { savedDevices: [savedA], connectMode: "false" });
+  const tv = { ...savedA, hardwareId: "HW-A", mac: "00:04:4b:8c:21:5e" };
+  const page = await createPage(t, { savedDevices: [tv], initialHardwareId: "HW-A", connectMode: "false" });
   await page.getByRole("heading", { name: "Couldn't reconnect" }).waitFor();
+  await page.getByText(/Tap the saved TV to request access/).waitFor();
+  assert.equal(await page.getByText(/Always allow|isn't reachable right now/).count(), 0);
+  assert.equal(await page.locator(".error-notice").getAttribute("data-code"), "device_unauthorized");
+  assert.equal(await page.evaluate(() => window.calls.find(c => c.command === "wireless_connect").args.recovery), true);
+
+  // A tap can show the prompt, but a rejected request must never start another
+  // one through discovery or Wake-on-LAN, even for a TV with a saved MAC.
+  await page.evaluate(() => { window.calls = []; });
+  await page.getByRole("button", { name: /Living Room/ }).click();
+  await page.getByText(/Always allow/).waitFor();
   assert.equal(await page.getByText(/Always allow/).count(), 1);
+  assert.equal(await page.getByText(/isn't reachable right now/).count(), 0);
   assert.deepEqual(await page.evaluate(() => [...window.router.stack]), ["onboarding"]);
+  assert.deepEqual(await page.evaluate(() => window.calls
+    .filter(c => ["wireless_connect", "wireless_discover", "wake_device"].includes(c.command))
+    .map(c => [c.command, c.args?.recovery ?? false, c.args?.expectedHardwareId])),
+    [["wireless_connect", false, "HW-A"]]);
 
   await page.evaluate(() => { window.connectMode = "success"; });
   await page.getByRole("button", { name: /Living Room/ }).click();
@@ -993,6 +1015,45 @@ test("authorization failure stays honest and a deliberate retry can open Dashboa
     stack: [...window.router.stack],
     connects: window.calls.filter((c) => c.command === "wireless_connect").length,
   })), { stack: ["dashboard"], connects: 2 });
+});
+
+test("an automatic recovery needing approval offers a manual Retry", async (t) => {
+  const videoDir = process.env.RELEASE_PHONE_EVIDENCE === "1" ? "evidence/release-phone" : undefined;
+  const page = await createPage(t, {
+    videoDir, initialHardwareId: "HW-A",
+    savedDevices: [{ ...savedA, host: "192.0.2.10", hardwareId: "HW-A" }],
+  });
+  await page.waitForFunction(() => window.session.isConnected && window.router.current === "dashboard");
+  if (videoDir) await page.waitForTimeout(900);
+  await page.evaluate(async () => {
+    window.calls = [];
+    window.activeHost = "";
+    window.handlers.wireless_connect = () => ({
+      ok: false, approval: "required", message: "Unauthorized ADB connection.",
+    });
+    await session.recoverOrMarkLost();
+    delete window.handlers.wireless_connect;
+  });
+  const banner = page.locator(".conn-banner.lost");
+  await banner.getByText(/Tap Retry to request access/).waitFor();
+  if (videoDir) {
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: `${videoDir}/adb-recovery-simulated.png` });
+    await page.waitForTimeout(800);
+  }
+  await banner.getByRole("button", { name: "Retry" }).click();
+  await page.waitForFunction(() => window.session.isConnected);
+  assert.deepEqual(await page.evaluate(() => window.calls
+    .filter(c => c.command === "wireless_connect")
+    .map(c => [c.args.recovery ?? false, c.args.expectedHardwareId])),
+    [[true, "HW-A"], [false, "HW-A"]]);
+  if (videoDir) {
+    await page.waitForTimeout(1300);
+    const video = page.video();
+    await page.close();
+    await video.saveAs(`${videoDir}/adb-recovery-simulated.webm`);
+    await video.delete();
+  }
 });
 
 test("a connect that never reached the TV doesn't send the user to look for an approval prompt", async (t) => {

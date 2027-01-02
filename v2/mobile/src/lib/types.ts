@@ -163,6 +163,8 @@ export interface ConnectResult {
   ok: boolean;
   message: string;
   identity_mismatch?: "changed" | "unverified";
+  /// A silent refusal needs a tap. A request already sent must not be repeated automatically.
+  approval?: "required" | "requested";
   /// wireless_connect: the host as connected, after typos like a trailing dot
   /// were tidied. The TV is listed under this host, not the typed one.
   host?: string;

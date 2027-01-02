@@ -30,6 +30,9 @@ import type {
 
 export type Liveness = "idle" | "connecting" | "live" | "reconnecting" | "lost";
 
+type SavedDialOptions = { allowWake?: boolean; recovery?: boolean };
+const REQUEST_ACCESS = "ADB needs authorization. Tap Retry to request access on the TV.";
+
 function identityFailure(expectedId: string, device: Device): string {
   const actualId = normalizeHardwareId(device.properties?.serial_number);
   if (actualId === expectedId) return "";
@@ -41,6 +44,7 @@ function identityFailure(expectedId: string, device: Device): string {
 class Session {
   private connectionGeneration = $state(Date.now() * 1000);
   private healthGeneration = 0;
+  private refreshingAfterRecovery = false;
   private healthLoadingSerial = "";
   private bloatGeneration = 0;
   private bloatConnectionGeneration = 0;
@@ -93,6 +97,16 @@ class Session {
   private setReconnectFailure(message: string, changed = false): void {
     this.reconnectFailure = message;
     this.reconnectIdentityChanged = changed;
+  }
+
+  private recordReconnectFailure(result: ConnectResult): void {
+    if (result.identity_mismatch) {
+      this.setReconnectFailure(result.message, result.identity_mismatch === "changed");
+    } else if (result.approval === "required" && !this.reconnectIdentityChanged) {
+      this.setReconnectFailure(REQUEST_ACCESS);
+    } else if (this.reconnectFailure === REQUEST_ACCESS) {
+      this.setReconnectFailure("");
+    }
   }
 
   // Shared health cache. `healthLoaded` tracks a load *attempt* (an errored
@@ -239,6 +253,7 @@ class Session {
     port: number,
     onAttempt?: (generation: number) => void,
     expectedId?: string,
+    recovery = false,
   ): Promise<ConnectResult> {
     if (this.applyInProgress) return { ok: false, message: "Stop the current operation before switching TVs." };
     // The backend trims too; the stored host has to match the serial it lists.
@@ -251,13 +266,13 @@ class Session {
     const previousId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
     let replaced = false;
     try {
-      const result = await api.wirelessConnect(host, port, generation, expectedId);
+      const result = await api.wirelessConnect(host, port, generation, expectedId, recovery);
       if (generation !== this.connectionGeneration) return { ok: false, message: "Connection attempt canceled." };
       if (!result.ok) {
         await this.restoreCurrentLiveness(generation);
-        if (generation === this.connectionGeneration && result.identity_mismatch && this.connectedDevice && !this.isConnected &&
+        if (generation === this.connectionGeneration && this.connectedDevice && !this.isConnected &&
           this.host === host && this.connectPort === port) {
-          this.setReconnectFailure(result.message, result.identity_mismatch === "changed");
+          this.recordReconnectFailure(result);
         }
         return result;
       }
@@ -348,7 +363,7 @@ class Session {
   async connectSaved(
     device: SavedDevice,
     onAttempt?: (generation: number) => void,
-    opts?: { allowWake?: boolean },
+    opts?: SavedDialOptions,
   ): Promise<ConnectResult> {
     const dial = ++this.savedDial;
     const currentId = this.connectedDevice?.properties?.serial_number ?? undefined;
@@ -366,7 +381,7 @@ class Session {
   private async dialSaved(
     device: SavedDevice,
     onAttempt?: (generation: number) => void,
-    opts?: { allowWake?: boolean },
+    opts?: SavedDialOptions,
   ): Promise<ConnectResult> {
     const expectedId = normalizeHardwareId(device.hardwareId);
     let activeGen = 0;
@@ -374,8 +389,13 @@ class Session {
       activeGen = generation;
       onAttempt?.(generation);
     };
-    const first = await this.connect(device.host, device.connectPort, track, expectedId);
-    if (first.ok || first.identity_mismatch || this.connectionGeneration !== activeGen) {
+    const dial = (host: string, port: number) => this.connect(host, port, track, expectedId, opts?.recovery);
+    // Discovery and Wake can retry a missing endpoint. Once the TV has
+    // received an approval request, another attempt needs another tap.
+    const done = (result: ConnectResult) =>
+      result.ok || result.identity_mismatch || result.approval === "requested" || this.connectionGeneration !== activeGen;
+    const first = await dial(device.host, device.connectPort);
+    if (done(first)) {
       return first;
     }
 
@@ -398,8 +418,8 @@ class Session {
         }
         if (found) {
           dialedAgain = true;
-          lastResult = await this.connect(found.host, found.port, track, expectedId);
-          if (lastResult.ok || lastResult.identity_mismatch || this.connectionGeneration !== activeGen) {
+          lastResult = await dial(found.host, found.port);
+          if (done(lastResult)) {
             return lastResult;
           }
         }
@@ -417,8 +437,8 @@ class Session {
               return { ok: false, message: "Connection attempt canceled." };
             }
             dialedAgain = true;
-            lastResult = await this.connect(device.host, device.connectPort, track, expectedId);
-            if (lastResult.ok || lastResult.identity_mismatch || this.connectionGeneration !== activeGen) {
+            lastResult = await dial(device.host, device.connectPort);
+            if (done(lastResult)) {
               return lastResult;
             }
             if (expectedId) {
@@ -428,7 +448,7 @@ class Session {
               }
               if (found) {
                 dialedAgain = true;
-                lastResult = await this.connect(found.host, found.port, track, expectedId);
+                lastResult = await dial(found.host, found.port);
               }
             }
           }
@@ -517,7 +537,7 @@ class Session {
     if (failure !== null && generation === this.connectionGeneration) throw failure;
   }
 
-  async reconnect(opts?: { allowWake?: boolean }): Promise<ConnectResult> {
+  async reconnect(opts?: SavedDialOptions): Promise<ConnectResult> {
     const expectedId = normalizeHardwareId(this.connectedDevice?.properties?.serial_number);
     const savedMatch = expectedId
       ? listSavedDevices().find((row) => normalizeHardwareId(row.hardwareId) === expectedId)
@@ -533,7 +553,7 @@ class Session {
         opts,
       );
     }
-    return this.connect(this.host, this.connectPort, undefined, expectedId);
+    return this.connect(this.host, this.connectPort, undefined, expectedId, opts?.recovery);
   }
 
   /// Send a best-effort Wake-on-LAN packet to the active TV if a verified
@@ -580,14 +600,19 @@ class Session {
     if (!same) this.deviceEpoch += 1;
   }
 
-  private clearDeviceData(): void {
+  private clearHealth(): void {
     ++this.healthGeneration;
-    ++this.bloatGeneration;
-    this.bloatConnectionGeneration = 0;
     this.health = null;
     this.healthLoaded = false;
     this.healthLoading = false;
     this.healthError = "";
+  }
+
+  private clearDeviceData(): void {
+    this.clearHealth();
+    this.refreshingAfterRecovery = false;
+    ++this.bloatGeneration;
+    this.bloatConnectionGeneration = 0;
     this.bloatCount = 0;
     this.bloatTotal = 0;
     this.bloatLoaded = false;
@@ -672,10 +697,8 @@ class Session {
             if (generation !== this.connectionGeneration) return false;
           }
         }
-        if (result.identity_mismatch) {
-          this.setReconnectFailure(result.message, result.identity_mismatch === "changed");
-          this.deviceEpoch += 1;
-        }
+        if (!result.ok) this.recordReconnectFailure(result);
+        if (result.identity_mismatch) this.deviceEpoch += 1;
         if (result.ok) {
           const live = await this.deviceAtEndpoint(targetHost, targetPort);
           if (generation !== this.connectionGeneration) return false;
@@ -700,7 +723,20 @@ class Session {
             if (recoveredId) void this.readMacOnce(recoveredId, this.connectedDevice.serial, targetHost);
             // Cached stats describe the TV that was lost; another TV at this
             // address must not show them as its own.
-            if (mismatch || recoveredId !== lostId) this.clearDeviceData();
+            if (mismatch || recoveredId !== lostId) {
+              this.clearDeviceData();
+            } else {
+              // Even on the same TV a late reading belongs to the lost socket.
+              // If the refresh itself keeps dropping the connection, let Retry
+              // start the next read instead of redialling indefinitely.
+              const interrupted = this.refreshingAfterRecovery && (this.healthLoading || !!this.healthError);
+              this.clearHealth();
+              this.refreshingAfterRecovery = true;
+              if (interrupted) {
+                this.healthLoaded = true;
+                this.healthError = "The connection dropped while reading TV stats.";
+              }
+            }
             this.settleDevice(lostSerial, lostId, mismatch);
             this.liveness = "live";
             this.setReconnectFailure("");
@@ -774,7 +810,7 @@ class Session {
     // Only a load for the current device can make another one redundant. A
     // load whose device vanished mid-flight is history and must not block.
     if (this.healthLoading && this.healthLoadingSerial === this.serial) return;
-    if (this.healthLoaded && !force && this.healthError === "") return;
+    if (this.healthLoaded && !force && (!this.healthError || this.refreshingAfterRecovery)) return;
     if (!this.serial) return;
     const serial = this.serial;
     const generation = ++this.healthGeneration;
@@ -784,6 +820,7 @@ class Session {
     try {
       const health = await api.healthReport(serial);
       if (generation !== this.healthGeneration || serial !== this.serial) return;
+      this.refreshingAfterRecovery = false;
       this.health = health;
     } catch (e) {
       if (generation !== this.healthGeneration || serial !== this.serial) return;

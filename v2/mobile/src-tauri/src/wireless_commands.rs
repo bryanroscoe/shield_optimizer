@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
+use atv_direct_adb::ConnectFailure;
 use atv_optimizer_core::commands::{devices::ConnectResult, AppState};
 use atv_optimizer_core::engine::cast_name::lookup_target;
 use atv_optimizer_core::engine::detection::FireOsEvidence;
@@ -185,6 +186,7 @@ pub async fn wireless_connect_self(
             ok: false,
             message: format!("{reason} {guidance}"),
             identity_mismatch: None,
+            approval: None,
             host: None,
         }),
         SelfAdbVerdict::Allowed { host, port, .. } => {
@@ -205,14 +207,10 @@ pub async fn wireless_connect_self(
                     ok: true,
                     message,
                     identity_mismatch: None,
+                    approval: None,
                     host: Some(host),
                 },
-                Err(error) => WirelessConnectResult {
-                    ok: false,
-                    host: None,
-                    identity_mismatch: None,
-                    message: error.into_message(),
-                },
+                Err(error) => error.into(),
             })
         }
     }
@@ -284,10 +282,35 @@ pub struct WirelessConnectResult {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     identity_mismatch: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval: Option<&'static str>,
     /// The host as connected, after harmless typos were tidied
     /// (`192.168.1.8.` is `192.168.1.8`): the transport is listed under it.
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<String>,
+}
+
+impl From<ConnectFailure> for WirelessConnectResult {
+    fn from(error: ConnectFailure) -> Self {
+        Self {
+            ok: false,
+            host: None,
+            identity_mismatch: match error {
+                ConnectFailure::IdentityMismatch { changed: true } => Some("changed"),
+                ConnectFailure::IdentityMismatch { changed: false } => Some("unverified"),
+                _ => None,
+            },
+            approval: match error {
+                ConnectFailure::NotAllowed => Some("required"),
+                ConnectFailure::NotApproved(_) => Some("requested"),
+                _ => None,
+            },
+            message: match error {
+                ConnectFailure::NotAllowed => "Unauthorized ADB connection.".into(),
+                _ => error.into_message(),
+            },
+        }
+    }
 }
 
 /// The host part of the address `normalize_connect_address` makes of
@@ -330,6 +353,7 @@ pub async fn wireless_connect(
                 ok: false,
                 message: format!("{reason} {guidance}"),
                 identity_mismatch: None,
+                approval: None,
                 host: None,
             });
         }
@@ -357,22 +381,10 @@ pub async fn wireless_connect(
             ok: true,
             message,
             identity_mismatch: None,
+            approval: None,
             host: connected_host(&host, port),
         },
-        Err(error) => WirelessConnectResult {
-            ok: false,
-            host: None,
-            identity_mismatch: match error {
-                atv_direct_adb::ConnectFailure::IdentityMismatch { changed: true } => {
-                    Some("changed")
-                }
-                atv_direct_adb::ConnectFailure::IdentityMismatch { changed: false } => {
-                    Some("unverified")
-                }
-                _ => None,
-            },
-            message: error.into_message(),
-        },
+        Err(error) => error.into(),
     })
 }
 
@@ -441,10 +453,27 @@ pub async fn remote_volume_keys(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_tv_runtime_info, connected_host};
+    use super::{build_tv_runtime_info, connected_host, ConnectFailure, WirelessConnectResult};
     use crate::play_billing::Distribution;
     use atv_optimizer_core::engine::detection::FireOsEvidence;
     use tauri_plugin_atv_adb::RuntimeFormFactor;
+
+    #[test]
+    fn a_quiet_refusal_and_an_unanswered_request_have_distinct_retry_policies() {
+        for (failure, expected) in [
+            (ConnectFailure::NotAllowed, Some("required")),
+            (
+                ConnectFailure::NotApproved("closed".into()),
+                Some("requested"),
+            ),
+            (ConnectFailure::Failed("timeout".into()), None),
+        ] {
+            let result = WirelessConnectResult::from(failure);
+            assert!(!result.ok);
+            assert_eq!(result.approval, expected);
+            assert_eq!(result.identity_mismatch, None);
+        }
+    }
 
     #[test]
     fn tv_runtime_info_allows_stock_android_tv_and_refuses_fire_os_loopback() {

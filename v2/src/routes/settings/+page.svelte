@@ -564,7 +564,12 @@
               <Icon name="warning" size={14} />
               <span>
                 {engine.fallback_reason ??
-                  "The built-in engine couldn't start, so this session uses Google platform-tools."}
+                  "The built-in engine couldn't start."}
+                {#if !adbError && adb?.backend === "subprocess" && adb.failure === "missing_binary"}
+                  Download platform-tools below to connect.
+                {:else if !adbError && adb?.backend === "subprocess" && adb.available}
+                  This session uses Google platform-tools.
+                {/if}
                 {#if !engineLocked && engine.builtin_available}
                   <button class="inline-link" onclick={() => chooseEngine("builtin")} disabled={engineBusy || installBusy}>
                     Try again

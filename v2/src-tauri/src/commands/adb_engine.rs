@@ -63,6 +63,13 @@ const ENV_LOCKED: &str = "ATV_OPTIMIZER_TRANSPORT chooses the ADB engine for thi
 const SIMULATED: &str =
     "This test harness runs a simulated ADB, so the engine can't be changed here.";
 const NOT_BUILT: &str = "This build doesn't include the built-in engine.";
+pub(crate) const KEY_SETUP_PREFIX: &str =
+    "The built-in engine couldn't set up its key. Existing keys were not replaced. ";
+
+fn log_reason(reason: &str) -> &str {
+    // Connection excerpts stop at 300 characters, including the header.
+    reason.strip_prefix(KEY_SETUP_PREFIX).unwrap_or(reason)
+}
 
 struct Started {
     driver: Arc<dyn AdbDriver>,
@@ -88,7 +95,7 @@ fn start_engine(
                 fallback_reason: None,
             },
             Err(reason) => {
-                tracing::warn!(%reason, "built-in ADB engine could not start; using Google platform-tools");
+                tracing::warn!(reason = %log_reason(&reason), "built-in ADB engine could not start; using Google platform-tools");
                 Started {
                     driver: starter.platform_tools(),
                     active: AdbEngine::PlatformTools,
@@ -406,6 +413,28 @@ mod tests {
             fallback_reason: None,
             builtin_available: selection::builtin_available(),
         }
+    }
+
+    #[test]
+    fn connection_excerpt_keeps_key_failure_detail_and_settings_keeps_the_explanation() {
+        use atv_optimizer_core::engine::log_redact::{connection_excerpt, Scrub};
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let log = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(Mutex::new(file.reopen().unwrap()))
+            .finish();
+        let detail = "App data folder: The Administrators group owns this item.";
+        let message = format!("{KEY_SETUP_PREFIX}{detail} Ask your administrator to check ownership under your Windows account.");
+        let starter: Arc<dyn EngineStarter> = Starter::failing(&message);
+        let started = tracing::subscriber::with_default(log, || {
+            start_engine(&starter, AdbEngine::Builtin, &Leases::new())
+        });
+        assert_eq!(started.fallback_reason.as_deref(), Some(message.as_str()));
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        let excerpt = connection_excerpt(&text, &Scrub::default()).unwrap();
+        assert!(excerpt.contains(detail), "{excerpt}");
+        assert!(!excerpt.contains(KEY_SETUP_PREFIX));
     }
 
     #[tokio::test]

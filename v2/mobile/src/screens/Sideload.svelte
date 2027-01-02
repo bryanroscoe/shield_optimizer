@@ -52,11 +52,12 @@
   let companionRequest = 0;
 
   async function refreshCompanionStatus() {
+    const req = ++companionRequest;
+    companionStatus = null;
     if (!session.isConnected || !session.serial || tvMode.active) {
-      companionStatus = null;
+      companionLoading = false;
       return;
     }
-    const req = ++companionRequest;
     const serial = session.serial;
     companionLoading = true;
     try {
@@ -93,14 +94,11 @@
     try {
       const picked = await api.importPick("companion_apk");
       if (picked.status === "canceled") {
-        companionNotice = "No companion APK selected. Nothing was installed.";
+        if (current(target)) companionNotice = "No companion APK selected. Nothing was installed.";
         return;
       }
       batch = picked.batch;
-      if (!current(target)) {
-        release(batch);
-        return;
-      }
+      if (!current(target)) return;
       companionBusy = "installing";
       const expected = companionSha256.trim() || undefined;
       const res = await api.installCompanionApk(target.serial, batch, expected, true);
@@ -113,7 +111,7 @@
         if (res.installed) await refreshCompanionStatus();
       }
     } catch (e) {
-      if (!destroyed) {
+      if (current(target)) {
         companionNotice = String(e);
         companionNoticeError = true;
       }
@@ -125,18 +123,18 @@
 
   async function launchCompanionOnTv() {
     if (!session.isConnected || !session.serial || companionBusy !== "idle") return;
-    const serial = session.serial;
+    const target = { serial: session.serial, generation: session.generation };
     companionBusy = "launching";
     companionNotice = "";
     companionNoticeError = false;
     try {
-      const res = await api.launchCompanionOnTv(serial);
-      if (!destroyed) {
+      const res = await api.launchCompanionOnTv(target.serial);
+      if (current(target)) {
         companionNotice = res.message;
         companionNoticeError = !res.ok;
       }
     } catch (e) {
-      if (!destroyed) {
+      if (current(target)) {
         companionNotice = String(e);
         companionNoticeError = true;
       }
@@ -315,17 +313,14 @@
   {#if !tvMode.active}
     <div class="sl-card companion-card" role="region" aria-label="TV Companion APK">
       <div class="card-head-row">
-        <span class="card-label">TV Companion APK</span>
+        <span class="card-label">TV companion (experimental)</span>
         <HelpSheet compact title="About the TV companion">
           <p class="card-desc">
-            Pick the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
-            the app confirms the APK declares <code>com.atvoptimizer.mobile</code> and verifies its
-            full-file SHA-256 when you supply a checksum.
+            Use a trusted <code>tv-sideload</code> APK. The app checks the package name and compares
+            SHA-256 only if you enter a checksum. The name alone doesn't verify the publisher.
           </p>
           <p class="card-desc">
-            On stock Android TV, Google TV, and NVIDIA SHIELD, the TV companion connects on demand to
-            <code>127.0.0.1:5555</code> (or Wireless Debugging) with no root or background daemon.
-            Fire OS blocks local loopback ADB, so Fire TV changes stay over LAN ADB from this phone.
+            The companion needs local ADB on the TV. Fire OS blocks it.
           </p>
         </HelpSheet>
       </div>
@@ -335,7 +330,7 @@
         {:else if companionStatus}
           {companionStatus.summary}
         {:else}
-          Push the non-Play tv-sideload APK directly to {session.deviceLabel} over ADB with SHA-256 verification.
+          Couldn't check the companion on {session.deviceLabel}.
         {/if}
       </p>
       <label class="sha-field">

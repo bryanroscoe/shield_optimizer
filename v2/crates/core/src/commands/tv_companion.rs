@@ -197,31 +197,48 @@ pub async fn companion_status_impl(
         adb.shell(serial, &amazon_cmd),
     );
 
+    // A failed package query must not look like an empty list, particularly
+    // for the disabled check that controls whether Open on TV is offered.
+    let listing = |out: crate::adb::AdbOutput| {
+        (super::verification::succeeded(&out)
+            && out
+                .stdout
+                .lines()
+                .all(|l| l.trim().is_empty() || l.trim().starts_with("package:")))
+        .then_some(out.stdout)
+    };
     let installed_text = installed_out
-        .map_err(|e| format!("Couldn't check companion status on TV: {e}"))?
-        .stdout;
-    let disabled_text = disabled_out.map(|o| o.stdout).unwrap_or_default();
-    let dumpsys_text = dumpsys_out.map(|o| o.stdout).unwrap_or_default();
+        .ok()
+        .and_then(listing)
+        .ok_or("Couldn't check whether the TV companion is installed.")?;
+    let disabled_text =
+        if crate::engine::tv_companion::package_listed(&installed_text, COMPANION_PACKAGE_ID) {
+            disabled_out
+                .ok()
+                .and_then(listing)
+                .ok_or("Couldn't check whether the TV companion is enabled.")?
+        } else {
+            String::new()
+        };
+    let dumpsys_text = dumpsys_out
+        .ok()
+        .filter(super::verification::succeeded)
+        .map(|o| o.stdout)
+        .unwrap_or_default();
 
     let props = DeviceProperties {
         model: model_out
-            .as_ref()
+            .ok()
+            .filter(super::verification::succeeded)
             .map(|o| o.stdout.trim().to_string())
             .unwrap_or_default(),
         ..Default::default()
     };
-    let installed_pkgs = amazon_out.ok().map(|o| {
-        let has_amazon = o.stdout.lines().any(|line| {
-            line.trim()
-                .strip_prefix("package:")
-                .is_some_and(|p| p.trim() == AMAZON_LAUNCHER_PACKAGE)
-        });
-        if has_amazon {
-            vec![AMAZON_LAUNCHER_PACKAGE.to_string()]
-        } else {
-            // Non-empty placeholder so fire_os_evidence knows the package read succeeded.
-            vec![COMPANION_PACKAGE_ID.to_string()]
-        }
+    let installed_pkgs = amazon_out.ok().and_then(listing).map(|text| {
+        text.lines()
+            .filter_map(|l| l.trim().strip_prefix("package:"))
+            .map(|p| p.trim().to_string())
+            .collect::<Vec<_>>()
     });
     let fire_os = fire_os_evidence(Some(&props), installed_pkgs.as_deref());
 
@@ -310,6 +327,32 @@ mod tests {
         assert!(!fire_status.installed);
         assert!(!fire_status.self_adb_supported);
         assert_eq!(fire_status.fire_os, FireOsEvidence::FireOs);
+    }
+
+    #[tokio::test]
+    async fn companion_status_keeps_failed_reads_unknown() {
+        let installed = "pm list packages --user 0 com.atvoptimizer.mobile";
+        let disabled = "pm list packages -d --user 0 com.atvoptimizer.mobile";
+        for mock in [
+            MockAdb::default().on_shell_exit(installed, "", 1),
+            MockAdb::default().on_shell(installed, "Error: package manager unavailable"),
+            MockAdb::default()
+                .on_shell(installed, "package:com.atvoptimizer.mobile")
+                .on_shell_err(disabled, "disconnected"),
+        ] {
+            assert!(companion_status_impl(&state_with(mock), "TV")
+                .await
+                .is_err());
+        }
+        let mock = MockAdb::default()
+            .on_shell(installed, "")
+            .on_shell("getprop ro.product.model", "Living room")
+            .on_shell_exit("pm list packages --user 0 com.amazon.tv.launcher", "", 1);
+        let status = companion_status_impl(&state_with(mock), "TV")
+            .await
+            .unwrap();
+        assert_eq!(status.fire_os, FireOsEvidence::Unknown);
+        assert!(!status.self_adb_supported);
     }
 
     #[tokio::test]

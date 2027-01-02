@@ -17,11 +17,17 @@ If Google Play says the app isn't available, see [Troubleshooting](#troubleshoot
 
 ## Connect your TV
 
+For remote controls alone, tap **Use as a remote**, choose a compatible TV and enter the code shown on it. Leave Developer options off. If you also connect over ADB to another TV, Remote names the TV the other tabs control.
+
+For Apps, Optimize, Diagnostics and Tweaks, connect over ADB.
+
 1. Enable Developer options on the TV (typically Settings → About → select the build number repeatedly).
 2. Enable the TV's available Network debugging or Wireless debugging setting. Names and support vary by TV/firmware.
 3. Open ATV Optimizer and select the TV. Check the model before continuing. Approve the debugging authorization prompt **on the TV**.
 4. If you need a code, enter the pairing port and code from the TV's pairing dialog. After pairing, scan again or enter the separate connection port on the TV's main Wireless debugging screen. Keep the pairing code private.
 5. If discovery finds nothing, use the app's connection help. Confirm both devices are on the same local network and that guest-network/client isolation is not blocking them.
+
+Automatic reconnects use the saved key. If the TV needs permission again, tap the saved TV or **Retry** and check the prompt on the TV.
 
 Wireless debugging grants control of your TV. Enable it only on a trusted network, authorize only devices you recognize, and disable debugging when you no longer need it.
 

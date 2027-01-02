@@ -1,6 +1,6 @@
 <script lang="ts">
   import HelpSheet from "../components/HelpSheet.svelte";
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { api } from "../lib/api";
   import { session } from "../lib/session.svelte";
   import type { Screen } from "../lib/router.svelte";
@@ -113,6 +113,8 @@
     void session.serial;
     void session.generation;
     void session.liveness;
+    ++usageRequest;
+    usage = null;
     ++playbackRequest;
     ++resourceRequest;
     playback = null;
@@ -230,8 +232,11 @@
   // because top_memory is ranked by size and a rank swap is not a new set.
   const topKey = $derived([...topPackages].sort().join(","));
 
-  onMount(() => {
-    void session.loadHealth();
+  $effect(() => {
+    // A reconnect can clear the cache without unmounting Diagnostics. Track
+    // only the connection so a failed read waits for Retry.
+    void session.generation;
+    if (session.isConnected && session.serial) untrack(() => void session.loadHealth());
   });
 
   // Driven by data, not by awaiting loadHealth(): `loadHealth` resolves
@@ -304,13 +309,8 @@
   });
 
   $effect(() => {
-    const device = session.connectedDevice;
-    const liveness = session.liveness;
     void session.generation;
-    ++usageRequest;
-    usage = null;
-    if (!device || liveness !== "live") return;
-    untrack(() => void loadUsage());
+    if (session.isConnected && session.serial && topKey) untrack(() => void loadUsage());
   });
 
   const safetyFailed = $derived(

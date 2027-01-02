@@ -47,7 +47,20 @@ const MAX_KEY_BYTES: u64 = 32768;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn error(action: &str, error: std::io::Error) -> String {
-    format!("Built-in ADB identity {action} failed: {error}")
+    match error.raw_os_error() {
+        Some(code) => {
+            let advice = match error.kind() {
+                std::io::ErrorKind::PermissionDenied => " Check your Windows account permissions.",
+                std::io::ErrorKind::NotFound => " Check the Windows profile location.",
+                _ => "",
+            };
+            format!("Built-in ADB identity {action} failed (Windows error {code}).{advice}")
+        }
+        None => format!(
+            "Built-in ADB identity {action} failed ({:?}).",
+            error.kind()
+        ),
+    }
 }
 
 fn last_error(action: &str) -> String {
@@ -110,7 +123,7 @@ impl CurrentUser {
         unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
     }
 
-    fn descriptor(&self) -> Result<LocalAllocation, String> {
+    fn descriptor(&self, inherit: bool) -> Result<LocalAllocation, String> {
         let mut text = null_mut();
         if unsafe { ConvertSidToStringSidW(self.sid(), &mut text) } == 0 {
             return Err(last_error("user SID formatting"));
@@ -126,7 +139,8 @@ impl CurrentUser {
         }
         let sid = String::from_utf16(unsafe { std::slice::from_raw_parts(text, length) })
             .map_err(|_| "Built-in ADB identity SID text is invalid.".to_owned())?;
-        descriptor(&format!("O:{sid}D:P(A;;FA;;;{sid})"))
+        let flags = if inherit { "OICI" } else { "" };
+        descriptor(&format!("O:{sid}D:P(A;{flags};FA;;;{sid})"))
     }
 }
 
@@ -157,6 +171,18 @@ fn security_attributes(descriptor: &LocalAllocation) -> SECURITY_ATTRIBUTES {
 
 fn wide(path: &Path) -> Result<Vec<u16>, String> {
     let mut value: Vec<u16> = path.as_os_str().encode_wide().collect();
+    // Directory creation can hit MAX_PATH before the final key filename does.
+    // Use the extended spelling without resolving any links before inspection.
+    if value.len() >= 248
+        && matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    {
+        local_absolute(path)?;
+        let normalized: PathBuf = path.components().collect();
+        value = r"\\?\"
+            .encode_utf16()
+            .chain(normalized.as_os_str().encode_wide())
+            .collect();
+    }
     if value.contains(&0) || value.len() > 32766 {
         return Err("Built-in ADB identity path is invalid or too long.".into());
     }
@@ -226,10 +252,11 @@ fn metadata(file: &File, directory: bool) -> Result<BY_HANDLE_FILE_INFORMATION, 
     {
         return Err(last_error("regular filesystem handle query"));
     }
-    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
-    {
-        return Err("Built-in ADB identity path must be regular and contain no reparse points; existing files were not changed.".into());
+    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err("The key path contains a link or another reparse point. Check the Windows profile location.".into());
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory {
+        return Err("A file is in place of a folder or a folder is in place of a file.".into());
     }
     Ok(info)
 }
@@ -278,16 +305,19 @@ fn check_security(file: &File, user: &CurrentUser, private: bool) -> Result<(), 
         ));
     }
     let _descriptor = LocalAllocation(raw);
-    let unsafe_permissions = || {
-        "Built-in ADB identity storage must be owned by this user with a private protected ACL; existing permissions were not changed.".to_owned()
-    };
-    if owner.is_null()
-        || acl.is_null()
-        || unsafe { IsValidSid(owner) } == 0
-        || unsafe { EqualSid(owner, user.sid()) } == 0
-        || unsafe { IsValidAcl(acl) } == 0
-    {
-        return Err(unsafe_permissions());
+    if owner.is_null() || unsafe { IsValidSid(owner) } == 0 {
+        return Err("Windows didn't report a valid owner.".into());
+    }
+    if unsafe { EqualSid(owner, user.sid()) } == 0 {
+        let owner = if unsafe { IsWellKnownSid(owner, WinBuiltinAdministratorsSid) } != 0 {
+            "The Administrators group"
+        } else {
+            "Another account"
+        };
+        return Err(format!("{owner} owns this item. Ask your administrator to check ownership under your Windows account."));
+    }
+    if acl.is_null() || unsafe { IsValidAcl(acl) } == 0 {
+        return Err("Windows didn't report a valid access control list.".into());
     }
     let mut control = 0;
     let mut revision = 0;
@@ -295,7 +325,9 @@ fn check_security(file: &File, user: &CurrentUser, private: bool) -> Result<(), 
         return Err(last_error("permissions inheritance query"));
     }
     if private && control & SE_DACL_PROTECTED == 0 {
-        return Err(unsafe_permissions());
+        return Err(
+            "Key storage inherits permissions. It needs a protected access control list.".into(),
+        );
     }
     let unsafe_write = GENERIC_ALL
         | GENERIC_WRITE
@@ -307,6 +339,7 @@ fn check_security(file: &File, user: &CurrentUser, private: bool) -> Result<(), 
         | DELETE
         | WRITE_DAC
         | WRITE_OWNER;
+    let unsafe_permissions = || "Couldn't verify a Windows permission entry.".to_owned();
     for index in 0..unsafe { (*acl).AceCount } {
         let mut raw_ace = null_mut();
         if unsafe { GetAce(acl, u32::from(index), &mut raw_ace) } == 0 {
@@ -338,8 +371,13 @@ fn check_security(file: &File, user: &CurrentUser, private: bool) -> Result<(), 
                 || IsWellKnownSid(sid, WinLocalSystemSid) != 0
                 || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
         };
-        if !trusted && (private && mask != 0 || mask & unsafe_write != 0) {
-            return Err(unsafe_permissions());
+        if !trusted && mask & unsafe_write != 0 {
+            return Err("A permission grants another account write access. Ask your administrator to check the folder and key permissions.".into());
+        }
+        if !trusted && private && mask != 0 {
+            return Err(
+                "A permission grants another account access to private key storage.".into(),
+            );
         }
     }
     Ok(())
@@ -354,20 +392,49 @@ fn anchor_directories(path: &Path) -> Result<Vec<File>, String> {
     paths.reverse();
     paths
         .into_iter()
-        .map(|path| open(path, true, FILE_READ_ATTRIBUTES))
+        .map(|path| {
+            open(path, true, FILE_READ_ATTRIBUTES).map_err(|e| format!("Parent folder: {e}"))
+        })
         .collect()
 }
 
-fn create_directory(path: &Path, descriptor: &LocalAllocation) -> Result<(), String> {
-    let name = wide(path)?;
+fn create_new_directory(path: &Path, descriptor: &LocalAllocation) -> std::io::Result<()> {
+    let name = wide(path).map_err(std::io::Error::other)?;
     let attributes = security_attributes(descriptor);
     if unsafe { CreateDirectoryW(name.as_ptr(), &attributes) } == 0 {
-        let e = std::io::Error::last_os_error();
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+// A first launch can run with Administrators as the token's default owner.
+// Create the app folder for the individual user before writing migration markers.
+pub(crate) fn create_app_directory(path: &Path) -> std::io::Result<()> {
+    // Migration still works for profiles where key storage is unsupported.
+    // ensure() always checks the local path independently before creating a key.
+    if local_absolute(path).is_err() {
+        return std::fs::create_dir(path);
+    }
+    let descriptor = CurrentUser::load()
+        .and_then(|user| user.descriptor(true))
+        .map_err(std::io::Error::other)?;
+    create_new_directory(path, &descriptor)
+}
+
+fn ensure_directory(
+    path: &Path,
+    descriptor: &LocalAllocation,
+    user: &CurrentUser,
+    private: bool,
+) -> Result<File, String> {
+    if let Err(e) = create_new_directory(path, descriptor) {
         if e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) {
             return Err(error("directory creation", e));
         }
     }
-    Ok(())
+    let directory = open(path, true, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
+    check_security(&directory, user, private)?;
+    Ok(directory)
 }
 
 fn read_file<V: Fn(&[u8]) -> Result<(), String>>(
@@ -494,20 +561,18 @@ where
         .ok_or("Built-in ADB identity has no application parent.")?;
     let _parents = anchor_directories(parent)?;
     let user = CurrentUser::load()?;
-    let descriptor = user.descriptor()?;
-    create_directory(app_data, &descriptor)?;
-    let root = open(app_data, true, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
-    check_security(&root, &user, false)?;
+    let descriptor = user.descriptor(false)?;
+    let _root = ensure_directory(app_data, &descriptor, &user, false)
+        .map_err(|e| format!("App data folder: {e}"))?;
     let directory = app_data.join("native-adb");
-    create_directory(&directory, &descriptor)?;
-    let dir = open(&directory, true, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
-    check_security(&dir, &user, true)?;
+    let _dir = ensure_directory(&directory, &descriptor, &user, true)
+        .map_err(|e| format!("Private key folder: {e}"))?;
     let path = directory.join("identity.pkcs8.pem");
     // Only absence permits generation. Corrupt, unsafe or inaccessible files
     // fail visibly rather than being removed, rewritten or treated as missing.
     match std::fs::symlink_metadata(&path) {
         Ok(_) => {
-            validate_held_path(&path, &user, &validate)?;
+            validate_held_path(&path, &user, &validate).map_err(|e| format!("Saved key: {e}"))?;
             return Ok(path);
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -547,7 +612,7 @@ where
         published: false,
     };
     metadata(&staging.file, false)?;
-    check_security(&staging.file, &user, true)?;
+    check_security(&staging.file, &user, true).map_err(|e| format!("Temporary key: {e}"))?;
     write(&mut staging.file, &bytes).map_err(|e| error("staging write", e))?;
     if staging
         .file
@@ -582,7 +647,7 @@ where
             .map_err(|e| error("publication sync", e))?;
     }
     drop(staging);
-    validate_held_path(&path, &user, &validate)?;
+    validate_held_path(&path, &user, &validate).map_err(|e| format!("Published key: {e}"))?;
     Ok(path)
 }
 
@@ -692,6 +757,62 @@ mod tests {
         let mut wrong_type = ace;
         wrong_type[0] = ACCESS_DENIED_ACE_TYPE as u8;
         assert!(allowed_ace(&wrong_type).is_none());
+    }
+
+    #[test]
+    fn long_local_profile_creates_and_reuses_the_same_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().join("a".repeat(120)).join("b".repeat(120));
+        fs::create_dir_all(&local).unwrap();
+        let root = local.join("ATVOptimizer");
+        assert!(root.as_os_str().encode_wide().count() > 260);
+        create_app_directory(&root).unwrap();
+        let path = create(&root).unwrap();
+        assert_eq!(create(&root).unwrap(), path);
+        assert_eq!(fs::read(path).unwrap(), fixture());
+    }
+
+    #[test]
+    fn first_launch_and_upgrade_create_a_private_user_owned_root_before_key_setup() {
+        for upgrade in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let local = temp.path().join("Local");
+            fs::create_dir(&local).unwrap();
+            // This inherited grant would make a default-created root unsafe.
+            set_acl(&local, "D:P(A;OICI;FA;;;WD)");
+            let layout = crate::rename::layout(crate::rename::Os::Windows, &local, temp.path());
+            if upgrade {
+                fs::create_dir(&layout.data_old).unwrap();
+                fs::write(layout.data_old.join("settings"), b"preserved").unwrap();
+            }
+            let migration = crate::rename::migrate(&layout);
+            assert_eq!(migration.data_dir, layout.data_new);
+            if upgrade {
+                assert_eq!(
+                    fs::read(layout.data_new.join("settings")).unwrap(),
+                    b"preserved"
+                );
+            }
+            let root = open(&layout.data_new, true, READ_CONTROL | FILE_READ_ATTRIBUTES).unwrap();
+            check_security(&root, &CurrentUser::load().unwrap(), true).unwrap();
+            let key = create(&layout.data_new).unwrap();
+            assert_eq!(fs::read(&key).unwrap(), fixture());
+            assert_eq!(create(&layout.data_new).unwrap(), key);
+        }
+    }
+
+    #[test]
+    fn existing_shared_root_stays_unchanged_and_reports_the_specific_refusal() {
+        let temp = tempfile::tempdir().unwrap();
+        let layout = crate::rename::layout(crate::rename::Os::Windows, temp.path(), temp.path());
+        let key = create(&layout.data_new).unwrap();
+        set_acl(&layout.data_new, "D:P(A;;FA;;;WD)");
+        let migration = crate::rename::migrate(&layout);
+        let reason = create(&migration.data_dir).unwrap_err();
+        assert!(reason.starts_with("App data folder:"), "{reason}");
+        assert!(reason.contains("write access"), "{reason}");
+        assert!(!reason.contains(temp.path().to_string_lossy().as_ref()));
+        assert_eq!(fs::read(key).unwrap(), fixture());
     }
 
     #[test]
@@ -870,7 +991,14 @@ mod tests {
             };
             // Only temporary fixtures receive this deliberately unsafe ACL.
             set_acl(&target, "D:P(A;;FA;;;WD)");
-            assert!(create(&root).is_err());
+            let reason = create(&root).unwrap_err();
+            let scope = if directory {
+                "Private key folder:"
+            } else {
+                "Saved key:"
+            };
+            assert!(reason.starts_with(scope), "{reason}");
+            assert!(reason.contains("write access"), "{reason}");
             let handle = open(&target, directory, READ_CONTROL | FILE_READ_ATTRIBUTES).unwrap();
             assert!(check_security(&handle, &CurrentUser::load().unwrap(), true).is_err());
             assert_eq!(fs::read(&path).unwrap(), fixture());
@@ -960,7 +1088,9 @@ mod tests {
         let path = create(&root).unwrap();
         let alias = temp.path().join("alias");
         junction(&alias, temp.path());
-        assert!(create(&alias.join("app")).is_err());
+        let reason = create(&alias.join("app")).unwrap_err();
+        assert!(reason.starts_with("Parent folder:"), "{reason}");
+        assert!(reason.contains("reparse point"), "{reason}");
         assert!(validate_path(
             &alias.join("app/native-adb/identity.pkcs8.pem"),
             atv_direct_adb::validate_identity_pem

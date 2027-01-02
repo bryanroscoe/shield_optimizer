@@ -83,7 +83,7 @@ const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum ConnectAuth {
     /// Sign with the known keys, then offer the first one's public key when
     /// the TV refuses them all. That offer is what makes the TV show "Allow
-    /// debugging?". The Android app always connects this way.
+    /// debugging?". Reserved for explicit connection requests.
     OfferPublicKey,
     /// Sign with the known keys only. A TV that refuses them all is
     /// [`ConnectFailure::NotAllowed`] and shows nothing.
@@ -958,7 +958,12 @@ impl WirelessAdb {
             port,
             request_id,
             ConnectContext {
-                auth: ConnectAuth::OfferPublicKey,
+                // Recovery can run at startup or on a network change. Only a
+                // deliberate connect can ask the person at the TV for access.
+                auth: match origin {
+                    AuthOrigin::Connect | AuthOrigin::SavedConnect => ConnectAuth::OfferPublicKey,
+                    _ => ConnectAuth::SignaturesOnly,
+                },
                 budget: AUTHORIZATION_TIMEOUT,
                 expected_id: expected_id.map(str::to_owned),
                 origin,

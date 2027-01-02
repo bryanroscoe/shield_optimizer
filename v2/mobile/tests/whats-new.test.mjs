@@ -133,6 +133,7 @@ test("What's New opens once on upgrade, dismisses cleanly, and opens from More >
   const history = page.getByRole("dialog", { name: "What's new" });
   await history.waitFor();
   await history.getByText("Current", { exact: true }).waitFor();
+  assert.equal(await history.locator(".wn-ver").first().innerText(), "v" + version, "unreleased notes stay hidden");
   await history.getByRole("button", { name: "Done", exact: true }).click();
   await history.waitFor({ state: "detached" });
 });

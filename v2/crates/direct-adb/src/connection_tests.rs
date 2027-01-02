@@ -1878,6 +1878,89 @@ async fn an_extra_connection_that_dies_leaves_the_tv_connected() {
 }
 
 #[tokio::test]
+async fn automatic_recovery_never_requests_approval_after_a_signature_refusal() {
+    use atv_optimizer_core::engine::telemetry_diag::{AuthFailure, AuthOutcome};
+    let key = fixture_key();
+    let dir = tempfile::tempdir().unwrap();
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let sink = reports.clone();
+    let driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new())
+        .with_auth_diagnostics(dir.path().join("history"), move |diag| {
+            lock_recovering(&sink).push(diag)
+        });
+    for (request, expected) in [(1, Some("fixture-tv")), (2, None)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(receive(&mut socket).0, b"CNXN");
+            refuse_every_signature(&mut socket, 1);
+            assert_closed(&mut socket);
+        });
+        driver.begin_request(request).unwrap();
+        let result = driver
+            .connect_saved_with_origin("127.0.0.1", port, request, expected, AuthOrigin::Recovery)
+            .await;
+        peer.join().unwrap();
+        assert_eq!(result, Err(ConnectFailure::NotAllowed));
+        assert!(!driver.awaiting_authorization());
+        assert!(driver.info().is_none());
+    }
+    let rows = lock_recovering(&reports);
+    assert_eq!(rows.len(), 2);
+    for row in rows.iter() {
+        assert_eq!(row.origin, AuthOrigin::Recovery);
+        assert_eq!(row.failure, AuthFailure::KeyRejected);
+        assert_eq!(row.auth, AuthOutcome::Rejected);
+        assert!(!row.public_key_offered);
+    }
+}
+
+#[tokio::test]
+async fn automatic_recovery_checks_the_hardware_id_after_a_trusted_signature() {
+    let key = fixture_key();
+    let driver = WirelessAdb::with_existing_key(key.path().into(), Leases::new());
+    for (request, reported) in [(1, "replacement"), (2, "fixture-tv")] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(receive(&mut socket).0, b"CNXN");
+            send(&mut socket, b"AUTH", 1, 0, &[40; 20]);
+            let (command, kind, _) = receive(&mut socket);
+            assert_eq!((command.as_slice(), kind), (b"AUTH".as_slice(), 2));
+            send(&mut socket, b"CNXN", 0x01000000, 1048576, SHELL_V2_DEVICE);
+            serve_shell(
+                &mut socket,
+                "getprop ro.serialno",
+                &[(1, reported.as_bytes()), (3, &[0])],
+            );
+        });
+        driver.begin_request(request).unwrap();
+        let result = driver
+            .connect_saved_with_origin(
+                "127.0.0.1",
+                port,
+                request,
+                Some("fixture-tv"),
+                AuthOrigin::Recovery,
+            )
+            .await;
+        peer.join().unwrap();
+        if reported == "fixture-tv" {
+            result.unwrap();
+            assert!(driver.info().is_some());
+        } else {
+            assert_eq!(
+                result,
+                Err(ConnectFailure::IdentityMismatch { changed: true })
+            );
+            assert!(driver.info().is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_real_reauthorization_exchange_keeps_same_key_and_tv_history_after_restart() {
     use atv_optimizer_core::engine::telemetry_diag::{
         AuthKeyContinuity, AuthOrigin, AuthPrior, AuthTarget,
@@ -1912,7 +1995,7 @@ async fn a_real_reauthorization_exchange_keeps_same_key_and_tv_history_after_res
                 port,
                 1,
                 Some("fixture-tv"),
-                AuthOrigin::Recovery,
+                AuthOrigin::SavedConnect,
             )
             .await
             .unwrap();
@@ -1924,7 +2007,7 @@ async fn a_real_reauthorization_exchange_keeps_same_key_and_tv_history_after_res
         if iteration == 1 {
             assert_eq!(final_row.key, AuthKeyContinuity::Same);
             assert_eq!(final_row.prior, AuthPrior::PublicKey);
-            assert_eq!(final_row.origin, AuthOrigin::Recovery);
+            assert_eq!(final_row.origin, AuthOrigin::SavedConnect);
         }
     }
 }

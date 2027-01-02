@@ -294,7 +294,7 @@ async function nativeSettings({ browser, base }) {
 
 async function failedSubprocessSettings({ browser, base }) {
   for (const failure of ['missing_binary', 'probe_failed']) {
-    const page = await newPage(browser);
+    const page = await newPage(browser, ["adbEngineFallback"], { width: 720, height: 900 });
     await page.addInitScript((failure) => {
       let bridge;
       Object.defineProperty(window, '__TAURI_INTERNALS__', {
@@ -313,6 +313,16 @@ async function failedSubprocessSettings({ browser, base }) {
     await section.getByRole('button', { name: 'Restart ADB', exact: true }).waitFor();
     assert.equal(await section.getByRole('button', { name: 'Restart ADB', exact: true }).isDisabled(), failure === 'missing_binary');
     assert.equal(await section.getByRole('button', { name: 'Download platform-tools' }).count(), failure === 'missing_binary' ? 1 : 0);
+    const reason = section.locator("[data-engine-fallback]");
+    await reason.waitFor();
+    assert.doesNotMatch(await reason.innerText(), /This session uses Google platform-tools/);
+    if (failure === "missing_binary") {
+      assert.match(await reason.innerText(), /Download platform-tools below to connect/);
+      if (engineEvidence) {
+        await mkdir(engineEvidence, { recursive: true });
+        await section.screenshot({ path: join(engineEvidence, "simulated-missing-fallback.png") });
+      }
+    }
     if (failure === 'probe_failed') await section.getByText('ADB couldn\'t respond: fixture server timeout').waitFor();
     await page.close();
   }
@@ -423,8 +433,9 @@ async function adbEngineStates({ browser, base }) {
   let controls = engineControls(fallback);
   await engineSettled(fallback, controls, "builtin");
   const reason = controls.section.locator("[data-engine-fallback]");
-  assert.match(await reason.innerText(), /couldn't set up its key, so this session uses Google platform-tools/);
+  assert.match(await reason.innerText(), /couldn't set up its key/);
   await controls.section.getByText("/opt/homebrew/bin/adb").waitFor();
+  assert.match(await reason.innerText(), /This session uses Google platform-tools/);
   const retry = reason.getByRole("button", { name: "Try again" });
   await retry.click();
   await fallback.waitForFunction(() => window.engineCalls.length === 1);

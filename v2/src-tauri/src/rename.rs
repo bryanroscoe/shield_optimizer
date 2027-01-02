@@ -26,6 +26,11 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+#[cfg(all(windows, feature = "direct-adb"))]
+use crate::adb::identity::create_app_directory;
+#[cfg(not(all(windows, feature = "direct-adb")))]
+use std::fs::create_dir as create_app_directory;
+
 /// The app data folder, under the OS's local data directory.
 pub const DATA_DIR_NAME: &str = "ATVOptimizer";
 pub const LEGACY_DATA_DIR_NAME: &str = "ShieldOptimizer";
@@ -331,7 +336,12 @@ fn migrate_data(old: &Path, new: &Path) -> (Outcome, PathBuf) {
 
 /// Record that there was nothing to copy, creating the folder if needed.
 fn mark_settled(dir: &Path, marker: &str) {
-    let _ = std::fs::create_dir_all(dir);
+    if !exists(dir) {
+        if let Some(parent) = dir.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = create_app_directory(dir);
+    }
     let _ = std::fs::write(dir.join(marker), "nothing to copy: no earlier install\n");
 }
 
@@ -469,7 +479,11 @@ fn copy_once(kind: Kind, old: &Path, new: &Path, temp: &Path) -> Result<Stats, S
     }
     let before = fingerprint(kind, old);
     let mut stats = Stats::default();
-    std::fs::create_dir(temp).map_err(|e| StepError::new("create", temp, e))?;
+    match kind {
+        Kind::Data => create_app_directory(temp),
+        Kind::Profile => std::fs::create_dir(temp),
+    }
+    .map_err(|e| StepError::new("create", temp, e))?;
     copy_tree(kind, old, temp, Path::new(""), false, &mut stats)?;
     if fingerprint(kind, old) != before {
         return Err(StepError::new(

@@ -1,4 +1,5 @@
-import { loadBundledReleases, type WhatsNewRelease } from "./whatsNew";
+import { version } from "../../src-tauri/tauri.conf.json";
+import { compareSemver, loadBundledReleases, type WhatsNewRelease } from "./whatsNew";
 
 const rawNotes = import.meta.glob("../../store-listing/whats-new/*.txt", {
   query: "?raw",
@@ -6,4 +7,6 @@ const rawNotes = import.meta.glob("../../store-listing/whats-new/*.txt", {
   eager: true,
 }) as Record<string, string>;
 
-export const BUNDLED_WHATS_NEW: WhatsNewRelease[] = loadBundledReleases(rawNotes);
+export const BUNDLED_WHATS_NEW: WhatsNewRelease[] = loadBundledReleases(rawNotes).filter(
+  (release) => compareSemver(release.version, version) <= 0,
+);

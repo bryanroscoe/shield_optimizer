@@ -7,8 +7,8 @@ let server, origin, browser;
 before(async () => { ({ server, origin } = await startViteServer()); browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser?.close(); await server?.close(); });
 const dir = "evidence/diagnostics-header-2026-10-17";
-async function open(t, { width = 320, scale = 1, deviceType = "shield", connected = true, record = false, zoom = 0, replies = {} } = {}) {
-  const page = await browser.newPage({ viewport: { width, height: 812 }, isMobile: zoom > 0, ...(record ? { recordVideo: { dir: `${dir}/raw`, size: { width: 384, height: 812 } } } : {}) });
+async function open(t, { width = 320, scale = 1, deviceType = "shield", connected = true, record = false, videoDir = `${dir}/raw`, zoom = 0, replies = {} } = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 812 }, isMobile: zoom > 0, ...(record ? { recordVideo: { dir: videoDir, size: { width: 384, height: 812 } } } : {}) });
   page.setDefaultTimeout(10000); t.after(() => page.close());
   await page.addInitScript(({ deviceType, replies }) => {
     localStorage.clear(); window.calls = [];
@@ -86,6 +86,109 @@ test("the Diagnostics title stays whole at 360px with Android's text at 130%", a
   assert.equal(await withinViewport(page.locator(".topline .live-refresh-btn")), true);
 });
 
+test("Reconnect and switch TVs with Diagnostics open and Live off", async t => {
+  const record = process.env.RELEASE_PHONE_EVIDENCE === "1";
+  const videoDir = "evidence/release-phone";
+  const health = {
+    ram: { free_mb: 1024, used_mb: 1024, total_mb: 2048 },
+    storage: { total: "10G", used: "2.5G", available: "7.5G", used_percent: 25 },
+    display: { resolution: "3840x2160", refresh_hz: 60 },
+    audio_device: "HDMI",
+    temperature_c: 49,
+    thermal_status: 0,
+    top_memory: [],
+  };
+  const page = await open(t, { width: 384, record, videoDir, replies: { health_report: health } });
+  const ram = page.getByRole("region", { name: "RAM usage" });
+  const storage = page.getByRole("region", { name: "Storage usage" });
+  await ram.getByText("50% used").waitFor();
+  if (record) await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command === "list_devices" && window.switched) return [{ ...result[0], serial: "DEN:5555", name: "Den TV" }];
+      if (command === "health_report") {
+        if (window.failHealth) throw Error("Reading interrupted");
+        return {
+          ...result,
+          ram: { total_mb: 2048, free_mb: window.switched ? 1536 : 512, used_mb: window.switched ? 512 : 1536 },
+          storage: window.switched
+            ? { total: "10G", used: "6G", available: "4G", used_percent: 60 }
+            : { total: "10G", used: "4G", available: "6G", used_percent: 40 },
+        };
+      }
+      return result;
+    };
+    window.session.liveness = "lost";
+  });
+  if (record) await page.waitForTimeout(800);
+  assert.ok(await page.evaluate(async () => (await window.session.reconnect()).ok));
+  await ram.getByText("75% used").waitFor();
+  await storage.getByText("40% used").waitFor();
+  if (record) {
+    await page.screenshot({ path: `${videoDir}/diagnostics-reconnected.png` });
+    await page.waitForTimeout(1200);
+  }
+  assert.ok(await page.evaluate(async () => {
+    window.switched = true;
+    window.failHealth = true;
+    return (await window.session.connect("DEN", 5555)).ok;
+  }));
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await retry.waitFor();
+  assert.equal(await ram.count(), 0);
+  assert.equal(await page.evaluate(() => calls.filter(c => c.command === "health_report" && c.args.serial === "DEN:5555").length), 1);
+  if (record) await page.waitForTimeout(800);
+  await page.evaluate(() => { window.failHealth = false; });
+  await retry.click();
+  await ram.getByText("25% used").waitFor();
+  await storage.getByText("60% used").waitFor();
+  assert.equal(await page.locator(".live-refresh-btn").getAttribute("aria-pressed"), "false");
+  if (record) {
+    await page.waitForTimeout(1200);
+    const video = page.video();
+    await page.close();
+    await video.saveAs(`${videoDir}/diagnostics-simulated.webm`);
+    await video.delete();
+  }
+});
+
+test("silent recovery replaces cached and in-flight readings and bounds repeated connection loss", async t => {
+  const page = await open(t, { replies: {
+    list_devices: [{ serial: "MOCK:5555", name: "TV", status: "device", device_type: "shield", properties: { serial_number: "HW-A" } }],
+  } });
+  const storage = page.getByRole("region", { name: "Storage usage" });
+  await storage.getByText("25% used").waitFor();
+  await page.evaluate(async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.reads = 0;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command !== "health_report") return result;
+      const reading = ++window.reads;
+      if (reading === 2) await new Promise(resolve => { window.releaseOld = resolve; });
+      if (reading === 4 || reading === 5) throw Error("Connection to the TV was lost");
+      return { ...result, storage: { used_percent: 30 + reading } };
+    };
+    await window.session.recoverOrMarkLost();
+  });
+  await storage.getByText("31% used").waitFor();
+  await page.evaluate(() => { void window.session.loadHealth(true); });
+  await page.waitForFunction(() => !!window.releaseOld);
+  await page.evaluate(() => window.session.recoverOrMarkLost());
+  await storage.getByText("33% used").waitFor();
+  await page.evaluate(async () => {
+    window.releaseOld();
+    await window.session.loadHealth(true);
+  });
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await retry.waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.reads), 5);
+  await retry.click();
+  await storage.getByText("36% used").waitFor();
+});
+
 test("What's using RAM doesn't suggest reviewing an app in use", async t => {
   const pkgs = ["com.example.playing", "com.example.idle"];
   const now = new Date(); const two = n => String(n).padStart(2, "0");
@@ -101,6 +204,27 @@ test("What's using RAM doesn't suggest reviewing an app in use", async t => {
   const page = await open(t, { width: 384, replies });
   await badge(page, pkgs[0]).getByText("Keep", { exact: true }).waitFor();
   await badge(page, pkgs[1]).getByText("Review before disabling", { exact: true }).waitFor();
+  // A change in rank alone shouldn't read usage again. A new top set should.
+  await page.evaluate(async () => {
+    window.calls.length = 0;
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command === "health_report") {
+        const rows = [...result.top_memory].reverse();
+        return { ...result, top_memory: window.changed ? rows.slice(0, 1) : rows };
+      }
+      if (command === "app_usage_map") return { "com.example.idle": result["com.example.playing"] };
+      return result;
+    };
+    await window.session.loadHealth(true);
+  });
+  await badge(page, pkgs[1]).getByText("Review before disabling", { exact: true }).waitFor();
+  const usageReads = () => page.evaluate(() => calls.filter(c => c.command === "app_usage_map").length);
+  assert.equal(await usageReads(), 0);
+  await page.evaluate(async () => { window.changed = true; await window.session.loadHealth(true); });
+  await badge(page, pkgs[1]).getByText("Keep", { exact: true }).waitFor();
+  assert.equal(await usageReads(), 1);
   // Usage that can't be read claims nothing about use.
   const unread = await open(t, { width: 384, replies: { ...replies, app_usage_map: null } });
   await badge(unread, pkgs[0]).getByText("Review before disabling", { exact: true }).waitFor();
