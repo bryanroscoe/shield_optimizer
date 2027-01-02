@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-29",
+  "updated_at": "2026-12-30",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -6745,6 +6745,344 @@
       "unique_profiles": 2,
       "total_catalog_lines": 2,
       "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified counts (2 active, 0 commented, 0 note across 2 unique Panasonic/TCL profiles, 2 catalog lines, 0 unindexed exact-ID hits), live Play Store listing (JOX Development LLC) and playorbia.com, and agrees ACCEPT optional Caution with play_store=false when Android TV Play Store distribution is not directly confirmed on primary sources."
+    },
+    "com.sony.dtv.b2b.hotelmode": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "Sony BRAVIA B2B Hotel/Pro Mode system service with critical Settings dependencies: multiple upstream Sony profiles warn com.android.tv.settings MainFragment reads its hotelsettings / hotel_mode provider and Settings goes blank without it (sony-kdl-55w805c, sony-kdl-43w950d, sony-kdl-43w800d, sony-kd-55x8000c), and newer profiles record PERSISTENT process survival across reboots (sony-x9000h-cn, sony-xr-65x90j-cn). No Play Store listing or primary Sony cross-firmware removal/recovery contract exists, and firmware-specific scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on sony.com, play.google.com and android.googlesource.com; Sony B2B/Pro Mode documentation covers Pro Mode operation without any primary exact-ID package dependency or consumer-firmware removal contract.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w805c/debloat.txt#L19",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w950d/debloat.txt#L17",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-43w800d/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L22",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L71",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-x9000h-cn/debloat.txt#L30",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-x9000h-cn/debloat.txt#L75",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xr-65x90j-cn/debloat.txt#L33",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xr-65x90j-cn/debloat.txt#L79"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 2,
+        "note_profiles": 7
+      },
+      "unique_profiles": 23,
+      "total_catalog_lines": 27,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 2 commented, 7 note profiles / 8 note lines across 23 unique Sony profiles, 27 catalog lines, 0 unindexed exact-ID hits), Settings blank-screen provider warnings, PERSISTENT behavior, and absence of primary Sony contract; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.sony.dtv.demomode": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "Sony BRAVIA retail/shop demo mode OEM system component. Official Sony support documents turning Retail/Demo mode off natively in TV Settings (Retail mode settings), not disabling com.sony.dtv.demomode via ADB; no Play Store listing or primary Sony manifest/dependency/recovery contract binds this package across firmware. Note v2/mobile/src/lib/demo-mock.ts:727 references it inside seedUnreviewedApps() as an unreviewed telemetry fixture.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on sony.com, play.google.com and android.googlesource.com; Sony support pages cover Retail/Demo mode Settings toggles without any primary exact-ID package dependency or ADB removal/recovery contract.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb/debloat.txt#L80",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-gb-us/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-49x8307c/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kdl-55w800c/debloat.txt#L50",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-xbr-65x900f/debloat.txt#L50"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 17,
+      "total_catalog_lines": 17,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 0 commented, 0 note across 17 unique Sony profiles, 17 catalog lines, 0 unindexed exact-ID hits), noted unreviewed telemetry fixture at v2/mobile/src/lib/demo-mock.ts:727, and confirmed absence of primary Sony package contract; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.tcl.gallery": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "TCL OEM gallery/screensaver/USB media package with firmware-specific hardware permission conflicts: upstream profiles record TV_INPUT_HARDWARE permission grants on some builds (tcl-g03-google-tv:83,125,302), explicit permission-scan safety refusal (tcl-beyondtv4-uk:12), USB photo viewing (tcl-beyondtv2-android-11:125), and TCL built-in screensaver ownership (tcl-55q7d-pro-google-tv:102, tcl-55c745:30). No Play Store listing or primary TCL exact-ID dependency/recovery contract exists, and firmware-specific scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on tcl.com and play.google.com; no live Play Store listing or primary TCL manifest/dependency/recovery contract found for com.tcl.gallery.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L83",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L125",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g03-google-tv/debloat.txt#L302",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv4-uk/debloat.txt#L12",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-beyondtv2-android-11/debloat.txt#L125",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55q7d-pro-google-tv/debloat.txt#L102"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 7,
+        "note_profiles": 22
+      },
+      "unique_profiles": 44,
+      "total_catalog_lines": 54,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 7 commented, 22 note profiles / 30 note lines across 44 unique TCL profiles including semp-tcl-50p8m, 54 catalog lines, 0 unindexed exact-ID hits), TV_INPUT_HARDWARE/permission-scan/screensaver warnings, and absence of primary TCL contract; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.tcl.gamebar": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "TCL/FFalcon OEM Game Bar / Game Master HDMI gaming overlay: nearly half of observed profiles keep or comment it out for console HDMI VRR/ALLM/Game Mode controls (tcl-g08-au-android14:53, tcl-65c735:116, tcl-65qm8l-google-tv:88, tcl-43c645:94). No Play Store listing or primary TCL exact-ID dependency/recovery contract separates the HUD overlay from HDMI Game Mode/VRR controls across firmware builds.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on tcl.com and play.google.com; TCL marketing/manuals describe Game Master/Game Bar features without any primary exact-ID package dependency or removal/recovery contract for com.tcl.gamebar.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43c645/debloat.txt#L94",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c735/debloat.txt#L116",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65qm8l-google-tv/debloat.txt#L88",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g08-au-android14/debloat.txt#L53",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55c7k-uk/debloat.txt#L78"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 16,
+        "note_profiles": 8
+      },
+      "unique_profiles": 38,
+      "total_catalog_lines": 41,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 16 commented, 8 note profiles / 8 note lines across 38 unique FFalcon/TCL profiles, 41 catalog lines, 0 unindexed exact-ID hits), console HDMI VRR/Game Mode keep observations, and absence of primary TCL contract; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.tcl.hearaid": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "TCL OEM accessibility / hearing-aid / hearing-test / audio-adaptation service also linked in upstream notes to sound settings and TCL wireless speakers (tcl-55p8ls:17, tcl-c755-google-tv:13, tcl-c635:66, tcl-65c8l-google-tv:16, tcl-q7c-google-tv:92). Accessibility and system audio routing packages require strict primary dependency/recovery proof; no Play Store listing or primary TCL exact-ID contract exists.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on tcl.com and play.google.com; no live Play Store listing or primary TCL manifest/dependency/recovery contract found for com.tcl.hearaid.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-55p8ls/debloat.txt#L17",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c755-google-tv/debloat.txt#L13",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-c635/debloat.txt#L66",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c8l-google-tv/debloat.txt#L16",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L92"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 5,
+        "note_profiles": 12
+      },
+      "unique_profiles": 29,
+      "total_catalog_lines": 35,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 5 commented, 12 note profiles / 13 note lines across 29 unique TCL profiles, 35 catalog lines, 0 unindexed exact-ID hits), accessibility/audio routing warnings, and absence of primary TCL contract; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.emotn.browser": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "No live Google Play Store listing and no primary emotn.com developer document directly binding exact package ID string com.emotn.browser was found in bounded search (only third-party software mirrors such as CNET, Appteka, Soft112 and APKPure). Observed only on two China-market Xiaomi HyperOS TV profiles.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com and emotn.com; emotn.com describes the Emotn ecosystem without directly binding exact package ID com.emotn.browser. Third-party mirrors are insufficient as primary identity proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-mftr0/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-mftr0-android14/debloat.txt#L54"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (2 active, 0 commented, 0 note across 2 unique Xiaomi CN HyperOS profiles, 2 catalog lines, 0 unindexed exact-ID hits) and confirmed absence of live Play Store listing or primary emotn.com exact-ID binding; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.tencent.qqmusictv": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "No live Google Play Store listing and no primary Tencent / QQ Music document directly binding exact package ID string com.tencent.qqmusictv was found in bounded search (only third-party APK mirrors such as APKMirror, Appteka and uzzf). Distinct from com.sony.dtv.qq and com.tencent.qqmusicjimisdk; observed on four China-market profiles.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on play.google.com, y.qq.com, qq.com and tencent.com; no live Play Store listing or primary Tencent exact-ID binding found for com.tencent.qqmusictv. Third-party mirrors are insufficient as primary identity proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ffalcon-r34a0-cn/debloat.txt#L48",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50puf7099-t3/debloat.txt#L79",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-55x8000c/debloat.txt#L35",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xgimi-z9x-china/debloat.txt#L65"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 4,
+      "total_catalog_lines": 4,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (3 active, 0 commented, 1 note across 4 unique FFalcon/Philips/Sony/XGIMI profiles, 4 catalog lines, 0 unindexed exact-ID hits) and confirmed absence of live Play Store listing or primary Tencent exact-ID binding; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "com.peacock.peacockfiretv": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "reconsider_after": "2027-01-29",
+      "reason": "No live Google Play Store listing and no primary Amazon Appstore or Peacock document directly binding exact package ID string com.peacock.peacockfiretv was found in bounded search (only third-party APK mirrors such as APKMirror and Uptodown). Observed only on two Fire TV profiles; Android TV sibling com.peacocktv.peacockandroid is already curated in common.json and Fire TV remains not_supported in device-support.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_search": "Bounded exact-ID searches on amazon.com, peacocktv.com and play.google.com; peacocktv.com confirms Peacock availability on Fire TV without directly binding exact package ID com.peacock.peacockfiretv. Third-party mirrors are insufficient as primary identity proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2018/debloat.txt#L123",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-fire-tv-aftha004/debloat.txt#L56"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 2,
+        "commented_profiles": 0,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (2 active, 0 commented, 0 note across 2 unique Fire TV profiles, 2 catalog lines, 0 unindexed exact-ID hits) and confirmed absence of live Play Store listing or primary Amazon/Peacock exact-ID binding; both agents agree HOLD until 2027-01-29 or earlier on material new primary evidence."
+    },
+    "it.mediaset.infinitytv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=it.mediaset.infinitytv",
+        "https://www.mediasetinfinity.mediaset.it/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/ok-ai-pont-ikebukuro/debloat.txt#L59",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L226",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-dwt765ti/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L104"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 3,
+        "note_profiles": 0
+      },
+      "unique_profiles": 4,
+      "total_catalog_lines": 4,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true. Exact RTI S.p.A. (Mediaset) Android TV Play Store ID only (distinct from mobile com.mediaset.infinity); regional Play Store availability (Italy) applies; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified exact RTI S.p.A. Play Store listing (Mediaset Infinity Italia TV), mediasetinfinity.mediaset.it, CleanYourTV counts (1 active, 3 commented, 0 note across 4 unique OK./TCL/TIM profiles), streaming consequences and recovery limits; both agree."
+    },
+    "ca.bellmedia.cravetv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=ca.bellmedia.cravetv",
+        "https://www.crave.ca/",
+        "https://www.bellmedia.ca/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s450f-ca/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/bell-fibe-tv-vip7802/debloat.txt#L93",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xgimi-vibe-one/debloat.txt#L68"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name Crave (Google Play). Exact Bell Media Inc. Play Store ID only (distinct from ca.bellmedia.crave already in common.json); regional Play Store availability (Canada) applies; Fire TV has no Play Store and stays not_supported; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Bell Media Inc. Play Store listing (unified Android/Android TV), crave.ca, bellmedia.ca, CleanYourTV counts (1 active, 2 commented, 0 note across 3 unique Bell Canada/TCL/XGIMI profiles), display name Crave (Google Play), streaming consequences and recovery limits; both agree."
+    },
+    "de.prosiebensat1digital.seventv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=de.prosiebensat1digital.seventv",
+        "https://www.joyn.de/",
+        "https://www.prosiebensat1.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65pus9435/debloat.txt#L95",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p8k/debloat.txt#L98",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L171",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pus8517/debloat.txt#L99",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-65oled706/debloat.txt#L144"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 2,
+        "note_profiles": 2
+      },
+      "unique_profiles": 5,
+      "total_catalog_lines": 5,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true. Exact ProSiebenSat.1 Digital GmbH / Joyn Play Store ID only (primarily Germany; distinct from Joyn Austria com.zappntv); preinstalled stub and home-screen rows disclosed; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live ProSiebenSat.1 Digital GmbH Play Store listing (Joyn), joyn.de, prosiebensat1.com, CleanYourTV counts (1 active, 2 commented, 2 note across 5 unique Philips/TCL profiles), Germany regional scope (distinct from Joyn Austria com.zappntv), stub/home-row behavior and recovery limits; both agree."
+    },
+    "com.curiosity.curiositystream.androidtv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.curiosity.curiositystream.androidtv",
+        "https://curiositystream.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-50ep680/debloat.txt#L96",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh2/debloat.txt#L82"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true. Exact CuriosityStream Inc. Android TV Play Store ID only (distinct from mobile com.curiosity.curiositystream); no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live CuriosityStream Inc. Play Store listing (Curiosity Stream (TV)), curiositystream.com, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique Sony/TCL profiles), streaming consequences and recovery limits; both agree."
+    },
+    "au.com.ninenow.ctv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=au.com.ninenow.ctv",
+        "https://www.9now.com.au/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-bravia-4k-vh21/debloat.txt#L109",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sony-kd-65x82l/debloat.txt#L125"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true. Exact Nine Network Australia Pty Ltd Android TV Play Store ID only; regional Play Store availability (Australia) applies; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Nine Network Australia Pty Ltd Play Store listing (9Now), 9now.com.au, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique Sony profiles), streaming consequences and recovery limits; both agree."
+    },
+    "ru.more.play": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2026-12-30",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2026-12-30.md",
+      "primary_evidence": [
+        "https://www.rustore.ru/catalog/app/ru.more.play",
+        "https://okko.tv/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sber-salute-tv-pb766/debloat.txt#L55",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/vityas-hitv-50-m7332/debloat.txt#L42",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-tv-a43-2025/debloat.txt#L40",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sber-salute-tv-pb766/debloat.txt#L15"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 3,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 4,
+      "decision": "Optional Caution (medium); Disable-only suggestion (play_store=false, defunct unset); review=true; both defaults=false; initial Keep; category=streaming. Exact Okko LLC (ООО «Окко») ID verified via live RuStore listing (distinct from ru.okko.android and tv.okko.androidtv); Sber StarOS boot re-enabling disclosed; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live RuStore listing (Okko LLC / ООО «Окко»), okko.tv, CleanYourTV counts (3 active, 0 commented, 1 note profile / 1 note line across 3 unique Sber/Vityas/Xiaomi profiles, 4 catalog lines), Disable-only play_store=false boundary, and Sber StarOS boot-reactivation caveat; both agree."
     }
   }
 }
