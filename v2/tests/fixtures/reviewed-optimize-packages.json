@@ -1315,5 +1315,93 @@
     ],
     "expected_risk": "medium",
     "expected_verdict": "caution"
+  },
+  {
+    "package": "com.discovery.dplay",
+    "name": "discovery+ (Europe / Dplay)",
+    "consequence_fragments": [
+      "live discovery+ channels, reality, true crime and on-demand shows",
+      "distinct from com.discovery.discoveryplus.androidtv",
+      "does not cancel a discovery+ subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "br.com.claro.now.smarttvclient",
+    "name": "Claro tv+",
+    "consequence_fragments": [
+      "live TV channels, movies, series, sports and on-demand titles through Claro tv+",
+      "distinct from mobile br.com.claro.nowlibra and Claro Colombia com.nagra.ion.claroco",
+      "does not cancel a Claro tv+ or Claro TV subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "tv.okko.androidtv",
+    "name": "Okko (Android TV)",
+    "consequence_fragments": [
+      "movies, TV series, cartoons, sports and live TV channels through Okko on this TV",
+      "distinct from ru.more.play and ru.okko.android",
+      "does not cancel an Okko subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "tv.sweet.tvplayer",
+    "name": "SWEET.TV",
+    "consequence_fragments": [
+      "live TV channels, catch-up broadcasts, movies and cartoons through SWEET.TV",
+      "exact Play Store ID tv.sweet.tvplayer",
+      "does not cancel a SWEET.TV subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.rma.speedtesttv",
+    "name": "Internet Speed Test (Red Mango)",
+    "consequence_fragments": [
+      "download, upload, ping and jitter speed tests through this Internet Speed Test utility",
+      "distinct from other speed-test apps such as com.analiti.fastest.android",
+      "does not affect TV Wi-Fi, Ethernet or system networking"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.upst.hayu",
+    "name": "Hayu",
+    "consequence_fragments": [
+      "reality TV and true-crime shows through Hayu on this TV",
+      "exact Play Store ID com.upst.hayu",
+      "does not cancel a Hayu or Google Play subscription or delete an account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.kick.mobile",
+    "name": "KICK: Live Streaming",
+    "consequence_fragments": [
+      "live creator streams and participating in chat through Kick on this TV",
+      "distinct from the mobile broadcaster app KICK - Go Live",
+      "does not cancel channel subscriptions or delete a Kick account"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
+  },
+  {
+    "package": "com.figc.vivoazzurrotv",
+    "name": "Vivo Azzurro TV",
+    "consequence_fragments": [
+      "live Italian national football team matches, highlights and coverage through Vivo Azzurro TV",
+      "does not delete a Vivo Azzurro TV account",
+      "operator OTA updates (com.technicolor.app.ota) push preloaded partner apps and may reinstall or re-push it"
+    ],
+    "expected_risk": "medium",
+    "expected_verdict": "caution"
   }
 ]

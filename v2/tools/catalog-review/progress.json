@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_commit": "8672e68e8a24c1258e4662cd11daa4ed13795dad",
-  "updated_at": "2026-12-30",
+  "updated_at": "2027-01-02",
   "purpose": "Research progress only; never consumed by the app or used as an action/safety authority.",
   "packages": {
     "com.google.android.partnersetup": {
@@ -7083,6 +7083,334 @@
       "total_catalog_lines": 4,
       "decision": "Optional Caution (medium); Disable-only suggestion (play_store=false, defunct unset); review=true; both defaults=false; initial Keep; category=streaming. Exact Okko LLC (ООО «Окко») ID verified via live RuStore listing (distinct from ru.okko.android and tv.okko.androidtv); Sber StarOS boot re-enabling disclosed; no model/firmware certification.",
       "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live RuStore listing (Okko LLC / ООО «Окко»), okko.tv, CleanYourTV counts (3 active, 0 commented, 1 note profile / 1 note line across 3 unique Sber/Vityas/Xiaomi profiles, 4 catalog lines), Disable-only play_store=false boundary, and Sber StarOS boot-reactivation caveat; both agree."
+    },
+    "com.xiaomo.tv.milegal": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Xiaomi/Redmi OEM legal/privacy/EULA consent screens package (xiaomi-mi-tv-4a:24 explicitly leaves it on for Xiaomi privacy consent screens; xiaomi-tv-a-pro-2026:89 keeps it commented out). No Play Store listing or primary Xiaomi exact-ID documentation establishes component callers (OOBE, Settings, privacy consent, factory menus) or disable/recovery consequences, and Xiaomi firmware-specific scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Bounded exact-ID searches on mi.com, xiaomi.com, privacy.mi.com, github.com/MiCode and play.google.com; no Play Store listing or primary Xiaomi dependency/recovery contract found for com.xiaomo.tv.milegal.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/redmi-mitv-mooq3/debloat.txt#L62",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mi-tv-4a/debloat.txt#L24",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mitv-aesp0/debloat.txt#L125",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-tv-a-pro-2026/debloat.txt#L89"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 17,
+        "commented_profiles": 1,
+        "note_profiles": 1
+      },
+      "unique_profiles": 19,
+      "total_catalog_lines": 19,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (17 active, 1 commented, 1 note profile / 1 note line across 19 unique Redmi/Xiaomi profiles, 19 catalog lines, 0 unindexed exact-ID hits), consent/legal keep context, and absence of primary Xiaomi contract; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "android.autoinstalls.config.xiaomi.amelie": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Xiaomi/Redmi Play Auto Installs (PAI) configuration package. Upstream redmi-mitv-mooq3:11-15,52 explicitly records that disable.sh skips android.autoinstalls.config.xiaomi.amelie because dumpsys package prints no permission block, requiring TVINPUT_ALLOW=1. Generic AOSP PAI documentation does not verify Xiaomi's exact amelie payload, OOBE/factory-reset callers, or recovery behavior, matching prior android.autoinstalls.config.* holds; firmware scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Bounded exact-ID searches on mi.com, xiaomi.com, android.googlesource.com, source.android.com and play.google.com; no primary Xiaomi exact-ID contract found for android.autoinstalls.config.xiaomi.amelie.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/redmi-mitv-mooq3/debloat.txt#L11-L15",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/redmi-mitv-mooq3/debloat.txt#L52",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-mi-tv-4a/debloat.txt#L57",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/xiaomi-tv-a43-2025/debloat.txt#L29"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 16,
+        "commented_profiles": 0,
+        "note_profiles": 1
+      },
+      "unique_profiles": 16,
+      "total_catalog_lines": 17,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (16 active, 0 commented, 1 note profile / 1 note line across 16 unique Redmi/Xiaomi profiles, 17 catalog lines, 0 unindexed exact-ID hits), redmi-mitv-mooq3 TVINPUT_ALLOW=1 skip behavior, and absence of primary Xiaomi PAI contract; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "com.amazon.client.metrics.api": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Fire OS internal metrics client API on a platform that stays not_supported in device-support.json. Upstream amazon-fire-tv-stick-4k-max-2021:27 notes the backing service com.amazon.client.metrics is protected by Fire OS (\"Cannot disable a protected package\"). No Play Store listing or primary Amazon documentation establishes IPC/SDK caller dependencies or cross-firmware recovery consequences, and Fire OS firmware scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com and play.google.com; no Play Store listing or primary Amazon exact-ID dependency/recovery contract found for com.amazon.client.metrics.api.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt#L27",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt#L39",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L101",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L121"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 16,
+        "commented_profiles": 1,
+        "note_profiles": 1
+      },
+      "unique_profiles": 16,
+      "total_catalog_lines": 18,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (16 active, 1 commented, 1 note profile / 1 note line across 16 unique Fire OS profiles, 18 catalog lines, 0 unindexed exact-ID hits), protected backing service note, Fire TV not_supported status, and absence of primary Amazon contract; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "com.amazon.hybridadidservice": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Fire OS internal Hybrid Advertising ID service on a platform that stays not_supported in device-support.json. No Play Store listing or primary Amazon documentation establishes exact caller dependencies (Settings privacy controls, Amazon apps, SDK callers) or disable/recovery behavior across Fire OS 6-8 builds, and Fire OS firmware scope cannot be enforced in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com and play.google.com; no Play Store listing or primary Amazon exact-ID dependency/recovery contract found for com.amazon.hybridadidservice.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afteu014/debloat.txt#L25",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L97",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L146",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt#L55"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 16,
+        "commented_profiles": 1,
+        "note_profiles": 1
+      },
+      "unique_profiles": 17,
+      "total_catalog_lines": 18,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (16 active, 1 commented, 1 note profile / 1 note line across 17 unique Fire OS profiles, 18 catalog lines, 0 unindexed exact-ID hits), Fire TV not_supported status, and absence of primary Amazon contract; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "com.amazon.kso.blackbird": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Fire OS internal KSO / launcher ad sync and bidding service on a platform that stays not_supported in device-support.json. Upstream tcl-58s571f-fire-tv:34 explicitly notes \"vendor service; purpose not established, nothing broke without it\". No Play Store listing or primary Amazon documentation establishes exact launcher/screensaver/KSO callers or disable/recovery consequences across Fire OS 6-8 builds.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Bounded exact-ID searches on developer.amazon.com, amazon.com and play.google.com; no Play Store listing or primary Amazon exact-ID dependency/recovery contract found for com.amazon.kso.blackbird.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L112",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-stick-4k-2023/debloat.txt#L144",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-58s571f-fire-tv/debloat.txt#L34",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/amazon-fire-tv-afteu014/debloat.txt#L56"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 16,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 16,
+      "total_catalog_lines": 17,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (16 active, 1 commented, 0 note profiles across 16 unique Fire OS profiles, 17 catalog lines, 0 unindexed exact-ID hits), unestablished-purpose warning on tcl-58s571f-fire-tv:34, Fire TV not_supported status, and absence of primary Amazon contract; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "in.startv.hotstar.dplus.tv": {
+      "status": "held",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "reconsider_after": "2027-02-01",
+      "reason": "Direct live Play Store HTTP verification returned HTTP 404 across 10 tested regions (ID, MY, TH, IN, US, SG, PH, AE, ZA, CA), and bounded primary searches on hotstar.com, help.hotstar.com and disneyplus.com found no primary Disney/Star/Hotstar document directly binding exact package ID string in.startv.hotstar.dplus.tv (only third-party APK mirrors and forums). Distinct from curated sibling in.startv.hotstar in common.json.",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_search": "Direct live HTTP checks on play.google.com/store/apps/details?id=in.startv.hotstar.dplus.tv across 10 regions (all HTTP 404) plus bounded exact-ID searches on hotstar.com, help.hotstar.com and disneyplus.com; third-party APK mirrors are insufficient as primary identity proof.",
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/aqua-matrixtv-ee-50/debloat.txt#L64",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/toshiba-55m550lp/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/haier-hr9216eu/debloat.txt#L13"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 1
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "independent_review": "Independent read-only Antigravity Gemini 4 Neon (High) reviewer verified counts (1 active, 1 commented, 1 note profile / 1 note line across 3 unique AQUA/Haier/Toshiba profiles, 3 catalog lines, 0 unindexed exact-ID hits) and confirmed absence of live Play Store listing or primary Disney/Star/Hotstar exact-ID binding; both agents agree HOLD until 2027-02-01 or earlier on material new primary evidence."
+    },
+    "com.discovery.dplay": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.discovery.dplay",
+        "https://www.discoveryplus.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-75p8k/debloat.txt#L73",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-q7c-google-tv/debloat.txt#L224"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name discovery+ (Europe / Dplay). Exact Discovery Digital Play Store ID only (live HTTP 200 with TV form factor; distinct from com.discovery.discoveryplus.androidtv, com.discovery.discoveryplus.mobile, com.discovery.dsctve and held com.discoveryplus.tv.android); no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Discovery Digital Play Store listing (TV form factor), discoveryplus.com, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique TCL profiles), streaming consequences and recovery limits; both agree."
+    },
+    "br.com.claro.now.smarttvclient": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=br.com.claro.now.smarttvclient",
+        "https://www.clarotvmais.com.br/",
+        "https://www.claro.com.br/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7k-google-tv/debloat.txt#L67",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-43s5k/debloat.txt#L191",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-g07-google-tv/debloat.txt#L222"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name Claro tv+. Exact Claro Brasil Smart TV Play Store ID only (live HTTP 200 with TV form factor; distinct from mobile br.com.claro.nowlibra and Claro Colombia com.nagra.ion.claroco); regional Play Store availability (Brazil) applies; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Claro Brasil Play Store listing (TV form factor), clarotvmais.com.br, claro.com.br, CleanYourTV counts (1 active, 2 commented, 0 note across 3 unique TCL profiles), streaming consequences and recovery limits; both agree."
+    },
+    "tv.okko.androidtv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://www.rustore.ru/catalog/app/tv.okko.androidtv",
+        "https://okko.tv/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-t32rtl6000/debloat.txt#L49",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/thomson-atv-r1/debloat.txt#L87"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable-only suggestion (play_store=false, defunct unset); review=true; both defaults=false; initial Keep; category=streaming; display name Okko (Android TV). Exact Okko LLC (ООО «Окко») Android TV ID verified via official RuStore listing and okko.tv (distinct from curated ru.more.play and mobile ru.okko.android); live Play Store returned HTTP 404 across RU and US; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified official RuStore listing (Okko LLC / ООО «Окко», Android TV 8.0+), okko.tv, live Play Store HTTP 404 verification, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique Thomson profiles), Disable-only play_store=false boundary and recovery limits; both agree."
+    },
+    "tv.sweet.tvplayer": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=tv.sweet.tvplayer",
+        "https://sweet.tv/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pus8517/debloat.txt#L310",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kivi-43u740nb/debloat.txt#L64"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name SWEET.TV. Exact VAN Group (SWEET.TV) Play Store ID only (live HTTP 200 with TV form factor); no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live VAN Group Play Store listing (SWEET.TV, TV form factor), sweet.tv, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique KIVI/Philips profiles), streaming consequences and recovery limits; both agree."
+    },
+    "com.rma.speedtesttv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.rma.speedtesttv",
+        "https://www.redmangoanalytics.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c7k-google-tv/debloat.txt#L69",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/sharp-aquos-tve19c/debloat.txt#L36",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c725/debloat.txt#L82",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/philips-50pus8517/debloat.txt#L236"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 2,
+        "note_profiles": 1
+      },
+      "unique_profiles": 4,
+      "total_catalog_lines": 4,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=utilities; play_store=true; display name Internet Speed Test (Red Mango). Exact RedMango Analytics PVT LTD Android TV Play Store ID only (live HTTP 200 with TV form factor); no TV networking impact; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live RedMango Analytics PVT LTD Play Store listing (TV form factor), redmangoanalytics.com, CleanYourTV counts (1 active, 2 commented, 1 note across 4 unique Philips/SHARP/TCL profiles), utility consequences and recovery limits; both agree."
+    },
+    "com.upst.hayu": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.upst.hayu",
+        "https://www.hayu.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L90",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-dwt765ti/debloat.txt#L70"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name Hayu. Exact Universal Pictures Subscription Television Limited (NBCUniversal) Play Store ID only (live HTTP 200 with TV form factor); regional Play Store availability (outside the US) applies; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Universal Pictures Subscription Television Limited Play Store listing (Hayu - Watch Reality TV, TV form factor), hayu.com, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique TIM profiles), streaming consequences and recovery limits; both agree."
+    },
+    "com.kick.mobile": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.kick.mobile",
+        "https://kick.com/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/kalley-r10g/debloat.txt#L77",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/engy-ai-pont/debloat.txt#L65",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tcl-65c725/debloat.txt#L80"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 2,
+        "note_profiles": 0
+      },
+      "unique_profiles": 3,
+      "total_catalog_lines": 3,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name KICK: Live Streaming. Exact KICK - Live Streaming (Kick Streaming Pty Ltd) Play Store ID only (live HTTP 200 with confirmed TV form factor; distinct from KICK - Go Live); no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live Play Store listing (KICK: Live Streaming, confirmed TV form factor alongside Phone and Tablet), kick.com, CleanYourTV counts (1 active, 2 commented, 0 note across 3 unique ENGY/Kalley/TCL profiles), streaming consequences and recovery limits; both agree."
+    },
+    "com.figc.vivoazzurrotv": {
+      "status": "accepted_optional_caution",
+      "source_commit": "4f3576552871be4485e3e093220687adbc576028",
+      "assessed_at": "2027-01-02",
+      "evidence": "docs/OPTIMIZE-CATALOG-REVIEW-2027-01-02.md",
+      "primary_evidence": [
+        "https://play.google.com/store/apps/details?id=com.figc.vivoazzurrotv",
+        "https://www.vivoazzurrotv.it/",
+        "https://www.figc.it/"
+      ],
+      "source_observations": [
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-uzw4010tim/debloat.txt#L100",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-dwt765ti/debloat.txt#L72",
+        "https://github.com/Gathin23/cleanyourtv/blob/4f3576552871be4485e3e093220687adbc576028/examples/tim-timvision-box-dwt765ti/debloat.txt#L27-L28"
+      ],
+      "original_profile_counts": {
+        "active_profiles": 1,
+        "commented_profiles": 1,
+        "note_profiles": 0
+      },
+      "unique_profiles": 2,
+      "total_catalog_lines": 2,
+      "decision": "Optional Caution (medium); Disable suggestion; review=true; both defaults=false; initial Keep; category=streaming; play_store=true; display name Vivo Azzurro TV. Exact FIGCPLUS (FIGC / Federazione Italiana Giuoco Calcio) Play Store ID only (live HTTP 200 with TV form factor); regional Play Store availability (Italy) and TIM TIMVISION operator OTA (com.technicolor.app.ota) re-push caveat disclosed; no model/firmware certification.",
+      "independent_review": "Implementation and exactly one independent read-only Antigravity Gemini 4 Neon (High) reviewer independently verified live FIGCPLUS Play Store listing (Vivo Azzurro TV, TV form factor), vivoazzurrotv.it, figc.it, CleanYourTV counts (1 active, 1 commented, 0 note across 2 unique TIM profiles), TIMVISION com.technicolor.app.ota re-push note, streaming consequences and recovery limits; both agree."
     }
   }
 }
