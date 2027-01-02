@@ -882,7 +882,7 @@
     if (destroyed || remote2.epoch !== r2Epoch || session.deviceEpoch !== adbEpoch) return;
     if (woke) {
       remoteMessage = "Sent Wake-on-LAN packet to the TV.";
-      void session.reconnect({ allowWake: false });
+      void session.reconnect({ recovery: true });
       if (effectiveTarget.kind === "remote2") {
         void remote2.resume();
       }
@@ -1243,6 +1243,12 @@
       <FindRemoteButton needsAdb={findRemoteNeedsAdb} />
     {/if}
   </div>
+
+  {#if effectiveTarget.kind === "remote2" && session.isConnected && !hasAdbFeatures}
+    <p class="other-tabs" role="status">
+      Other tabs use <strong>{session.deviceLabel}</strong>{targetLabel === session.deviceLabel ? ` (${session.host})` : ""} over ADB.
+    </p>
+  {/if}
 
   {#if remote2ConnectingBanner}
     <div class="r2-lost-banner connecting" data-testid="remote2-connecting-banner" role="status">
@@ -1662,6 +1668,16 @@
   }
   .s-dot.lost {
     background: var(--danger);
+  }
+  .other-tabs {
+    margin: 0 0 14px;
+    color: var(--text-soft);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .other-tabs strong {
+    color: var(--amber);
   }
   .r2-lost-banner {
     display: flex;

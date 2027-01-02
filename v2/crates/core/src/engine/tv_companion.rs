@@ -301,7 +301,7 @@ pub struct CompanionReadiness {
     pub summary: String,
 }
 
-fn package_listed(output: &str, package: &str) -> bool {
+pub(crate) fn package_listed(output: &str, package: &str) -> bool {
     output.lines().any(|line| {
         line.trim()
             .strip_prefix("package:")
@@ -353,16 +353,15 @@ pub fn parse_companion_readiness(
     } else {
         (None, None)
     };
-    let self_adb_supported = fire_os != FireOsEvidence::FireOs;
+    let self_adb_supported = fire_os == FireOsEvidence::NotFireOs;
     let can_launch = enabled;
 
     let summary = if !installed {
         if fire_os == FireOsEvidence::FireOs {
-            "Not installed on this Fire TV. You can still push the TV companion APK for on-TV viewing, while Fire OS package changes stay over LAN ADB from your phone or computer."
+            "Not installed. Fire OS blocks local ADB. Manage this TV from your phone or computer."
                 .to_string()
         } else {
-            "Not installed on this TV yet. Push the tv-sideload companion APK to run ATV Optimizer directly on the TV."
-                .to_string()
+            "Not installed. Requires a separate TV APK.".to_string()
         }
     } else if disabled {
         "Installed on this TV, but currently disabled. Re-enable it before launching.".to_string()
@@ -373,7 +372,7 @@ pub fn parse_companion_readiness(
             .unwrap_or_default();
         if fire_os == FireOsEvidence::FireOs {
             format!(
-                "Companion installed{ver}. Note: Fire OS blocks local 127.0.0.1 ADB, so keep using your phone or computer over LAN ADB for Fire TV changes."
+                "Installed{ver}. Fire OS blocks local ADB. Manage this TV from your phone or computer."
             )
         } else {
             format!("Companion installed{ver} and ready to open on this TV.")

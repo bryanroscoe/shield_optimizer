@@ -61,11 +61,12 @@
   let companionRequest = 0;
 
   async function refreshCompanionStatus() {
+    const req = ++companionRequest;
+    companionStatus = null;
     if (!serial) {
-      companionStatus = null;
+      companionLoading = false;
       return;
     }
-    const req = ++companionRequest;
     const targetSerial = serial;
     companionLoading = true;
     try {
@@ -90,18 +91,21 @@
 
   async function pickAndInstallCompanionApk() {
     if (companionBusy !== "idle" || sideloadBusy !== null) return;
-    const selected = await openDialog({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "ATV Optimizer TV Companion APK", extensions: ["apk"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
     const targetSerial = serial;
+    const request = companionRequest;
+    if (!targetSerial) return;
     companionBusy = "installing";
     companionResult = null;
     companionNotice = "";
     companionNoticeOk = false;
     try {
+      const selected = await openDialog({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "ATV Optimizer TV Companion APK", extensions: ["apk"] }],
+      });
+      if (!selected || Array.isArray(selected) || destroyed || request !== companionRequest ||
+          targetSerial !== serial || sideloadBusy !== null) return;
       const expected = companionSha256.trim() || undefined;
       const res = await api.installCompanionApk(targetSerial, selected, expected, true);
       if (!destroyed && serial === targetSerial) {
@@ -112,7 +116,7 @@
         if (res.installed) await refreshCompanionStatus();
       }
     } catch (e) {
-      if (!destroyed) {
+      if (!destroyed && serial === targetSerial) {
         companionNotice = String(e);
         companionNoticeOk = false;
       }
@@ -134,7 +138,7 @@
         companionNoticeOk = res.ok;
       }
     } catch (e) {
-      if (!destroyed) {
+      if (!destroyed && serial === targetSerial) {
         companionNotice = String(e);
         companionNoticeOk = false;
       }
@@ -546,7 +550,7 @@
       <div class="companion-title-block">
         <div class="companion-title-row">
           <Icon name="tv" size={18} />
-          <strong>On-TV Companion APK</strong>
+          <strong>TV companion (experimental)</strong>
           {#if companionStatus?.installed}
             <span class="tag installed">
               INSTALLED{companionStatus.version_name ? ` · v${companionStatus.version_name}` : ""}
@@ -559,7 +563,7 @@
           {:else if companionStatus}
             {companionStatus.summary}
           {:else}
-            Push the non-Play tv-sideload APK directly to this TV.
+            Couldn't check the companion on this TV.
           {/if}
         </p>
       </div>
@@ -602,11 +606,9 @@
 
     <HelpDetails label="About the TV companion">
       <p class="muted small">
-        Select the signed <code>tv-sideload</code> APK for ATV Optimizer. Before pushing to the TV,
-        the desktop app confirms the package id is <code>com.atvoptimizer.mobile</code> and verifies
-        its full-file SHA-256 when a checksum is provided. Stock Android TV, Google TV, and NVIDIA
-        SHIELD support local on-TV loopback ADB (<code>127.0.0.1:5555</code>); Fire OS blocks
-        loopback ADB, so Fire TV changes stay over LAN ADB from this computer.
+        Use a trusted <code>tv-sideload</code> APK. The app checks the package name and compares
+        SHA-256 only if you enter a checksum. The name alone doesn't verify the publisher.
+        The companion needs local ADB on the TV. Fire OS blocks it.
       </p>
     </HelpDetails>
 

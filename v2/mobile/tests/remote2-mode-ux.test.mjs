@@ -1073,8 +1073,12 @@ const SAVED_DEN = { ...SAVED_ADB, host: "192.168.1.70", name: "Den TV", hardware
 const dials = (page) =>
   page.evaluate(() => window.calls.filter((c) => c.command === "wireless_connect").map((c) => c.args.host));
 
-async function openAdbRemote(t, options) {
-  const page = await browser.newPage({ viewport: { width: 384, height: 812 }, isMobile: true, hasTouch: true });
+async function openAdbRemote(t, options, videoDir) {
+  const viewport = { width: 384, height: 812 };
+  const page = await browser.newPage({
+    viewport, isMobile: true, hasTouch: true,
+    ...(videoDir ? { recordVideo: { dir: videoDir, size: viewport } } : {}),
+  });
   t.after(() => page.close());
   await page.addInitScript(installBackend, { savedDevices: [SAVED_ADB], remote2Saved: [], adbConnected: true, ...options });
   await page.goto(origin);
@@ -1090,6 +1094,51 @@ async function openAdbRemote(t, options) {
   });
   return page;
 }
+
+test("Other tabs name their ADB TV while Remote is on an unlinked TV", async (t) => {
+  const dir = process.env.RELEASE_PHONE_EVIDENCE === "1" ? "evidence/release-phone" : null;
+  const page = await openAdbRemote(t, { remote2Saved: [LINKED_TV, TV_B], linkReason: "different-tv" }, dir);
+  const note = page.getByRole("status").filter({ hasText: "Other tabs" });
+  const choose = async (name) => {
+    await page.getByTestId("remote-switcher-pill").click();
+    const list = page.getByRole("dialog", { name: "Switch TV" });
+    if (dir) await page.waitForTimeout(700);
+    await list.getByRole("button", { name }).click();
+  };
+  const before = await dials(page);
+  assert.equal(await note.count(), 0);
+  await choose(/TV B/);
+  await note.getByText("Bedroom Shield", { exact: true }).waitFor();
+  assert.match(await page.getByTestId("remote-switcher-pill").innerText(), /TV B/);
+  assert.deepEqual(await dials(page), before);
+  if (dir) {
+    await page.screenshot({ path: `${dir}/other-tabs.png` });
+    await page.waitForTimeout(1600);
+  }
+  await choose(/Bedroom Shield/);
+  await note.waitFor({ state: "detached" });
+  assert.deepEqual(await dials(page), before);
+  if (dir) {
+    await page.waitForTimeout(900);
+    const video = page.video();
+    await page.close();
+    await video.saveAs(`${dir}/other-tabs-simulated.webm`);
+    await video.delete();
+  }
+});
+
+test("Other tabs stay explicit when the TV names and addresses match without a verified link", async (t) => {
+  const page = await openAdbRemote(t, { remote2Saved: [{ ...LINKED_TV, adbLink: null }] });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.addStyleTag({ content: "html { text-size-adjust: 150% !important; }" });
+  await page.evaluate(async () => (await import("/src/lib/remote2.svelte.ts")).remote2.activate("r2:shield"));
+  const note = page.getByRole("status").filter({ hasText: "Other tabs" });
+  await note.getByText("Bedroom Shield", { exact: true }).waitFor();
+  assert.match(await note.innerText(), /192\.168\.1\.42/);
+  assert.ok(await note.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  await page.evaluate(async () => (await import("/src/lib/session.svelte.ts")).session.disconnect());
+  await note.waitFor({ state: "detached" });
+});
 
 test("the Connection list waits while another TV is being dialed", async (t) => {
   const page = await openAdbRemote(t, { savedDevices: [SAVED_ADB, SAVED_DEN], remote2Saved: [LINKED_TV] });

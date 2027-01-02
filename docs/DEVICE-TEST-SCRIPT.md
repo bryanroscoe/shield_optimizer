@@ -229,6 +229,20 @@ Run on a real Fire TV Stick/Cube/Edition (Fire OS 7/8) on both desktop and Andro
 | F8 | Open **Launcher** › **Fire TV Settings shortcuts** and click **My Fire TV**, **Privacy Settings**, and **Applications** | Each allowlisted Fire OS intent opens the corresponding Amazon Settings screen on the TV (not a blank `CTSDummyIntentHandler`) |
 | F9 | On Fire OS 8, open **Launcher** › **Amazon uninstallable system apps (Fire OS 8)** and click **Check list**, then **Open on TV** on a `Full` app | Provider lists Amazon's uninstallable apps with sizes for `/data/` copies and `Stub (removed)` for already-uninstalled ones; **Open on TV** opens Amazon's App Info screen with its native Uninstall button; Fire OS 6/7 shows the honest unsupported message |
 
+## Desktop 2.7 and Android 0.2 candidate
+
+Use a disposable profile for permission failures and a spare TV for reversible changes. Record the build, model, OS, result and any step that couldn't run.
+
+| Step | Action | Expected |
+|------|--------|----------|
+| P1 | On Windows, launch once elevated in a fresh account, then reopen normally. Repeat with a long profile path. | Built-in starts both times with the same key. A previously trusted TV stays trusted. |
+| P2 | In a disposable Windows profile with inaccessible key storage, open Settings → ADB, first without platform-tools and then with them. | Existing permissions and keys stay unchanged. The reason is visible, Download appears only if missing, and Try again rechecks the engine. |
+| P3 | On a saved SHIELD, open Diagnostics with Live off. Interrupt and restore the network, then reconnect manually and switch TV. | RAM and storage refresh on each connection. Persistent failure offers Retry without repeated prompts or background redials. |
+| P4 | Revoke approval for a test phone on the TV. Relaunch the phone app, then select the saved TV manually. | Automatic attempts show no debugging prompt. Tapping the saved TV allows one approval request. Denying it doesn't trigger another request. |
+| P5 | Connect ADB to TV A and Wi-Fi remote to TV B. Use navigation on B, then read Diagnostics on A. Repeat with identical room names. | Remote identifies the other tabs' target. Each TV receives only its own actions. The message clears for a verified link. |
+| P6 | On a spare TV, snapshot the setup. Disable and restore one nonessential app, try Keep asleep then Wake up, and preview snapshot changes. | State matches the TV. Skipped changes stay untouched and Home remains usable. |
+| P7 | With a trusted TV build, try an incorrect checksum before using the published checksum. Open the companion, navigate with the D-pad, then disconnect. | The mismatch installs nothing. The matching APK opens on the intended TV. A failed status read never claims it is installed or enabled. |
+
 ## Teardown
 
 When finished testing, turn **Network debugging** or **Wireless debugging** back off on any TV that

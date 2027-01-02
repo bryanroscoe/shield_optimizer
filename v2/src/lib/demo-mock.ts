@@ -466,7 +466,7 @@ function storeNativeStopAdbOnQuit(next: StopAdbOnQuit): StopAdbOnQuit {
 /// `adbEngineEnv` stands in for an ATV_OPTIMIZER_TRANSPORT override, and
 /// `builtinUnavailable` for a build without the built-in engine.
 const DEMO_FALLBACK_REASON =
-  "The built-in engine couldn't set up its key, so this session uses Google platform-tools. Existing keys were not replaced. Details: demo storage is read-only.";
+  "The built-in engine couldn't set up its key. Existing keys were not replaced. App data folder: The Administrators group owns this item.";
 let adbEngine: AdbEngineStatus | null = null;
 
 function adbEngineStatus(): AdbEngineStatus {
@@ -2118,7 +2118,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         summary:
           fireOs === "fire_os"
             ? "Not installed on this Fire TV. You can still push the TV companion APK for on-TV viewing, while Fire OS package changes stay over LAN ADB from your phone or computer."
-            : "Not installed on this TV yet. Push the tv-sideload companion APK to run ATV Optimizer directly on the TV.",
+            : "Not installed. Requires a separate TV APK.",
       };
     }
     case "launch_companion_on_tv":

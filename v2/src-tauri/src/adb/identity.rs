@@ -57,6 +57,8 @@ pub use platform_tools::{load_platform_tools_key, platform_tools_key_path};
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::create_app_directory;
 
 #[cfg(unix)]
 mod unix {

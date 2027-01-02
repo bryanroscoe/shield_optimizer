@@ -22,7 +22,7 @@
   import { buildDiscoveryRows } from "../lib/discoveryRows";
   import type { DiscoveryRow } from "../lib/discoveryRows";
   import { deviceTypeLabel } from "../lib/types";
-  import type { Discovery, SavedDevice } from "../lib/types";
+  import type { ConnectResult, Discovery, SavedDevice } from "../lib/types";
   import BrandMark from "../components/BrandMark.svelte";
   import ErrorNotice from "../components/ErrorNotice.svelte";
   import HelpSheet from "../components/HelpSheet.svelte";
@@ -53,6 +53,8 @@
   // on screen and offer Cancel. With several we never guess.
   let savedDevices = $state<SavedDevice[]>([]);
   let reconnectError = $state("");
+  let approval = $state<ConnectResult["approval"]>();
+  let autoDial = $state(false);
   let reconnectErrorKey = $state("");
   let connectingKey = $state("");
   let connectingName = $state("");
@@ -74,7 +76,7 @@
     if (intent !== "launch" || savedDevices.length === 0) return;
     step = "reconnect";
     if (shouldAutoDialSavedDevices(savedDevices, autoConnectEnabled())) {
-      attemptReconnect(savedDevices[0], false);
+      attemptReconnect(savedDevices[0], "automatic");
     }
   });
 
@@ -99,12 +101,14 @@
     void remote2.activate(tv.id);
   }
 
-  async function attemptReconnect(d: SavedDevice, allowWake = true) {
+  async function attemptReconnect(d: SavedDevice, mode: "automatic" | "manual") {
     if (connectingKey) return;
     cancelSelfConnect();
     cancelPendingConnect();
     const attempt = ++connectionAttempt;
     reconnectError = "";
+    approval = undefined;
+    autoDial = mode === "automatic";
     reconnectErrorKey = "";
     connectingKey = savedDeviceKey(d);
     connectingName = d.name;
@@ -112,7 +116,7 @@
       const r = await session.connectSaved(
         d,
         (generation) => (pendingConnectGeneration = generation),
-        { allowWake },
+        autoDial ? { recovery: true } : { allowWake: true },
       );
       // Cancelled attempts resolve later; ignore them.
       if (attempt !== connectionAttempt) return;
@@ -125,6 +129,7 @@
         onConnected();
       } else {
         reconnectError = r.message || "Couldn't reach that TV.";
+        approval = r.approval;
         reconnectErrorKey = savedDeviceKey(d);
       }
     } catch (e) {
@@ -327,7 +332,7 @@
     if (!row.savedTarget) return;
     leaveScan();
     step = "reconnect";
-    attemptReconnect(row.savedTarget, true);
+    attemptReconnect(row.savedTarget, "manual");
   }
 
   function openDashboard() {
@@ -530,7 +535,7 @@
         Which TV?
       {/if}
     </h1>
-    {#if !isSavedTvIdentityFailure(reconnectError)}
+    {#if !approval && !isSavedTvIdentityFailure(reconnectError)}
       <p class="lede">
         {#if reconnectError}
           <span class="soft">{connectingName || "That TV"}</span> isn't reachable right now.
@@ -550,7 +555,7 @@
         <button
           class="device"
           class:dialing={connectingKey === savedDeviceKey(d)}
-          onclick={() => attemptReconnect(d, true)}
+          onclick={() => attemptReconnect(d, "manual")}
           disabled={connectingKey !== ""}
         >
           <span class="device-icon"><span class="msr">{d.deviceType === "shield" ? "cast" : "tv"}</span></span>
@@ -573,7 +578,7 @@
     </div>
 
     {#if reconnectError}
-      {#if approvalPromptMayExplain(reconnectError)}
+      {#if !autoDial && approvalPromptMayExplain(reconnectError)}
         <div class="callout accent" role="status">
           <span class="msr">tv_gen</span>
           <span>
@@ -583,7 +588,12 @@
           </span>
         </div>
       {/if}
-      <ErrorNotice error={reconnectError} guidance={connectFailureGuidance(reconnectError)} action="Reconnect to a saved TV" support={null} />
+      <ErrorNotice
+        error={reconnectError}
+        guidance={approval === "required" ? "Tap the saved TV to request access, then choose Allow on the TV." : connectFailureGuidance(reconnectError)}
+        action="Reconnect to a saved TV"
+        support={null}
+      />
     {/if}
 
     {#if remote2.saved.length > 0}

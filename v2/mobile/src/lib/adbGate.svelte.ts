@@ -95,7 +95,7 @@ export async function connectAdbAlongside(device: SavedDevice, wanted: () => boo
       if (!alreadyConnected) {
         await session.disconnect();
         setAutoConnect(autoConnect);
-        if (previous) session.connectSaved(previous).catch(() => {});
+        if (previous) session.connectSaved(previous, undefined, { recovery: true }).catch(() => {});
       }
       throw new Error(`${device.name} at ${device.host} is a different TV from ${current.name}.`);
     }

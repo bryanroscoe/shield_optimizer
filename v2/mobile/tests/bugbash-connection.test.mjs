@@ -417,6 +417,22 @@ test("a silent recovery refuses a different TV and preserves the old TV as offli
   }), { before: 1024, sameTv: 1024, after: 1024, loaded: true, live: false, hardwareId: "hw-1", active: null });
 });
 
+test("a silent recovery without a hardware ID never reuses stats by address", async (t) => {
+  const page = await createPage(t);
+  assert.deepEqual(await page.evaluate(async () => {
+    window.backend.free.A = 1024;
+    await window.session.connect("A", 5555);
+    await window.session.loadHealth();
+    const before = window.session.health.ram.free_mb;
+    window.backend.active = null;
+    window.backend.free.A = 512;
+    const recovered = await window.session.recoverOrMarkLost();
+    const cached = window.session.health;
+    await window.session.loadHealth();
+    return { before, recovered, cached, after: window.session.health.ram.free_mb };
+  }), { before: 1024, recovered: true, cached: null, after: 512 });
+});
+
 test("the approval wait has Cancel, and first-launch Back steps out of it instead of closing the app (#7)", async (t) => {
   const page = await createPage(t);
   await page.evaluate(() => {

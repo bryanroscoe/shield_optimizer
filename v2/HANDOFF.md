@@ -13,6 +13,12 @@ Installers for macOS/Linux/Windows are built on every `v2-*` tag push via
 `.github/workflows/v2-release.yml`; macOS is also distributed via the Homebrew tap
 (`bryanroscoe/homebrew-shield-optimizer`, cask `atv-optimizer`).
 
+## Preparing 2.7.0
+
+- Windows now creates new app data folders with the current account as owner, including during migration. Existing permissions and keys stay untouched. Settings distinguishes missing platform-tools from a working fallback. For #578, check the first failure detail in the connection excerpt on an affected PC. The original reports truncated the cause, so the share attributable to ownership or long paths is unknown.
+- Install APK marks the TV companion experimental. Package query failures no longer imply an absent or enabled app. A separate TV APK and a physical TV are needed to check installation. Fire TV remains unsupported.
+- Keep the notes under Unreleased until tagging. Run the physical script, including the new checks below its existing scenarios, against the candidate.
+
 ## 2.6.1 (2026-12-15)
 
 **2.6.1 shipped without the hands-on device script, at Bryan's direction (2026-12-15).** It brings

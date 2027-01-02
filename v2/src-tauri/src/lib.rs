@@ -201,7 +201,7 @@ impl EngineStarter for DesktopEngines {
                         Arc::clone(operations),
                     ),
                 )))),
-                Err(message) => Err(format!("The built-in engine couldn't set up its key, so this session uses Google platform-tools. Existing keys were not replaced. Details: {message}")),
+                Err(message) => Err(format!("{}{message}", adb_engine::KEY_SETUP_PREFIX)),
             }
         }
         #[cfg(not(feature = "direct-adb"))]

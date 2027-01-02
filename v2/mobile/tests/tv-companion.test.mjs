@@ -278,7 +278,7 @@ async function openMockApp(t, { viewport, isMobile = false, hasTouch = false, tv
                 can_launch: window.companionInstalled,
                 summary: window.companionInstalled
                   ? "Companion installed (v0.1.9-tv) and ready to open on this TV."
-                  : "Not installed on this TV yet. Push the tv-sideload companion APK to run ATV Optimizer directly on the TV.",
+                  : "Not installed. Requires a separate TV APK.",
               };
             case "import_pick":
               return {
