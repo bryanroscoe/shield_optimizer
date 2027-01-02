@@ -600,16 +600,18 @@ class Session {
     if (!same) this.deviceEpoch += 1;
   }
 
-  private clearHealth(): void {
+  private resetHealthRead(keepReading = false): void {
     ++this.healthGeneration;
-    this.health = null;
-    this.healthLoaded = false;
+    if (!keepReading) {
+      this.health = null;
+      this.healthLoaded = false;
+    }
     this.healthLoading = false;
     this.healthError = "";
   }
 
   private clearDeviceData(): void {
-    this.clearHealth();
+    this.resetHealthRead();
     this.refreshingAfterRecovery = false;
     ++this.bloatGeneration;
     this.bloatConnectionGeneration = 0;
@@ -730,7 +732,8 @@ class Session {
               // If the refresh itself keeps dropping the connection, let Retry
               // start the next read instead of redialling indefinitely.
               const interrupted = this.refreshingAfterRecovery && (this.healthLoading || !!this.healthError);
-              this.clearHealth();
+              // Only a verified TV can keep its last reading during the refresh.
+              this.resetHealthRead(!!lostId && !interrupted);
               this.refreshingAfterRecovery = true;
               if (interrupted) {
                 this.healthLoaded = true;
@@ -810,7 +813,12 @@ class Session {
     // Only a load for the current device can make another one redundant. A
     // load whose device vanished mid-flight is history and must not block.
     if (this.healthLoading && this.healthLoadingSerial === this.serial) return;
-    if (this.healthLoaded && !force && (!this.healthError || this.refreshingAfterRecovery)) return;
+    if (this.healthLoaded && !force) {
+      // Recovery refreshes even a successful cached reading once. A failed
+      // recovery refresh waits for an explicit retry.
+      if (this.refreshingAfterRecovery && this.healthError) return;
+      if (!this.refreshingAfterRecovery && !this.healthError) return;
+    }
     if (!this.serial) return;
     const serial = this.serial;
     const generation = ++this.healthGeneration;
